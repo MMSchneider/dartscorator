@@ -1,0 +1,37 @@
+<?php
+header('Content-Type: application/json');
+
+// Include database configuration
+$config = require '../php/config.php';
+
+try {
+    // Connect to the database
+    $pdo = new PDO("mysql:host={$config['host']};dbname={$config['database']}", $config['username'], $config['password']);
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+    // Fetch the latest entry from the game_settings table
+    $stmt = $pdo->query("SELECT game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type FROM game_settings ORDER BY created_at DESC LIMIT 1");
+    $latestSettings = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if ($latestSettings) {
+        // Return the settings as JSON
+        echo json_encode($latestSettings);
+    } else {
+        // Return default settings if no entry is found
+        echo json_encode([
+            'gameType' => '501',
+            'checkinRule' => 'Straight',
+            'checkoutRule' => 'Straight',
+            'sets' => 1,
+            'legs' => 1,
+            'gameFormat' => 'First To',
+            'speechLanguage' => 'English',
+            'speechType' => 'WAV'
+        ]);
+    }
+} catch (PDOException $e) {
+    // Handle errors
+    http_response_code(500);
+    echo json_encode(['error' => $e->getMessage()]);
+}
+?>

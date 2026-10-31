@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Darts Scorator - 2 Player View</title>
+    <!-- Core stylesheets -->
+    <link
+      href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <link href="css/game2pdev.css" rel="stylesheet" />
+    <link href="css/modal.css" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  </head>
+  <body>
+    <div class="container">
+      <!-- Title Section: Logo, heading, and navigation -->
+      <div id="title-section"></div>
+
+      <!-- Game Settings Section: Game type, format, rules -->
+      <div id="settings-section"></div>
+
+      <!-- Status Section: Messages and rotating stats -->
+      <div id="status-section"></div>
+
+      <div id="players-container">
+        <!-- Cards will be generated here -->
+      </div>
+    </div>
+    <!-- Button container -->
+    <div
+      id="buttonContainer"
+      class="button-container d-flex justify-content-center flex-wrap"
+    >
+      <!-- Number buttons -->
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(0)">
+        0
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(1)">
+        1
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(2)">
+        2
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(3)">
+        3
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(4)">
+        4
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(5)">
+        5
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(6)">
+        6
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(7)">
+        7
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(8)">
+        8
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(9)">
+        9
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(10)">
+        10
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(11)">
+        11
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(12)">
+        12
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(13)">
+        13
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(14)">
+        14
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(15)">
+        15
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(16)">
+        16
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(17)">
+        17
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(18)">
+        18
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(19)">
+        19
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(20)">
+        20
+      </button>
+      <button class="btn btn-primary m-1" onclick="gameData.handleThrow(25)">
+        25
+      </button>
+      <!-- Multiplier buttons -->
+      <button
+        id="doubleButton"
+        class="btn btn-secondary m-1"
+        onclick="handleMultiplier(2)"
+      >
+        Double
+      </button>
+      <button
+        id="tripleButton"
+        class="btn btn-secondary m-1"
+        onclick="handleMultiplier(3)"
+      >
+        Triple
+      </button>
+      <!-- Undo and Redo buttons -->
+      <button class="btn btn-warning m-1" onclick="undo()">Undo</button>
+      <button class="btn btn-warning m-1" onclick="redo()">Redo</button>
+    </div>
+
+    <!-- Add modal containers before the scripts -->
+    <div id="legWinnerModal" class="modal fade" tabindex="-1">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light">
+          <div class="modal-header">
+            <h5 class="modal-title">Leg Winner!</h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <div id="modal-stats-content"></div>
+            <div class="chart-container">
+              <canvas id="throwStatsChart"></canvas>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-warning"
+              onclick="gameData.undo()"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick="startNewLeg()"
+            >
+              Next Leg
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="setWinnerModal" class="modal fade" tabindex="-1">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light">
+          <div class="modal-header">
+            <h5 class="modal-title">Set Winner!</h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <div id="set-modal-stats-content"></div>
+            <div class="chart-container">
+              <canvas id="setWinnerStatsChart"></canvas>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-warning"
+              onclick="gameData.undo()"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick="startNewSet()"
+            >
+              Next Set
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="gameWinnerModal" class="modal fade" tabindex="-1">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light">
+          <div class="modal-header">
+            <h5 class="modal-title">Game Winner!</h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <div id="game-modal-stats-content"></div>
+            <div class="chart-container">
+              <canvas id="gameWinnerStatsChart"></canvas>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-warning"
+              onclick="gameData.undo()"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick="startNewGame()"
+            >
+              New Game
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Required external scripts -->
+    <!-- Move scripts before the initialization code -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="/js/keyserver.js"></script>
+    <script src="/js/audio.js"></script>
+    <script src="GameData.js"></script>
+    <script src="js/displayElements.js"></script>
+    <script src="loadData.js"></script>
+    <script src="game.js"></script>
+
+    <!-- Template Initialization -->
+    <script>
+      const display = new DisplayElements(gameData);
+      document.getElementById("title-section").innerHTML =
+        display.createTitleCard();
+      document.getElementById("settings-section").innerHTML =
+        display.createGameSettingsCard();
+      document.getElementById("status-section").innerHTML =
+        display.createStatusCard();
+
+      // Remove this line as there is no modals-container element
+      // document.getElementById("modals-container").innerHTML = display.createModals();
+
+      function updatePlayerCards() {
+        // if (!window.gameData || !window.gameData.players) {
+        //   console.error("Game data not initialized");
+        //   return;
+        // }
+
+        console.log(gameData);
+        const container = document.getElementById("players-container");
+        container.innerHTML = ""; // Clear existing cards
+
+        // Create a card for each player
+        gameData.players.forEach((player, index) => {
+          const card = `
+            <div class="card player-card ${
+              gameData.currentPlayerIndex === index ? "active-player" : ""
+            }">
+              <div class="card-body">
+                <div class="row">
+                  <!-- Player Name and Score -->
+                  <div class="col-4 player-info-section">
+                    <div class="player-name-section">
+                      <div class="player-name">${player.name || ""}</div>
+                    </div>
+                    <div class="player-score-section">
+                      <div class="player-score">${player.score || "0"}</div>
+                      <div class="round-points">${
+                        player.roundPoints || "0"
+                      }</div>
+                    </div>
+                    <div class="player-setleg-section">
+                      <div class="stats-box">Set: <span class="stats-value">${
+                        player.numberOfSetsWon || "0"
+                      }</span></div>
+                      <div class="stats-box">Leg: <span class="stats-value">${
+                        player.numberOfLegsWon || "0"
+                      }</span></div>
+                    </div>
+                  </div>
+
+                  <!-- Player Throwbox and Finishes -->
+                  <div class="col-4 throw-score-section">
+                    <div class="throw-container">
+                      <div class="throw-boxes">
+                        <div class="throw-box ">${
+                          player.keyServerThrow1Text || ""
+                        }</div>
+                        <div class="throw-box">${
+                          player.keyServerThrow2Text || ""
+                        }</div>
+                        <div class="throw-box">${
+                          player.keyServerThrow3Text || ""
+                        }</div>
+                      </div>
+                    </div>
+                    <div class="finish-boxes">
+                      ${(() => {
+                        const finishes = gameData.possibleFinishes(
+                          player.score || 0
+                        );
+                        if (finishes && finishes.length > 0) {
+                          const throws = finishes[0].split(",");
+                          return throws
+                            .map(
+                              (finish) => `
+                            <div class="finish-box">${finish}</div>
+                          `
+                            )
+                            .join("");
+                        }
+                        return "";
+                      })()}
+                    </div>
+                  </div>
+
+                  <!-- Player Statistics -->
+                  <div class="col-4">
+                    <div class="stats-info-box">
+                      <div class="stats-item">
+                        <div class="stats-label">Leg Avg</div>
+                        <div class="stats-data">${
+                          player.legAverage?.toFixed(1) || "0.0"
+                        }</div>
+                      </div>
+                      <div class="stats-item">
+                        <div class="stats-label">Darts</div>
+                        <div class="stats-data">${player.legThrows || "0"}</div>
+                      </div>
+                      <div class="stats-item">
+                        <div class="stats-label">Game Avg</div>
+                        <div class="stats-data">${
+                          player.gameAverage?.toFixed(1) || "0.0"
+                        }</div>
+                      </div>
+                      <div class="stats-item">
+                        <div class="stats-label">Checkouts</div>
+                        <div class="stats-data checkout">${
+                          player.successfulCheckouts || "0"
+                        }/${player.checkoutOpportunities || "0"} ${
+            player.checkoutQuote || "0"
+          }%</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>`;
+          container.innerHTML += card;
+        });
+      }
+
+      // Update initialization to set first player as current
+      // window.addEventListener("load", async () => {
+      //   try {
+      //     if (!window.gameData) {
+      //       window.gameData = new GameData();
+      //     }
+      //     window.displayElements = new DisplayElements(window.gameData);
+
+      //     await loadSettings();
+      //     await loadPlayers();
+
+      //     // Force currentPlayerIndex to 0 for test page
+      //     window.gameData.currentPlayerIndex = 0;
+      //     window.gameData.gameInit();
+
+      //     updatePlayerCards();
+      //   } catch (error) {
+      //     console.error("Game initialization failed:", error);
+      //   }
+      // });
+
+      function updateCard(player) {
+        if (!player) {
+          console.error("No player data provided to updateCard");
+          return;
+        }
+
+        // Helper function to safely update element text
+        const safeSetText = (elementId, value, fixedPoints = null) => {
+          const element = document.getElementById(elementId);
+          if (element) {
+            element.textContent =
+              fixedPoints !== null && typeof value === "number"
+                ? value.toFixed(fixedPoints)
+                : value || "0";
+          }
+        };
+
+        // Safely update all player data
+        safeSetText("player-name", player.name);
+        safeSetText("player-score", player.score);
+        safeSetText("round-points", player.roundPoints);
+        safeSetText("sets-won", player.numberOfSetsWon);
+        safeSetText("legs-won", player.numberOfLegsWon);
+        safeSetText("leg-average", player.legAverage, 1);
+        safeSetText("leg-throws", player.legThrows);
+        safeSetText("game-average", player.gameAverage, 1);
+
+        // Handle checkout stats separately due to complex format
+        const checkoutStats = document.getElementById("checkout-stats");
+        if (checkoutStats) {
+          const successfulCheckouts = player.successfulCheckouts || 0;
+          const checkoutOpportunities = player.checkoutOpportunities || 0;
+          const checkoutQuote = player.checkoutQuote || 0;
+          checkoutStats.textContent = `${successfulCheckouts}/${checkoutOpportunities} ${checkoutQuote}%`;
+        }
+
+        // Update throw boxes with null checks
+        safeSetText("throw1", player.keyServerThrow1Text);
+        safeSetText("throw2", player.keyServerThrow2Text);
+        safeSetText("throw3", player.keyServerThrow3Text);
+
+        // Update finish boxes with error handling
+        const finishBoxes = document.getElementById("finish-boxes");
+        if (
+          finishBoxes &&
+          gameData &&
+          typeof gameData.possibleFinishes === "function"
+        ) {
+          const finishes = gameData.possibleFinishes(player.score || 0);
+          finishBoxes.innerHTML = Array.isArray(finishes)
+            ? finishes
+                .map((finish) => `<div class="finish-box">${finish}</div>`)
+                .join("")
+            : "";
+        }
+      }
+
+      // Add game control functions
+      function startNewLeg() {
+        // Reset for new leg
+        gameData.resetPlayersForNewLeg();
+
+        // Close the modal
+        const modal = bootstrap.Modal.getInstance(
+          document.getElementById("legWinnerModal")
+        );
+        if (modal) {
+          modal.hide();
+        }
+
+        updatePlayerCards();
+      }
+
+      function startNewSet() {
+        // Reset for new set
+        gameData.resetPlayersForNewSet();
+
+        // Close the modal
+        const modal = bootstrap.Modal.getInstance(
+          document.getElementById("setWinnerModal")
+        );
+        if (modal) {
+          modal.hide();
+        }
+
+        updatePlayerCards();
+      }
+
+      function startNewGame() {
+        // Reset entire game
+        gameData.resetGame();
+
+        // Close the modal
+        const modal = bootstrap.Modal.getInstance(
+          document.getElementById("gameWinnerModal")
+        );
+        if (modal) {
+          modal.hide();
+        }
+
+        updatePlayerCards();
+      }
+    </script>
+  </body>
+</html>

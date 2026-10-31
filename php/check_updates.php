@@ -1,0 +1,40 @@
+<?php
+header('Content-Type: application/json');
+
+$config = require '../php/config.php';
+
+// Create connection
+$conn = new mysqli($config['host'], $config['username'], $config['password'], $config['database']);
+
+// Check connection
+if ($conn->connect_error) {
+    echo json_encode(['error' => 'Connection failed: ' . $conn->connect_error]);
+    exit;
+}
+
+$response = [
+    'playersUpdated' => 0,
+    'selected_playersUpdated' => 0,
+    'game_settingsUpdated' => 0,
+];
+
+$tables = [
+    'players' => 'created_at',
+    'selected_players' => 'created_at',
+    'game_settings' => 'created_at'
+];
+
+foreach ($tables as $table => $timestampColumn) {
+    $sql = "SELECT MAX($timestampColumn) AS last_update FROM $table";
+    $result = $conn->query($sql);
+    if ($result->num_rows > 0) {
+        $row = $result->fetch_assoc();
+        $updateTime = strtotime($row['last_update']);
+        $response[$table . 'Updated'] = $updateTime;
+    }
+}
+
+echo json_encode($response);
+
+$conn->close();
+?>

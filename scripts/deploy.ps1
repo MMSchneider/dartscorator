@@ -1,0 +1,23 @@
+param([switch]$DryRun)
+# Deploys the working tree to /var/www/html on the Pi. Run only when you want to update the live system.
+# Never overwrites logs, node_modules, config_smtp.php or the DB dump. A backup of the live code is kept in ~/backups on the Pi.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+Set-Location $root
+
+$excludes = @('.git', '.gitignore', 'scripts', 'logs', 'node_modules', 'php/config_smtp.php', 'sql/darts-dump.sql', '.vscode') |
+    ForEach-Object { "--exclude=$_" }
+
+if ($DryRun) {
+    cmd /c "tar -czf - $($excludes -join ' ') . | tar -tzf -" | Where-Object { $_ -notmatch '/$' }
+    return
+}
+
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+ssh dartscorator "mkdir -p ~/backups && cd /var/www/html && tar czf ~/backups/html-$stamp.tgz --exclude=./audio ."
+if ($LASTEXITCODE) { throw 'Backup failed, aborting deploy' }
+
+$ex = $excludes -join ' '
+cmd /c "tar -czf - $ex . | ssh dartscorator ""cd /var/www/html && sudo tar xzf - --no-same-permissions --owner=www-data --group=www-data"""
+if ($LASTEXITCODE) { throw 'Deploy failed' }
+Write-Host "Deployed. Backup: ~/backups/html-$stamp.tgz on the Pi"

@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>Darts Scorator</title>
+    <link
+      href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+
+    <link href="css/modal.css" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  </head>
+  <body>
+    <div class="container">
+      <!-- Title card -->
+      <div class="title-card">
+        <div class="title-content">
+          <img
+            src="images/dubmajor.png"
+            alt="Dubmajor Logo"
+            class="title-logo"
+          />
+          <h2 class="title-text">Darts Scorator v1.2</h2>
+          <div class="title-buttons">
+            <!-- <button id="toggleButtons" class="btn btn-primary">
+              Toggle Input
+            </button> -->
+            <button id="toggleButton" class="btn btn-secondary back-button">
+              <i class="fas fa-arrow-left"></i> Buttons
+            </button>
+            <button
+              class="btn btn-secondary back-button"
+              onclick="window.location.href='index.html'"
+            >
+              <i class="fas fa-arrow-left"></i> Back
+            </button>
+            <button
+              class="btn btn-info m-1"
+              onclick="recordGameCompletion(true)"
+            >
+              Dev: Record Game
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Settings Card -->
+      <div class="game-settings-card">
+        <div class="settings-content">
+          <div class="settings-group">
+            <span class="settings-label">Game Type:</span>
+            <span class="settings-value" id="gameTypeDisplay"></span>
+          </div>
+          <div class="settings-group">
+            <span class="settings-label">Format:</span>
+            <span class="settings-value" id="gameFormatDisplay"></span>
+          </div>
+          <div class="settings-group">
+            <span class="settings-label">Check In:</span>
+            <span class="settings-value" id="checkinDisplay"></span>
+          </div>
+          <div class="settings-group">
+            <span class="settings-label">Check Out:</span>
+            <span class="settings-value" id="checkoutDisplay"></span>
+          </div>
+          <div class="settings-group">
+            <span class="settings-label">Legs:</span>
+            <span class="settings-value" id="legsDisplay"></span>
+          </div>
+          <div class="settings-group">
+            <span class="settings-label">Sets:</span>
+            <span class="settings-value" id="setsDisplay"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Status card -->
+      <div id="status-card" class="status-card">
+        <p id="status-message" class="status-message"></p>
+        <p id="status-stats" class="status-stats"></p>
+      </div>
+
+      <!-- Player cards -->
+      <div id="players" class="d-flex justify-content-center flex-wrap">
+        <!-- Player cards will be dynamically added here -->
+      </div>
+
+      <!-- Button container -->
+      <div
+        id="buttonContainer"
+        class="button-container d-flex justify-content-center flex-wrap"
+        style="display: none !important"
+      >
+        <!-- Number buttons -->
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(0)">
+          0
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(1)">
+          1
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(2)">
+          2
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(3)">
+          3
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(4)">
+          4
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(5)">
+          5
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(6)">
+          6
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(7)">
+          7
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(8)">
+          8
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(9)">
+          9
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(10)">
+          10
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(11)">
+          11
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(12)">
+          12
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(13)">
+          13
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(14)">
+          14
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(15)">
+          15
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(16)">
+          16
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(17)">
+          17
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(18)">
+          18
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(19)">
+          19
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(20)">
+          20
+        </button>
+        <button class="btn btn-primary m-1" onclick="gameData.handleThrow(25)">
+          25
+        </button>
+        <!-- Multiplier buttons -->
+        <button
+          id="doubleButton"
+          class="btn btn-secondary m-1"
+          onclick="handleMultiplier(2)"
+        >
+          Double
+        </button>
+        <button
+          id="tripleButton"
+          class="btn btn-secondary m-1"
+          onclick="handleMultiplier(3)"
+        >
+          Triple
+        </button>
+        <!-- Undo and Redo buttons -->
+        <button class="btn btn-warning m-1" onclick="undo()">Undo</button>
+        <button class="btn btn-warning m-1" onclick="redo()">Redo</button>
+      </div>
+    </div>
+
+    <!-- Add modal before closing body tag -->
+    <div
+      class="modal fade"
+      id="legWinnerModal"
+      tabindex="-1"
+      aria-labelledby="winnerModalLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light">
+          <!-- <div class="modal-header">
+            <h5 class="modal-title" id="winnerModalLabel">Leg Winner!</h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div> -->
+          <div class="modal-body">
+            <div class="modal-winner" id="leg-modal-winner-title"></div>
+            <div id="leg-modal-stats-content">
+              <!-- Stats content will be dynamically inserted here -->
+            </div>
+            <div class="chart-container">
+              <canvas id="leg-throwStatsChart"></canvas>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-warning"
+              onclick="gameData.undo()"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick="startNewLeg()"
+            >
+              Next Leg (OK)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Set Winner Modal -->
+    <div
+      class="modal fade"
+      id="setWinnerModal"
+      tabindex="-1"
+      aria-labelledby="setWinnerModalLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light">
+          <div class="modal-header">
+            <h5 class="modal-title" id="setWinnerModalLabel">Set Winner!</h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <div class="modal-winner" id="set-modal-winner-title"></div>
+            <div id="set-modal-stats-content">
+              <!-- Set stats content will be dynamically inserted here -->
+            </div>
+            <div class="chart-container">
+              <canvas id="set-throwStatsChart"></canvas>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-warning"
+              onclick="gameData.undo()"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick="startNewSet()"
+            >
+              Next Set (OK)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Winner Modal -->
+    <div
+      class="modal fade"
+      id="gameWinnerModal"
+      tabindex="-1"
+      aria-labelledby="gameWinnerModalLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light">
+          <div class="modal-header">
+            <h5 class="modal-title" id="gameWinnerModalLabel">Game Winner!</h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <div class="modal-winner" id="game-modal-winner-title"></div>
+            <div id="game-modal-stats-content">
+              <!-- Game stats content will be dynamically inserted here -->
+            </div>
+            <div class="chart-container">
+              <canvas id="game-throwStatsChart"></canvas>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-warning"
+              onclick="gameData.undo()"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick="startNewGame()"
+            >
+              New Game (OK)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Load dependencies first -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Load application scripts in correct order -->
+    <script src="/js/keyserverConnect.js"></script>
+    <script src="/js/audio.js"></script>
+    <script src="/js/playerCards.js"></script>
+
+    <script src="/js/GameData.js"></script>
+    <script src="/js/playerStats.js"></script>
+    <script src="/js/loadData.js"></script>
+
+    <script src="/js/game.js"></script>
+
+    <!-- Add script to dynamically load the appropriate stylesheet -->
+    <script>
+      document.addEventListener("DOMContentLoaded", function () {
+        const head = document.head;
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.type = "text/css";
+
+        // Retrieve selected theme from localStorage, defaulting to "1"
+        const selectedTheme =
+          Number(localStorage.getItem("selectedTheme")) || 1;
+
+        console.log("Selected theme:", selectedTheme);
+
+        link.href = selectedTheme === 1 ? "css/game.css" : "css/game2pdev.css";
+        head.appendChild(link);
+        console.log("Loaded game stylesheet", link.href);
+      });
+    </script>
+
+    <script>
+      document.addEventListener("DOMContentLoaded", function () {
+        const toggleButton = document.getElementById("toggleButton");
+        const buttonContainer = document.getElementById("buttonContainer");
+
+        toggleButton.addEventListener("click", () => {
+          buttonContainer.classList.toggle("hidden");
+          toggleButton.textContent = buttonContainer.classList.contains(
+            "hidden"
+          )
+            ? "Show Input"
+            : "Hide Input";
+        });
+      });
+    </script>
+
+    <!-- <script>
+      document.addEventListener("DOMContentLoaded", function () {
+        const legWinnerModal = document.getElementById("legWinnerModal");
+
+        legWinnerModal.addEventListener("show.bs.modal", function () {
+          // Fake data for 4 players
+          const players = [
+            {
+              name: "Player 1",
+              legAverage: 45.3,
+              setAverage: 50.1,
+              gameAverage: 55.2,
+              highestTotal: 180,
+              legThrows: 15,
+              checkout: "60.0%",
+              sets: 1,
+              legs: 2,
+            },
+            {
+              name: "Player 2",
+              legAverage: 44.1,
+              setAverage: 48.3,
+              gameAverage: 52.7,
+              highestTotal: 175,
+              legThrows: 16,
+              checkout: "65.5%",
+              sets: 1,
+              legs: 2,
+            },
+            {
+              name: "Player 3",
+              legAverage: 47.8,
+              setAverage: 51.2,
+              gameAverage: 56.0,
+              highestTotal: 170,
+              legThrows: 14,
+              checkout: "70.0%",
+              sets: 1,
+              legs: 2,
+            },
+            {
+              name: "Player 4",
+              legAverage: 42.5,
+              setAverage: 47.0,
+              gameAverage: 50.5,
+              highestTotal: 160,
+              legThrows: 17,
+              checkout: "55.4%",
+              sets: 1,
+              legs: 2,
+            },
+          ];
+
+          // Build table rows using fake data
+          let tableRows = "";
+          players.forEach((player, index) => {
+            tableRows += `
+          <tr${index === 0 ? ' class="winner-row"' : ""}>
+            <td class="modal-table modal-player-name">${player.name}</td>
+            <td>${player.sets}</td>
+            <td>${player.legs}</td>
+            <td>${player.legAverage.toFixed(2)}</td>
+            <td>${player.setAverage.toFixed(2)}</td>
+            <td>${player.gameAverage.toFixed(2)}</td>
+            <td>${player.highestTotal}</td>
+            <td>${player.legThrows}</td>
+            <td>${player.checkout}</td>
+          </tr>`;
+          });
+
+          // Build complete table HTML
+          const tableContent = `
+        <div class="modal-table-card">
+          <table class="modal-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Sets</th>
+                <th>Legs</th>
+                <th>Leg &Oslash;</th>
+                <th>Set &Oslash;</th>
+                <th>Game &Oslash;</th>
+                <th>Max</th>
+                <th>Darts</th>
+                <th>Checkout</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tableRows}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+          // Populate the modal with the fake data table
+          const modalStatsContent = document.getElementById(
+            "leg-modal-stats-content"
+          );
+          if (modalStatsContent) {
+            modalStatsContent.innerHTML = tableContent;
+          }
+        });
+      });
+    </script> -->
+  </body>
+</html>

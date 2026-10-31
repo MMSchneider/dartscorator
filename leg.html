@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Leg</title>
+    <link
+      rel="stylesheet"
+      href="https://stackpath.bootstrapcdn.com/bootstrap/5.0.0-alpha1/css/bootstrap.min.css"
+    />
+    <link href="css/modal.css" rel="stylesheet" />
+  </head>
+  <body>
+    <div
+      class="modal fade"
+      id="legWinnerModal"
+      tabindex="-1"
+      aria-labelledby="winnerModalLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light">
+          <div class="modal-header">
+            <h5 class="modal-title" id="winnerModalLabel">Leg Winner!</h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <div id="modal-stats-content">
+              <!-- Stats content will be dynamically inserted here -->
+            </div>
+            <div class="chart-container">
+              <canvas id="throwStatsChart"></canvas>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-warning"
+              onclick="gameData.undo()"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick="startNewLeg()"
+            >
+              Next Leg (OK)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

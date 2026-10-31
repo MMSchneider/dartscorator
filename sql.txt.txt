@@ -1,0 +1,254 @@
+-- phpMyAdmin SQL Dump
+-- version 5.2.1
+-- https://www.phpmyadmin.net/
+--
+-- Host: 127.0.0.1
+-- Generation Time: Mar 01, 2025 at 04:55 PM
+-- Server version: 10.4.32-MariaDB
+-- PHP Version: 8.2.12
+
+SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
+START TRANSACTION;
+SET time_zone = "+00:00";
+
+--
+-- Database: `darts`
+--
+CREATE DATABASE IF NOT EXISTS `darts` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+USE `darts`;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `game_history`
+--
+
+CREATE TABLE `game_history` (
+  `game_id` varchar(50) NOT NULL,
+  `game_type` varchar(10) NOT NULL,
+  `game_format` varchar(20) NOT NULL,
+  `checkin_rule` varchar(20) NOT NULL,
+  `checkout_rule` varchar(20) NOT NULL,
+  `num_sets` int(11) NOT NULL,
+  `num_legs` int(11) NOT NULL,
+  `game_start_datetime` datetime NOT NULL,
+  `game_end_datetime` datetime NOT NULL,
+  `game_duration` int(11) NOT NULL,
+  `winner_id` int(11) DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `game_player_stats`
+--
+
+CREATE TABLE `game_player_stats` (
+  `id` int(11) NOT NULL,
+  `game_id` varchar(50) NOT NULL,
+  `player_id` int(11) NOT NULL,
+  `total_game_points` int(11) NOT NULL,
+  `highest_total` int(11) NOT NULL,
+  `checkout_opportunities` int(11) NOT NULL,
+  `checkout_quote` decimal(5,2) NOT NULL,
+  `successful_checkouts` int(11) NOT NULL,
+  `game_average` decimal(10,6) NOT NULL,
+  `game_throws` int(11) NOT NULL,
+  `legs_played` int(11) NOT NULL,
+  `sets_played` int(11) NOT NULL,
+  `legs_lost` int(11) NOT NULL,
+  `sets_lost` int(11) NOT NULL,
+  `legs_won` int(11) NOT NULL,
+  `sets_won` int(11) NOT NULL,
+  `game_won` tinyint(1) NOT NULL,
+  `game_lost` tinyint(1) NOT NULL,
+  `num_180s` int(11) NOT NULL,
+  `num_140s` int(11) NOT NULL,
+  `num_100plus` int(11) NOT NULL,
+  `num_60plus` int(11) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `game_settings`
+--
+
+CREATE TABLE `game_settings` (
+  `id` int(11) NOT NULL,
+  `game_type` varchar(10) NOT NULL,
+  `checkin_rule` varchar(20) NOT NULL,
+  `checkout_rule` varchar(20) NOT NULL,
+  `sets` int(11) NOT NULL,
+  `legs` int(11) NOT NULL,
+  `game_format` varchar(20) NOT NULL,
+  `created_at` datetime DEFAULT current_timestamp(),
+  `updated_at` datetime DEFAULT NULL ON UPDATE current_timestamp(),
+  `speech_language` varchar(20) NOT NULL,
+  `speech_type` varchar(10) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Dumping data for table `game_settings`
+--
+
+INSERT INTO `game_settings` (`id`, `game_type`, `checkin_rule`, `checkout_rule`, `sets`, `legs`, `game_format`, `created_at`, `updated_at`, `speech_language`, `speech_type`) VALUES
+(1, '301', 'Straight', 'Straight', 1, 1, 'First to', '2025-02-28 20:23:01', NULL, 'Deutsch', 'off');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `players`
+--
+
+CREATE TABLE `players` (
+  `id` int(11) NOT NULL,
+  `name` varchar(255) NOT NULL,
+  `email` varchar(255) NOT NULL,
+  `allTimeTotalGamePoints` int(11) DEFAULT 0,
+  `allTimeHighestTotal` int(11) DEFAULT 0,
+  `allTimeCheckoutOpportunities` int(11) DEFAULT 0,
+  `allTimeCheckoutQuote` decimal(5,2) DEFAULT 0.00,
+  `allTimeSuccessfulCheckouts` int(11) DEFAULT 0,
+  `allTimeAverage` decimal(5,2) DEFAULT 0.00,
+  `allTimeThrows` int(11) DEFAULT 0,
+  `allTimeLegsPlayed` int(11) DEFAULT 0,
+  `allTimeSetsPlayed` int(11) DEFAULT 0,
+  `allTimeGamesPlayed` int(11) DEFAULT 0,
+  `allTimeLegsLost` int(11) DEFAULT 0,
+  `allTimeSetsLost` int(11) DEFAULT 0,
+  `allTimeGamesLost` int(11) DEFAULT 0,
+  `allTimeLegsWon` int(11) DEFAULT 0,
+  `allTimeSetsWon` int(11) DEFAULT 0,
+  `allTimeGamesWon` int(11) DEFAULT 0,
+  `allTime180s` int(11) DEFAULT 0,
+  `allTime140s` int(11) DEFAULT 0,
+  `allTime100plus` int(11) DEFAULT 0,
+  `allTime60plus` int(11) DEFAULT 0,
+  `created_at` datetime DEFAULT current_timestamp(),
+  `updated_at` datetime DEFAULT NULL ON UPDATE current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `player_averages`
+--
+
+CREATE TABLE `player_averages` (
+  `id` int(11) NOT NULL,
+  `player_id` int(11) NOT NULL,
+  `player_name` varchar(255) NOT NULL,
+  `game_id` varchar(255) NOT NULL,
+  `date_time` datetime NOT NULL,
+  `game_average` float NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `selected_players`
+--
+
+CREATE TABLE `selected_players` (
+  `id` int(11) NOT NULL,
+  `game_id` int(11) NOT NULL,
+  `player_id` int(11) NOT NULL,
+  `position` int(11) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+--
+-- Indexes for dumped tables
+--
+
+--
+-- Indexes for table `game_history`
+--
+ALTER TABLE `game_history`
+  ADD PRIMARY KEY (`game_id`);
+
+--
+-- Indexes for table `game_player_stats`
+--
+ALTER TABLE `game_player_stats`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `unique_game_player` (`game_id`,`player_id`),
+  ADD KEY `player_id` (`player_id`);
+
+--
+-- Indexes for table `game_settings`
+--
+ALTER TABLE `game_settings`
+  ADD PRIMARY KEY (`id`);
+
+--
+-- Indexes for table `players`
+--
+ALTER TABLE `players`
+  ADD PRIMARY KEY (`id`);
+
+--
+-- Indexes for table `player_averages`
+--
+ALTER TABLE `player_averages`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `player_id` (`player_id`);
+
+--
+-- Indexes for table `selected_players`
+--
+ALTER TABLE `selected_players`
+  ADD PRIMARY KEY (`id`);
+
+--
+-- AUTO_INCREMENT for dumped tables
+--
+
+--
+-- AUTO_INCREMENT for table `game_player_stats`
+--
+ALTER TABLE `game_player_stats`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `game_settings`
+--
+ALTER TABLE `game_settings`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+
+--
+-- AUTO_INCREMENT for table `players`
+--
+ALTER TABLE `players`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `player_averages`
+--
+ALTER TABLE `player_averages`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT for table `selected_players`
+--
+ALTER TABLE `selected_players`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- Constraints for dumped tables
+--
+
+--
+-- Constraints for table `game_player_stats`
+--
+ALTER TABLE `game_player_stats`
+  ADD CONSTRAINT `game_player_stats_ibfk_1` FOREIGN KEY (`game_id`) REFERENCES `game_history` (`game_id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `game_player_stats_ibfk_2` FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE;
+
+--
+-- Constraints for table `player_averages`
+--
+ALTER TABLE `player_averages`
+  ADD CONSTRAINT `player_averages_ibfk_1` FOREIGN KEY (`player_id`) REFERENCES `players` (`id`);
+COMMIT;

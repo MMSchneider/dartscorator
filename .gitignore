@@ -1,0 +1,15 @@
+# Runtime logs
+logs/
+
+# Secrets (see php/config_smtp.example.php)
+php/config_smtp.php
+
+# Local DB data dump (player data) - regenerate with scripts/pull-db.ps1
+sql/darts-dump.sql
+
+# Dependencies installed on the Pi
+node_modules/
+
+# OS / editor
+Thumbs.db
+.DS_Store

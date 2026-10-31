@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebSocket Client</title>
+  </head>
+  <body>
+    <h1>WebSocket Client</h1>
+    <div id="output">Waiting for data...</div>
+    <script>
+      // Connect to the WebSocket server
+      const socket = new WebSocket("ws://darts.local:8080");
+
+      // Listen for messages from the server
+      socket.addEventListener("message", (event) => {
+        const data = JSON.parse(event.data);
+        console.log("Received from server:", data);
+
+        // Update the DOM
+        if (data.type === "update") {
+          document.getElementById(
+            "output"
+          ).innerText = `Received value: ${data.value.toFixed(2)}`;
+        }
+      });
+
+      // Send a message to the server
+      socket.addEventListener("open", () => {
+        console.log("Connected to server");
+        socket.send(
+          JSON.stringify({ type: "hello", message: "Hello from client!" })
+        );
+      });
+
+      // Handle WebSocket errors
+      socket.addEventListener("error", (error) => {
+        console.error("WebSocket error:", error);
+      });
+
+      // Handle WebSocket closure
+      socket.addEventListener("close", () => {
+        console.log("WebSocket connection closed.");
+      });
+    </script>
+  </body>
+</html>

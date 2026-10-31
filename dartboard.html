@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dartboard Heatmap</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <style>
+      .dartboard-container {
+        position: relative;
+        width: 500px;
+        height: 500px;
+        margin: 20px auto;
+      }
+      canvas {
+        display: block;
+        background-color: white;
+      }
+      .hit-marker {
+        position: absolute;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background-color: rgba(255, 0, 0, 0.7);
+        transform: translate(-50%, -50%);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container text-center">
+      <h1 class="mt-4">Dartboard Heatmap</h1>
+      <div class="dartboard-container">
+        <canvas id="dartboard" width="500" height="500"></canvas>
+      </div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById("dartboard");
+      const ctx = canvas.getContext("2d");
+
+      function drawDartboard() {
+        const sections = 20;
+        const colors = ["black", "white", "green", "red"];
+        const numbers = [
+          20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5,
+        ];
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+        const radius = 200;
+        const doubleRing = 190;
+        const tripleRing = 140;
+        const bullOuter = 30;
+        const bullInner = 10;
+
+        for (let i = 0; i < sections; i++) {
+          ctx.beginPath();
+          ctx.moveTo(centerX, centerY);
+          ctx.arc(
+            centerX,
+            centerY,
+            radius,
+            (i * 2 * Math.PI) / sections,
+            ((i + 1) * 2 * Math.PI) / sections
+          );
+          ctx.closePath();
+          ctx.fillStyle = i % 2 === 0 ? colors[0] : colors[1];
+          ctx.fill();
+        }
+
+        // Draw double ring
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, doubleRing, 0, 2 * Math.PI);
+        ctx.strokeStyle = colors[2];
+        ctx.lineWidth = 10;
+        ctx.stroke();
+
+        // Draw triple ring
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, tripleRing, 0, 2 * Math.PI);
+        ctx.strokeStyle = colors[3];
+        ctx.lineWidth = 10;
+        ctx.stroke();
+
+        // Draw outer bull
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, bullOuter, 0, 2 * Math.PI);
+        ctx.fillStyle = colors[2];
+        ctx.fill();
+
+        // Draw inner bull
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, bullInner, 0, 2 * Math.PI);
+        ctx.fillStyle = colors[3];
+        ctx.fill();
+
+        // Draw numbers
+        for (let i = 0; i < sections; i++) {
+          const angle = ((i - 5) * 2 * Math.PI) / sections;
+          ctx.fillStyle = "white";
+          ctx.font = "20px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText(
+            numbers[i],
+            centerX + Math.cos(angle) * (radius + 20),
+            centerY + Math.sin(angle) * (radius + 20)
+          );
+        }
+      }
+
+      const dartThrows = [
+        { sector: "T20", x: 250, y: 100, frequency: 5 },
+        { sector: "D16", x: 300, y: 150, frequency: 3 },
+        { sector: "Bull", x: 250, y: 250, frequency: 8 },
+        { sector: "S5", x: 150, y: 300, frequency: 2 },
+      ];
+
+      function plotHits() {
+        const dartboardContainer = document.querySelector(
+          ".dartboard-container"
+        );
+        dartThrows.forEach((throwData) => {
+          const marker = document.createElement("div");
+          marker.classList.add("hit-marker");
+          marker.style.left = `${throwData.x}px`;
+          marker.style.top = `${throwData.y}px`;
+          marker.style.backgroundColor = `rgba(255, 0, 0, ${
+            0.3 + throwData.frequency * 0.1
+          })`;
+          marker.style.width = `${10 + throwData.frequency * 3}px`;
+          marker.style.height = `${10 + throwData.frequency * 3}px`;
+          dartboardContainer.appendChild(marker);
+        });
+      }
+
+      drawDartboard();
+      plotHits();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,324 @@
+let socket;
+let usingFallbackServer = false;
+let lastDisplayedCard = null;
+let lastDisplayedCards = {};
+
+function getWebSocketUrl() {
+  // Use gameData's WebSocket URLs
+  const url = usingFallbackServer
+    ? gameData.websocketServerFallBack
+    : gameData.websocketServer;
+
+  if (!url) {
+    console.error("WebSocket URL is undefined");
+    return "ws://localhost:8080"; // Fallback if nothing else works
+  }
+  console.log(
+    `Using WebSocket URL: ${url} (${usingFallbackServer ? "fallback" : "main"})`
+  );
+  return url;
+}
+
+function sendToKeyserver(message) {
+  if (!socket || socket.readyState === WebSocket.CLOSED) {
+    const serverUrl = getWebSocketUrl();
+    console.log(`Attempting to connect to ${serverUrl}`);
+    socket = new WebSocket(serverUrl);
+
+    socket.addEventListener("open", () => {
+      console.log(
+        `Connected to ${usingFallbackServer ? "fallback" : "main"} server`
+      );
+      socket.send(JSON.stringify(message));
+    });
+
+    socket.addEventListener("error", (error) => {
+      console.error("WebSocket error:", error);
+      if (!usingFallbackServer) {
+        console.log("Attempting to connect to fallback server...");
+        usingFallbackServer = true;
+        socket = null;
+        sendToKeyserver(message); // Retry with fallback
+      }
+    });
+
+    socket.addEventListener("close", () => {
+      console.log("WebSocket connection closed.");
+    });
+  } else if (socket.readyState === WebSocket.OPEN) {
+    //console.log("Socket is open, sending message:", message);
+    socket.send(JSON.stringify(message));
+  }
+}
+
+function listenToKeyserver() {
+  console.log("Server name: ", window.location.hostname);
+  gameData.serverIP = window.location.hostname;
+
+  const connectToServer = (url) => {
+    if (!url) {
+      console.error("Invalid WebSocket URL:", url);
+      url = getWebSocketUrl();
+    }
+    console.log(`Attempting to connect to ${url}`);
+    socket = new WebSocket(url);
+
+    socket.addEventListener("message", (event) => {
+      const data = JSON.parse(event.data);
+      if (data !== undefined) {
+        const mappedData = {
+          1: "1",
+          2: "2",
+          3: "3",
+          4: "4",
+          5: "5",
+          6: "6",
+          7: "7",
+          8: "8",
+          9: "9",
+          0: "10",
+          A: "11",
+          B: "12",
+          C: "13",
+          D: "14",
+          E: "15",
+          F: "16",
+          G: "17",
+          H: "18",
+          I: "19",
+          J: "20",
+          K: "25",
+          M: "0",
+        };
+
+        const dataString = String(data.data)
+          .trim()
+          .replace(/[\x00-\x1F\x7F-\x9F]/g, "");
+
+        if (dataString.length === 1 && mappedData[dataString]) {
+          blinkingOff();
+          gameData.handleThrow(parseInt(mappedData[dataString]));
+        }
+
+        if (dataString === "N") {
+          handleMultiplier(2);
+          console.log(
+            `2x button clicked, multiplier set to ${gameData.currentMultiplier}`
+          );
+        } else if (dataString === "O") {
+          handleMultiplier(3);
+          console.log(
+            `3x button clicked, multiplier set to ${gameData.currentMultiplier}`
+          );
+        } else if (dataString === "P") {
+          console.log(`P Button`);
+        } else if (dataString === "Q") {
+          console.log(`Q Button`);
+          console.log("..........................................");
+          gameData.undo();
+        } else if (dataString === "R") {
+          console.log("Received R, OK");
+          const legModal = document.getElementById("legWinnerModal");
+          const setModal = document.getElementById("setWinnerModal");
+          const gameModal = document.getElementById("gameWinnerModal");
+
+          if (legModal.classList.contains("show")) {
+            startNewLeg();
+          } else if (setModal.classList.contains("show")) {
+            startNewSet();
+          } else if (gameModal.classList.contains("show")) {
+            startNewGame();
+          } else {
+            gameData.redo();
+          }
+        } else if (dataString in mappedData) {
+          const mappedValue = mappedData[dataString];
+        }
+      }
+    });
+
+    socket.addEventListener("open", () => {
+      console.log(
+        `Connected to ${usingFallbackServer ? "fallback" : "main"} server`
+      );
+      gameData.keyserverConnected = true;
+      welcomeKeyserver();
+    });
+
+    socket.addEventListener("error", (error) => {
+      console.error("WebSocket error:", error);
+      if (!usingFallbackServer) {
+        console.log("Attempting to connect to fallback server...");
+        usingFallbackServer = true;
+        connectToServer(gameData.websocketServerFallback);
+      }
+    });
+
+    socket.addEventListener("close", () => {
+      console.log("WebSocket connection closed.");
+      if (!usingFallbackServer) {
+        console.log("Attempting to connect to fallback server...");
+        usingFallbackServer = true;
+        connectToServer(gameData.websocketServerFallback);
+      }
+    });
+  };
+
+  connectToServer(getWebSocketUrl());
+}
+
+function debounce(func, wait) {
+  let timeout;
+  return function (...args) {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => func.apply(this, args), wait);
+  };
+}
+
+const debouncedDisplayGameDataOnKeyserver = debounce(
+  displayGameDataOnKeyserver,
+  100
+);
+
+// Add helper function for consistent throw display
+function displayThrow(throwText) {
+  return throwText === 0 || throwText === "0" ? "0" : throwText || "";
+}
+
+function displayGameDataOnKeyserver() {
+  const currentPlayer = gameData.players[gameData.currentPlayerIndex];
+  if (!currentPlayer) return;
+
+  const currentCard =
+    currentPlayer.playerCard[currentPlayer.playerCard.length - 1];
+
+  // console.log("Current Card: ", currentCard);
+  // console.log("Current Player: ", currentPlayer.name);
+  // console.log("Current Player number of throws: ", currentPlayer.throws);
+  const previousPlayerIndex =
+    (gameData.currentPlayerIndex - 1 + gameData.players.length) %
+    gameData.players.length;
+  const previousPlayer = gameData.players[previousPlayerIndex];
+  const previousCard =
+    previousPlayer.playerCard[previousPlayer.playerCard.length - 1];
+
+  let jsonString = "";
+
+  //console.log("Previous Card: ", previousCard);
+
+  if (currentPlayer.throws === 0) {
+    console.log(
+      "Current Player throws are 0, show previous player's complete round if available"
+    );
+    jsonString = `{
+        "cmd": "displayPlayer",
+        "playerName": "${previousPlayer.name}",
+        "remainingScore": "${previousPlayer.score}",
+        "roundSums": "${previousCard.roundSum || 0}",
+        "box1": "${displayThrow(previousCard.throws.throw1Text)}",
+        "color1": "${previousCard.throws.throw1busted ? "red" : "black"}",
+        "box2": "${displayThrow(previousCard.throws.throw2Text)}",
+        "color2": "${previousCard.throws.throw2busted ? "red" : "black"}",
+        "box3": "${displayThrow(previousCard.throws.throw3Text)}",
+        "color3": "${previousCard.throws.throw3busted ? "red" : "black"}"
+      }`;
+  } else {
+    //console.log("Show Current Player's complete round if available");
+    jsonString = `{
+        "cmd": "displayPlayer",
+        "playerName": "${currentPlayer.name}",
+        "remainingScore": "${currentPlayer.score}",
+        "roundSums": "${currentCard.roundSum || 0}",
+        "box1": "${displayThrow(currentCard.throws.throw1Text)}",
+        "color1": "${currentCard.throws.throw1busted ? "red" : "black"}",
+        "box2": "${displayThrow(currentCard.throws.throw2Text)}",
+        "color2": "${currentCard.throws.throw2busted ? "red" : "black"}",
+        "box3": "${displayThrow(currentCard.throws.throw3Text)}",
+        "color3": "${currentCard.throws.throw3busted ? "red" : "black"}"
+      }`;
+  }
+
+  // // If current player has no throws yet, or only starting their round
+  // if (!currentCard || !currentCard.throws || !currentCard.throws.throw1Text) {
+  //   // Show previous player's complete round if available
+  //   if (previousCard && previousCard.throws) {
+  //     const jsonString = `{
+  //       "cmd": "displayPlayer",
+  //       "playerName": "${currentPlayer.name}",
+  //       "remainingScore": "${currentPlayer.score}",
+  //       "roundSums": "${previousCard.roundSum || 0}",
+  //       "box1": "${displayThrow(previousCard.throws.throw1Text)}",
+  //       "color1": "${previousCard.throws.throw1busted ? "red" : "black"}",
+  //       "box2": "${displayThrow(previousCard.throws.throw2Text)}",
+  //       "color2": "${previousCard.throws.throw2busted ? "red" : "black"}",
+  //       "box3": "${displayThrow(previousCard.throws.throw3Text)}",
+  //       "color3": "${previousCard.throws.throw3busted ? "red" : "black"}"
+  //     }`;
+
+  //     sendToKeyserver(JSON.parse(jsonString));
+  //     return;
+  //   }
+  // }
+
+  // // Show current player's throws as they happen
+  // const jsonString = `{
+  //   "cmd": "displayPlayer",
+  //   "playerName": "${currentPlayer.name}",
+  //   "remainingScore": "${
+  //     currentCard ? currentCard.score : currentPlayer.score
+  //   }",
+  //   "roundSums": "${currentCard ? currentCard.roundSum || 0 : 0}",
+  //   "box1": "${currentCard ? displayThrow(currentCard.throws.throw1Text) : ""}",
+  //   "color1": "${
+  //     currentCard && currentCard.throws.throw1busted ? "red" : "black"
+  //   }",
+  //   "box2": "${currentCard ? displayThrow(currentCard.throws.throw2Text) : ""}",
+  //   "color2": "${
+  //     currentCard && currentCard.throws.throw2busted ? "red" : "black"
+  //   }",
+  //   "box3": "${currentCard ? displayThrow(currentCard.throws.throw3Text) : ""}",
+  //   "color3": "${
+  //     currentCard && currentCard.throws.throw3busted ? "red" : "black"
+  //   }"
+  // }`;
+
+  sendToKeyserver(JSON.parse(jsonString));
+}
+
+function clearLastDisplayedCards() {
+  lastDisplayedCards = {};
+}
+
+function blinkButton(ledNumber, speed, r, g, b, active) {
+  const jsonString = `{
+    "cmd": "blink",
+    "ledNumber": "${ledNumber}",
+    "speed": "${speed}",
+    "r": "${r}",
+    "g": "${g}",
+    "b": "${b}",
+    "active": "${active}"
+  }`;
+  const jsonObject = JSON.parse(jsonString);
+  console.log("Blink Button: ", jsonObject, jsonString);
+  sendToKeyserver(jsonObject);
+}
+
+function blinkingOff() {
+  const jsonString = `{
+    "cmd": "blinkingOff"
+  }`;
+  const jsonObject = JSON.parse(jsonString);
+  console.log("Blinking Off!: ");
+  sendToKeyserver(jsonObject);
+}
+
+function welcomeKeyserver() {
+  const jsonString = `{
+    "cmd": "home"
+  }`;
+  const jsonObject = JSON.parse(jsonString);
+  console.log("Keyserver show Homescreen");
+  sendToKeyserver(jsonObject);
+  blinkingOff();
+}

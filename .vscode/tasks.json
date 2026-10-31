@@ -1,0 +1,23 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Deploy to Pi (dry run)",
+            "type": "shell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -DryRun",
+            "problemMatcher": []
+        },
+        {
+            "label": "Deploy to Pi",
+            "type": "shell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1",
+            "problemMatcher": []
+        },
+        {
+            "label": "Pull DB dump from Pi",
+            "type": "shell",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pull-db.ps1",
+            "problemMatcher": []
+        }
+    ]
+}

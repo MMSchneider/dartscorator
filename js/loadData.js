@@ -1,0 +1,173 @@
+async function loadSettings() {
+  // Load settings from load_settings.php
+  let gameType = "501";
+  let gameFormat = "First to";
+  let checkinRule = "Straight";
+  let checkoutRule = "Straight";
+  let numSets = 1;
+  let numLegs = 1;
+  let speechLanguage = "English";
+  let speechType = "WAV";
+
+  try {
+    const response = await fetch("./php/load_settings.php");
+    const data = await response.json();
+    console.log("Settings loaded:", data);
+    gameType = data.game_type || gameType;
+    gameFormat = data.game_format || gameFormat;
+    checkinRule = data.checkin_rule || checkinRule;
+    checkoutRule = data.checkout_rule || checkoutRule;
+    numSets = data.sets || numSets;
+    numLegs = data.legs || numLegs;
+    speechLanguage = data.speech_language || speechLanguage;
+    speechType = data.speech_type || speechType;
+  } catch (err) {
+    console.error("Error loading settings:", err);
+  }
+
+  if (speechLanguage === "English") {
+    gameData.model = gameData.modelPath + "en_US-hfc_female-medium.onnx";
+  } else if (speechLanguage === "Deutsch") {
+    gameData.model = gameData.modelPath + "DE-karlsson-low.onnx";
+  } else if (speechLanguage === "Française") {
+    gameData.model = gameData.modelPath + "FR-upmc-medium.onnx";
+  } else if (speechLanguage === "Italiano") {
+    gameData.model = gameData.modelPath + "IT-riccardo-x_low.onnx";
+  }
+
+  gameData.gameType = gameType;
+  console.log("Game Type: ", gameData.gameType);
+  gameData.gameFormat = gameFormat;
+  console.log("Game Format: ", gameData.gameFormat);
+  gameData.checkinRule = checkinRule;
+  console.log("Checkin Rule: ", gameData.checkinRule);
+  gameData.checkoutRule = checkoutRule;
+  console.log("Checkout Rule: ", gameData.checkoutRule);
+  gameData.numSets = numSets;
+  console.log("Number of Sets: ", gameData.numSets);
+  gameData.numLegs = numLegs;
+  console.log("Number of Legs: ", gameData.numLegs);
+  gameData.speechLanguage = speechLanguage;
+  console.log("Speech Language: ", gameData.speechLanguage);
+  gameData.speechType = speechType;
+  console.log("Speech Type: ", gameData.speechType);
+  console.log("Model: ", gameData.model);
+  console.log("Model Path: ", gameData.modelPath);
+  console.log("WAV Path: ", gameData.wavPath);
+}
+
+//Number of darts at a double divided by number of successful darts at double is your checkout percentage.
+async function loadPlayers(playersUrl = "./php/load_players.php") {
+  console.log("Loading players from:", playersUrl);
+  try {
+    const response = await fetch(playersUrl);
+    console.log("Raw Response:", response); // Log the raw HTTP response
+    const loadedPlayers = await response.json();
+    console.log("Players loaded:", loadedPlayers);
+    if (Array.isArray(loadedPlayers) && loadedPlayers.length > 0) {
+      gameData.players = loadedPlayers.map((player) => ({
+        id: player.id,
+        name: player.name,
+        email: player.email,
+        score: gameData.initialScore, // default initial score
+        position: player.position || 0,
+
+        playerCard: [],
+        throwList: [],
+        throwListText: [],
+
+        roundThrows: 0,
+        legThrows: 0,
+        gameThrows: 0,
+
+        legsInSetWon: 0,
+        setsInMatchWon: 0,
+
+        currentThrows: [],
+        currentThrowsText: [],
+        throwboxState: [],
+        throwboxCurrentThrow: [],
+        lastThrows: [],
+
+        keyServerThrow1: 0,
+        keyServerThrow2: 0,
+        keyServerThrow3: 0,
+        keyServerThrow1Text: "",
+        keyServerThrow2Text: "",
+        keyServerThrow3Text: "",
+        keyServerThrow1busted: false,
+        keyServerThrow2busted: false,
+        keyServerThrow3busted: false,
+
+        // Stats
+        playerStats: {
+          allTimeTotalGamePoints: player.allTimeTotalGamePoints || 0,
+          allTimeHighestTotal: player.allTimeHighestTotal || 0,
+          allTimeCheckoutOpportunities:
+            player.allTimeCheckoutOpportunities || 0,
+          allTimeCheckoutQuote: player.allTimeCheckoutQuote || 0,
+          allTimeSuccessfulCheckouts: player.allTimeSuccessfulCheckouts || 0,
+
+          allTimeAverage: player.allTimeAverage || 0,
+          allTimeThrows: player.allTimeThrows, // FIXME: Add allTimeThrows once supported
+          allTimeLegsPlayed: player.allTimeLegsPlayed || 0,
+          allTimeSetsPlayed: player.allTimeSetsPlayed || 0,
+          allTimeGamesPlayed: player.allTimeGamesPlayed || 0,
+          allTimeLegsLost: player.allTimeLegsLost || 0,
+          allTimeSetsLost: player.allTimeSetsLost || 0,
+          allTimeGamesLost: player.allTimeGamesLost || 0,
+          allTimeLegsWon: player.allTimeLegsWon || 0,
+          allTimeSetsWon: player.allTimeSetsWon || 0,
+          allTimeGamesWon: player.allTimeGamesWon || 0,
+          allTime180s: player.allTime180s || 0,
+          allTime140s: player.allTime140s || 0,
+          allTime100plus: player.allTime100plus || 0,
+          allTime60plus: player.allTime60plus || 0,
+        },
+
+        LegPoints: 0,
+        gamePoints: 0,
+        roundPoints: 0,
+        highestTotal: 0,
+        legAverage: 0,
+        setAverage: 0,
+        totalSetPoints: 0,
+        setThrows: 0,
+        gameAverage: 0,
+        checkoutPossible: 0,
+        checkoutOpportunities: 0,
+        checkoutQuote: 0,
+        successfulCheckouts: 0,
+        allTimeAverage: player.average || 0,
+        allTimeThrows: 0, // FIXME: Add allTimeThrows once supported
+        allTimeLegsPlayed: player.legs_played || 0,
+        legsPlayed: player.legs_played || 0,
+        legsAgainst: player.legs_against || 0,
+        lastLeg: player.last_leg || "Never",
+        numberOf180s: 0,
+        numberOf140s: 0,
+        numberOf100plus: 0,
+        numberOfLegsWon: 0,
+        numberOfSetsWon: 0,
+        totalLegPoints: 0,
+        totalGamePoints: 0,
+
+        checkedIn: false,
+      }));
+      console.log("Number of players loaded:", gameData.players.length);
+      gameData.numberOfPlayers = gameData.players.length;
+    }
+  } catch (err) {
+    console.error("Error loading selected players:", err);
+  }
+}
+
+async function loadFinishes() {
+  fetch("data/limited_dart_finishes_modified.json")
+    .then((response) => response.json())
+    .then((data) => {
+      gameData.finishes = data;
+      //console.log("Finishes loaded:", this.finishes); // Log finishes after loading
+    })
+    .catch((error) => console.error("Error loading finishes:", error));
+}
