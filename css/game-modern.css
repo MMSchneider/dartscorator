@@ -186,14 +186,23 @@ body {
 }
 
 /* Player card grid */
+/* Player card grid: all cards have the same size, an incomplete last row is centered.
+   js/playerLayout.js sets --cols and --rows. Used by theme 2 and by the smaller cards of theme 3. */
 #players {
   flex: 1 1 0;
   min-height: 0;
-  display: grid !important;
-  justify-content: stretch !important;
+  display: flex !important;
+  flex-wrap: wrap;
+  justify-content: center !important;
+  align-content: flex-start;
   gap: 12px;
-  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
+}
+
+#players:not(.focus) > .pcard,
+.focus-others > .pcard {
+  flex: 0 0 auto;
+  width: calc((100% - (var(--cols, 1) - 1) * 12px) / var(--cols, 1));
+  height: calc((100% - (var(--rows, 1) - 1) * 12px) / var(--rows, 1));
 }
 
 .pcard {

@@ -4,6 +4,7 @@
    js/playerCards.js (updatePlayerCards3) keeps the card elements and animates player changes. */
 
 #players.focus {
+  display: grid !important;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
 }
@@ -21,20 +22,23 @@
 .focus-others {
   min-width: 0;
   min-height: 0;
-  display: grid;
 }
 
 .focus-main {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   position: relative;
   z-index: 2; /* the big card glides over the small ones while players change */
 }
 
+/* The other players: same-sized cards, an incomplete last row is centered (sizes: game-modern.css) */
 .focus-others {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
   gap: 12px;
-  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
 }
 
 /* The big card is always the active one and shows no dimming */

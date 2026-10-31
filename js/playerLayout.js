@@ -20,33 +20,25 @@ function bestPlayerLayout(width, height, count, gap) {
         cellWidth / layout.width,
         cellHeight / layout.height
       );
+      // Cards in a full last row look calmer than a centered orphan: a full grid wins if it is nearly as big
+      const score = scale * (count % cols === 0 ? 1.1 : 1);
       // A candidate must be clearly larger to replace an earlier (fewer columns, taller) one
-      if (!best || scale > best.scale * 1.02) {
-        best = { cols, rows, layout: layout.name, scale };
+      if (!best || score > best.score * 1.02) {
+        best = { cols, rows, layout: layout.name, scale, score };
       }
     }
   }
   return best;
 }
 
-// Sets the layout of all cards. A last row that is not full is filled by letting the last card span
-// the free columns, so no empty cell is left.
-function applyPlayerLayout(grid, cards, best, width, height, gap) {
+// Sets the layout of all cards. The cards are sized by --cols / --rows (see css/game-modern.css); an
+// incomplete last row is centered by CSS, so every card has the same size.
+function applyPlayerLayout(grid, cards, best) {
   grid.style.setProperty("--cols", best.cols);
   grid.style.setProperty("--rows", best.rows);
-  const cardCount = cards.length;
-  const missing = (best.cols - (cardCount % best.cols)) % best.cols;
-  const cellWidth = (width - gap * (best.cols - 1)) / best.cols;
-  const cellHeight = (height - gap * (best.rows - 1)) / best.rows;
-  cards.forEach((card, i) => {
-    const isLast = i === cardCount - 1;
-    const span = isLast ? missing + 1 : 1;
-    card.style.gridColumn = span > 1 ? `span ${span}` : "";
-    card.dataset.layout =
-      span > 1
-        ? bestPlayerLayout(cellWidth * span + gap * (span - 1), cellHeight, 1, 0)
-            .layout
-        : best.layout;
+  cards.forEach((card) => {
+    card.style.gridColumn = "";
+    card.dataset.layout = best.layout;
   });
 }
 
