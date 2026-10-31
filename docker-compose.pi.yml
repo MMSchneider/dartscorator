@@ -1,0 +1,68 @@
+# Production stack for the Raspberry Pi. Code, config and schema are baked into the images,
+# so the Pi does not need the project folder. See docs/raspberry-pi-docker.md.
+#
+# Copy this file to the Pi as docker-compose.yml next to a .env file (see .env.pi.example).
+name: dartscorator-pi
+services:
+  web:
+    image: dartscorator-web:pi
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: prod
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-80}:80"
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-tls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Dart Scorator}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    volumes:
+      - logs:/var/www/html/logs
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: dartscorator-db:pi
+    build:
+      context: .
+      dockerfile: docker/db/Dockerfile
+    restart: unless-stopped
+    # Small buffers, the Pi 3 only has 1 GB RAM
+    command: ["--innodb-buffer-pool-size=64M", "--performance-schema=OFF", "--max-connections=30"]
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
+      MARIADB_DATABASE: darts
+      MARIADB_USER: dart
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # Dartkeypad WebSocket bridge. Enable with COMPOSE_PROFILES=keypad in .env once the keypad is plugged in.
+  keyserver:
+    profiles: ["keypad"]
+    image: dartscorator-keyserver:pi
+    build:
+      context: .
+      dockerfile: docker/keyserver/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    devices:
+      - "${KEYPAD_DEVICE:-/dev/ttyUSB0}:/dev/ttyUSB0"
+
+volumes:
+  dbdata:
+  logs:

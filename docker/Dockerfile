@@ -1,4 +1,4 @@
-FROM php:8.2-apache
+FROM php:8.2-apache AS base
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libfreetype6-dev libjpeg62-turbo-dev libpng-dev \
@@ -6,5 +6,16 @@ RUN apt-get update \
     && docker-php-ext-install -j"$(nproc)" gd mysqli pdo_mysql \
     && rm -rf /var/lib/apt/lists/*
 
+# Local development: the project folder is bind-mounted by docker-compose.yml
+FROM base AS dev
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \
     && sed -i 's/^;date.timezone =.*/date.timezone = Europe\/Berlin/' "$PHP_INI_DIR/php.ini"
+
+# Raspberry Pi / production: code and config are baked into the image (build context = project root)
+FROM base AS prod
+RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+    && sed -i 's/^;date.timezone =.*/date.timezone = Europe\/Berlin/' "$PHP_INI_DIR/php.ini"
+COPY --chown=www-data:www-data . /var/www/html/
+COPY --chown=www-data:www-data docker/config.prod.php /var/www/html/php/config.php
+COPY --chown=www-data:www-data docker/config_smtp.prod.php /var/www/html/php/config_smtp.php
+RUN mkdir -p /var/www/html/logs && chown www-data:www-data /var/www/html/logs

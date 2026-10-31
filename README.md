@@ -22,8 +22,12 @@ docker compose down -v
 docker compose up -d
 ```
 
-Not available locally: the Raspberry Pi hardware key server (`RP5/server/keyserver.js`, port 8080), the camera stream and audio playback.
+Not available locally: the Raspberry Pi hardware key server (`RP5/server/keyserver.js`, port 8080), the camera stream and audio playback. On a Linux host the key server can be started as a container with `docker compose --profile keypad up -d`.
 
-## Deploy to the Pi
+## Run on a Raspberry Pi (Docker)
+
+The whole app (web, database, keypad bridge) can run as containers on a Raspberry Pi 3/4/5. See [docs/raspberry-pi-docker.md](docs/raspberry-pi-docker.md) for the step-by-step installation.
+
+## Deploy to the Pi (classic install)
 
 Use the VS Code tasks "Deploy to Pi (dry run)" and "Deploy to Pi" (`scripts/deploy.ps1`). A backup of the live code is saved to `~/backups` on the Pi first.

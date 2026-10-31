@@ -1,0 +1,9 @@
+.git
+.vscode
+logs
+scripts
+sql/darts-dump.sql
+**/node_modules
+Arduino ESP32
+.env
+docker-compose*.yml

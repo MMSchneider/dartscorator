@@ -1,0 +1,221 @@
+# Dart Scorator on a Raspberry Pi with Docker
+
+This guide installs the whole app on a Raspberry Pi as containers:
+
+| Container | What it does |
+|-----------|--------------|
+| `web` | Apache + PHP with the app code and config baked in |
+| `db` | MariaDB with the empty database schema created on first start |
+| `keyserver` | Dartkeypad bridge: serial port to WebSocket on port 8080 (optional, needs a keypad) |
+
+The Pi does **not** need the project folder, PHP, Apache, MariaDB or Node. It only needs Docker, a `docker-compose.yml` and a `.env` file.
+
+Works on a Raspberry Pi 3, 4 and 5 running a **64-bit** OS. The Pi 3 has only 1 GB of RAM: it is enough, but tight, so run nothing else on it.
+
+> `docker-compose.yml` in the project root is for development on the PC. The Pi uses `docker-compose.pi.yml`.
+
+---
+
+## 1. Prepare the Pi
+
+1. Flash **Raspberry Pi OS Lite (64-bit)** with the Raspberry Pi Imager. In the Imager settings:
+   - hostname: `darts` (the app's fallback address is `ws://darts.local:8080`)
+   - enable SSH, set user and password, enter the WiFi (if used)
+2. Boot the Pi and log in: `ssh <user>@darts.local`
+3. Check that the OS is 64-bit:
+   ```bash
+   uname -m        # must print: aarch64
+   ```
+   If it prints `armv7l` you have a 32-bit OS. MariaDB does not publish images for it. Re-flash with the 64-bit image.
+4. If the old, classic install runs on this Pi, stop it first so the ports are free:
+   ```bash
+   sudo systemctl disable --now apache2 mariadb
+   ```
+5. Optional but recommended on a Pi 3: increase swap to 1 GB.
+   ```bash
+   sudo sed -i 's/^CONF_SWAPSIZE=.*/CONF_SWAPSIZE=1024/' /etc/dphys-swapfile
+   sudo systemctl restart dphys-swapfile
+   ```
+
+## 2. Install Docker on the Pi
+
+```bash
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+```
+
+Log out and in again, then check:
+
+```bash
+docker run --rm hello-world
+docker compose version
+```
+
+Docker starts automatically on boot, and the containers use `restart: unless-stopped`, so the app comes back after a reboot or power loss.
+
+## 3. Get the app onto the Pi
+
+Choose **one** of the two ways.
+
+### Option A (recommended): build on the PC, send to the Pi
+
+The Pi 3 is slow at building. Your PC builds the ARM images (Docker Desktop includes the emulation needed) and sends them over SSH. Run in the project folder on the PC:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build-pi-images.ps1 -PiHost <user>@darts.local
+```
+
+This builds the three images for `linux/arm64`, copies `docker-compose.pi.yml` to `~/dartscorator/docker-compose.yml` and `.env.pi.example` to `~/dartscorator/.env.example` on the Pi, and loads the images there. The first run takes several minutes; later runs are faster.
+
+Use `-BuildOnly` to just build without touching a Pi.
+
+> Use the address of the **new Docker Pi** for `-PiHost`, not the `dartscorator` ssh alias of the live system, unless you really want to use that one.
+
+The working folder on the Pi is `~/dartscorator`.
+
+### Option B: build on the Pi from the git repository
+
+```bash
+sudo apt install -y git
+git clone <repository-url> ~/dartscorator
+cd ~/dartscorator
+cp .env.pi.example .env
+echo "COMPOSE_FILE=docker-compose.pi.yml" >> .env
+docker compose build
+```
+
+`COMPOSE_FILE` makes every `docker compose` command use the Pi file, so the commands below work unchanged. On a Pi 3 the build takes 10-20 minutes.
+
+## 4. Configure
+
+On the Pi, in `~/dartscorator` (with Option B the `.env` already exists):
+
+```bash
+cd ~/dartscorator
+cp -n .env.example .env
+nano .env
+```
+
+Set at least:
+
+- `DB_ROOT_PASSWORD` and `DB_PASSWORD`: choose your own passwords. They are only used when the database is created for the first time; changing them later does not change an existing database.
+- `SMTP_*`, `SMTP_FROM_EMAIL`, `ADMIN_EMAIL`: only needed for the statistics e-mails.
+- `WEB_PORT`: leave at `80` unless the port is in use.
+
+Keep `.env` private: it holds passwords and is excluded from git.
+
+## 5. Start
+
+```bash
+cd ~/dartscorator
+docker compose up -d
+docker compose ps
+```
+
+Wait until `db` is `healthy` (about 30-60 s on a Pi 3 the first time). Then open `http://darts.local/` (or `http://<ip-of-the-pi>/`) in a browser.
+
+The database starts **empty** (schema only). Add the players in the app, or import existing data (next step).
+
+## 6. Import existing data (optional)
+
+Take a dump from the old system. On the old Pi (classic install):
+
+```bash
+mysqldump --single-transaction --routines --triggers -udart -p darts > darts-dump.sql
+```
+
+or on the PC with `scripts/pull-db.ps1`, which creates `sql/darts-dump.sql`.
+
+Copy `darts-dump.sql` to `~/dartscorator` on the new Pi (`scp`), then import. The dump replaces the tables, so do this on a fresh install, not on a database with data you want to keep:
+
+```bash
+cd ~/dartscorator
+docker compose exec -T db sh -c 'mariadb -udart -p"$MARIADB_PASSWORD" darts' < darts-dump.sql
+```
+
+Check: `http://darts.local/php/load_players.php` shows the players as JSON.
+
+## 7. Connect the Dartkeypad (optional)
+
+1. Plug the keypad in via USB and find the device:
+   ```bash
+   ls /dev/serial/by-id/
+   ls /dev/ttyUSB* /dev/ttyACM*
+   ```
+   The `/dev/serial/by-id/...` path is stable when you replug the keypad, so prefer it.
+2. In `.env` uncomment and set:
+   ```
+   COMPOSE_PROFILES=keypad
+   KEYPAD_DEVICE=/dev/serial/by-id/usb-XXXX
+   ```
+3. Start it:
+   ```bash
+   docker compose up -d
+   docker compose logs -f keyserver
+   ```
+   `Successfully connected to /dev/ttyUSB0` means the keypad is attached (inside the container it always appears as `/dev/ttyUSB0`). Keypresses are printed as `SERIAL: ...`.
+
+The browser connects to `ws://localhost:8080` (when the browser runs on the Pi itself) and otherwise to `ws://darts.local:8080`, see `js/GameData.js`. Port 8080 is published by the container, so no other setup is needed.
+
+If the keypad is unplugged while `COMPOSE_PROFILES=keypad` is set, the `keyserver` container fails to start (the device does not exist). Plug it in and run `docker compose up -d` again, or disable the profile.
+
+Bluetooth: `enableBluetooth` is `false` in `RP5/server/keyserver.js`. If you turn it on, bind the device on the Pi itself (`sudo rfcomm bind /dev/rfcomm0 <MAC>`) and pass `/dev/rfcomm0` as `KEYPAD_DEVICE`.
+
+## Daily use
+
+All commands run in `~/dartscorator` on the Pi.
+
+| Task | Command |
+|------|---------|
+| Status | `docker compose ps` |
+| Logs | `docker compose logs -f web` (also `db`, `keyserver`) |
+| Stop | `docker compose stop` |
+| Start | `docker compose up -d` |
+| Restart one service | `docker compose restart web` |
+| App log file | `docker compose exec web tail -f /var/www/html/logs/log.txt` |
+
+## Update to a new version
+
+Option A: re-run `scripts/build-pi-images.ps1 -PiHost <user>@darts.local` on the PC, then on the Pi:
+
+```bash
+cd ~/dartscorator
+docker compose up -d
+docker image prune -f
+```
+
+Option B: on the Pi run `git pull`, then `docker compose up -d --build`.
+
+The database lives in a Docker volume and is kept.
+
+## Backup and restore
+
+Backup (do this regularly and before updates):
+
+```bash
+cd ~/dartscorator
+docker compose exec -T db sh -c 'mariadb-dump --single-transaction --routines --triggers -udart -p"$MARIADB_PASSWORD" darts' > backup-$(date +%F).sql
+```
+
+Restore into the running database (replaces the tables):
+
+```bash
+docker compose exec -T db sh -c 'mariadb -udart -p"$MARIADB_PASSWORD" darts' < backup-2026-01-01.sql
+```
+
+Start over with an empty database (**deletes all data**): `docker compose down -v`, then `docker compose up -d`.
+
+## Troubleshooting
+
+| Problem | Check |
+|---------|-------|
+| `no matching manifest for linux/arm/v7` | 32-bit OS, install the 64-bit one (step 1) |
+| `port is already allocated` / port 80 busy | The old Apache is still running: `sudo systemctl disable --now apache2`, or set `WEB_PORT` |
+| `Set DB_PASSWORD in .env` | `.env` is missing or not in the same folder as `docker-compose.yml` |
+| Page loads, but no players / errors | `docker compose logs db web`; wait until `db` is healthy; check the DB passwords in `.env` match the ones used when the database was first created |
+| `keyserver` does not start | Keypad not plugged in, or wrong `KEYPAD_DEVICE`; see step 7 |
+| Keypad connected, but nothing in the browser | `docker compose logs -f keyserver`; open the browser console and look for the WebSocket URL it tries |
+| Pi gets slow or containers are killed | Out of memory: increase swap (step 1.5), close other programs, check with `free -m` and `docker stats` |
+| Mail is not sent | Check `SMTP_*` in `.env`, then `docker compose up -d` to apply, and `docker compose logs web` |
+
+Changing values in `.env` needs `docker compose up -d` to take effect.

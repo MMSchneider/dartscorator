@@ -1,6 +1,9 @@
 services:
   web:
-    build: ./docker
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: dev
     ports:
       - "${WEB_PORT:-80}:80"
     volumes:
@@ -29,6 +32,23 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # Dartkeypad WebSocket bridge. Linux host only (e.g. Raspberry Pi), as Docker Desktop
+  # on Windows/Mac cannot pass USB serial devices through. Start with:
+  #   docker compose --profile keypad up -d
+  # Set KEYPAD_DEVICE in .env if the keypad is not /dev/ttyUSB0.
+  keyserver:
+    profiles: ["keypad"]
+    build:
+      context: .
+      dockerfile: docker/keyserver/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    devices:
+      - "${KEYPAD_DEVICE:-/dev/ttyUSB0}:/dev/ttyUSB0"
+    volumes:
+      - ./RP5/server/keyserver.js:/app/keyserver.js:ro
 
   mailpit:
     image: axllent/mailpit

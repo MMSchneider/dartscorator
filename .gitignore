@@ -7,6 +7,9 @@ php/config_smtp.php
 # Local DB data dump (player data) - regenerate with scripts/pull-db.ps1
 sql/darts-dump.sql
 
+# Environment settings / passwords (see .env.pi.example)
+.env
+
 # Dependencies installed on the Pi
 node_modules/
 
