@@ -6,6 +6,9 @@ RUN apt-get update \
     && docker-php-ext-install -j"$(nproc)" gd mysqli pdo_mysql \
     && rm -rf /var/lib/apt/lists/*
 
+# Sound uploads on the settings page (wav files are several MB)
+RUN printf 'upload_max_filesize = 16M\npost_max_size = 20M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
+
 # Local development: the project folder is bind-mounted by docker-compose.yml
 FROM base AS dev
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \
@@ -18,4 +21,5 @@ RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
 COPY --chown=www-data:www-data . /var/www/html/
 COPY --chown=www-data:www-data docker/config.prod.php /var/www/html/php/config.php
 COPY --chown=www-data:www-data docker/config_smtp.prod.php /var/www/html/php/config_smtp.php
-RUN mkdir -p /var/www/html/logs && chown www-data:www-data /var/www/html/logs
+RUN mkdir -p /var/www/html/logs /var/www/html/data \
+    && chown www-data:www-data /var/www/html/logs /var/www/html/data

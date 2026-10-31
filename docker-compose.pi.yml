@@ -25,7 +25,8 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
     volumes:
       - logs:/var/www/html/logs
-    depends_on:
+      - appdata:/var/www/html/data
+      - sounds:/var/www/html/audio/events
       db:
         condition: service_healthy
 
@@ -66,3 +67,5 @@ services:
 volumes:
   dbdata:
   logs:
+  appdata:
+  sounds:

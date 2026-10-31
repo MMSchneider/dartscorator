@@ -660,7 +660,7 @@ class GameData {
       ) {
         this.coolMessage = this.currentPlayer.name + this.messageKlassiker;
         showStatus(this.coolMessage);
-        announceWAVFile("classical.wav");
+        playEventSound("classical");
         return;
       }
 
@@ -671,6 +671,7 @@ class GameData {
       ) {
         this.coolMessage = this.currentPlayer.name + this.messageBigFish;
         showStatus(this.coolMessage);
+        playEventSound("big_fish");
         return;
       }
 
@@ -681,6 +682,7 @@ class GameData {
       ) {
         this.coolMessage = this.currentPlayer.name + this.messageChampagne;
         showStatus(this.coolMessage);
+        playEventSound("champagne");
         return;
       }
 
@@ -692,7 +694,7 @@ class GameData {
       ) {
         this.coolMessage = this.currentPlayer.name + this.messageShanghai;
         showStatus(this.coolMessage);
-        announceWAVFile("shanghai.wav");
+        playEventSound("shanghai");
         return;
       }
 
@@ -700,6 +702,7 @@ class GameData {
       if (this.currentPlayer.roundPoints === 180) {
         this.coolMessage = this.currentPlayer.name + this.message180;
         showStatus(this.coolMessage);
+        playEventSound("score_180");
         return;
       }
 
@@ -707,6 +710,7 @@ class GameData {
       if (this.currentPlayer.roundPoints === 140) {
         this.coolMessage = this.currentPlayer.name + this.message140;
         showStatus(this.coolMessage);
+        playEventSound("score_140");
         return;
       }
 
@@ -714,6 +718,7 @@ class GameData {
       if (this.currentPlayer.roundPoints >= 100) {
         this.coolMessage = this.currentPlayer.name + this.message100;
         showStatus(this.coolMessage);
+        playEventSound("score_100plus");
         return;
       }
     }
@@ -823,7 +828,7 @@ class GameData {
     this.currentPlayer.playerCard.throw3busted = true;
 
     // Play bust sound
-    announceWAVFile("bust3.wav");
+    playEventSound("bust");
 
     // Reset throws
     this.throwList = [];
@@ -1289,6 +1294,7 @@ class GameData {
     let message = `${this.currentPlayer.name} won the leg!`;
     showStatus(message);
     console.log(message);
+    playEventSound("leg_win");
 
     // Ensure next leg starts with the next player
     this.resetMultiplier();
@@ -1336,7 +1342,7 @@ class GameData {
     this.currentRound = 1;
     this.resetPlayersForNewSet();
     this.resetMultiplier();
-    announceWAVFile("winner.wav");
+    playEventSound("set_win");
 
     this.createSnapshot();
     this.nextPlayerLegSet();
@@ -1349,6 +1355,7 @@ class GameData {
     showStatus(message);
     this.statusMessage = message;
     console.log(message);
+    playEventSound("game_win");
 
     this.currentPlayer.numberOfGamesWon++;
     this.currentPlayer.playerStats.currentNumberOfGamesWon++;

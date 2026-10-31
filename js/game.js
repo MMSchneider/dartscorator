@@ -19,6 +19,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     console.log("Player cards template:", gameData.playerCardsTemplate);
     await loadSettings();
+    loadSoundSettings(); // event sounds, selected on the settings page
     await loadPlayers();
     gameData.gameInit();
 
@@ -298,37 +299,6 @@ const audioQueue = [];
 let isPlayingAudio = false;
 
 function playNextInQueue() {
-  // if (audioQueue.length === 0) {
-  //   isPlayingAudio = false;
-  //   return;
-  // }
-
-  // isPlayingAudio = true;
-  // const nextFile = audioQueue.shift();
-
-  // fetch("/php/audio/announceScoreWAV.php", {
-  //   method: "POST",
-  //   headers: {
-  //     "Content-Type": "application/x-www-form-urlencoded",
-  //   },
-  //   body: `file=${encodeURIComponent(nextFile)}`,
-  // })
-  //   .then((response) => response.json())
-  //   .then((data) => {
-  //     if (data.error) {
-  //       console.error(data.error);
-  //     } else {
-  //       // Add delay before playing next audio
-  //       setTimeout(() => {
-  //         playNextInQueue();
-  //       }, 1000); // 1 second delay between files
-  //     }
-  //   })
-  //   .catch((error) => {
-  //     console.error("Error:", error);
-  //     playNextInQueue(); // Continue to next file even if there's an error
-  //   });
-
   if (audioQueue.length === 0) {
     isPlayingAudio = false;
     return;
@@ -337,30 +307,97 @@ function playNextInQueue() {
   isPlayingAudio = true;
   const nextFile = audioQueue.shift();
 
-  fetch("/php/audio/announceScoreWAV.php", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: `file=${encodeURIComponent(nextFile)}`,
-  })
-    .then((response) => response.text()) // Get the response as text
-    .then((text) => {
-      console.log("Response text:", text); // Log the response text
-      const data = JSON.parse(text); // Parse the text as JSON
-      if (data.error) {
-        console.error(data.error);
-      } else {
-        // Add delay before playing next audio
-        setTimeout(() => {
-          playNextInQueue();
-        }, 500); // 1 second delay between files
-      }
-    })
-    .catch((error) => {
-      console.error("Error:", error);
-      playNextInQueue(); // Continue to next file even if there's an error
+  playQueuedFile(nextFile).then((result) => {
+    if (result === "blocked") {
+      // The browser needs a click first: keep the sound and continue after the next click or key press
+      audioQueue.unshift(nextFile);
+      isPlayingAudio = false;
+      waitForUserGesture();
+      return;
+    }
+    // Add delay before playing next audio
+    setTimeout(playNextInQueue, 500);
+  });
+}
+
+// Sounds can be played on the speaker of the device that runs the app (SoX on the Pi) or in the browser.
+// "auto" uses the device speaker and switches to the browser while the device has no working sound card.
+let serverAudioDisabledUntil = 0;
+
+async function playQueuedFile(file) {
+  const mode = (soundSettings && soundSettings.output) || "auto";
+  if (mode === "browser" || (mode === "auto" && Date.now() < serverAudioDisabledUntil)) {
+    return playInBrowser(file);
+  }
+
+  const result = await playOnServer(file);
+  if (result.error === "Error playing audio" && mode === "auto") {
+    // No sound card or audio device failure: use the browser, ask the device again after 5 minutes
+    serverAudioDisabledUntil = Date.now() + 5 * 60 * 1000;
+    return playInBrowser(file);
+  }
+  if (result.error) console.error("Audio:", result.error, file);
+  return result.error ? "error" : "ok";
+}
+
+async function playOnServer(file) {
+  // A sound that hangs (for example a stuck audio device) must not block all following sounds
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), 40000);
+  try {
+    const response = await fetch("/php/audio/announceScoreWAV.php", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `file=${encodeURIComponent(file)}`,
+      signal: controller.signal,
     });
+    return JSON.parse(await response.text());
+  } catch (error) {
+    console.error("Audio error:", error);
+    return { error: "Audio request failed" };
+  } finally {
+    clearTimeout(abortTimer);
+  }
+}
+
+// Server path (/var/www/html/audio/en/en-5.wav) -> web path (audio/en/en-5.wav)
+function playInBrowser(file) {
+  return new Promise((resolve) => {
+    if (!file.startsWith(gameData.wavPath)) return resolve("error");
+    const audio = new Audio("audio/" + file.slice(gameData.wavPath.length));
+    let finished = false;
+    const finish = (result) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      audio.pause();
+      finish("error");
+    }, 40000);
+    audio.addEventListener("ended", () => finish("ok"));
+    // Missing files (for example a number without a recording) are skipped
+    audio.addEventListener("error", () => finish("error"));
+    audio.play().catch((error) => {
+      finish(error.name === "NotAllowedError" ? "blocked" : "error");
+    });
+  });
+}
+
+let waitingForGesture = false;
+function waitForUserGesture() {
+  if (waitingForGesture) return;
+  waitingForGesture = true;
+  showStatus("Sound is blocked by the browser. Click once on the page to enable it.");
+  const resume = () => {
+    waitingForGesture = false;
+    document.removeEventListener("pointerdown", resume);
+    document.removeEventListener("keydown", resume);
+    playNextInQueue();
+  };
+  document.addEventListener("pointerdown", resume);
+  document.addEventListener("keydown", resume);
 }
 
 function queueAudioFile(file) {
@@ -381,10 +418,28 @@ function announceWAV(score) {
   queueAudioFile(wavFile);
 }
 
-// Update the announceWAVFile function to use the queue
-function announceWAVFile(file) {
-  let wavFile = gameData.wavPath + "/inGame/" + file;
-  queueAudioFile(wavFile);
+// Sounds for game events: audio/events/<event>/<file>.wav, selected on the settings page (Sounds tab)
+let soundSettings = null;
+
+async function loadSoundSettings() {
+  try {
+    const response = await fetch("./php/sounds.php?action=list");
+    soundSettings = await response.json();
+  } catch (error) {
+    console.error("Could not load the sound settings:", error);
+  }
+}
+
+function playEventSound(eventId) {
+  const event =
+    soundSettings && soundSettings.events.find((e) => e.id === eventId);
+  if (!event || !event.selected || event.files.length === 0) return;
+
+  const file =
+    event.selected === "*"
+      ? event.files[Math.floor(Math.random() * event.files.length)].name
+      : event.selected;
+  queueAudioFile(`${gameData.wavPath}events/${eventId}/${file}`);
 }
 
 function announceAI(message) {

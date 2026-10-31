@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dart Scorator - Settings</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+    />
+    <link rel="stylesheet" href="./css/settings.css" />
+    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.min.js"></script>
+  </head>
+  <body class="dark-mode">
+    <header class="app-header">
+      <div class="app-header-inner">
+        <img src="images/dubmajor.png" alt="Logo" class="app-logo" />
+        <h1 class="app-title">Settings</h1>
+        <nav class="app-nav">
+          <a href="index.html" class="btn btn-outline-primary"
+            ><i class="fas fa-arrow-left me-2"></i>Back</a
+          >
+        </nav>
+      </div>
+    </header>
+
+    <main class="app-main app-main-single">
+      <ul class="nav nav-tabs settings-tabs" id="settings-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button
+            class="nav-link active"
+            id="tab-general"
+            data-bs-toggle="tab"
+            data-bs-target="#pane-general"
+            type="button"
+            role="tab"
+          >
+            <i class="fas fa-sliders me-2"></i>General
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button
+            class="nav-link"
+            id="tab-sounds"
+            data-bs-toggle="tab"
+            data-bs-target="#pane-sounds"
+            type="button"
+            role="tab"
+          >
+            <i class="fas fa-volume-high me-2"></i>Sounds
+          </button>
+        </li>
+      </ul>
+
+      <div class="tab-content">
+        <!-- General -->
+        <div class="tab-pane fade show active" id="pane-general" role="tabpanel">
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Tools</h2>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">AI Training</div>
+                <div class="panel-hint mb-0">
+                  Opens the AI training page (needs the training server).
+                </div>
+              </div>
+              <a
+                href="http://localhost:3000/training.html"
+                class="btn btn-primary"
+                target="_blank"
+                ><i class="fas fa-bullseye me-2"></i>Open AI Training</a
+              >
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">About</h2>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">Dart Scorator</div>
+                <div class="panel-hint mb-0">Version 2.0 - dubmajor.de</div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Sounds -->
+        <div class="tab-pane fade" id="pane-sounds" role="tabpanel">
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Event sounds</h2>
+            </div>
+            <p class="panel-hint">
+              Every event has its own folder (<code>audio/events/&lt;event&gt;</code>) with wav
+              files. Choose the sound that is played for the event, pick
+              <strong>Random</strong> to vary it, or <strong>No sound</strong>. New sounds can be
+              uploaded or dragged onto an event. <i class="fas fa-play"></i> always plays the sound here in the
+              browser, <i class="fas fa-volume-high"></i> plays it like the game does, using the audio
+              output chosen below.
+            </p>
+            <div id="sound-message" class="alert d-none" role="alert"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Audio output</h2>
+            </div>
+            <p class="panel-hint">
+              Where the sounds and score announcements are played. Choose <strong>Browser</strong> if
+              the device that runs the app has no sound card. The browser may ask for a click on the
+              game page once before it plays sound (or start the browser with
+              <code>--autoplay-policy=no-user-gesture-required</code>).
+            </p>
+            <div class="sound-options" id="sound-output"></div>
+          </section>
+
+          <div id="sound-events"></div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="app-footer">
+      Dart Scorator &copy; 2025 dubmajor.de
+    </footer>
+
+    <script src="./js/soundSettings.js"></script>
+  </body>
+</html>

@@ -28,6 +28,10 @@ Not available locally: the Raspberry Pi hardware key server (`RP5/server/keyserv
 
 The whole app (web, database, keypad bridge) can run as containers on a Raspberry Pi 3/4/5. See [docs/raspberry-pi-docker.md](docs/raspberry-pi-docker.md) for the step-by-step installation.
 
+## Sounds
+
+Event sounds (bust, leg/set/game won, 180, 140, 100+, Klassiker, Big Fish, Champagne, Shanghai) are wav files in `audio/events/<event>/`. Choose, upload and delete them on the settings page (`settings.html`, tab "Sounds"); the selection is stored in `data/sound_settings.json`. An event without a selected file is silent. The same page has an "Audio output" setting: device speaker, browser, or automatic (device speaker with the browser as fallback when the device has no sound card). Score announcements (`audio/en/en-<n>.wav`) are separate and use the same output. `python scripts/generate-sounds.py` regenerates the synthesized default sounds (180, 140, leg won).
+
 ## Deploy to the Pi (classic install)
 
 Use the VS Code tasks "Deploy to Pi (dry run)" and "Deploy to Pi" (`scripts/deploy.ps1`). A backup of the live code is saved to `~/backups` on the Pi first.

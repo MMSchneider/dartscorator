@@ -382,3 +382,95 @@ body {
 .modal-title {
   font-size: 1.4rem;
 }
+
+/* Settings page (settings.html) */
+.app-main-single {
+  display: block;
+  max-width: 1100px;
+}
+
+.app-main-single .panel {
+  margin-bottom: 1.25rem;
+}
+
+.settings-tabs {
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-tabs .nav-link {
+  font-size: 1.15rem;
+  padding: 0.75rem 1.5rem;
+  color: var(--muted);
+  border-radius: 12px 12px 0 0;
+}
+
+.settings-tabs .nav-link.active {
+  color: #fff;
+  background: var(--surface);
+  border-color: var(--border) var(--border) var(--surface);
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.settings-row-title {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+/* Sounds tab */
+.sound-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sound-option {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 1rem;
+  font-size: 1.1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.sound-option:hover {
+  border-color: var(--accent);
+}
+
+.sound-option.selected {
+  border-color: var(--active, #35c46a);
+  background: rgba(53, 196, 106, 0.1);
+}
+
+.sound-option input[type="radio"] {
+  width: 1.3rem;
+  height: 1.3rem;
+  flex: none;
+}
+
+.sound-option-label {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sound-option-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.sound-event.drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(76, 154, 255, 0.35);
+}

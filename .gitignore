@@ -10,6 +10,9 @@ sql/darts-dump.sql
 # Environment settings / passwords (see .env.pi.example)
 .env
 
+# Sound selection of the settings page (per installation)
+data/sound_settings.json
+
 # Dependencies installed on the Pi
 node_modules/
 
