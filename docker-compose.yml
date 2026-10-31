@@ -1,0 +1,39 @@
+services:
+  web:
+    build: ./docker
+    ports:
+      - "${WEB_PORT:-80}:80"
+    volumes:
+      - .:/var/www/html
+      - ./docker/config.php:/var/www/html/php/config.php:ro
+      - ./docker/config_smtp.php:/var/www/html/php/config_smtp.php:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: darts
+      MARIADB_USER: dart
+      MARIADB_PASSWORD: dart
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+      # Seed data, only loaded on first start of an empty volume (create it with scripts/pull-db.ps1)
+      - ./sql/darts-dump.sql:/docker-entrypoint-initdb.d/01-darts.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  dbdata:
