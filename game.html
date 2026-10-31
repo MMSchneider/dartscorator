@@ -11,7 +11,25 @@
     />
 
     <link href="css/modal.css" rel="stylesheet" />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+    />
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Load the stylesheet of the selected theme in the head, so the page is styled from the first paint -->
+    <script>
+      (function () {
+        // Retrieve selected theme from localStorage, defaulting to "1"
+        const selectedTheme =
+          Number(localStorage.getItem("selectedTheme")) || 1;
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href =
+          selectedTheme === 1 ? "css/game.css" : "css/game-modern.css";
+        document.head.appendChild(link);
+      })();
+    </script>
   </head>
   <body>
     <div class="container">
@@ -336,32 +354,13 @@
     <script src="/js/keyserverConnect.js"></script>
     <script src="/js/audio.js"></script>
     <script src="/js/playerCards.js"></script>
+    <script src="/js/playerLayout.js"></script>
 
     <script src="/js/GameData.js"></script>
     <script src="/js/playerStats.js"></script>
     <script src="/js/loadData.js"></script>
 
     <script src="/js/game.js"></script>
-
-    <!-- Add script to dynamically load the appropriate stylesheet -->
-    <script>
-      document.addEventListener("DOMContentLoaded", function () {
-        const head = document.head;
-        const link = document.createElement("link");
-        link.rel = "stylesheet";
-        link.type = "text/css";
-
-        // Retrieve selected theme from localStorage, defaulting to "1"
-        const selectedTheme =
-          Number(localStorage.getItem("selectedTheme")) || 1;
-
-        console.log("Selected theme:", selectedTheme);
-
-        link.href = selectedTheme === 1 ? "css/game.css" : "css/game2pdev.css";
-        head.appendChild(link);
-        console.log("Loaded game stylesheet", link.href);
-      });
-    </script>
 
     <script>
       document.addEventListener("DOMContentLoaded", function () {

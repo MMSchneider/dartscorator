@@ -149,7 +149,7 @@
   padding: 1rem;
   background: rgba(255, 255, 255, 0.05);
   border-radius: 8px;
-  height: 400px; /* Reduced height for vertical chart */
+  height: min(400px, 32vh); /* Shrinks on short screens so the buttons stay in view */
 }
 
 .modal-dialog {
@@ -157,10 +157,19 @@
   margin: 1.75rem auto; /* Center the modal */
 }
 
+/* The body scrolls, the footer buttons (Undo / Next) always stay visible */
 .modal-content {
-  height: auto; /* Adjust height as needed */
-  max-height: 90vh; /* Ensure it doesn't exceed viewport height */
-  overflow-y: auto; /* Add scroll if content overflows */
+  height: auto;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-content .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .modal-table {

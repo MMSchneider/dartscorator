@@ -198,167 +198,112 @@ function updatePlayerCards1() {
 
 function updatePlayerCards2() {
   gameData.updateCheckoutQuote();
-  //gameData.updateKeyboard();
 
   if (!gameData || !gameData.players) return;
 
   const playersDiv = document.getElementById("players");
   playersDiv.innerHTML = "";
+  playersDiv.dataset.count = gameData.players.length;
+
+  const emptyCard = (score) => ({
+    score,
+    roundSum: 0,
+    throws: {
+      throw1Text: "",
+      throw2Text: "",
+      throw3Text: "",
+      throw1busted: false,
+      throw2busted: false,
+      throw3busted: false,
+    },
+  });
+
+  // 0 must be shown as "0", empty throws as ""
+  const displayThrow = (throwText) =>
+    throwText === 0 || throwText === "0" ? "0" : throwText || "";
+
+  const escapeHtml = (text) =>
+    String(text ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[
+          c
+        ])
+    );
 
   gameData.players.forEach((player, index) => {
+    const isActive = gameData.currentPlayerIndex === index;
+    const latestCard =
+      player.playerCard[player.playerCard.length - 1] || emptyCard(player.score);
+
+    const finishes = gameData.possibleFinishes(player.score || 0);
+    const finishBoxes =
+      finishes && finishes.length > 0
+        ? finishes[0]
+            .split(",")
+            .map((finish) => `<div class="finish-box">${finish.trim()}</div>`)
+            .join("")
+        : "";
+
+    const throwBoxes = [1, 2, 3]
+      .map((n) => {
+        const busted = latestCard.throws[`throw${n}busted`] ? "busted" : "";
+        return `<div class="throw-box ${busted}">${displayThrow(
+          latestCard.throws[`throw${n}Text`]
+        )}</div>`;
+      })
+      .join("");
+
     const playerCard = document.createElement("div");
-    playerCard.className = `player-card ${
-      gameData.currentPlayerIndex === index ? "active-player" : ""
-    }`;
-
-    // Get the latest player card data
-    const latestCard = player.playerCard[player.playerCard.length - 1] || {
-      score: player.score,
-      roundSum: 0,
-      throws: {
-        throw1Text: "",
-        throw2Text: "",
-        throw3Text: "",
-        throw1busted: false,
-        throw2busted: false,
-        throw3busted: false,
-      },
-    };
-
-    // if (player.roundThrows == 0) {
-    //   console.log("Resetting Throws");
-    //   latestCard.throws.throw1Text = "";
-    //   latestCard.throws.throw2Text = "";
-    //   latestCard.throws.throw3Text = "";
-    //   latestCard.throws.throw1busted = false;
-    //   latestCard.throws.throw2busted = false;
-    //   latestCard.throws.throw3busted = false;
-    // }
-
-    //console.log("Number of Throws: ", latestCard.numThrows);
-    //console.log("Player Started: ", player.startedLeg);
-    // console.log(gameData);
-
-    // console.log(
-    //   "Throwbox1text",
-    //   latestCard.throws.throw1Text + "  Player: " + player.name
-    // );
-
-    // Helper function to handle throw display
-    const displayThrow = (throwText) => {
-      return throwText === 0 || throwText === "0" ? "0" : throwText || "";
-    };
-
-    // Main player card HTML
+    playerCard.className = `pcard ${isActive ? "active-player" : ""}`;
     playerCard.innerHTML = `
-            <div class="card ${
-              gameData.currentPlayerIndex === index ? "active-player" : ""
-            }">
-              <div class="card-body player-card">
-                <div class="row">
-                  <!-- Player Name and Score -->
-                  <div class="col-4 player-info-section">
-                    <div class="player-name-section">
-                      <div class="player-name">
-                        ${player.name || ""} ${
-      player.startedLeg ? '<span class="green-dot"></span>' : ""
-    }
-                      </div>
-                    </div>
-                    <div class="player-score-section">
-                      <div class="player-score">${latestCard.score || "0"}</div>
-                      <div class="round-points">${latestCard.roundSum}</div>
-                    </div>
-                    <div class="player-setleg-section">
-                      <div class="stats-box">
-                        <span class="stats-label">Sets</span>
-                        <span class="stats-value">${
-                          player.numberOfSetsWon || "0"
-                        }</span>
-                      </div>
-                      <div class="stats-box">
-                      <span class="stats-label">Legs</span>
-                      <span class="stats-value">${
-                        player.numberOfLegsWon || "0"
-                      }</span>
-                    </div>
-                    </div>
-                  </div>
-
-                  <!-- Player Throwbox and Finishes -->
-                  <div class="col-4 throw-score-section">
-                    <div class="throw-container">
-                      <div class="throw-boxes">
-                        <div class="throw-box ${
-                          latestCard.throws.throw1busted ? "busted" : ""
-                        }">${
-      displayThrow(latestCard.throws.throw1Text) || ""
+      <div class="pc">
+        <div class="pc-head">
+          <div class="pc-name">${escapeHtml(player.name)}${
+      player.startedLeg ? '<span class="green-dot" title="Started leg"></span>' : ""
     }</div>
-                        <div class="throw-box ${
-                          latestCard.throws.throw2busted ? "busted" : ""
-                        }">${
-      displayThrow(latestCard.throws.throw2Text) || ""
+          <div class="pc-setleg">
+            <span class="pc-setleg-item">Sets <b>${
+              player.numberOfSetsWon || 0
+            }</b></span>
+            <span class="pc-setleg-item">Legs <b>${
+              player.numberOfLegsWon || 0
+            }</b></span>
+          </div>
+        </div>
+        <div class="pc-score">
+          <div class="pc-score-value">${latestCard.score ?? 0}</div>
+          <div class="pc-round">${latestCard.roundSum || 0}</div>
+        </div>
+        <div class="pc-throws">
+          <div class="throw-boxes">${throwBoxes}</div>
+          <div class="finish-boxes">${finishBoxes}</div>
+        </div>
+        <div class="pc-stats">
+          <div class="pc-stat">
+            <div class="pc-stat-label">Leg Avg</div>
+            <div class="pc-stat-value">${(player.legAverage || 0).toFixed(1)}</div>
+          </div>
+          <div class="pc-stat">
+            <div class="pc-stat-label">Darts</div>
+            <div class="pc-stat-value">${player.legThrows || 0}</div>
+          </div>
+          <div class="pc-stat">
+            <div class="pc-stat-label">Game Avg</div>
+            <div class="pc-stat-value">${(player.gameAverage || 0).toFixed(1)}</div>
+          </div>
+          <div class="pc-stat">
+            <div class="pc-stat-label">CO ${player.checkoutQuote || 0}%</div>
+            <div class="pc-stat-value">${player.successfulCheckouts || 0}/${
+      player.checkoutOpportunities || 0
     }</div>
-                        <div class="throw-box ${
-                          latestCard.throws.throw3busted ? "busted" : ""
-                        }">${
-      displayThrow(latestCard.throws.throw3Text) || ""
-    }</div>
-                      </div>
-                    </div>
-                    <div class="finish-boxes">
-                      ${(() => {
-                        const finishes = gameData.possibleFinishes(
-                          player.score || 0
-                        );
-                        if (finishes && finishes.length > 0) {
-                          const throws = finishes[0].split(",");
-                          return throws
-                            .map(
-                              (finish) => `
-                            <div class="finish-box">${finish}</div>
-                          `
-                            )
-                            .join("");
-                        }
-                        return "";
-                      })()}
-                    </div>
-                  </div>
-
-                  <!-- Player Statistics -->
-                  <div class="col-4">
-                    <div class="stats-info-box">
-                      <div class="stats-item">
-                        <div class="stats-label">Leg Avg</div>
-                        <div class="stats-data">${
-                          player.legAverage?.toFixed(1) || "0.0"
-                        }</div>
-                      </div>
-                      <div class="stats-item">
-                        <div class="stats-label">Darts</div>
-                        <div class="stats-data">${player.legThrows || "0"}</div>
-                      </div>
-                      <div class="stats-item">
-                        <div class="stats-label">Game Avg</div>
-                        <div class="stats-data">${
-                          player.gameAverage?.toFixed(1) || "0.0"
-                        }</div>
-                      </div>
-                      <div class="stats-item">
-                        <div class="stats-label">CO</div>
-                        <div class="stats-data checkout">${
-                          player.successfulCheckouts || "0"
-                        }/${player.checkoutOpportunities || "0"} ${
-      player.checkoutQuote || "0"
-    }%</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div> `;
+          </div>
+        </div>
+      </div>`;
 
     playersDiv.appendChild(playerCard);
   });
+
+  if (typeof fitPlayerGrid === "function") fitPlayerGrid();
 }
+

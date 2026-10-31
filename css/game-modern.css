@@ -1,0 +1,492 @@
+/* Dart Scorator - game screen, theme 2 ("modern")
+   Player cards are real scalable components: each card is a size container and everything inside it
+   is sized in a card-relative unit (--u), so the whole card scales like a picture.
+   js/playerLayout.js picks the number of columns and one of three card layouts (tall / medium / wide)
+   that gives the largest scale for the current screen and player count (1 to 6 players). */
+
+:root {
+  --bg: #0e1116;
+  --surface: #171b22;
+  --surface-2: #1f242d;
+  --border: #2a303b;
+  --text: #e8eaed;
+  --muted: #9aa4b2;
+  --accent: #4c9aff;
+  --active: #35c46a;
+  --gold: #ffd24a;
+  --radius: 16px;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Page shell: header, status line and the card grid fill the screen without scrolling */
+.container {
+  max-width: none;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.title-card,
+.game-settings-card,
+.status-card {
+  flex: 0 0 auto;
+}
+
+/* Title bar */
+.title-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 16px;
+}
+
+.title-content {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.title-logo {
+  height: 44px;
+  width: auto;
+}
+
+.title-text {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #9dbaf1;
+}
+
+.title-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.title-buttons .btn {
+  margin: 0 !important;
+  font-size: 1rem;
+  padding: 0.5rem 1rem;
+  border-radius: 10px;
+}
+
+/* Game settings chips (hidden by game.js after 20 seconds) */
+.game-settings-card {
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity 0.5s ease-in-out;
+}
+
+.game-settings-card.hide {
+  opacity: 0;
+  height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.settings-content {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 12px;
+}
+
+.settings-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.settings-label {
+  color: #94a6fa;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.settings-value {
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+/* Status line: message and rotating statistics share the same spot */
+.status-card {
+  position: relative;
+  height: 3.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.status-message,
+.status-stats {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.5s ease-in-out;
+  white-space: nowrap;
+}
+
+.status-message {
+  font-size: 1.6rem;
+  font-weight: 600;
+  color: #ffc107;
+}
+
+.status-stats {
+  font-size: 1.4rem;
+  color: #fff;
+}
+
+.marquee-stats-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  font-size: 1em;
+}
+
+.marquee-player-name {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+/* Player card grid */
+#players {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid !important;
+  justify-content: stretch !important;
+  gap: 12px;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
+}
+
+.pcard {
+  container-type: size;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 4px solid var(--border);
+  border-radius: var(--radius);
+  opacity: 0.78;
+  transition: opacity 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.pcard.active-player {
+  opacity: 1;
+  border-color: var(--active);
+  box-shadow: 0 0 28px rgba(53, 196, 106, 0.28);
+}
+
+/* Card content. --u is 1% of the design canvas of the active layout; all sizes are multiples of --u. */
+.pc {
+  --u: min(calc(100cqw / 100), calc(100cqh / 74));
+  --f-name: 8.5;
+  --f-sl: 6;
+  --f-score: 22;
+  --f-round: 7;
+  --box: 14;
+  --f-stat-l: 3.9;
+  --f-stat-v: 8;
+
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 2);
+  grid-template-columns: 45fr 55fr;
+  grid-template-rows: 11fr 36fr 19fr;
+  grid-template-areas:
+    "head head"
+    "score throws"
+    "stats stats";
+}
+
+/* Wide: one row - name | score | throws | stats (canvas 190 x 50) */
+.pcard[data-layout="wide"] .pc {
+  --u: min(calc(100cqw / 190), calc(100cqh / 50));
+  --f-name: 8;
+  --f-sl: 5;
+  --f-score: 26;
+  --f-round: 8;
+  --box: 12;
+  --f-stat-l: 4;
+  --f-stat-v: 8.5;
+  grid-template-columns: 38fr 48fr 42fr 56fr;
+  grid-template-rows: 1fr;
+  grid-template-areas: "head score throws stats";
+}
+
+/* Tall: everything stacked (canvas 100 x 145) */
+.pcard[data-layout="tall"] .pc {
+  --u: min(calc(100cqw / 100), calc(100cqh / 145));
+  --f-name: 10;
+  --f-sl: 7;
+  --f-score: 34;
+  --f-round: 11;
+  --box: 20;
+  --f-stat-l: 5.5;
+  --f-stat-v: 11;
+  grid-template-columns: 1fr;
+  grid-template-rows: 15fr 40fr 44fr 34fr;
+  grid-template-areas:
+    "head"
+    "score"
+    "throws"
+    "stats";
+}
+
+.pc-head {
+  grid-area: head;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--u) * 2);
+}
+
+.pcard[data-layout="wide"] .pc-head {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.pc-name {
+  min-width: 0;
+  font-size: calc(var(--u) * var(--f-name));
+  font-weight: 700;
+  line-height: 1.1;
+  color: #9dbaf1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-setleg {
+  display: flex;
+  gap: calc(var(--u) * 3);
+  font-size: calc(var(--u) * var(--f-sl));
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pc-setleg b {
+  margin-left: 0.25em;
+  color: #d0db2a;
+}
+
+.green-dot {
+  display: inline-block;
+  width: calc(var(--u) * 3);
+  height: calc(var(--u) * 3);
+  margin-left: calc(var(--u) * 2);
+  border-radius: 50%;
+  background: var(--active);
+  vertical-align: middle;
+  box-shadow: 0 0 calc(var(--u) * 2) rgba(53, 196, 106, 0.7);
+}
+
+.pc-score {
+  grid-area: score;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: calc(var(--u) * 2);
+}
+
+.pcard[data-layout="tall"] .pc-score {
+  flex-direction: row;
+  align-items: center;
+}
+
+.pcard[data-layout="wide"] .pc-score {
+  align-items: flex-start;
+}
+
+.pc-score-value {
+  font-size: calc(var(--u) * var(--f-score));
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-round {
+  min-width: 2.2em;
+  padding: 0.1em 0.45em;
+  font-size: calc(var(--u) * var(--f-round));
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  color: #9af188;
+  background: rgba(154, 241, 136, 0.1);
+  border-radius: 0.4em;
+  box-shadow: 0 0 calc(var(--u) * 3) rgba(58, 122, 243, 0.55);
+}
+
+.pc-throws {
+  grid-area: throws;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 2);
+}
+
+.throw-boxes,
+.finish-boxes {
+  display: flex;
+  justify-content: center;
+  gap: calc(var(--u) * 1.5);
+}
+
+.finish-boxes {
+  min-height: calc(var(--u) * var(--box));
+}
+
+.throw-box,
+.finish-box {
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  border-radius: calc(var(--u) * 1.5);
+}
+
+.throw-box {
+  width: calc(var(--u) * var(--box));
+  height: calc(var(--u) * var(--box));
+  font-size: calc(var(--u) * var(--box) * 0.45);
+  color: #fff;
+  background: #213853;
+  border: calc(var(--u) * 0.4) solid #2f5d8f;
+}
+
+.throw-box.busted {
+  background: #dc3545;
+  border-color: #ffc107;
+}
+
+.finish-box {
+  width: calc(var(--u) * var(--box));
+  height: calc(var(--u) * var(--box));
+  font-size: calc(var(--u) * var(--box) * 0.42);
+  color: #111;
+  background: #ffc107;
+  border: calc(var(--u) * 0.3) solid #000;
+}
+
+.pc-stats {
+  grid-area: stats;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1.25fr;
+  gap: calc(var(--u) * 1.5);
+}
+
+.pcard[data-layout="wide"] .pc-stats,
+.pcard[data-layout="tall"] .pc-stats {
+  grid-template-columns: 1fr 1fr;
+}
+
+.pc-stat {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--u) * 1);
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: calc(var(--u) * 1.5);
+}
+
+.pc-stat-label {
+  font-size: calc(var(--u) * var(--f-stat-l));
+  font-weight: 600;
+  color: #94a6fa;
+  white-space: nowrap;
+}
+
+.pc-stat-value {
+  font-size: calc(var(--u) * var(--f-stat-v));
+  font-weight: 700;
+  line-height: 1.1;
+  color: #ffc107;
+  white-space: nowrap;
+}
+
+/* On-screen input (toggled with the "Buttons" button) */
+#buttonContainer.button-container {
+  flex: 0 0 auto;
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+#buttonContainer.button-container.hidden {
+  display: none !important;
+}
+
+#buttonContainer.button-container .btn {
+  margin: 0 !important;
+  height: 64px;
+  font-size: 1.4rem;
+  font-weight: 700;
+  border-radius: 10px;
+}
+
+.btn-primary {
+  background-color: #2b3a52;
+  border-color: #3a4d6b;
+}
+
+.btn-secondary {
+  background-color: #2b313c;
+  border-color: #3a4150;
+}
+
+.btn-secondary.active {
+  background-color: #ffc107;
+  border-color: #ffc107;
+  color: #000;
+}
+
+/* Winner popups: use more of the screen on a rotated monitor */
+@media (orientation: portrait) {
+  .modal-dialog {
+    max-width: 95%;
+  }
+}
