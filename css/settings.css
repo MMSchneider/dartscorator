@@ -173,10 +173,19 @@ body:not(.dark-mode) .game-info {
 }
 
 /* Footer Card */
+/* Page bottom padding keeps the last content from being hidden behind the fixed footer */
+body:has(.footer-card) {
+  padding-bottom: 80px;
+}
+
 .footer-card {
   position: fixed;
   bottom: 0;
-  width: 900px;
+  width: 100%;
+  max-width: 900px;
+  margin: 0 !important;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
   z-index: 1000;
   background-color: rgba(30, 30, 30, 0.9); /* Match title card background */
   color: #ffffff; /* Match title card text color */
