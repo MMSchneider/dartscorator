@@ -72,20 +72,26 @@
             <!-- <button id="toggleButtons" class="btn btn-primary">
               Toggle Input
             </button> -->
-            <button id="toggleButton" class="btn btn-secondary back-button">
-              <i class="fas fa-arrow-left"></i> Buttons
+            <button
+              class="btn btn-secondary back-button"
+              onclick="window.open('display.html', '_blank')"
+              title="Open the beamer display"
+            >
+              <i class="fas fa-tv"></i> Display
+            </button>
+            <button
+              id="toggleButton"
+              class="btn btn-secondary back-button"
+              title="Show / hide the on-screen input"
+              aria-label="Show or hide the on-screen input"
+            >
+              <i class="fas fa-keyboard"></i>
             </button>
             <button
               class="btn btn-secondary back-button"
               onclick="window.location.href='index.html'"
             >
               <i class="fas fa-arrow-left"></i> Back
-            </button>
-            <button
-              class="btn btn-info m-1"
-              onclick="recordGameCompletion(true)"
-            >
-              Dev: Record Game
             </button>
           </div>
         </div>
@@ -381,6 +387,7 @@
     <script src="/js/audio.js"></script>
     <script src="/js/playerCards.js"></script>
     <script src="/js/playerLayout.js"></script>
+    <script src="/js/liveState.js"></script>
 
     <script src="/js/GameData.js"></script>
     <script src="/js/playerStats.js"></script>
@@ -409,11 +416,11 @@
 
         toggleButton.addEventListener("click", () => {
           buttonContainer.classList.toggle("hidden");
-          toggleButton.textContent = buttonContainer.classList.contains(
-            "hidden"
-          )
-            ? "Show Input"
-            : "Hide Input";
+          // Icon only: the pressed look shows that the input is visible
+          toggleButton.classList.toggle(
+            "active",
+            !buttonContainer.classList.contains("hidden")
+          );
         });
       });
     </script>

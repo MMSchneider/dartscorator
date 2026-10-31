@@ -28,6 +28,10 @@ Not available locally: the Raspberry Pi hardware key server (`RP5/server/keyserv
 
 The whole app (web, database, keypad bridge) can run as containers on a Raspberry Pi 3/4/5. See [docs/raspberry-pi-docker.md](docs/raspberry-pi-docker.md) for the step-by-step installation.
 
+## Beamer display
+
+`display.html` is a read-only live scoreboard for a beamer or TV (also works on a Fire TV Stick): big animated player cards, overlays for 180 / 140 / bust / leg, set and game won, a winner screen with confetti and a scrolling stats ticker. Open `http://<address of the app>/display.html` on that device; the address is also shown on the settings page. The game page (`game.html`) publishes its state to `php/live_state.php` after every change and the display follows it (long polling, no input needed). Between games it shows a waiting screen. On a Fire TV Stick use the Silk browser or "Fully Kiosk Browser" in full screen.
+
 ## Sounds
 
 Event sounds (bust, leg/set/game won, 180, 140, 100+, Klassiker, Big Fish, Champagne, Shanghai) are wav files in `audio/events/<event>/`. Choose, upload and delete them on the settings page (`settings.html`, tab "Sounds"); the selection is stored in `data/sound_settings.json`. An event without a selected file is silent. The same page has an "Audio output" setting: device speaker, browser, or automatic (device speaker with the browser as fallback when the device has no sound card). Score announcements (`audio/en/en-<n>.wav`) are separate and use the same output. `python scripts/generate-sounds.py` regenerates the synthesized default sounds (180, 140, leg won).

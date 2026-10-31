@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][string]$PiHost,    # ssh host/alias of the NEW docker Pi, e.g. pi@darts.local
+    [Parameter(Mandatory)][string]$PiHost,    # ssh host/alias of the NEW docker Pi, e.g. pi@dartscorator.local
     [string]$Folder = 'dartscorator',         # folder in the Pi home directory
     [string]$Platform = 'linux/arm64',        # Pi 3 / 4 / 5 with a 64-bit OS
     [switch]$BuildOnly                        # build the images, do not copy anything to the Pi

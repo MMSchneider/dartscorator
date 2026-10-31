@@ -19,9 +19,9 @@ Works on a Raspberry Pi 3, 4 and 5 running a **64-bit** OS. The Pi 3 has only 1 
 ## 1. Prepare the Pi
 
 1. Flash **Raspberry Pi OS Lite (64-bit)** with the Raspberry Pi Imager. In the Imager settings:
-   - hostname: `darts` (the app's fallback address is `ws://darts.local:8080`)
+   - hostname: `dartscorator` (reachable as `dartscorator.local`; the keypad WebSocket falls back to the address of the web page)
    - enable SSH, set user and password, enter the WiFi (if used)
-2. Boot the Pi and log in: `ssh <user>@darts.local`
+2. Boot the Pi and log in: `ssh <user>@dartscorator.local`
 3. Check that the OS is 64-bit:
    ```bash
    uname -m        # must print: aarch64
@@ -62,7 +62,7 @@ Choose **one** of the two ways.
 The Pi 3 is slow at building. Your PC builds the ARM images (Docker Desktop includes the emulation needed) and sends them over SSH. Run in the project folder on the PC:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-pi-images.ps1 -PiHost <user>@darts.local
+powershell -ExecutionPolicy Bypass -File scripts/build-pi-images.ps1 -PiHost <user>@dartscorator.local
 ```
 
 This builds the three images for `linux/arm64`, copies `docker-compose.pi.yml` to `~/dartscorator/docker-compose.yml` and `.env.pi.example` to `~/dartscorator/.env.example` on the Pi, and loads the images there. The first run takes several minutes; later runs are faster.
@@ -112,7 +112,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Wait until `db` is `healthy` (about 30-60 s on a Pi 3 the first time). Then open `http://darts.local/` (or `http://<ip-of-the-pi>/`) in a browser.
+Wait until `db` is `healthy` (about 30-60 s on a Pi 3 the first time). Then open `http://dartscorator.local/` (or `http://<ip-of-the-pi>/`) in a browser.
 
 The database starts **empty** (schema only). Add the players in the app, or import existing data (next step).
 
@@ -133,7 +133,7 @@ cd ~/dartscorator
 docker compose exec -T db sh -c 'mariadb -udart -p"$MARIADB_PASSWORD" darts' < darts-dump.sql
 ```
 
-Check: `http://darts.local/php/load_players.php` shows the players as JSON.
+Check: `http://dartscorator.local/php/load_players.php` shows the players as JSON.
 
 ## 7. Connect the Dartkeypad (optional)
 
@@ -155,7 +155,7 @@ Check: `http://darts.local/php/load_players.php` shows the players as JSON.
    ```
    `Successfully connected to /dev/ttyUSB0` means the keypad is attached (inside the container it always appears as `/dev/ttyUSB0`). Keypresses are printed as `SERIAL: ...`.
 
-The browser connects to `ws://localhost:8080` (when the browser runs on the Pi itself) and otherwise to `ws://darts.local:8080`, see `js/GameData.js`. Port 8080 is published by the container, so no other setup is needed.
+The browser connects to `ws://localhost:8080` (when the browser runs on the Pi itself) and otherwise to `ws://<address of the page>:8080` (for example `ws://dartscorator.local:8080`), see `js/GameData.js`. Port 8080 is published by the container, so no other setup is needed.
 
 If the keypad is unplugged while `COMPOSE_PROFILES=keypad` is set, the `keyserver` container fails to start (the device does not exist). Plug it in and run `docker compose up -d` again, or disable the profile.
 
@@ -176,7 +176,7 @@ All commands run in `~/dartscorator` on the Pi.
 
 ## Update to a new version
 
-Option A: re-run `scripts/build-pi-images.ps1 -PiHost <user>@darts.local` on the PC, then on the Pi:
+Option A: re-run `scripts/build-pi-images.ps1 -PiHost <user>@dartscorator.local` on the PC, then on the Pi:
 
 ```bash
 cd ~/dartscorator

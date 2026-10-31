@@ -1,0 +1,97 @@
+// Publishes the state of the running game for the beamer display (display.html).
+// The state is posted to php/live_state.php after every change; display pages read it from there.
+let liveEventCounter = 0;
+const liveEvents = [];
+let livePushTimer = null;
+
+// Notable moments (180, bust, leg won, ...) and status messages, shown as animations on the display
+function addLiveEvent(type, text, playerName) {
+  liveEvents.push({
+    id: Date.now() * 100 + (liveEventCounter++ % 100),
+    type,
+    text: text || "",
+    player: playerName || "",
+  });
+  if (liveEvents.length > 20) liveEvents.shift();
+  pushLiveState();
+}
+
+function buildLiveState(active = true) {
+  const players = (gameData.players || []).map((player, index) => {
+    const card = player.playerCard[player.playerCard.length - 1];
+    const score = card ? card.score : player.score;
+    const finishes = gameData.possibleFinishes(score || 0);
+    return {
+      name: player.name,
+      score,
+      active: gameData.currentPlayerIndex === index,
+      started_leg: !!player.startedLeg,
+      round_sum: card ? card.roundSum || 0 : 0,
+      throws: [1, 2, 3].map((n) => ({
+        text: card ? card.throws[`throw${n}Text`] ?? "" : "",
+        busted: card ? !!card.throws[`throw${n}busted`] : false,
+      })),
+      finish: finishes && finishes.length > 0 ? finishes[0] : "",
+      sets: player.numberOfSetsWon || 0,
+      legs: player.numberOfLegsWon || 0,
+      leg_average: player.legAverage || 0,
+      set_average: player.setAverage || 0,
+      game_average: player.gameAverage || 0,
+      darts: player.legThrows || 0,
+      checkouts: player.successfulCheckouts || 0,
+      checkout_opportunities: player.checkoutOpportunities || 0,
+      checkout_quote: player.checkoutQuote || 0,
+      highest: player.highestTotal || 0,
+      n180: player.numberOf180s || 0,
+      n140: player.numberOf140s || 0,
+      n100: player.numberOf100plus || 0,
+    };
+  });
+
+  return {
+    active,
+    game_id: gameData.gameId || "",
+    game: {
+      type: gameData.gameType,
+      format: gameData.gameFormat,
+      sets: gameData.numSets,
+      legs: gameData.numLegs,
+      checkin: gameData.checkinRule,
+      checkout: gameData.checkoutRule,
+      set: gameData.currentSet,
+      leg: gameData.currentLeg,
+      round: gameData.currentRound,
+    },
+    finished: !!gameData.gameFinished,
+    winner: gameData.gameFinished && gameData.currentPlayer ? gameData.currentPlayer.name : "",
+    players,
+    events: liveEvents,
+  };
+}
+
+function pushLiveState() {
+  clearTimeout(livePushTimer);
+  livePushTimer = setTimeout(() => {
+    if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
+    try {
+      fetch("./php/live_state.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildLiveState()),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (error) {
+      console.error("Could not publish the live state:", error);
+    }
+  }, 120);
+}
+
+// Keep the state fresh while nothing happens, and tell the display when the game page is closed
+setInterval(pushLiveState, 30000);
+window.addEventListener("pagehide", () => {
+  if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
+  navigator.sendBeacon(
+    "./php/live_state.php",
+    new Blob([JSON.stringify(buildLiveState(false))], { type: "application/json" })
+  );
+});

@@ -93,6 +93,7 @@ function updateGameSettings() {
 
 // Add status message function
 function showStatus(message) {
+  addLiveEvent("message", message);
   const statusMessage = document.getElementById("status-message");
   const statsElement = document.getElementById("status-stats");
 
@@ -227,6 +228,7 @@ function updatePlayerCards() {
   if (gameData.playerCardsTemplate === 1) updatePlayerCards1();
   else if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
   else updatePlayerCards2();
+  pushLiveState(); // beamer display
 }
 
 function handleMultiplier(multiplier) {
@@ -431,6 +433,9 @@ async function loadSoundSettings() {
 }
 
 function playEventSound(eventId) {
+  // Every event sound site is also a notable moment for the beamer display
+  addLiveEvent(eventId, "", gameData.currentPlayer ? gameData.currentPlayer.name : "");
+
   const event =
     soundSettings && soundSettings.events.find((e) => e.id === eventId);
   if (!event || !event.selected || event.files.length === 0) return;

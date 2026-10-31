@@ -82,6 +82,25 @@
 
           <section class="panel">
             <div class="panel-head">
+              <h2 class="panel-title">Beamer display</h2>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">Live scoreboard</div>
+                <div class="panel-hint mb-0">
+                  Read-only view of the running game with animations and a ticker, for a beamer or TV
+                  (for example on a Fire TV Stick). Open this address on that device:
+                  <code id="display-url"></code>
+                </div>
+              </div>
+              <a href="display.html" class="btn btn-primary" target="_blank"
+                ><i class="fas fa-tv me-2"></i>Open display</a
+              >
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
               <h2 class="panel-title">About</h2>
             </div>
             <div class="settings-row">
@@ -133,5 +152,8 @@
     </footer>
 
     <script src="./js/soundSettings.js"></script>
+    <script>
+      document.getElementById("display-url").textContent = new URL("display.html", location.href).href;
+    </script>
   </body>
 </html>

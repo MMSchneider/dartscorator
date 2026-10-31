@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dart Scorator - Display</title>
+    <link rel="icon" href="favicon.ico" />
+    <link rel="stylesheet" href="css/display.css" />
+  </head>
+  <body>
+    <div id="bg"></div>
+    <canvas id="fx"></canvas>
+
+    <header id="topbar">
+      <img src="images/dubmajor.png" alt="dubmajor" class="top-logo" />
+      <div id="game-info" class="chips"></div>
+      <div id="clock" class="clock"></div>
+      <span id="link-dot" class="link-dot" title="Connection to the game"></span>
+    </header>
+
+    <div id="banner" class="banner"></div>
+
+    <main id="board" data-count="0"></main>
+
+    <div id="ticker" class="ticker">
+      <div class="ticker-label">LIVE</div>
+      <div class="ticker-window"><div id="ticker-track" class="ticker-track"></div></div>
+    </div>
+
+    <div id="overlay" class="overlay"></div>
+
+    <div id="idle" class="idle">
+      <img src="images/dubmajor.png" alt="dubmajor" class="idle-logo" />
+      <div class="idle-title">DART SCORATOR</div>
+      <div class="idle-sub">Waiting for the next game</div>
+      <div id="idle-clock" class="idle-clock"></div>
+    </div>
+
+    <script src="js/display.js"></script>
+  </body>
+</html>

@@ -3,7 +3,8 @@ class GameData {
   constructor() {
     // Game Settings
     this.gameVersion = "1.1.0"; // Initialize gameVersion
-    this.websocketServerFallBack = `ws://darts.local:8080`; //
+    // The keypad bridge runs on the same device as the web server
+    this.websocketServerFallBack = `ws://${window.location.hostname || "dartscorator.local"}:8080`;
     this.websocketServer = "ws://localhost:8080";
     this.checkinRule = "Straight"; // Initialize checkinRule
     this.checkoutRule = "Straight"; // Initialize checkoutRule

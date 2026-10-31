@@ -1,0 +1,81 @@
+<?php
+// Live state of the running game for the beamer display (display.html).
+// The game page (game.html) posts its state after every change, display pages read it.
+//
+//   POST (JSON body)      store the state, the server adds "version" and "updated_at"
+//   GET                   current state at once
+//   GET ?since=<version>  waits up to ~12 seconds until there is a newer version (long polling)
+//
+// The state is kept in data/live_state.json (not part of the code).
+
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+
+$file = __DIR__ . '/../data/live_state.json';
+const MAX_STATE_BYTES = 200000;
+
+function readState(string $file): ?array
+{
+    if (!is_file($file)) {
+        return null;
+    }
+    $data = json_decode((string) file_get_contents($file), true);
+    return is_array($data) ? $data : null;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $body = (string) file_get_contents('php://input');
+    if ($body === '' || strlen($body) > MAX_STATE_BYTES) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Invalid state']);
+        exit;
+    }
+    $state = json_decode($body, true);
+    if (!is_array($state)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Invalid JSON']);
+        exit;
+    }
+
+    $dir = dirname($file);
+    if (!is_dir($dir) && !mkdir($dir, 0775, true)) {
+        http_response_code(500);
+        echo json_encode(['error' => 'Cannot create the data folder']);
+        exit;
+    }
+
+    $handle = fopen($file, 'c+');
+    if (!$handle || !flock($handle, LOCK_EX)) {
+        http_response_code(500);
+        echo json_encode(['error' => 'Cannot write the state']);
+        exit;
+    }
+    $old = json_decode((string) stream_get_contents($handle), true);
+    $state['version'] = (is_array($old) ? (int) ($old['version'] ?? 0) : 0) + 1;
+    $state['updated_at'] = time();
+    ftruncate($handle, 0);
+    rewind($handle);
+    fwrite($handle, json_encode($state));
+    fflush($handle);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+
+    echo json_encode(['version' => $state['version']]);
+    exit;
+}
+
+$since = isset($_GET['since']) ? (int) $_GET['since'] : null;
+$deadline = time() + 12;
+do {
+    clearstatcache(true, $file);
+    $state = readState($file);
+    $version = $state ? (int) ($state['version'] ?? 0) : 0;
+    if ($since === null || $version !== $since) {
+        break;
+    }
+    usleep(200000);
+} while (time() < $deadline);
+
+$state = $state ?? ['version' => 0, 'players' => []];
+$state['server_time'] = time();
+echo json_encode($state);
