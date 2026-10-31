@@ -27,6 +27,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (gameData.players && gameData.players.length > 0) {
       gameData.players.forEach((player) => (player.startedLeg = false));
       gameData.players[gameData.currentPlayerIndex || 0].startedLeg = true;
+      // The initial undo snapshot must contain who starts the first leg
+      gameData.snapshots = [];
+      gameData.currentSnapshotIndex = -1;
+      gameData.createSnapshot();
     } else {
       console.warn("No players loaded.");
     }
@@ -220,6 +224,7 @@ function startStatsCycle() {
 
 function updatePlayerCards() {
   if (gameData.playerCardsTemplate === 1) updatePlayerCards1();
+  else if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
   else updatePlayerCards2();
 }
 

@@ -4,6 +4,7 @@ function updatePlayerCards1() {
   if (!gameData || !gameData.players) return;
 
   const playersDiv = document.getElementById("players");
+  playersDiv.classList.remove("focus");
   playersDiv.innerHTML = "";
 
   // Main loop to render player cards
@@ -196,67 +197,57 @@ function updatePlayerCards1() {
   });
 }
 
-function updatePlayerCards2() {
-  gameData.updateCheckoutQuote();
+// Shared by the card themes 2 and 3
+const emptyCardState = (score) => ({
+  score,
+  roundSum: 0,
+  throws: {
+    throw1Text: "",
+    throw2Text: "",
+    throw3Text: "",
+    throw1busted: false,
+    throw2busted: false,
+    throw3busted: false,
+  },
+});
 
-  if (!gameData || !gameData.players) return;
+// 0 must be shown as "0", empty throws as ""
+const displayThrowText = (throwText) =>
+  throwText === 0 || throwText === "0" ? "0" : throwText || "";
 
-  const playersDiv = document.getElementById("players");
-  playersDiv.innerHTML = "";
-  playersDiv.dataset.count = gameData.players.length;
+const escapeHtml = (text) =>
+  String(text ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[
+        c
+      ])
+  );
 
-  const emptyCard = (score) => ({
-    score,
-    roundSum: 0,
-    throws: {
-      throw1Text: "",
-      throw2Text: "",
-      throw3Text: "",
-      throw1busted: false,
-      throw2busted: false,
-      throw3busted: false,
-    },
-  });
+function buildPlayerCardInner(player) {
+  const latestCard =
+    player.playerCard[player.playerCard.length - 1] ||
+    emptyCardState(player.score);
 
-  // 0 must be shown as "0", empty throws as ""
-  const displayThrow = (throwText) =>
-    throwText === 0 || throwText === "0" ? "0" : throwText || "";
+  const finishes = gameData.possibleFinishes(player.score || 0);
+  const finishBoxes =
+    finishes && finishes.length > 0
+      ? finishes[0]
+          .split(",")
+          .map((finish) => `<div class="finish-box">${finish.trim()}</div>`)
+          .join("")
+      : "";
 
-  const escapeHtml = (text) =>
-    String(text ?? "").replace(
-      /[&<>"']/g,
-      (c) =>
-        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[
-          c
-        ])
-    );
+  const throwBoxes = [1, 2, 3]
+    .map((n) => {
+      const busted = latestCard.throws[`throw${n}busted`] ? "busted" : "";
+      return `<div class="throw-box ${busted}">${displayThrowText(
+        latestCard.throws[`throw${n}Text`]
+      )}</div>`;
+    })
+    .join("");
 
-  gameData.players.forEach((player, index) => {
-    const isActive = gameData.currentPlayerIndex === index;
-    const latestCard =
-      player.playerCard[player.playerCard.length - 1] || emptyCard(player.score);
-
-    const finishes = gameData.possibleFinishes(player.score || 0);
-    const finishBoxes =
-      finishes && finishes.length > 0
-        ? finishes[0]
-            .split(",")
-            .map((finish) => `<div class="finish-box">${finish.trim()}</div>`)
-            .join("")
-        : "";
-
-    const throwBoxes = [1, 2, 3]
-      .map((n) => {
-        const busted = latestCard.throws[`throw${n}busted`] ? "busted" : "";
-        return `<div class="throw-box ${busted}">${displayThrow(
-          latestCard.throws[`throw${n}Text`]
-        )}</div>`;
-      })
-      .join("");
-
-    const playerCard = document.createElement("div");
-    playerCard.className = `pcard ${isActive ? "active-player" : ""}`;
-    playerCard.innerHTML = `
+  return `
       <div class="pc">
         <div class="pc-head">
           <div class="pc-name">${escapeHtml(player.name)}${
@@ -300,10 +291,116 @@ function updatePlayerCards2() {
           </div>
         </div>
       </div>`;
+}
 
+function updatePlayerCards2() {
+  gameData.updateCheckoutQuote();
+
+  if (!gameData || !gameData.players) return;
+
+  const playersDiv = document.getElementById("players");
+  playersDiv.classList.remove("focus");
+  playersDiv.innerHTML = "";
+  playersDiv.dataset.count = gameData.players.length;
+
+  gameData.players.forEach((player, index) => {
+    const playerCard = document.createElement("div");
+    playerCard.className = `pcard ${
+      gameData.currentPlayerIndex === index ? "active-player" : ""
+    }`;
+    playerCard.innerHTML = buildPlayerCardInner(player);
     playersDiv.appendChild(playerCard);
   });
 
   if (typeof fitPlayerGrid === "function") fitPlayerGrid();
+}
+
+// Theme 3 "Focus": the current player is one big card on top, the other players are smaller cards
+// below in turn order (next player first). The card elements are kept between renders, so a change of
+// player can be animated: every card glides (FLIP technique) from its old to its new position and size.
+const focusCards = [];
+
+function updatePlayerCards3() {
+  gameData.updateCheckoutQuote();
+
+  if (!gameData || !gameData.players) return;
+
+  const root = document.getElementById("players");
+  let main = root.querySelector(":scope > .focus-main");
+  let others = root.querySelector(":scope > .focus-others");
+  if (!root.classList.contains("focus") || !main || !others) {
+    root.innerHTML = '<div class="focus-main"></div><div class="focus-others"></div>';
+    root.classList.add("focus");
+    main = root.querySelector(".focus-main");
+    others = root.querySelector(".focus-others");
+    focusCards.length = 0;
+  }
+
+  const players = gameData.players;
+  const current = gameData.currentPlayerIndex;
+  focusCards.length = Math.min(focusCards.length, players.length);
+  while (focusCards.length < players.length) {
+    focusCards.push(document.createElement("div"));
+  }
+
+  // FLIP "first": where every card is right now
+  const before = focusCards.map((card) =>
+    card.isConnected ? card.getBoundingClientRect() : null
+  );
+  const wasActive = focusCards.map((card) =>
+    card.classList.contains("active-player")
+  );
+
+  players.forEach((player, index) => {
+    const card = focusCards[index];
+    card.className = `pcard ${current === index ? "active-player" : ""}`;
+    card.innerHTML = buildPlayerCardInner(player);
+  });
+
+  // Turn order starting with the player after the current one
+  const order = players
+    .map((_, i) => (current + 1 + i) % players.length)
+    .filter((i) => i !== current);
+  main.replaceChildren(focusCards[current]);
+  others.replaceChildren(...order.map((i) => focusCards[i]));
+  root.dataset.others = order.length;
+
+  if (typeof fitPlayerGrid === "function") fitPlayerGrid();
+
+  // FLIP "last" + "invert" + "play"
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+    .matches;
+  focusCards.forEach((card, index) => {
+    const first = before[index];
+    if (!first || reduceMotion || !card.animate) return;
+    const last = card.getBoundingClientRect();
+    if (!last.width || !last.height) return;
+    const dx = first.left - last.left;
+    const dy = first.top - last.top;
+    const sx = first.width / last.width;
+    const sy = first.height / last.height;
+    const moved =
+      Math.abs(dx) > 1 || Math.abs(dy) > 1 || Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01;
+    if (moved) {
+      card.animate(
+        [
+          {
+            transformOrigin: "top left",
+            transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`,
+          },
+          { transformOrigin: "top left", transform: "none" },
+        ],
+        { duration: 550, easing: "cubic-bezier(0.22, 0.8, 0.25, 1)" }
+      );
+    }
+    if (current === index && !wasActive[index]) {
+      card.classList.add("turn-start");
+      card.addEventListener(
+        "animationend",
+        () => card.classList.remove("turn-start"),
+        { once: true }
+      );
+    }
+  });
 }
 

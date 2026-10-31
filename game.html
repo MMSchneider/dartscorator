@@ -17,18 +17,35 @@
     />
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
-    <!-- Load the stylesheet of the selected theme in the head, so the page is styled from the first paint -->
+    <!-- Load the stylesheet of the selected theme in the head, so the page is styled from the first paint.
+         applyGameTheme() is also used to switch the theme during a game. -->
     <script>
-      (function () {
-        // Retrieve selected theme from localStorage, defaulting to "1"
-        const selectedTheme =
-          Number(localStorage.getItem("selectedTheme")) || 1;
-        const link = document.createElement("link");
-        link.rel = "stylesheet";
-        link.href =
-          selectedTheme === 1 ? "css/game.css" : "css/game-modern.css";
-        document.head.appendChild(link);
-      })();
+      window.applyGameTheme = function (theme) {
+        const files =
+          theme === 1
+            ? ["css/game.css"]
+            : theme === 3
+            ? ["css/game-modern.css", "css/game-focus.css"]
+            : ["css/game-modern.css"];
+        const oldLinks = document.querySelectorAll("link[data-game-theme]");
+        let pending = files.length;
+        files.forEach((file) => {
+          const link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = file;
+          link.dataset.gameTheme = "1";
+          link.addEventListener("load", () => {
+            // Remove the previous theme only when the new one is ready (no flash of unstyled content)
+            if (--pending === 0) {
+              oldLinks.forEach((old) => old.remove());
+              if (typeof fitPlayerGrid === "function") fitPlayerGrid();
+            }
+          });
+          document.head.appendChild(link);
+        });
+      };
+      // Retrieve selected theme from localStorage, defaulting to theme 2
+      window.applyGameTheme(Number(localStorage.getItem("selectedTheme")) || 2);
     </script>
   </head>
   <body>
@@ -43,6 +60,15 @@
           />
           <h2 class="title-text">Darts Scorator v1.2</h2>
           <div class="title-buttons">
+            <select
+              id="gameThemeSelect"
+              class="custom-select custom-select-sm theme-select"
+              aria-label="Theme"
+            >
+              <option value="1">Theme 1</option>
+              <option value="2">Theme 2</option>
+              <option value="3">Theme 3 (Focus)</option>
+            </select>
             <!-- <button id="toggleButtons" class="btn btn-primary">
               Toggle Input
             </button> -->
@@ -364,6 +390,20 @@
 
     <script>
       document.addEventListener("DOMContentLoaded", function () {
+        const themeSelect = document.getElementById("gameThemeSelect");
+        themeSelect.value = String(
+          Number(localStorage.getItem("selectedTheme")) || 2
+        );
+        themeSelect.addEventListener("change", () => {
+          const theme = Number(themeSelect.value);
+          localStorage.setItem("selectedTheme", String(theme));
+          window.applyGameTheme(theme);
+          if (typeof gameData !== "undefined" && gameData) {
+            gameData.playerCardsTemplate = theme;
+            updatePlayerCards();
+          }
+        });
+
         const toggleButton = document.getElementById("toggleButton");
         const buttonContainer = document.getElementById("buttonContainer");
 

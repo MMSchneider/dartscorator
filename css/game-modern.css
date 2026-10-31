@@ -76,11 +76,21 @@ body {
   gap: 8px;
 }
 
-.title-buttons .btn {
+.title-buttons .btn,
+.title-buttons .theme-select {
   margin: 0 !important;
   font-size: 1rem;
   padding: 0.5rem 1rem;
   border-radius: 10px;
+}
+
+.title-buttons .theme-select {
+  width: auto;
+  height: auto;
+  padding-right: 2rem;
+  color: var(--text);
+  background-color: var(--surface-2);
+  border-color: var(--border);
 }
 
 /* Game settings chips (hidden by game.js after 20 seconds) */

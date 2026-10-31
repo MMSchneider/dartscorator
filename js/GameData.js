@@ -854,16 +854,15 @@ class GameData {
   }
 
   nextPlayerLegSet() {
-    let position = this.currentPlayer.position;
-    console.log("---> Number of Players:", this.numberOfPlayers);
-    console.log("---> Current Starting Player:", this.startingPlayer);
-    if (this.startingPlayer < this.numberOfPlayers - 1) {
-      this.startingPlayer++;
-      console.log("---> Next player position:", this.startingPlayer);
-    } else {
-      this.startingPlayer = 0;
-      console.log("---> Next player position:", this.startingPlayer);
-    }
+    // The starter of the next leg is the player after the one who started this leg. This is derived
+    // from the startedLeg flags (which are part of the undo/redo snapshots) instead of a separate counter,
+    // so undo/redo and new games cannot shift the rotation.
+    const playerCount = this.players.length;
+    const starterIndex = this.players.findIndex((player) => player.startedLeg);
+    const lastStarter = starterIndex >= 0 ? starterIndex : 0;
+
+    this.startingPlayer = (lastStarter + 1) % playerCount;
+    console.log("---> Next starting player:", this.startingPlayer);
 
     this.currentPlayer = this.players[this.startingPlayer];
     this.currentPlayerIndex = this.startingPlayer;
@@ -1512,6 +1511,7 @@ class GameData {
       currentSet: this.currentSet,
       checkinRule: this.checkinRule,
       checkoutRule: this.checkoutRule,
+      gameFinished: this.gameFinished,
       // Removed throwHistory and throwHistoryIndex as they are unused
     };
   }
@@ -1526,14 +1526,22 @@ class GameData {
       this.restoreState(this.snapshots[this.currentSnapshotIndex]);
       updatePlayerCards();
 
-      // Close modal if it exists
-      const winnerModal = document.getElementById("winnerModal");
-      if (winnerModal) {
-        const modalInstance = bootstrap.Modal.getInstance(winnerModal);
-        if (modalInstance) {
-          modalInstance.hide();
+      // Undoing the winning throw must close the winner popup, otherwise "OK" would start the next leg anyway
+      ["legWinnerModal", "setWinnerModal", "gameWinnerModal"].forEach((id) => {
+        const modalElement = document.getElementById(id);
+        const modalInstance =
+          modalElement && bootstrap.Modal.getInstance(modalElement);
+        if (!modalInstance) return;
+        modalInstance.hide();
+        // Bootstrap ignores hide() while the popup is still fading in: close it as soon as it is shown
+        if (modalElement.classList.contains("show")) {
+          modalElement.addEventListener(
+            "shown.bs.modal",
+            () => modalInstance.hide(),
+            { once: true }
+          );
         }
-      }
+      });
     }
     blinkButton(27, 500, 255, 255, 255, true);
     blinkButton(28, 500, 255, 255, 255, true);
@@ -1559,6 +1567,7 @@ class GameData {
     this.currentSet = state.currentSet;
     this.checkinRule = state.checkinRule;
     this.checkoutRule = state.checkoutRule;
+    this.gameFinished = state.gameFinished || false;
 
     // Ensure current player is properly set
     if (this.players.length > 0) {
@@ -1642,8 +1651,11 @@ class GameData {
     this.currentSet = 1;
     this.gameFinished = false;
     this.currentPlayerIndex = 0;
-
-    // Reset throw-related data
+    this.startingPlayer = 0;
+    this.currentPlayer = this.players[0];
+    this.players.forEach((player, index) => {
+      player.startedLeg = index === 0;
+    });
     this.throwList = [];
     this.throwListText = [];
     this.previousThrows = {};
@@ -1754,6 +1766,7 @@ function startNewLeg() {
   gameData.currentRound = 1;
   gameData.throwList = [];
   gameData.throwListText = [];
+  gameData.createSnapshot(); // Undo must not go back into the finished leg
   updatePlayerCards();
   modal.hide();
 }
@@ -1773,6 +1786,7 @@ function startNewSet() {
   gameData.currentSet++;
   gameData.throwList = [];
   gameData.throwListText = [];
+  gameData.createSnapshot(); // Undo must not go back into the finished set
   updatePlayerCards();
   modal.hide();
 }

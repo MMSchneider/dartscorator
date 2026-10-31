@@ -8,18 +8,8 @@ const PLAYER_CARD_LAYOUTS = [
   { name: "wide", width: 190, height: 50 },
 ];
 
-function fitPlayerGrid() {
-  const grid = document.getElementById("players");
-  if (!grid) return;
-  const cards = grid.querySelectorAll(":scope > .pcard");
-  const count = cards.length;
-  if (count === 0) return;
-
-  const width = grid.clientWidth;
-  const height = grid.clientHeight;
-  if (!width || !height) return;
-  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
-
+// Best (columns, layout) for `count` cards in an area of width x height
+function bestPlayerLayout(width, height, count, gap) {
   let best = null;
   for (let cols = 1; cols <= count; cols++) {
     const rows = Math.ceil(count / cols);
@@ -36,10 +26,84 @@ function fitPlayerGrid() {
       }
     }
   }
+  return best;
+}
 
+// Sets the layout of all cards. A last row that is not full is filled by letting the last card span
+// the free columns, so no empty cell is left.
+function applyPlayerLayout(grid, cards, best, width, height, gap) {
   grid.style.setProperty("--cols", best.cols);
   grid.style.setProperty("--rows", best.rows);
-  cards.forEach((card) => (card.dataset.layout = best.layout));
+  const cardCount = cards.length;
+  const missing = (best.cols - (cardCount % best.cols)) % best.cols;
+  const cellWidth = (width - gap * (best.cols - 1)) / best.cols;
+  const cellHeight = (height - gap * (best.rows - 1)) / best.rows;
+  cards.forEach((card, i) => {
+    const isLast = i === cardCount - 1;
+    const span = isLast ? missing + 1 : 1;
+    card.style.gridColumn = span > 1 ? `span ${span}` : "";
+    card.dataset.layout =
+      span > 1
+        ? bestPlayerLayout(cellWidth * span + gap * (span - 1), cellHeight, 1, 0)
+            .layout
+        : best.layout;
+  });
+}
+
+function fitPlayerGrid() {
+  const grid = document.getElementById("players");
+  if (!grid) return;
+  if (grid.classList.contains("focus")) {
+    fitFocusGrid(grid);
+    return;
+  }
+
+  const cards = [...grid.querySelectorAll(":scope > .pcard")];
+  if (cards.length === 0) return;
+  const width = grid.clientWidth;
+  const height = grid.clientHeight;
+  if (!width || !height) return;
+  const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+
+  const best = bestPlayerLayout(width, height, cards.length, gap);
+  applyPlayerLayout(grid, cards, best, width, height, gap);
+}
+
+// Theme 3: one big card for the current player, the others share the area below
+function fitFocusGrid(grid) {
+  const main = grid.querySelector(":scope > .focus-main");
+  const others = grid.querySelector(":scope > .focus-others");
+  if (!main || !others) return;
+
+  const mainCard = main.firstElementChild;
+  if (mainCard) mainCard.style.gridColumn = "";
+  if (mainCard && main.clientWidth && main.clientHeight) {
+    mainCard.dataset.layout = bestPlayerLayout(
+      main.clientWidth,
+      main.clientHeight,
+      1,
+      0
+    ).layout;
+  }
+
+  const otherCards = [...others.children];
+  if (otherCards.length > 0 && others.clientWidth && others.clientHeight) {
+    const gap = parseFloat(getComputedStyle(others).columnGap) || 0;
+    const best = bestPlayerLayout(
+      others.clientWidth,
+      others.clientHeight,
+      otherCards.length,
+      gap
+    );
+    applyPlayerLayout(
+      others,
+      otherCards,
+      best,
+      others.clientWidth,
+      others.clientHeight,
+      gap
+    );
+  }
 }
 
 window.addEventListener("resize", fitPlayerGrid);

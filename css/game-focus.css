@@ -1,0 +1,69 @@
+/* Dart Scorator - game screen, theme 3 ("focus")
+   Loaded after game-modern.css (which provides the scalable player card). The current player is one
+   big card on top, the other players are smaller cards below in turn order.
+   js/playerCards.js (updatePlayerCards3) keeps the card elements and animates player changes. */
+
+#players.focus {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+#players.focus[data-others="0"] {
+  grid-template-rows: minmax(0, 1fr) 0;
+}
+
+#players.focus[data-others="4"],
+#players.focus[data-others="5"] {
+  grid-template-rows: minmax(0, 6fr) minmax(0, 5fr);
+}
+
+.focus-main,
+.focus-others {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+}
+
+.focus-main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  position: relative;
+  z-index: 2; /* the big card glides over the small ones while players change */
+}
+
+.focus-others {
+  gap: 12px;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
+}
+
+/* The big card is always the active one and shows no dimming */
+.focus-main .pcard {
+  opacity: 1;
+  border-width: 5px;
+  box-shadow: 0 0 40px rgba(53, 196, 106, 0.32);
+}
+
+.focus-others .pcard {
+  opacity: 0.8;
+}
+
+/* Short glow when a card becomes the current player */
+.pcard.turn-start {
+  animation: turn-start 0.9s ease-out;
+}
+
+@keyframes turn-start {
+  0% {
+    box-shadow: 0 0 0 0 rgba(53, 196, 106, 0.9);
+  }
+  100% {
+    box-shadow: 0 0 40px 24px rgba(53, 196, 106, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pcard.turn-start {
+    animation: none;
+  }
+}
