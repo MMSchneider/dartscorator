@@ -31,3 +31,5 @@ The whole app (web, database, keypad bridge) can run as containers on a Raspberr
 ## Deploy to the Pi (classic install)
 
 Use the VS Code tasks "Deploy to Pi (dry run)" and "Deploy to Pi" (`scripts/deploy.ps1`). A backup of the live code is saved to `~/backups` on the Pi first.
+
+If the sound on the Pi sometimes stops until the next reboot, install the audio watchdog: [docs/pi-audio-watchdog.md](docs/pi-audio-watchdog.md).

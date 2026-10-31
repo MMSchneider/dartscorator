@@ -1,0 +1,7 @@
+[Unit]
+Description=Dart Scorator audio watchdog (checks sound output, repairs the audio subsystem)
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/audio-watchdog
+ExecStart=/usr/local/sbin/audio-watchdog.sh
