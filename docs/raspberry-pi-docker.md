@@ -157,7 +157,18 @@ Check: `http://dartscorator.local/php/load_players.php` shows the players as JSO
 
 ## 7. Connect the Dartkeypad (optional)
 
-1. Plug the keypad in via USB and find the device:
+Plug the keypad in via USB, then:
+
+```bash
+cd ~/dartscorator
+bash scripts/pi/setup-keypad.sh
+```
+
+It finds the USB serial adapter, writes `COMPOSE_PROFILES=keypad` and `KEYPAD_DEVICE=/dev/serial/by-id/...` into `.env`, builds and starts the `keyserver` container and shows its log. The installer does this by itself when a keypad is already plugged in during the installation; a keypad connected later needs the command above (a new Pi never has the bridge enabled by default). `bash scripts/pi/setup-keypad.sh --off` disables it again.
+
+By hand, the same steps:
+
+1. Find the device:
    ```bash
    ls /dev/serial/by-id/
    ls /dev/ttyUSB* /dev/ttyACM*

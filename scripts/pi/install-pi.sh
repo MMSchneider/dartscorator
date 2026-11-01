@@ -118,7 +118,11 @@ bash "$PWD/scripts/pi/setup-kiosk.sh" --prepare
 bash "$PWD/scripts/pi/setup-updates.sh" --prepare
 "${DOCKER[@]}" compose up -d
 
-log "Waiting for the database to become healthy"
+# A USB serial adapter (Dartkeypad) that is already plugged in: enable the keypad bridge
+if ls /dev/serial/by-id/* >/dev/null 2>&1; then
+  log "USB serial device found: enabling the Dartkeypad bridge"
+  bash "$PWD/scripts/pi/setup-keypad.sh" || echo "Keypad bridge not enabled (continuing); run scripts/pi/setup-keypad.sh later."
+fi
 for _ in $(seq 1 60); do
   state=$("${DOCKER[@]}" compose ps --format '{{.Service}} {{.Health}}' db 2>/dev/null || true)
   case "$state" in *healthy*) break ;; esac
