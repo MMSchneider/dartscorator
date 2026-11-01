@@ -49,8 +49,9 @@ fi
 log "Installing the kiosk packages (X server, Openbox, Chromium)"
 sudo apt-get update -qq
 if apt-cache show chromium >/dev/null 2>&1; then chromium_pkg=chromium; else chromium_pkg=chromium-browser; fi
-sudo apt-get install -y -qq \
-  xserver-xorg xserver-xorg-legacy xinit x11-xserver-utils openbox "$chromium_pkg" curl fonts-dejavu-core
+sudo apt-get install -y -qq --no-install-recommends \
+  xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-legacy xinit x11-xserver-utils \
+  openbox "$chromium_pkg" curl fonts-dejavu-core
 
 # Let a systemd-started X server run for the kiosk user
 printf 'allowed_users=anybody\nneeds_root_rights=yes\n' | sudo tee /etc/X11/Xwrapper.config >/dev/null

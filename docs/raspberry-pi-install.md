@@ -159,6 +159,7 @@ Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compos
 
 | Problem | Fix |
 |---------|-----|
+| Pi resets or SSH drops during the install | Almost always the power supply (use the official 5V 2.5A one) or a bad SD card. The installer keeps running through a dropped SSH session and logs to `~/dartscorator-install.log`; after a reset just run it again, it continues where it stopped. The cause is in `journalctl -b -1` and `vcgencmd get_throttled` (`0x0` = fine) |
 | Browser does not start / black screen | `journalctl -u dartscorator-kiosk -n 50`; check an HDMI screen was connected at boot; `sudo systemctl restart dartscorator-kiosk` |
 | `invalid option name: set: pipefail` or `\r: command not found` | The script has Windows line endings. Copy it again from a fresh checkout, or fix it on the Pi: `sed -i 's/\r$//' bootstrap-pi.sh` |
 | `uname -m` prints `armv7l` | 32-bit OS: re-flash the 64-bit image (MariaDB has no 32-bit image) |

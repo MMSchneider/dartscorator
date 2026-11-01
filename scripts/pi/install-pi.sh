@@ -42,6 +42,11 @@ if [ ! -f docker-compose.pi.yml ]; then
   exit 1
 fi
 
+# Keep running if the SSH session drops, and keep a log: tail -f ~/dartscorator-install.log
+LOG="$HOME/dartscorator-install.log"
+trap '' HUP
+exec > >(tee --output-error=warn -a "$LOG") 2>&1
+
 log() { printf '\n==> %s\n' "$*"; }
 
 log "Checking the system"
@@ -51,6 +56,17 @@ if [ "$(uname -m)" != "aarch64" ]; then
 fi
 mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 echo "RAM: ${mem_mb} MB"
+
+# Persistent journal: if the Pi ever resets during the install, `journalctl -b -1` shows why
+sudo mkdir -p /var/log/journal
+sudo systemctl restart systemd-journald || true
+
+if command -v vcgencmd >/dev/null 2>&1; then
+  throttled="$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2)"
+  if [ -n "$throttled" ] && [ "$throttled" != "0x0" ]; then
+    echo "WARNING: the Pi reports under-voltage/throttling ($throttled). Use the official 5V 2.5A power supply and a short, good cable; a weak supply makes the Pi reset during heavy installs."
+  fi
+fi
 
 log "Hostname and mDNS"
 bash "$PWD/scripts/pi/set-hostname.sh" "${HOST_ARGS[@]}"
