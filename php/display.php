@@ -17,6 +17,11 @@ const ROTATIONS = [
     'left' => 'Portrait, picture rotated left (90° counter-clockwise)',
 ];
 
+const POINTERS = [
+    'show' => 'Always show the mouse pointer',
+    'idle' => 'Hide the pointer after a few seconds without movement',
+];
+
 $displayDir = __DIR__ . '/../data/display';
 $confFile = $displayDir . '/display.conf';
 $infoFile = $displayDir . '/xrandr.txt';
@@ -72,9 +77,9 @@ function parseXrandr(string $text): array
 function loadConf(): array
 {
     global $confFile;
-    $conf = ['output' => 'auto', 'mode' => 'auto', 'rotation' => 'normal'];
+    $conf = ['output' => 'auto', 'mode' => 'auto', 'rotation' => 'normal', 'pointer' => 'show'];
     foreach (is_file($confFile) ? (file($confFile, FILE_IGNORE_NEW_LINES) ?: []) : [] as $line) {
-        if (preg_match('/^(output|mode|rotation)=(\S+)$/', $line, $m)) {
+        if (preg_match('/^(output|mode|rotation|pointer)=(\S+)$/', $line, $m)) {
             $conf[$m[1]] = $m[2];
         }
     }
@@ -96,6 +101,7 @@ function buildState(): array
         'detected' => count($outputs) > 0,
         'outputs' => $outputs,
         'rotations' => ROTATIONS,
+        'pointers' => POINTERS,
         'settings' => loadConf(),
     ];
 }
@@ -115,9 +121,13 @@ if ($action === 'save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $output = (string) ($_POST['output'] ?? 'auto');
     $mode = (string) ($_POST['mode'] ?? 'auto');
     $rotation = (string) ($_POST['rotation'] ?? 'normal');
+    $pointer = (string) ($_POST['pointer'] ?? 'show');
 
     if (!isset(ROTATIONS[$rotation])) {
         fail(400, 'Unknown rotation');
+    }
+    if (!isset(POINTERS[$pointer])) {
+        fail(400, 'Unknown pointer option');
     }
     $names = array_column($state['outputs'], 'name');
     if ($output !== 'auto' && !in_array($output, $names, true)) {
@@ -131,7 +141,7 @@ if ($action === 'save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $new = ['output' => $output, 'mode' => $mode, 'rotation' => $rotation];
+    $new = ['output' => $output, 'mode' => $mode, 'rotation' => $rotation, 'pointer' => $pointer];
     if ($new === $state['settings']) {
         echo json_encode(['ok' => true, 'changed' => false]);
         exit;

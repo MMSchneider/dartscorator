@@ -96,6 +96,16 @@
       )
       .join("");
 
+    const pointers = Object.entries(state.pointers || {})
+      .map(
+        ([value, label]) => `
+      <label class="sound-option ${s.pointer === value ? "selected" : ""}">
+        <input type="radio" name="display-pointer" value="${value}" ${s.pointer === value ? "checked" : ""} />
+        <span class="sound-option-label">${escapeHtml(label)}</span>
+      </label>`
+      )
+      .join("");
+
     root.innerHTML = `
       <section class="panel">
         <div class="panel-head"><h2 class="panel-title">Screen size</h2></div>
@@ -119,6 +129,14 @@
         <div class="sound-options" id="display-rotation">${rotations}</div>
       </section>
 
+      <section class="panel">
+        <div class="panel-head"><h2 class="panel-title">Mouse pointer</h2></div>
+        <p class="panel-hint">
+          Hiding it when idle suits a touchscreen; a mouse brings it back as soon as it moves.
+        </p>
+        <div class="sound-options" id="display-pointer">${pointers}</div>
+      </section>
+
       <button type="button" class="btn btn-primary" id="display-apply">
         <i class="fas fa-rotate me-2"></i>Apply and restart display
       </button>
@@ -139,9 +157,10 @@
       // The resolutions belong to the monitor connection
       root.querySelector("#display-mode").innerHTML = modeOptions(selectedOutput(), "auto");
     }
-    if (event.target.name === "display-rotation") {
-      root
-        .querySelectorAll("#display-rotation .sound-option")
+    if (event.target.name === "display-rotation" || event.target.name === "display-pointer") {
+      event.target
+        .closest(".sound-options")
+        .querySelectorAll(".sound-option")
         .forEach((label) => label.classList.toggle("selected", label.contains(event.target) && event.target.checked));
     }
   });
@@ -156,6 +175,7 @@
     data.append("output", root.querySelector("#display-output")?.value || state.settings.output);
     data.append("mode", root.querySelector("#display-mode").value);
     data.append("rotation", root.querySelector('input[name="display-rotation"]:checked')?.value || "normal");
+    data.append("pointer", root.querySelector('input[name="display-pointer"]:checked')?.value || "show");
     try {
       const result = await request(data);
       showMessage(

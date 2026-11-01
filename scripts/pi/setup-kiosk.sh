@@ -84,6 +84,12 @@ if [ "${#missing[@]}" -gt 0 ]; then
   sudo apt-get install -y -qq --no-install-recommends "${missing[@]}"
 fi
 
+# Optional: lets the pointer disappear while it is not used (Settings, Display); the kiosk works without it
+if ! dpkg -s unclutter-xfixes >/dev/null 2>&1; then
+  sudo apt-get install -y -qq --no-install-recommends unclutter-xfixes >/dev/null 2>&1 ||
+    echo "Note: unclutter-xfixes could not be installed; the pointer will always be visible."
+fi
+
 # Let a systemd-started X server run for the kiosk user
 printf 'allowed_users=anybody\nneeds_root_rights=yes\n' | sudo tee /etc/X11/Xwrapper.config >/dev/null
 sudo usermod -aG video,input,render,tty,audio "$KIOSK_USER" 2>/dev/null || sudo usermod -aG video,input,tty,audio "$KIOSK_USER"
@@ -106,11 +112,15 @@ if [ ! -f /etc/default/dartscorator-kiosk ]; then
 KIOSK_URL=$URL
 # Extra Chromium flags, e.g. --force-device-scale-factor=1.25
 KIOSK_EXTRA_ARGS=
-# Xorg arguments. -nocursor hides the mouse pointer; remove it if you use a mouse.
-KIOSK_XARGS=-nocursor
+# Extra Xorg arguments. The mouse pointer is set in the app (Settings, Display); -nocursor would hide it for good.
+KIOSK_XARGS=
 EOF
 else
   sudo sed -i "s|^KIOSK_URL=.*|KIOSK_URL=$URL|" /etc/default/dartscorator-kiosk
+  # Older installs hid the pointer for good with -nocursor; it is a setting in the app now
+  if grep -q '^KIOSK_XARGS=-nocursor$' /etc/default/dartscorator-kiosk; then
+    sudo sed -i 's|^KIOSK_XARGS=-nocursor$|KIOSK_XARGS=|; s|^# Xorg arguments\. -nocursor.*|# Extra Xorg arguments. The mouse pointer is set in the app (Settings, Display); -nocursor would hide it for good.|' /etc/default/dartscorator-kiosk
+  fi
 fi
 
 sudo tee /etc/systemd/system/dartscorator-kiosk.service >/dev/null <<EOF

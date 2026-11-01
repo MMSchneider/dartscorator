@@ -14,6 +14,13 @@ RUN printf '<Directory /var/www/html/data>\n  <FilesMatch "^mail_settings\\.json
       > /etc/apache2/conf-available/dartscorator-private.conf \
     && a2enconf dartscorator-private
 
+# Pages, scripts and styles are revalidated on every load (cheap 304 answers), so a browser never shows
+# an old version after an update; images and sounds can still be cached
+RUN a2enmod headers \
+    && printf '<FilesMatch "\\.(html|js|css|php|json)$">\n  Header set Cache-Control "no-cache"\n</FilesMatch>\n' \
+      > /etc/apache2/conf-available/dartscorator-cache.conf \
+    && a2enconf dartscorator-cache
+
 # Local development: the project folder is bind-mounted by docker-compose.yml
 FROM base AS dev
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \

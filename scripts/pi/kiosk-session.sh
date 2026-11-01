@@ -54,6 +54,12 @@ xset s noblank
 
 apply_display
 
+# Mouse pointer: always shown (default) or hidden after a few seconds without movement
+xsetroot -cursor_name left_ptr 2>/dev/null || true
+if [ "$(conf_value pointer)" = idle ] && command -v unclutter >/dev/null 2>&1; then
+  unclutter --timeout 3 --jitter 3 &
+fi
+
 # The phone keypad QR code needs the LAN address, which the web container cannot see. Docker's own
 # interfaces are left out; refreshed every minute in case the address changes (DHCP, WiFi).
 publish_host_info() {
@@ -83,6 +89,11 @@ fi
 # Avoid the "Chromium did not shut down correctly" bubble after a power loss
 PROFILE="$HOME/.config/dartscorator-kiosk"
 mkdir -p "$PROFILE/Default"
+# Start with an empty browser cache so a changed page is never shown from an old copy (cookies, local
+# storage and the other profile data stay)
+rm -rf "$PROFILE/Default/Cache" "$PROFILE/Default/Code Cache" "$PROFILE/Default/GPUCache" \
+  "$PROFILE/Default/Service Worker/CacheStorage" "$PROFILE/Default/Service Worker/ScriptCache" \
+  "$PROFILE/ShaderCache" "$PROFILE/GrShaderCache" "$PROFILE/GraphiteDawnCache" 2>/dev/null || true
 sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"Crashed"/"exit_type":"Normal"/' \
   "$PROFILE/Default/Preferences" "$PROFILE/Local State" 2>/dev/null || true
 
