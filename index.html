@@ -19,10 +19,11 @@
   <body class="dark-mode">
     <header class="app-header">
       <div class="app-header-inner">
-        <img src="images/dubmajor.png" alt="Logo" class="app-logo" />
+        <a href="index.html" class="logo-link" title="Home"><img src="images/dubmajor.png" alt="Home" class="app-logo" /></a>
         <h1 class="app-title">Dart Scorator <span class="app-version">v2.0</span></h1>
         <nav class="app-nav">
-          <a href="display.html" class="btn btn-outline-primary" target="_blank"
+          <a href="display.html" class="btn btn-outline-primary" target="dartscorator-display"
+            onclick="window.open(this.href, 'dartscorator-display'); return false;"
             ><i class="fas fa-tv me-2"></i>Display</a
           >
           <button

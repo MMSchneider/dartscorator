@@ -538,6 +538,11 @@ Duplicate .marquee-stats-group
   width: auto;
 }
 
+.logo-link {
+  display: inline-flex;
+  line-height: 0;
+}
+
 .title-text {
   font-size: 2em;
   color: #7da1e6;

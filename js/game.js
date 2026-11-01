@@ -479,3 +479,15 @@ function announceAI(message) {
     })
     .catch((error) => console.error("Error:", error));
 }
+
+// The logo leads home like the Back button; a game in progress is not thrown away by a mis-tap
+document.addEventListener("DOMContentLoaded", () => {
+  const logo = document.getElementById("titleLogoLink");
+  if (!logo) return;
+  logo.addEventListener("click", (event) => {
+    const running = gameData && !gameData.gameFinished && gameData.currentSnapshotIndex > 0;
+    if (running && !confirm("Leave the running game and go to the start page?")) {
+      event.preventDefault();
+    }
+  });
+});

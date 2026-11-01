@@ -95,6 +95,12 @@ body {
   width: auto;
 }
 
+.logo-link {
+  display: inline-flex;
+  line-height: 0;
+  cursor: pointer;
+}
+
 .chips {
   flex: 1 1 auto;
   display: flex;

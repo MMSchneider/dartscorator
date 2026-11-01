@@ -56,6 +56,18 @@ body {
   width: auto;
 }
 
+/* The logo always leads back home */
+.logo-link {
+  display: inline-flex;
+  border-radius: 8px;
+  line-height: 0;
+}
+
+.logo-link:focus-visible {
+  outline: 2px solid var(--bs-primary, #4c9aff);
+  outline-offset: 3px;
+}
+
 .app-title {
   margin: 0;
   font-size: clamp(1.6rem, 3.2vw, 2.4rem);

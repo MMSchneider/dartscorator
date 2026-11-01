@@ -63,7 +63,7 @@ What it does, in order:
 4. Runs `scripts/pi/install-pi.sh`, which:
    - **asks for the hostname** (default: the current one) and rejects a name another device already answers to, then installs and starts mDNS (`avahi-daemon`) so the Pi is reachable as `<hostname>.local`
    - frees ports 80/8080 (stops a classic Apache/MariaDB install if present)
-   - sets the swap to 1 GB
+   - sets the swap to 1 GB (uses the swap setting of the OS, or adds a swap file when there is none; `bash scripts/pi/setup-swap.sh` does the same later, and every update checks it)
    - installs Docker and adds your user to the `docker` group
    - creates `.env` with random database passwords
    - builds the images on the Pi (**10-20 minutes on a Pi 3**) and starts the containers
@@ -108,6 +108,8 @@ Together with Docker (enabled at boot, containers `restart: unless-stopped`) eve
 | Skip kiosk during install (headless Pi) | `bash bootstrap-pi.sh -- --no-kiosk` |
 
 To exit the kiosk with a keyboard attached press `Ctrl+Alt+F2` for a text console (log in and stop the service). `Alt+F4` closes Chromium, but the service starts it again after 10 seconds.
+
+The **dubmajor logo** in the header of every page leads back to the start page. On the **Display** page (opened in its own window from the start page, the settings or the game) it closes that window and returns to the page that opened it, i.e. the running game or the start page; when the display was opened on its own it goes to the start page. On the game page the logo behaves like **Back** and asks first while a game is in progress.
 
 ### Screen size and rotation
 
@@ -223,7 +225,8 @@ Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compos
 | `Repository not found` with `--https` | Token does not cover this repository or lacks *Contents: Read* |
 | `docker: permission denied` | Log out and in again (docker group), or prefix with `sudo` |
 | Port 80 busy | Old Apache still running: `sudo systemctl disable --now apache2`, or set `WEB_PORT` in `.env` |
-| Build killed / Pi freezes | Out of memory: check `free -m`, make sure swap is 1 GB (`--swap 1024`), close other programs |
+| Browser tab shows "Aw, Snap!" and has to be reloaded | The tab ran out of memory (1 GB RAM is shared with the database and web server) or the Pi is under-powered. Run `dartscorator-diagnose`: it lists memory/swap, out-of-memory kills, under-voltage, browser crashes and container memory. Updating adds swap if it is missing and starts Chromium in a low-memory mode. Close the extra display tab when it is not needed. |
+| Build killed / Pi freezes | Out of memory: check `free -m`, make sure swap is 1 GB (`bash scripts/pi/setup-swap.sh`), close other programs |
 | `<hostname>.local` not found | Use the IP address (`hostname -I` on the Pi, or the router's device list). On the Pi check `systemctl status avahi-daemon` and run `bash scripts/pi/set-hostname.sh --keep`; on a Windows PC install Bonjour |
 | `.local` opens the wrong Pi / name ends in `-2` | Two devices share a hostname: rename the new one with `bash scripts/pi/set-hostname.sh --name <unique-name>` |
 

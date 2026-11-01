@@ -40,6 +40,10 @@ echo "==> Rebuilding and restarting"
 echo "==> Updating the update tooling"
 bash scripts/pi/setup-updates.sh --user "$OWNER"
 
+# 1 GB RAM is tight: make sure there is swap (does nothing when there is enough)
+echo "==> Checking swap"
+bash scripts/pi/setup-swap.sh || echo "Swap could not be set up (continuing)."
+
 # Refresh the kiosk scripts and services when the kiosk is installed
 if systemctl list-unit-files dartscorator-kiosk.service 2>/dev/null | grep -q dartscorator-kiosk; then
   echo "==> Updating the kiosk"

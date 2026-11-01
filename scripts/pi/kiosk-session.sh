@@ -109,5 +109,8 @@ exec "$BROWSER" \
   --check-for-update-interval=31536000 \
   --autoplay-policy=no-user-gesture-required \
   --password-store=basic \
+  --disable-dev-shm-usage \
+  --enable-low-end-device-mode \
+  --disk-cache-size=33554432 \
   $KIOSK_EXTRA_ARGS \
   "$URL"

@@ -78,12 +78,8 @@ for svc in apache2 mariadb mysql; do
   fi
 done
 
-if [ "$SWAP_MB" -gt 0 ] && [ -f /etc/dphys-swapfile ]; then
-  log "Setting swap to ${SWAP_MB} MB"
-  sudo sed -i "s/^#\?CONF_SWAPSIZE=.*/CONF_SWAPSIZE=${SWAP_MB}/" /etc/dphys-swapfile
-  sudo sed -i "s/^#\?CONF_MAXSWAP=.*/CONF_MAXSWAP=${SWAP_MB}/" /etc/dphys-swapfile
-  sudo systemctl restart dphys-swapfile || true
-fi
+log "Swap"
+bash "$PWD/scripts/pi/setup-swap.sh" "$SWAP_MB"
 
 if ! command -v docker >/dev/null 2>&1; then
   log "Installing Docker"
