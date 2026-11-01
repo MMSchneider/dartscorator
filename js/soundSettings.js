@@ -290,14 +290,15 @@
     upload(card.dataset.event, e.dataTransfer.files);
   });
 
-  // Keep the selected tab in the address (#sounds), so the page can be linked directly
+  // Keep the selected tab in the address (#sounds, #display, ...), so the page can be linked directly
   const tabs = document.getElementById("settings-tabs");
   tabs.addEventListener("shown.bs.tab", (e) => {
-    history.replaceState(null, "", e.target.id === "tab-sounds" ? "#sounds" : "#general");
+    history.replaceState(null, "", "#" + e.target.id.replace("tab-", ""));
     if (e.target.id !== "tab-sounds") stopPreview();
   });
-  if (location.hash === "#sounds") {
-    bootstrap.Tab.getOrCreateInstance(document.getElementById("tab-sounds")).show();
+  const hashTab = document.getElementById("tab-" + location.hash.slice(1));
+  if (hashTab && tabs.contains(hashTab)) {
+    bootstrap.Tab.getOrCreateInstance(hashTab).show();
   }
 
   load();
