@@ -49,7 +49,7 @@ fi
 if [ "$UNINSTALL" -eq 1 ]; then
   sudo systemctl disable --now dartscorator-update.path 2>/dev/null || true
   sudo rm -f /etc/systemd/system/dartscorator-update.path /etc/systemd/system/dartscorator-update.service \
-        /usr/local/bin/dartscorator-update /usr/local/bin/dartscorator-diagnose
+        /usr/local/bin/dartscorator-update /usr/local/bin/dartscorator-diagnose /usr/local/bin/dartscorator-import-db
   echo "Update tooling removed."
   exit 0
 fi
@@ -57,6 +57,7 @@ fi
 prepare_update_dir
 sudo ln -sf "$root/scripts/pi/update-pi.sh" /usr/local/bin/dartscorator-update
 sudo ln -sf "$root/scripts/pi/diagnose-kiosk.sh" /usr/local/bin/dartscorator-diagnose
+sudo ln -sf "$root/scripts/pi/import-db.sh" /usr/local/bin/dartscorator-import-db
 
 sudo tee /etc/systemd/system/dartscorator-update.service >/dev/null <<EOF
 [Unit]

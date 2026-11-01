@@ -138,12 +138,20 @@ mysqldump --single-transaction --routines --triggers -udart -p darts > darts-dum
 
 or on the PC with `scripts/pull-db.ps1`, which creates `sql/darts-dump.sql`.
 
-Copy `darts-dump.sql` to `~/dartscorator` on the new Pi (`scp`), then import. The dump replaces the tables, so do this on a fresh install, not on a database with data you want to keep:
+Copy `darts-dump.sql` to the new Pi (`scp`), then import it with the helper. The dump replaces the data, so do this on a fresh install, not on a database with data you want to keep:
+
+```bash
+dartscorator-import-db ~/darts-dump.sql
+```
+
+It needs no password (it is read from the database container), makes a safety backup of the current database in `~/dartscorator-backups/before-import-<date>.sql`, converts dumps that Windows PowerShell wrote as UTF-16, also accepts data-only dumps (`--no-create-info`; the tables are emptied first) and prints the number of players and games afterwards. Without the helper, the plain command is:
 
 ```bash
 cd ~/dartscorator
 docker compose exec -T db sh -c 'mariadb -udart -p"$MARIADB_PASSWORD" darts' < darts-dump.sql
 ```
+
+Do not run `mariadb -u dart -p` with a typed password: the password is the random one in `~/dartscorator/.env` (`DB_PASSWORD`), and `docker exec -it` cannot read a file from your shell.
 
 Check: `http://dartscorator.local/php/load_players.php` shows the players as JSON.
 
