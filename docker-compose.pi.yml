@@ -27,6 +27,7 @@ services:
       - logs:/var/www/html/logs
       - appdata:/var/www/html/data
       - sounds:/var/www/html/audio/events
+    depends_on:
       db:
         condition: service_healthy
 

@@ -16,6 +16,19 @@ Works on a Raspberry Pi 3, 4 and 5 running a **64-bit** OS. The Pi 3 has only 1 
 
 ---
 
+## Quick install (script)
+
+After flashing the 64-bit OS and logging in over SSH (step 1.1-1.2), this installs everything (Docker, `.env` with random DB passwords, swap, build, start):
+
+```bash
+sudo apt update && sudo apt install -y git
+git clone <repository-url> ~/dartscorator
+cd ~/dartscorator
+bash scripts/pi/install-pi.sh
+```
+
+The first build takes 10-20 minutes on a Pi 3. Use `--no-build` if you loaded prebuilt images from the PC (Option A below), and `--swap 0` to leave the swap size alone. The script can be re-run safely; an existing `.env` is kept. The manual steps follow if you prefer to do it yourself.
+
 ## 1. Prepare the Pi
 
 1. Flash **Raspberry Pi OS Lite (64-bit)** with the Raspberry Pi Imager. In the Imager settings:

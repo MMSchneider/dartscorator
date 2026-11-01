@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# One-shot installer for Dart Scorator on a Raspberry Pi 3/4/5 (64-bit Raspberry Pi OS).
+# Installs Docker, creates .env with random database passwords, builds the images on the Pi and starts the stack.
+#
+# Run it from a checkout of the repository on the Pi:
+#   git clone <repository-url> ~/dartscorator && cd ~/dartscorator
+#   ./scripts/pi/install-pi.sh
+#
+# Options:
+#   --no-build   do not build; use images already loaded with scripts/build-pi-images.ps1
+#   --swap MB    swap size to configure (default 1024, 0 = leave unchanged)
+set -euo pipefail
+
+BUILD=1
+SWAP_MB=1024
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-build) BUILD=0 ;;
+    --swap) SWAP_MB="${2:?--swap needs a value}"; shift ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 1 ;;
+  esac
+  shift
+done
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Run as a normal user (it uses sudo where needed), not as root." >&2
+  exit 1
+fi
+
+cd "$(cd "$(dirname "$0")/../.." && pwd)"
+if [ ! -f docker-compose.pi.yml ]; then
+  echo "docker-compose.pi.yml not found. Run this script from a checkout of the repository." >&2
+  exit 1
+fi
+
+log() { printf '\n==> %s\n' "$*"; }
+
+log "Checking the system"
+if [ "$(uname -m)" != "aarch64" ]; then
+  echo "This is a $(uname -m) system. A 64-bit OS (aarch64) is required: re-flash Raspberry Pi OS Lite (64-bit)." >&2
+  exit 1
+fi
+mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+echo "RAM: ${mem_mb} MB"
+
+log "Freeing ports 80 and 8080 (classic install, if present)"
+for svc in apache2 mariadb mysql; do
+  if systemctl list-unit-files "$svc.service" 2>/dev/null | grep -q "$svc.service"; then
+    sudo systemctl disable --now "$svc" || true
+  fi
+done
+
+if [ "$SWAP_MB" -gt 0 ] && [ -f /etc/dphys-swapfile ]; then
+  log "Setting swap to ${SWAP_MB} MB"
+  sudo sed -i "s/^#\?CONF_SWAPSIZE=.*/CONF_SWAPSIZE=${SWAP_MB}/" /etc/dphys-swapfile
+  sudo sed -i "s/^#\?CONF_MAXSWAP=.*/CONF_MAXSWAP=${SWAP_MB}/" /etc/dphys-swapfile
+  sudo systemctl restart dphys-swapfile || true
+fi
+
+if ! command -v docker >/dev/null 2>&1; then
+  log "Installing Docker"
+  curl -fsSL https://get.docker.com | sudo sh
+fi
+if ! id -nG "$USER" | grep -qw docker; then
+  sudo usermod -aG docker "$USER"
+  echo "Added $USER to the docker group (active after the next login; this script uses sudo meanwhile)."
+fi
+sudo systemctl enable --now docker
+
+# The group membership is not active in this shell yet, so fall back to sudo
+if docker info >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(sudo docker); fi
+"${DOCKER[@]}" compose version >/dev/null
+
+log "Creating .env"
+if [ -f .env ]; then
+  echo ".env already exists, keeping it."
+else
+  rand() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24; }
+  cp .env.pi.example .env
+  sed -i "s/^DB_ROOT_PASSWORD=.*/DB_ROOT_PASSWORD=$(rand)/; s/^DB_PASSWORD=.*/DB_PASSWORD=$(rand)/" .env
+  chmod 600 .env
+  echo "Created .env with random database passwords. Edit it for SMTP / keypad settings: nano .env"
+fi
+grep -q '^COMPOSE_FILE=' .env || echo "COMPOSE_FILE=docker-compose.pi.yml" >> .env
+
+if [ "$BUILD" -eq 1 ]; then
+  log "Building the images (10-20 minutes on a Pi 3)"
+  "${DOCKER[@]}" compose build
+fi
+
+log "Starting the containers"
+"${DOCKER[@]}" compose up -d
+
+log "Waiting for the database to become healthy"
+for _ in $(seq 1 60); do
+  state=$("${DOCKER[@]}" compose ps --format '{{.Service}} {{.Health}}' db 2>/dev/null || true)
+  case "$state" in *healthy*) break ;; esac
+  sleep 5
+done
+"${DOCKER[@]}" compose ps
+
+port=$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)
+port=${port:-80}
+ip=$(hostname -I | awk '{print $1}')
+suffix=""; [ "$port" != "80" ] && suffix=":$port"
+log "Done"
+echo "Open  http://${ip}${suffix}/   or   http://$(hostname).local${suffix}/"
+echo "Commands (run in $(pwd)):  docker compose ps | logs -f web | stop | up -d"
