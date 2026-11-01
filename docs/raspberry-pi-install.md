@@ -227,6 +227,7 @@ Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compos
 |---------|-----|
 | Pi resets or SSH drops during the install | Almost always the power supply (use the official 5V 2.5A one) or a bad SD card. The installer keeps running through a dropped SSH session and logs to `~/dartscorator-install.log`; after a reset just run it again, it continues where it stopped. The cause is in `journalctl -b -1` and `vcgencmd get_throttled` (`0x0` = fine) |
 | Browser does not start / black screen | `journalctl -u dartscorator-kiosk -n 50`; check an HDMI screen was connected at boot; `sudo systemctl restart dartscorator-kiosk` |
+| Pi 5 (or Pi 4): only a blinking cursor, `no screens found` in `/var/log/Xorg.0.log`, kiosk restarts every 10 seconds | Xorg picked the 3D chip (`/dev/dri/card0`, v3d) instead of the display (`card1`, vc4). The kiosk setup installs `/etc/X11/xorg.conf.d/99-dartscorator-vc4.conf` to prevent this; if it is missing, run `bash scripts/pi/setup-kiosk.sh` (or `dartscorator-update`) |
 | `invalid option name: set: pipefail` or `\r: command not found` | The script has Windows line endings. Copy it again from a fresh checkout, or fix it on the Pi: `sed -i 's/\r$//' bootstrap-pi.sh` |
 | `uname -m` prints `armv7l` | 32-bit OS: re-flash the 64-bit image (MariaDB has no 32-bit image) |
 | `Permission denied (publickey)` while cloning | The deploy key is not added to the right repository, or *Deploy keys* was added to another repo. Re-run the script; it shows the key again |

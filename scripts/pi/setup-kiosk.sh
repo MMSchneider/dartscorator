@@ -92,6 +92,18 @@ fi
 
 # Let a systemd-started X server run for the kiosk user
 printf 'allowed_users=anybody\nneeds_root_rights=yes\n' | sudo tee /etc/X11/Xwrapper.config >/dev/null
+
+# Pi 5 (and Pi 4 with the full KMS driver): the 3D chip (v3d) is /dev/dri/card0 but draws nothing to the screen.
+# Without this rule Xorg picks it and stops with "no screens found" (a blinking cursor, kiosk restarting forever).
+sudo install -d /etc/X11/xorg.conf.d
+sudo tee /etc/X11/xorg.conf.d/99-dartscorator-vc4.conf >/dev/null <<'EOF'
+Section "OutputClass"
+    Identifier "vc4"
+    MatchDriver "vc4"
+    Driver "modesetting"
+    Option "PrimaryGPU" "true"
+EndSection
+EOF
 sudo usermod -aG video,input,render,tty,audio "$KIOSK_USER" 2>/dev/null || sudo usermod -aG video,input,tty,audio "$KIOSK_USER"
 
 # A desktop image would start its own display manager on the same screen
