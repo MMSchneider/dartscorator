@@ -28,6 +28,8 @@ services:
       - appdata:/var/www/html/data
       # Display settings shared with the kiosk on the Pi host, see scripts/pi/setup-kiosk.sh
       - /var/lib/dartscorator/display:/var/www/html/data/display
+      # Update requests/status shared with the Pi host, see scripts/pi/setup-updates.sh
+      - /var/lib/dartscorator/update:/var/www/html/data/update
       - sounds:/var/www/html/audio/events
     depends_on:
       db:

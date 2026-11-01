@@ -1,34 +1,48 @@
 #!/usr/bin/env bash
 # Updates Dart Scorator on the Pi: backs up the database, pulls the latest code, rebuilds and restarts.
 #   bash scripts/pi/update-pi.sh [--no-backup]
+#   dartscorator-update [--no-backup]        (same thing, installed by setup-updates.sh)
+# Also runs as root (started from the settings page): git then runs as the owner of the checkout.
 set -euo pipefail
 
 BACKUP=1
 [ "${1:-}" = "--no-backup" ] && BACKUP=0
 
-cd "$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+OWNER="$(stat -c %U .)"
+HOME_DIR="$(getent passwd "$OWNER" | cut -d: -f6)"
+if [ "$(id -u)" -eq 0 ]; then
+  AS_OWNER=(runuser -u "$OWNER" -- env HOME="$HOME_DIR")
+else
+  AS_OWNER=()
+fi
 if docker info >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(sudo docker); fi
 
 if [ "$BACKUP" -eq 1 ] && "${DOCKER[@]}" compose ps --status running --services 2>/dev/null | grep -qx db; then
-  mkdir -p "$HOME/dartscorator-backups"
-  file="$HOME/dartscorator-backups/backup-$(date +%F-%H%M).sql"
+  mkdir -p "$HOME_DIR/dartscorator-backups"
+  file="$HOME_DIR/dartscorator-backups/backup-$(date +%F-%H%M).sql"
   echo "==> Backing up the database to $file"
   "${DOCKER[@]}" compose exec -T db sh -c 'mariadb-dump --single-transaction --routines --triggers -udart -p"$MARIADB_PASSWORD" darts' > "$file"
+  if [ "$(id -u)" -eq 0 ]; then chown -R "$OWNER": "$HOME_DIR/dartscorator-backups"; fi
 fi
 
 echo "==> Pulling the latest code"
-git pull --ff-only
+"${AS_OWNER[@]}" git pull --ff-only
 
-# Shared folder for the display settings (mounted into the web container)
-bash scripts/pi/setup-kiosk.sh --prepare
+# Shared folders for the display settings and the update buttons (mounted into the web container)
+bash scripts/pi/setup-kiosk.sh --prepare --user "$OWNER"
+bash scripts/pi/setup-updates.sh --prepare --user "$OWNER"
 
 echo "==> Rebuilding and restarting"
 "${DOCKER[@]}" compose up -d --build
 "${DOCKER[@]}" image prune -f >/dev/null
 
+echo "==> Updating the update tooling"
+bash scripts/pi/setup-updates.sh --user "$OWNER"
+
 # Refresh the kiosk scripts and services when the kiosk is installed
 if systemctl list-unit-files dartscorator-kiosk.service 2>/dev/null | grep -q dartscorator-kiosk; then
   echo "==> Updating the kiosk"
-  bash scripts/pi/setup-kiosk.sh
+  bash scripts/pi/setup-kiosk.sh --user "$OWNER"
 fi
 "${DOCKER[@]}" compose ps

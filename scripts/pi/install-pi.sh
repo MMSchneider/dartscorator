@@ -117,8 +117,9 @@ if [ "$BUILD" -eq 1 ]; then
 fi
 
 log "Starting the containers"
-# The web container mounts this folder, it must exist with the right owner before the first start
+# The web container mounts these folders, they must exist with the right owner before the first start
 bash "$PWD/scripts/pi/setup-kiosk.sh" --prepare
+bash "$PWD/scripts/pi/setup-updates.sh" --prepare
 "${DOCKER[@]}" compose up -d
 
 log "Waiting for the database to become healthy"
@@ -128,6 +129,9 @@ for _ in $(seq 1 60); do
   sleep 5
 done
 "${DOCKER[@]}" compose ps
+
+log "Installing the update tooling (command: dartscorator-update, update button in the settings)"
+bash "$PWD/scripts/pi/setup-updates.sh"
 
 if [ "$KIOSK" -eq 1 ]; then
   log "Setting up the Chromium kiosk (starts automatically on boot)"

@@ -13,12 +13,13 @@ set -euo pipefail
 
 URL=""
 KIOSK_USER="${USER:-$(id -un)}"
+USER_SET=0
 UNINSTALL=0
 PREPARE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --url) URL="${2:?--url needs a value}"; shift ;;
-    --user) KIOSK_USER="${2:?--user needs a value}"; shift ;;
+    --user) KIOSK_USER="${2:?--user needs a value}"; USER_SET=1; shift ;;
     --prepare) PREPARE=1 ;;
     --uninstall) UNINSTALL=1 ;;
     -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
@@ -27,13 +28,13 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-if [ "$(id -u)" -eq 0 ]; then
+if [ "$(id -u)" -eq 0 ] && [ "$USER_SET" -eq 0 ]; then
   echo "Run as a normal user (it uses sudo where needed), not as root." >&2
   exit 1
 fi
 
 log() { printf '\n==> %s\n' "$*"; }
-here="$(cd "$(dirname "$0")" && pwd)"
+here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 
 # Folder shared with the web container (mounted as data/display): the settings page writes display.conf,
@@ -67,12 +68,21 @@ if [ -z "$URL" ]; then
   URL="http://localhost:${port:-80}/index.html"
 fi
 
-log "Installing the kiosk packages (X server, Openbox, Chromium)"
-sudo apt-get update -qq
-if apt-cache show chromium >/dev/null 2>&1; then chromium_pkg=chromium; else chromium_pkg=chromium-browser; fi
-sudo apt-get install -y -qq --no-install-recommends \
-  xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-legacy xinit x11-xserver-utils \
-  openbox "$chromium_pkg" curl fonts-dejavu-core xinput
+if dpkg -s chromium >/dev/null 2>&1; then chromium_pkg=chromium
+elif dpkg -s chromium-browser >/dev/null 2>&1; then chromium_pkg=chromium-browser
+else
+  sudo apt-get update -qq
+  if apt-cache show chromium >/dev/null 2>&1; then chromium_pkg=chromium; else chromium_pkg=chromium-browser; fi
+fi
+packages=(xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-legacy xinit x11-xserver-utils
+  openbox "$chromium_pkg" curl fonts-dejavu-core xinput)
+missing=()
+for p in "${packages[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
+if [ "${#missing[@]}" -gt 0 ]; then
+  log "Installing the kiosk packages: ${missing[*]}"
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq --no-install-recommends "${missing[@]}"
+fi
 
 # Let a systemd-started X server run for the kiosk user
 printf 'allowed_users=anybody\nneeds_root_rights=yes\n' | sudo tee /etc/X11/Xwrapper.config >/dev/null

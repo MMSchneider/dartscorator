@@ -152,14 +152,21 @@ All in `~/dartscorator/.env`; after changes run `docker compose up -d` in that f
 
 ## Updating
 
-Push changes from the PC to GitHub, then on the Pi:
+Updates are never installed automatically. Push your changes from the PC to GitHub, then update the Pi in one of two ways.
+
+**In the app:** open **Settings → General → Software update** and press **Check for updates**. It compares the Pi's version with GitHub and lists the new changes. **Install update** then updates and restarts the app; the page shows the progress, and the app is unavailable for a while (10-20 minutes on a Pi 3, do not switch the Pi off). If the update fails, the end of the log is shown there and the old database is untouched.
+
+**On the Pi:** run the command
 
 ```bash
-cd ~/dartscorator
-bash scripts/pi/update-pi.sh
+dartscorator-update              # add --no-backup to skip the database backup
 ```
 
-This backs up the database to `~/dartscorator-backups/`, runs `git pull`, rebuilds and restarts. Use `--no-backup` to skip the backup. The database is kept in a Docker volume.
+(it is the same as `bash ~/dartscorator/scripts/pi/update-pi.sh`). Both ways back up the database to `~/dartscorator-backups/`, run `git pull`, rebuild and restart the containers and refresh the kiosk. The database, sounds and display settings are kept.
+
+How the button works: the web container has no access to GitHub or to the Pi itself. The page writes a request file into the shared folder `/var/lib/dartscorator/update`; the systemd path unit `dartscorator-update.path` notices it and runs `scripts/pi/update-service.sh` as root, which does the `git fetch` / update with the Pi's GitHub deploy key and writes `status.txt` and `update.log` back into the folder. Check it with `systemctl status dartscorator-update.path`, `cat /var/lib/dartscorator/update/status.txt`.
+
+A Pi installed before the update button existed needs the one-time step `cd ~/dartscorator && git pull && bash scripts/pi/update-pi.sh`; after that the command and the button are there.
 
 ## Quick reference
 
