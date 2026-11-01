@@ -67,31 +67,23 @@
             <i class="fas fa-display me-2"></i>Display
           </button>
         </li>
+        <li class="nav-item" role="presentation">
+          <button
+            class="nav-link"
+            id="tab-advanced"
+            data-bs-toggle="tab"
+            data-bs-target="#pane-advanced"
+            type="button"
+            role="tab"
+          >
+            <i class="fas fa-screwdriver-wrench me-2"></i>Advanced
+          </button>
+        </li>
       </ul>
 
       <div class="tab-content">
         <!-- General -->
         <div class="tab-pane fade show active" id="pane-general" role="tabpanel">
-          <section class="panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Tools</h2>
-            </div>
-            <div class="settings-row">
-              <div>
-                <div class="settings-row-title">AI Training</div>
-                <div class="panel-hint mb-0">
-                  Opens the AI training page (needs the training server).
-                </div>
-              </div>
-              <a
-                href="http://localhost:3000/training.html"
-                class="btn btn-primary"
-                target="_blank"
-                ><i class="fas fa-bullseye me-2"></i>Open AI Training</a
-              >
-            </div>
-          </section>
-
           <section class="panel">
             <div class="panel-head">
               <h2 class="panel-title">Beamer display</h2>
@@ -168,6 +160,29 @@
         <div class="tab-pane fade" id="pane-display" role="tabpanel">
           <div id="display-message" class="alert d-none" role="alert"></div>
           <div id="display-controls"></div>
+        </div>
+
+        <!-- Advanced -->
+        <div class="tab-pane fade" id="pane-advanced" role="tabpanel">
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Tools</h2>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">AI Training</div>
+                <div class="panel-hint mb-0">
+                  Opens the AI training page (needs the training server).
+                </div>
+              </div>
+              <a
+                href="http://localhost:3000/training.html"
+                class="btn btn-primary"
+                target="_blank"
+                ><i class="fas fa-bullseye me-2"></i>Open AI Training</a
+              >
+            </div>
+          </section>
         </div>
       </div>
     </main>
