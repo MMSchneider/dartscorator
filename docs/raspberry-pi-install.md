@@ -20,7 +20,7 @@ What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and optiona
 1. Install the [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on the PC.
 2. Choose the device (Pi 3), then **Raspberry Pi OS Lite (64-bit)** (under *Raspberry Pi OS (other)*), and an SD card of at least 16 GB.
 3. In the OS customisation dialog set:
-   - hostname `dartscorator`
+   - hostname: a **unique** name, e.g. `dartscorator-test` (two devices with the same name on one network clash; the installer checks this and lets you rename later)
    - username and password
    - WiFi (SSID, password, country) if no network cable is used
    - **enable SSH** (password or your public key)
@@ -32,9 +32,11 @@ What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and optiona
 The repository is private, so the script cannot be downloaded without a login. Copy it from the PC (project folder):
 
 ```powershell
-scp scripts/pi/bootstrap-pi.sh <user>@dartscorator.local:
-ssh <user>@dartscorator.local
+scp scripts/pi/bootstrap-pi.sh <user>@<hostname>.local:
+ssh <user>@<hostname>.local
 ```
+
+If `<hostname>.local` is not found (no mDNS on your PC or on the fresh Pi), use the Pi's IP address from the router's device list instead. **If an older Pi on the network already uses the same name, `.local` may reach that one instead**, so prefer the IP address in that case.
 
 (Without the project folder: open `scripts/pi/bootstrap-pi.sh` on github.com, copy the content and save it on the Pi with `nano bootstrap-pi.sh`.)
 
@@ -59,6 +61,7 @@ What it does, in order:
    - go back to the terminal and press Enter
 3. Clones the repository to `~/dartscorator`.
 4. Runs `scripts/pi/install-pi.sh`, which:
+   - **asks for the hostname** (default: the current one) and rejects a name another device already answers to, then installs and starts mDNS (`avahi-daemon`) so the Pi is reachable as `<hostname>.local`
    - frees ports 80/8080 (stops a classic Apache/MariaDB install if present)
    - sets the swap to 1 GB
    - installs Docker and adds your user to the `docker` group
@@ -66,14 +69,31 @@ What it does, in order:
    - builds the images on the Pi (**10-20 minutes on a Pi 3**) and starts the containers
    - waits for the database and prints the URL
 
-When it finishes, open `http://dartscorator.local/` (or the IP address it prints).
+When it finishes, open `http://<hostname>.local/` (or the IP address it prints). If the hostname was changed, reconnect SSH with the new name.
 
 The Pi has a deploy key for **this repository only**, and it can only read. To revoke access later, delete the key under *Settings → Deploy keys* on GitHub.
+
+### Hostname and mDNS
+
+`scripts/pi/set-hostname.sh` handles both, and can be run on its own at any time:
+
+```bash
+bash scripts/pi/set-hostname.sh --name dartscorator-test   # rename without asking
+bash scripts/pi/set-hostname.sh --keep                     # keep the name, only make sure mDNS works
+```
+
+It validates the name (lowercase letters, digits, `-`), checks that no other device answers to `<name>.local`, updates `/etc/hostname`, `/etc/hosts` and cloud-init, restarts Avahi and verifies the name resolves to this Pi. Two Pis with the same name cannot both be reached by name: Avahi silently renames the second one to `name-2.local`.
+
+The PC needs mDNS too: macOS, Linux and current Windows 10/11 have it. If `.local` names do not resolve on Windows, install Apple's Bonjour or use the IP address (give the Pi a fixed address in the router).
 
 ### Variations
 
 | Need | Command |
 |------|---------|
+| Need | Command |
+|------|---------|
+| Set the hostname without being asked | `bash bootstrap-pi.sh --hostname dartscorator-test` |
+| Keep the current hostname | `bash bootstrap-pi.sh --keep-hostname` |
 | Use a token over HTTPS instead of a deploy key | `bash bootstrap-pi.sh --https` (fine-grained token, only this repository, *Contents: Read-only*) |
 | Other repository, folder or branch | `bash bootstrap-pi.sh --repo OWNER/NAME --dir ~/darts --branch main` |
 | Skip the build, use images sent from the PC | `bash bootstrap-pi.sh -- --no-build` and then `scripts\build-pi-images.ps1` on the PC (see [raspberry-pi-docker.md](./raspberry-pi-docker.md), option A) |
@@ -124,6 +144,7 @@ Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compos
 | `docker: permission denied` | Log out and in again (docker group), or prefix with `sudo` |
 | Port 80 busy | Old Apache still running: `sudo systemctl disable --now apache2`, or set `WEB_PORT` in `.env` |
 | Build killed / Pi freezes | Out of memory: check `free -m`, make sure swap is 1 GB (`--swap 1024`), close other programs |
-| `dartscorator.local` not found | Use the IP address (`hostname -I` on the Pi, or the router's device list) |
+| `<hostname>.local` not found | Use the IP address (`hostname -I` on the Pi, or the router's device list). On the Pi check `systemctl status avahi-daemon` and run `bash scripts/pi/set-hostname.sh --keep`; on a Windows PC install Bonjour |
+| `.local` opens the wrong Pi / name ends in `-2` | Two devices share a hostname: rename the new one with `bash scripts/pi/set-hostname.sh --name <unique-name>` |
 
 More in [raspberry-pi-docker.md](./raspberry-pi-docker.md#troubleshooting).

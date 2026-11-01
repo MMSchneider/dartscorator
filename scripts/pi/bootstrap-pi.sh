@@ -13,6 +13,8 @@
 #   --dir PATH          checkout folder (default ~/dartscorator)
 #   --branch NAME       branch to check out (default main)
 #   --https             use a personal access token over HTTPS instead of an SSH deploy key
+#   --hostname NAME     set the Pi's hostname (reachable as NAME.local); without it you are asked
+#   --keep-hostname     do not ask, keep the current hostname
 #   --                  everything after this is passed to install-pi.sh (e.g. -- --no-build)
 set -euo pipefail
 
@@ -27,8 +29,10 @@ while [ $# -gt 0 ]; do
     --dir) DIR="${2:?--dir needs a value}"; shift ;;
     --branch) BRANCH="${2:?--branch needs a value}"; shift ;;
     --https) MODE="https" ;;
-    --) shift; INSTALL_ARGS=("$@"); break ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    --hostname) INSTALL_ARGS+=(--hostname "${2:?--hostname needs a value}"); shift ;;
+    --keep-hostname) INSTALL_ARGS+=(--keep-hostname) ;;
+    --) shift; INSTALL_ARGS+=("$@"); break ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift

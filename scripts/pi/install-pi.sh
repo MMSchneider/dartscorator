@@ -9,15 +9,20 @@
 # Options:
 #   --no-build   do not build; use images already loaded with scripts/build-pi-images.ps1
 #   --swap MB    swap size to configure (default 1024, 0 = leave unchanged)
+#   --hostname N set the hostname to N without asking (reachable as N.local); without it you are asked
+#   --keep-hostname  do not ask, keep the current hostname (mDNS is still installed)
 set -euo pipefail
 
 BUILD=1
 SWAP_MB=1024
+HOST_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) BUILD=0 ;;
     --swap) SWAP_MB="${2:?--swap needs a value}"; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --hostname) HOST_ARGS=(--name "${2:?--hostname needs a value}"); shift ;;
+    --keep-hostname) HOST_ARGS=(--keep) ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift
@@ -43,6 +48,9 @@ if [ "$(uname -m)" != "aarch64" ]; then
 fi
 mem_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 echo "RAM: ${mem_mb} MB"
+
+log "Hostname and mDNS"
+bash "$PWD/scripts/pi/set-hostname.sh" "${HOST_ARGS[@]}"
 
 log "Freeing ports 80 and 8080 (classic install, if present)"
 for svc in apache2 mariadb mysql; do
