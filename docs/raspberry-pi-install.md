@@ -94,13 +94,14 @@ The PC needs mDNS too: macOS, Linux and current Windows 10/11 have it. If `.loca
 
 - installs a minimal graphical stack only: Xorg, Openbox and Chromium. No full desktop and no display manager, so Raspberry Pi OS **Lite** is enough
 - creates the systemd service `dartscorator-kiosk`, enabled at boot, which starts X and Chromium full screen on `http://localhost/index.html`; it waits until the web container answers, and restarts the browser if it exits or crashes
-- turns off screen blanking and hides the mouse pointer
+- turns off screen blanking; the mouse pointer is shown (it can be hidden when idle in **Settings → Display**)
+- starts Chromium with an empty browser cache on every start (the kiosk service restart, a reboot or **Apply and restart display**), so an updated page is never shown from an old copy; cookies and settings stay. The web server also tells every browser (phones included) to revalidate pages, scripts and styles on each load.
 
 Together with Docker (enabled at boot, containers `restart: unless-stopped`) everything starts by itself after power-on: Docker → containers → browser. Connect an HDMI screen to the Pi before booting.
 
 | Task | Command |
 |------|---------|
-| Change URL, hide/show pointer, extra Chromium flags | `sudo nano /etc/default/dartscorator-kiosk`, then `sudo systemctl restart dartscorator-kiosk` |
+| Change URL, extra Chromium flags | `sudo nano /etc/default/dartscorator-kiosk`, then `sudo systemctl restart dartscorator-kiosk` |
 | Browser log | `journalctl -u dartscorator-kiosk -f` |
 | Stop the browser temporarily (get the console back) | `sudo systemctl stop dartscorator-kiosk` |
 | Disable autostart | `sudo systemctl disable --now dartscorator-kiosk` or `bash scripts/pi/setup-kiosk.sh --uninstall` |
@@ -112,12 +113,14 @@ To exit the kiosk with a keyboard attached press `Ctrl+Alt+F2` for a text consol
 
 In the app: **Settings → Display** shows the resolutions the connected monitor supports and a rotation selector (landscape, portrait right, upside down, portrait left). **Apply and restart display** saves the choice; the screen goes black for 10-20 seconds while the kiosk restarts with the new settings. The choice is kept across reboots and updates.
 
+The same tab has a **Mouse pointer** option: always shown (default) or hidden after a few seconds without movement (uses `unclutter-xfixes`, installed with the kiosk). Older installs started X with `-nocursor`, which hid the pointer for good; the update removes that flag from `/etc/default/dartscorator-kiosk`.
+
 How it works: the web container cannot change the screen itself. The settings page writes `display.conf` into the shared folder `/var/lib/dartscorator/display` (mounted into the container as `data/display`). The systemd path unit `dartscorator-display.path` notices the change and restarts the kiosk; the kiosk start-up script applies it with `xrandr` (and rotates a touchscreen's input to match) and publishes the supported resolutions to `xrandr.txt` for the settings page.
 
 | Task | Command |
 |------|---------|
 | Current settings | `cat /var/lib/dartscorator/display/display.conf` |
-| Reset to automatic landscape | `printf 'output=auto\nmode=auto\nrotation=normal\n' > /var/lib/dartscorator/display/display.conf` |
+| Reset to automatic landscape | `printf 'output=auto\nmode=auto\nrotation=normal\npointer=show\n' > /var/lib/dartscorator/display/display.conf` |
 | Monitor info on the Pi | `cat /var/lib/dartscorator/display/xrandr.txt` |
 
 The Display tab only works on the Pi kiosk; elsewhere it says so. On a Pi that was installed before this feature, run `bash scripts/pi/update-pi.sh` once: it creates the shared folder, recreates the web container with the new mount and refreshes the kiosk.
@@ -176,6 +179,8 @@ The administrator address is the main recipient; players receive the mail as a *
 The **Game History** page (`Game History` on the start page) shows the totals, the standings and every game, with search, player / game / period filters, sorting and a detail view per game; it adapts to phones and tablets.
 
 The **Player Statistics** page (`Player Statistics` on the start page) profiles one or several players. Tap the player chips to add or remove players (up to six are compared side by side) and choose the period (all time, last 12 months, last 30 days). Each player gets a card with rank, 3-dart average and trend, win rate, record and current form. Below that: highlights, a 3-dart average chart over the last games (filled dot = win, hollow = loss), a comparison table with the best value of each line highlighted, the scoring profile (60+/100+/140+/180), results per game type, monthly activity, a head-to-head matrix, personal records and the latest games. **E-mail** sends the same selection and period as a statistics mail. The link `playerStats.html?players=1,2&period=12m` opens a selection directly.
+
+The **Game Report** page (`gameCompletionStats.html?gameId=...`, opened with **Full details** in the Game History) shows one finished game: result and score, a card per player (average with change against the history, highest round, checkout rate, form), highlights, the game in numbers, a side-by-side comparison, this game against the players' usual game, the scoring profile, an average chart with this game ringed, the head-to-head record and the standing after the game. **Previous game / Next game** step through the history, **E-mail** sends this game's report, **New Game** starts the next one.
 
 ## Updating
 
