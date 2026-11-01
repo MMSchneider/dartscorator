@@ -138,6 +138,7 @@ Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compos
 
 | Problem | Fix |
 |---------|-----|
+| `invalid option name: set: pipefail` or `\r: command not found` | The script has Windows line endings. Copy it again from a fresh checkout, or fix it on the Pi: `sed -i 's/\r$//' bootstrap-pi.sh` |
 | `uname -m` prints `armv7l` | 32-bit OS: re-flash the 64-bit image (MariaDB has no 32-bit image) |
 | `Permission denied (publickey)` while cloning | The deploy key is not added to the right repository, or *Deploy keys* was added to another repo. Re-run the script; it shows the key again |
 | `Repository not found` with `--https` | Token does not cover this repository or lacks *Contents: Read* |
