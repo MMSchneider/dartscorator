@@ -68,6 +68,7 @@ What it does, in order:
    - creates `.env` with random database passwords
    - builds the images on the Pi (**10-20 minutes on a Pi 3**) and starts the containers
    - waits for the database, then **sets up the kiosk** (see below)
+   - disables cloud-init, which is only needed for the first boot (undo with `sudo rm /etc/cloud/cloud-init.disabled`)
    - prints the URL
 
 When it finishes, open `http://<hostname>.local/` (or the IP address it prints). If the hostname was changed, reconnect SSH with the new name.
