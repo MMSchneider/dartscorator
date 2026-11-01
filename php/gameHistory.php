@@ -1,0 +1,67 @@
+<?php
+// Data for the Game History page (gameStats.html): all games, newest first, each with the results of every player,
+// plus the standings of the players and the totals. Everything comes from game_history + game_player_stats.
+
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+ini_set('display_errors', 0);
+
+require_once __DIR__ . '/stats_lib.php';
+
+try {
+    $db = statsConnect();
+    $rows = statsLoadRows($db);
+    $totals = statsTotals($rows);
+    $records = statsRecords($rows);
+
+    $games = [];
+    foreach (array_reverse(statsGroupByGame($rows), true) as $game) {
+        $g = $game['game'];
+        $players = [];
+        foreach ($game['rows'] as $r) {
+            $players[] = [
+                'id' => $r['player_id'], 'name' => $r['name'], 'won' => $r['won'],
+                'average' => round($r['average'], 2), 'points' => $r['points'], 'darts' => $r['darts'], 'highest' => $r['highest'],
+                'n180' => $r['n180'], 'n140' => $r['n140'], 'n100' => $r['n100'], 'n60' => $r['n60'],
+                'co_opps' => $r['co_opps'], 'co_hits' => $r['co_hits'],
+                'legs_won' => $r['legs_won'], 'legs_lost' => $r['legs_lost'], 'sets_won' => $r['sets_won'], 'sets_lost' => $r['sets_lost'],
+            ];
+        }
+        usort($players, function ($a, $b) {
+            return [(int) $b['won'], $b['sets_won'], $b['legs_won']] <=> [(int) $a['won'], $a['sets_won'], $a['legs_won']];
+        });
+        $games[] = [
+            'id' => $g['game_id'], 'type' => $g['game_type'], 'format' => $g['game_format'],
+            'sets' => $g['num_sets'], 'legs' => $g['num_legs'], 'checkin' => $g['checkin'], 'checkout' => $g['checkout'],
+            'start_ts' => $g['start_ts'], 'end_ts' => $g['end_ts'], 'duration' => $g['duration'],
+            'winner_id' => $g['winner_id'], 'players' => $players,
+        ];
+    }
+
+    $standings = [];
+    foreach (statsLeaderboard(statsAggregatePlayers($rows)) as $p) {
+        $standings[] = [
+            'id' => $p['id'], 'name' => $p['name'], 'games' => $p['games'], 'wins' => $p['wins'],
+            'win_rate' => round($p['win_rate'], 1), 'average' => round($p['average'], 1), 'best_avg' => round($p['best_avg'], 1),
+            'n180' => $p['n180'], 'highest' => $p['highest'], 'form' => $p['form'],
+        ];
+    }
+
+    echo json_encode([
+        'games' => $games,
+        'standings' => $standings,
+        'totals' => [
+            'games' => $totals['games'], 'players' => $totals['players'], 'seconds' => $totals['seconds'], 'darts' => $totals['darts'],
+            'average' => round($totals['average'], 1), 'n180' => $totals['n180'], 'highest' => $totals['highest'],
+            'first_ts' => $totals['first_ts'], 'last_ts' => $totals['last_ts'],
+        ],
+        'records' => [
+            'best_average' => isset($records['best_average']) ? ['value' => round($records['best_average']['value'], 1), 'name' => $records['best_average']['name']] : null,
+            'highest_round' => isset($records['highest_round']) ? ['value' => (int) $records['highest_round']['value'], 'name' => $records['highest_round']['name']] : null,
+        ],
+        'server_time' => time(),
+    ]);
+} catch (Throwable $e) {
+    http_response_code(500);
+    echo json_encode(['error' => $e->getMessage()]);
+}

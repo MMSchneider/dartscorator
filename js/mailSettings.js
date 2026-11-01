@@ -147,7 +147,7 @@
               <label class="form-label" for="mail-admin">Administrator address</label>
               <input class="form-control" id="mail-admin" name="admin_email" type="email" value="${escapeHtml(s.admin_email)}"
                 placeholder="you@example.com" autocapitalize="none" />
-              <div class="form-text">Receives every game statistics e-mail; the players are added as CC.</div>
+              <div class="form-text">Receives every game statistics e-mail. The players are added as a blind copy, nobody sees the other addresses.</div>
             </div>
           </div>
         </section>

@@ -164,6 +164,17 @@ All in `~/dartscorator/.env`; after changes run `docker compose up -d` in that f
 
 `.env` holds the passwords: keep it private and note the DB passwords, as they cannot be changed in an existing database by editing the file.
 
+### Statistics e-mails and Game History
+
+With the mail server set up (Settings → Mail) the app sends two kinds of detailed, mobile-friendly HTML e-mails:
+
+- **Game report** after each game, if **Send an e-mail summary after each game** is ticked in the Game Settings. It contains the result, the game in numbers, auto-generated highlights (personal bests, form against the player's previous average, head-to-head record, winning streaks, milestones), a side-by-side comparison of all players with the best value of each line highlighted, an average trend chart and the standing after the game. It can also be sent later for any game from the **Game History** page (open a game, **E-mail report**).
+- **Overall statistics** with the button **E-mail Statistics** in the *All Players* section of the start page: pick the period (all time, last 12 months, last 30 days) and whether the players with an e-mail address get it too. It contains totals, a leaderboard with form, the average trend of every player, scoring and checkout figures, records, a head-to-head matrix, activity per month and the latest games. The **Player Stats** page sends the same layout for one player.
+
+The administrator address is the main recipient; players receive the mail as a **blind copy**, so nobody sees the addresses of the others. The numbers are calculated from the stored games (`game_history`, `game_player_stats`), not from the all-time columns of the players. The charts are drawn on the server (PHP GD with the DejaVu font that the Docker image installs) and attached to the mail, because e-mail clients cannot run JavaScript.
+
+The **Game History** page (`Game History` on the start page) shows the totals, the standings and every game, with search, player / game / period filters, sorting and a detail view per game; it adapts to phones and tablets.
+
 ## Updating
 
 Updates are never installed automatically. Push your changes from the PC to GitHub, then update the Pi in one of two ways.

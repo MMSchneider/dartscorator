@@ -76,6 +76,13 @@
           <h2 class="panel-title">All Players</h2>
           <div class="panel-actions">
             <button
+              class="btn btn-outline-primary"
+              data-bs-toggle="modal"
+              data-bs-target="#statsMailModal"
+            >
+              <i class="fas fa-envelope me-2"></i>E-mail Statistics
+            </button>
+            <button
               class="btn btn-success"
               data-bs-toggle="modal"
               data-bs-target="#addPlayerModal"
@@ -208,7 +215,7 @@
                 </label>
               </div>
               <div class="form-text">
-                The statistics go to the administrator address, the players are added as CC. Set up the mail
+                The statistics go to the administrator address, the players are added as a blind copy. Set up the mail
                 server under <a href="settings.html#mail">Settings &rarr; Mail</a>.
               </div>
               <div class="form-text text-warning d-none" id="email-summary-warning">
@@ -443,8 +450,63 @@
       </div>
     </div>
 
+    <!-- E-mail the overall statistics -->
+    <div class="modal fade" id="statsMailModal" tabindex="-1" aria-labelledby="statsMailModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="statsMailModalLabel">
+              <i class="fas fa-envelope me-2"></i>E-mail statistics
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p class="panel-hint">
+              Sends a detailed report: leaderboard, averages over time, records, head-to-head results, activity
+              and the latest games of all players.
+            </p>
+            <div class="mb-3">
+              <label for="stats-mail-period" class="form-label">Period</label>
+              <select id="stats-mail-period" class="form-select">
+                <option value="all">All time</option>
+                <option value="12m">Last 12 months</option>
+                <option value="30d">Last 30 days</option>
+              </select>
+            </div>
+            <div class="mb-1">
+              <span class="form-label d-block">Send to</span>
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="stats-mail-to" id="stats-mail-admin" value="admin" checked />
+                <label class="form-check-label" for="stats-mail-admin">Administrator only</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="stats-mail-to" id="stats-mail-all" value="players" />
+                <label class="form-check-label" for="stats-mail-all">
+                  Administrator and all players with an e-mail address
+                  <span class="form-text d-block" id="stats-mail-count"></span>
+                </label>
+              </div>
+              <div class="form-text">Players receive it as a blind copy, nobody sees the other addresses.</div>
+            </div>
+            <div id="stats-mail-warning" class="alert alert-warning mt-3 mb-0 d-none">
+              <i class="fas fa-triangle-exclamation me-1"></i>The mail server is not set up yet. Enter it under
+              <a href="settings.html#mail">Settings &rarr; Mail</a> first.
+            </div>
+            <div id="stats-mail-result" class="mt-3"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-primary" id="stats-mail-send">
+              <i class="fas fa-paper-plane me-2"></i>Send
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <script src="./js/lib/qrcode.js"></script>
     <script src="./js/keypadQr.js"></script>
+    <script src="./js/statsMail.js"></script>
     <script type="module" src="./js/settings.js"></script>
     <script>
       document.addEventListener("DOMContentLoaded", function () {

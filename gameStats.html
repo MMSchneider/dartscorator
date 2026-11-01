@@ -1,466 +1,114 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Game History</title>
+    <title>Dart Scorator - Game History</title>
     <link
-      href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"
       rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
     />
-    <style>
-      body {
-        background-color: #343a40;
-        color: #ffffff;
-        font-size: 1.2rem;
-        padding: 0 2rem;
-      }
-      .table-dark th,
-      .table-dark td {
-        color: #ffffff;
-      }
-      .table-container {
-        margin-bottom: 2rem;
-      }
-      .category-label {
-        font-size: 2rem;
-        font-weight: bold;
-        color: #ffc107;
-        margin-bottom: 1rem;
-      }
-      .table th,
-      .table td {
-        font-size: 1.5rem;
-      }
-      .back-button {
-        position: absolute;
-        top: 20px;
-        right: 20px;
-      }
-      .clickable-row {
-        cursor: pointer;
-      }
-      .clickable-row:hover {
-        background-color: #2c3136 !important;
-      }
-      .winner-name {
-        color: #28a745;
-        font-weight: bold;
-      }
-      .pagination {
-        justify-content: center;
-        margin-top: 2rem;
-      }
-      .pagination-btn {
-        background-color: #495057;
-        color: white;
-        border: none;
-        padding: 0.5rem 1rem;
-        margin: 0 0.25rem;
-        border-radius: 4px;
-        cursor: pointer;
-      }
-      .pagination-btn:hover {
-        background-color: #5a6268;
-      }
-      .pagination-btn.active {
-        background-color: #007bff;
-      }
-      .pagination-btn:disabled {
-        background-color: #343a40;
-        cursor: not-allowed;
-      }
-      .search-container {
-        margin-bottom: 1.5rem;
-      }
-      #searchInput {
-        background-color: #495057;
-        border: 1px solid #6c757d;
-        color: white;
-        padding: 0.5rem;
-        width: 100%;
-        max-width: 400px;
-      }
-      #searchInput::placeholder {
-        color: #adb5bd;
-      }
-      /* New styles for date format controls */
-      .date-format-controls {
-        margin: 1rem 0;
-        padding: 1rem;
-        background-color: #495057;
-        border-radius: 0.5rem;
-        display: inline-flex;
-        align-items: center;
-      }
-
-      .date-format-controls label {
-        margin-right: 1.5rem;
-        margin-bottom: 0;
-        display: flex;
-        align-items: center;
-        cursor: pointer;
-      }
-
-      .date-format-controls input[type="radio"] {
-        margin-right: 0.5rem;
-      }
-
-      .format-label {
-        font-weight: bold;
-        color: #ffc107;
-        margin-right: 1rem;
-      }
-    </style>
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+    />
+    <link rel="stylesheet" href="./css/settings.css" />
+    <link rel="stylesheet" href="./css/history.css" />
   </head>
-  <body>
-    <div class="back-button">
-      <a href="index.html" class="btn btn-primary">Back to Home</a>
-    </div>
-    <div class="mt-5">
-      <h1 class="text-center">Game History</h1>
-
-      <div class="search-container">
-        <input
-          type="text"
-          id="searchInput"
-          placeholder="Search by player name, date, or game type..."
-          class="form-control"
-        />
+  <body class="dark-mode">
+    <header class="app-header">
+      <div class="app-header-inner">
+        <img src="images/dubmajor.png" alt="Logo" class="app-logo" />
+        <h1 class="app-title">Game History</h1>
+        <nav class="app-nav">
+          <a href="index.html" class="btn btn-outline-primary"
+            ><i class="fas fa-arrow-left me-2"></i>Back</a
+          >
+        </nav>
       </div>
+    </header>
 
-      <!-- Add date format controls -->
-      <div class="date-format-controls">
-        <span class="format-label">Date Format:</span>
-        <label>
-          <input type="radio" name="dateFormat" value="browser" />
-          Browser Default
-        </label>
-        <label>
-          <input type="radio" name="dateFormat" value="german" checked />
-          German (Day - DD/MM/YY - 24h)
-        </label>
-      </div>
+    <main class="app-main app-main-single history">
+      <div id="history-error" class="alert alert-danger d-none" role="alert"></div>
 
-      <div id="games-table" class="table-container mt-4"></div>
+      <!-- Totals -->
+      <section id="kpis" class="kpi-grid" aria-label="Totals"></section>
 
-      <div id="pagination" class="pagination"></div>
-
-      <div id="loading-indicator" class="text-center">
-        <div class="spinner-border text-light" role="status">
-          <span class="sr-only">Loading...</span>
+      <!-- Standings -->
+      <section class="panel" id="standings-panel" hidden>
+        <div class="panel-head">
+          <h2 class="panel-title">Standings</h2>
+          <span class="panel-hint-inline">All finished games. Ranked by wins, then win rate and average.</span>
         </div>
-        <p>Loading games...</p>
-      </div>
+        <div id="standings"></div>
+      </section>
 
-      <div
-        id="no-games"
-        class="alert alert-info text-center"
-        style="display: none"
-      >
-        No games found.
-      </div>
-    </div>
+      <!-- Games -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Games</h2>
+          <span class="result-count" id="result-count"></span>
+        </div>
 
-    <script>
-      // Global variables for pagination
-      const gamesPerPage = 20;
-      let currentPage = 1;
-      let allGames = [];
-      let filteredGames = [];
-      let dateFormatPreference =
-        localStorage.getItem("dateFormat") || "browser";
-
-      // Days of week in German
-      const weekdays = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
-
-      async function fetchGames() {
-        try {
-          document.getElementById("loading-indicator").style.display = "block";
-          document.getElementById("no-games").style.display = "none";
-          document.getElementById("games-table").innerHTML = "";
-
-          const response = await fetch("./php/getAllGames.php");
-          const data = await response.json();
-
-          document.getElementById("loading-indicator").style.display = "none";
-
-          if (!data || data.length === 0) {
-            document.getElementById("no-games").style.display = "block";
-            return;
-          }
-
-          // Store all games and initialize filtered games
-          allGames = data;
-          filteredGames = [...allGames];
-
-          // Display first page of games
-          displayGames(filteredGames);
-
-          return data;
-        } catch (error) {
-          console.error("Error fetching games:", error);
-          document.getElementById("loading-indicator").style.display = "none";
-          document.getElementById("games-table").innerHTML = `
-            <div class="alert alert-danger">
-              Error loading games. Please try again later.
+        <div class="filters">
+          <div class="filter filter-search">
+            <label class="visually-hidden" for="filter-search">Search</label>
+            <div class="input-group">
+              <span class="input-group-text"><i class="fas fa-magnifying-glass"></i></span>
+              <input type="search" id="filter-search" class="form-control" placeholder="Search player, date or game..." autocomplete="off" />
             </div>
-          `;
-          return [];
-        }
-      }
+          </div>
+          <div class="filter">
+            <label class="form-label" for="filter-player">Player</label>
+            <select id="filter-player" class="form-select"><option value="">All players</option></select>
+          </div>
+          <div class="filter">
+            <label class="form-label" for="filter-type">Game</label>
+            <select id="filter-type" class="form-select"><option value="">All games</option></select>
+          </div>
+          <div class="filter">
+            <label class="form-label" for="filter-period">Period</label>
+            <select id="filter-period" class="form-select">
+              <option value="all">All time</option>
+              <option value="12m">Last 12 months</option>
+              <option value="30d">Last 30 days</option>
+              <option value="7d">Last 7 days</option>
+            </select>
+          </div>
+          <div class="filter">
+            <label class="form-label" for="filter-sort">Sort by</label>
+            <select id="filter-sort" class="form-select">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="longest">Longest game</option>
+              <option value="shortest">Shortest game</option>
+              <option value="average">Highest average</option>
+            </select>
+          </div>
+          <div class="filter">
+            <label class="form-label" for="filter-date">Date format</label>
+            <select id="filter-date" class="form-select">
+              <option value="german">Day 31/12/26 - 24h</option>
+              <option value="browser">Browser default</option>
+            </select>
+          </div>
+        </div>
 
-      function formatDate(dateObj) {
-        if (dateFormatPreference === "german") {
-          // Format as Day - DD/MM/YY - HH:MM
-          const dayOfWeek = weekdays[dateObj.getDay()];
-          const day = dateObj.getDate().toString().padStart(2, "0");
-          const month = (dateObj.getMonth() + 1).toString().padStart(2, "0");
-          const year = dateObj.getFullYear().toString().substr(-2);
-          const hours = dateObj.getHours().toString().padStart(2, "0");
-          const minutes = dateObj.getMinutes().toString().padStart(2, "0");
+        <div id="loading" class="loading"><span class="spinner-border spinner-border-sm me-2"></span>Loading games...</div>
+        <div id="game-list" class="game-list"></div>
+        <div id="empty" class="empty d-none">
+          <i class="fas fa-bullseye"></i>
+          <div class="empty-title" id="empty-title">No games found</div>
+          <div class="empty-text" id="empty-text"></div>
+        </div>
+        <div class="more">
+          <button type="button" class="btn btn-outline-primary d-none" id="show-more"></button>
+        </div>
+      </section>
+    </main>
 
-          return `${dayOfWeek} - ${day}/${month}/${year} - ${hours}:${minutes}`;
-        } else {
-          // Browser default format
-          return (
-            dateObj.toLocaleDateString() +
-            " " +
-            dateObj.toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          );
-        }
-      }
+    <footer class="app-footer">Dart Scorator &copy; 2025 dubmajor.de</footer>
 
-      function createTable(games, page = 1) {
-        // Calculate slice indexes for pagination
-        const startIndex = (page - 1) * gamesPerPage;
-        const endIndex = startIndex + gamesPerPage;
-        const gamesSlice = games.slice(startIndex, endIndex);
-
-        if (gamesSlice.length === 0) {
-          document.getElementById("no-games").style.display = "block";
-          return document.createElement("div");
-        }
-
-        const table = document.createElement("table");
-        table.className = "table table-dark table-striped";
-
-        // Create table header
-        const thead = document.createElement("thead");
-        const headerRow = document.createElement("tr");
-
-        [
-          "Date",
-          "Game Type",
-          "Format",
-          "Players",
-          "Duration",
-          "Winner",
-        ].forEach((header) => {
-          const th = document.createElement("th");
-          th.textContent = header;
-          headerRow.appendChild(th);
-        });
-
-        thead.appendChild(headerRow);
-        table.appendChild(thead);
-
-        // Create table body
-        const tbody = document.createElement("tbody");
-
-        gamesSlice.forEach((game) => {
-          const row = document.createElement("tr");
-          row.className = "clickable-row";
-          row.addEventListener("click", () => {
-            window.location.href = `gameCompletionStats.html?gameId=${game.game_id}`;
-          });
-
-          // Format date using the selected format
-          const gameDate = new Date(game.game_end_datetime);
-          const formattedDate = formatDate(gameDate);
-
-          // Format duration as MM:SS
-          const minutes = Math.floor(game.game_duration / 60);
-          const seconds = game.game_duration % 60;
-          const formattedDuration = `${minutes}:${seconds
-            .toString()
-            .padStart(2, "0")}`;
-
-          // Create cells
-          const dateCell = document.createElement("td");
-          dateCell.textContent = formattedDate;
-
-          const typeCell = document.createElement("td");
-          typeCell.textContent = game.game_type;
-
-          const formatCell = document.createElement("td");
-          formatCell.textContent = `${game.game_format} ${game.num_sets} sets, ${game.num_legs} legs`;
-
-          const playersCell = document.createElement("td");
-          playersCell.textContent = game.players
-            .map((p) => p.name)
-            .join(" vs ");
-
-          const durationCell = document.createElement("td");
-          durationCell.textContent = formattedDuration;
-
-          const winnerCell = document.createElement("td");
-          const winner = game.players.find(
-            (p) => p.player_id == game.winner_id
-          );
-          if (winner) {
-            winnerCell.innerHTML = `<span class="winner-name">${winner.name}</span>`;
-          } else {
-            winnerCell.textContent = "Unknown";
-          }
-
-          // Add cells to row
-          row.appendChild(dateCell);
-          row.appendChild(typeCell);
-          row.appendChild(formatCell);
-          row.appendChild(playersCell);
-          row.appendChild(durationCell);
-          row.appendChild(winnerCell);
-
-          tbody.appendChild(row);
-        });
-
-        table.appendChild(tbody);
-        return table;
-      }
-
-      function createPagination(totalGames) {
-        const totalPages = Math.ceil(totalGames / gamesPerPage);
-        const paginationContainer = document.getElementById("pagination");
-        paginationContainer.innerHTML = "";
-
-        if (totalPages <= 1) {
-          return;
-        }
-
-        // Previous button
-        const prevBtn = document.createElement("button");
-        prevBtn.className = "pagination-btn";
-        prevBtn.textContent = "Previous";
-        prevBtn.disabled = currentPage === 1;
-        prevBtn.addEventListener("click", () => {
-          if (currentPage > 1) {
-            currentPage--;
-            displayGames(filteredGames, currentPage);
-          }
-        });
-        paginationContainer.appendChild(prevBtn);
-
-        // Page numbers
-        const maxButtons = 5;
-        let startPage = Math.max(1, currentPage - Math.floor(maxButtons / 2));
-        let endPage = Math.min(totalPages, startPage + maxButtons - 1);
-
-        if (endPage - startPage < maxButtons - 1) {
-          startPage = Math.max(1, endPage - maxButtons + 1);
-        }
-
-        for (let i = startPage; i <= endPage; i++) {
-          const pageBtn = document.createElement("button");
-          pageBtn.className = `pagination-btn ${
-            i === currentPage ? "active" : ""
-          }`;
-          pageBtn.textContent = i;
-          pageBtn.addEventListener("click", () => {
-            currentPage = i;
-            displayGames(filteredGames, currentPage);
-          });
-          paginationContainer.appendChild(pageBtn);
-        }
-
-        // Next button
-        const nextBtn = document.createElement("button");
-        nextBtn.className = "pagination-btn";
-        nextBtn.textContent = "Next";
-        nextBtn.disabled = currentPage === totalPages;
-        nextBtn.addEventListener("click", () => {
-          if (currentPage < totalPages) {
-            currentPage++;
-            displayGames(filteredGames, currentPage);
-          }
-        });
-        paginationContainer.appendChild(nextBtn);
-      }
-
-      function displayGames(games, page = 1) {
-        const table = createTable(games, page);
-        const container = document.getElementById("games-table");
-        container.innerHTML = "";
-        container.appendChild(table);
-
-        createPagination(games.length);
-      }
-
-      function setupSearch() {
-        const searchInput = document.getElementById("searchInput");
-        searchInput.addEventListener("input", () => {
-          const searchTerm = searchInput.value.toLowerCase();
-
-          // Filter games based on search term
-          filteredGames = allGames.filter((game) => {
-            // Check game type
-            if (game.game_type.toLowerCase().includes(searchTerm)) return true;
-
-            // Check date
-            const gameDate = new Date(game.game_end_datetime);
-            const formattedDate =
-              gameDate.toLocaleDateString() +
-              " " +
-              gameDate.toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              });
-            if (formattedDate.toLowerCase().includes(searchTerm)) return true;
-
-            // Check player names
-            return game.players.some((player) =>
-              player.name.toLowerCase().includes(searchTerm)
-            );
-          });
-
-          // Reset to first page when searching
-          currentPage = 1;
-          displayGames(filteredGames, currentPage);
-        });
-      }
-
-      function setupDateFormatToggle() {
-        const radioButtons = document.querySelectorAll(
-          'input[name="dateFormat"]'
-        );
-
-        // Set the initial checked state based on saved preference
-        radioButtons.forEach((radio) => {
-          if (radio.value === dateFormatPreference) {
-            radio.checked = true;
-          }
-        });
-
-        // Add change event listener
-        radioButtons.forEach((radio) => {
-          radio.addEventListener("change", (e) => {
-            dateFormatPreference = e.target.value;
-            localStorage.setItem("dateFormat", dateFormatPreference);
-
-            // Refresh the display with new format
-            displayGames(filteredGames, currentPage);
-          });
-        });
-      }
-
-      document.addEventListener("DOMContentLoaded", () => {
-        fetchGames();
-        setupSearch();
-        setupDateFormatToggle();
-      });
-    </script>
+    <script src="./js/gameHistory.js"></script>
   </body>
 </html>
