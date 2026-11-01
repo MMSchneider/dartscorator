@@ -80,7 +80,12 @@ EOF
       chmod 600 "$HOME/.ssh/config"
     fi
 
-    can_access() { ssh -o BatchMode=yes -T "$ALIAS" 2>&1 | grep -q "successfully authenticated"; }
+    # ssh -T exits with 1 even on success, so test the greeting text, not the exit status
+    can_access() {
+      local out
+      out="$(ssh -o BatchMode=yes -T "$ALIAS" 2>&1 || true)"
+      [[ "$out" == *"successfully authenticated"* ]]
+    }
     if ! can_access; then
       cat <<EOF
 
