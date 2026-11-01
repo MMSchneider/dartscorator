@@ -1,0 +1,129 @@
+# Install Dart Scorator on a Raspberry Pi (private GitHub repository)
+
+Complete, start-to-finish installation: from a blank SD card to a running app, with the code coming from the private repository `MMSchneider/dartscorator2`.
+
+Works on a Raspberry Pi 3, 4 and 5 with a **64-bit** OS. A Pi 3 has 1 GB of RAM: enough, but run nothing else on it.
+
+What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and optionally `keyserver` (Dartkeypad bridge). Details and day-to-day operation are in [raspberry-pi-docker.md](./raspberry-pi-docker.md).
+
+## Overview
+
+| Step | Where | What |
+|------|-------|------|
+| 1 | PC | Flash Raspberry Pi OS Lite (64-bit) |
+| 2 | PC | Copy `bootstrap-pi.sh` to the Pi |
+| 3 | Pi | Run it: deploy key, clone, Docker, `.env`, build, start |
+| 4 | Pi | Optional: keypad, e-mail, data import |
+
+## 1. Flash the SD card
+
+1. Install the [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on the PC.
+2. Choose the device (Pi 3), then **Raspberry Pi OS Lite (64-bit)** (under *Raspberry Pi OS (other)*), and an SD card of at least 16 GB.
+3. In the OS customisation dialog set:
+   - hostname `dartscorator`
+   - username and password
+   - WiFi (SSID, password, country) if no network cable is used
+   - **enable SSH** (password or your public key)
+   - time zone and keyboard layout
+4. Write the card, put it in the Pi, power on, wait about 2 minutes.
+
+## 2. Copy the bootstrap script to the Pi
+
+The repository is private, so the script cannot be downloaded without a login. Copy it from the PC (project folder):
+
+```powershell
+scp scripts/pi/bootstrap-pi.sh <user>@dartscorator.local:
+ssh <user>@dartscorator.local
+```
+
+(Without the project folder: open `scripts/pi/bootstrap-pi.sh` on github.com, copy the content and save it on the Pi with `nano bootstrap-pi.sh`.)
+
+Check the OS is 64-bit; this must print `aarch64`:
+
+```bash
+uname -m
+```
+
+## 3. Run the installer
+
+```bash
+bash bootstrap-pi.sh
+```
+
+What it does, in order:
+
+1. Installs `git` and `curl`.
+2. **Creates an SSH deploy key** on the Pi and shows the public key. Add it to GitHub (read-only access to just this repository):
+   - open `https://github.com/MMSchneider/dartscorator2/settings/keys/new`
+   - title `dartscorator-pi`, paste the key, leave *Allow write access* **unchecked**, click *Add key*
+   - go back to the terminal and press Enter
+3. Clones the repository to `~/dartscorator`.
+4. Runs `scripts/pi/install-pi.sh`, which:
+   - frees ports 80/8080 (stops a classic Apache/MariaDB install if present)
+   - sets the swap to 1 GB
+   - installs Docker and adds your user to the `docker` group
+   - creates `.env` with random database passwords
+   - builds the images on the Pi (**10-20 minutes on a Pi 3**) and starts the containers
+   - waits for the database and prints the URL
+
+When it finishes, open `http://dartscorator.local/` (or the IP address it prints).
+
+The Pi has a deploy key for **this repository only**, and it can only read. To revoke access later, delete the key under *Settings → Deploy keys* on GitHub.
+
+### Variations
+
+| Need | Command |
+|------|---------|
+| Use a token over HTTPS instead of a deploy key | `bash bootstrap-pi.sh --https` (fine-grained token, only this repository, *Contents: Read-only*) |
+| Other repository, folder or branch | `bash bootstrap-pi.sh --repo OWNER/NAME --dir ~/darts --branch main` |
+| Skip the build, use images sent from the PC | `bash bootstrap-pi.sh -- --no-build` and then `scripts\build-pi-images.ps1` on the PC (see [raspberry-pi-docker.md](./raspberry-pi-docker.md), option A) |
+| Leave the swap size alone | `bash bootstrap-pi.sh -- --swap 0` |
+
+The scripts can be re-run safely: an existing checkout is updated and an existing `.env` is kept.
+
+## 4. Optional configuration
+
+All in `~/dartscorator/.env`; after changes run `docker compose up -d` in that folder.
+
+- **E-mail statistics:** fill in `SMTP_*`, `SMTP_FROM_EMAIL`, `ADMIN_EMAIL`.
+- **Dartkeypad:** plug it in, find the stable path with `ls /dev/serial/by-id/`, then set `COMPOSE_PROFILES=keypad` and `KEYPAD_DEVICE=/dev/serial/by-id/...`.
+- **Existing data:** copy a dump to the Pi and import it, see "Import existing data" in [raspberry-pi-docker.md](./raspberry-pi-docker.md).
+- **Audio watchdog** (sound output on the Pi): see [pi-audio-watchdog.md](./pi-audio-watchdog.md).
+
+`.env` holds the passwords: keep it private and note the DB passwords, as they cannot be changed in an existing database by editing the file.
+
+## Updating
+
+Push changes from the PC to GitHub, then on the Pi:
+
+```bash
+cd ~/dartscorator
+bash scripts/pi/update-pi.sh
+```
+
+This backs up the database to `~/dartscorator-backups/`, runs `git pull`, rebuilds and restarts. Use `--no-backup` to skip the backup. The database is kept in a Docker volume.
+
+## Quick reference
+
+Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compose` works):
+
+| Task | Command |
+|------|---------|
+| Status | `docker compose ps` |
+| Logs | `docker compose logs -f web` (also `db`, `keyserver`) |
+| Stop / start | `docker compose stop` / `docker compose up -d` |
+| Backup | `docker compose exec -T db sh -c 'mariadb-dump --single-transaction --routines --triggers -udart -p"$MARIADB_PASSWORD" darts' > backup.sql` |
+
+## Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| `uname -m` prints `armv7l` | 32-bit OS: re-flash the 64-bit image (MariaDB has no 32-bit image) |
+| `Permission denied (publickey)` while cloning | The deploy key is not added to the right repository, or *Deploy keys* was added to another repo. Re-run the script; it shows the key again |
+| `Repository not found` with `--https` | Token does not cover this repository or lacks *Contents: Read* |
+| `docker: permission denied` | Log out and in again (docker group), or prefix with `sudo` |
+| Port 80 busy | Old Apache still running: `sudo systemctl disable --now apache2`, or set `WEB_PORT` in `.env` |
+| Build killed / Pi freezes | Out of memory: check `free -m`, make sure swap is 1 GB (`--swap 1024`), close other programs |
+| `dartscorator.local` not found | Use the IP address (`hostname -I` on the Pi, or the router's device list) |
+
+More in [raspberry-pi-docker.md](./raspberry-pi-docker.md#troubleshooting).

@@ -18,14 +18,13 @@ Works on a Raspberry Pi 3, 4 and 5 running a **64-bit** OS. The Pi 3 has only 1 
 
 ## Quick install (script)
 
-After flashing the 64-bit OS and logging in over SSH (step 1.1-1.2), this installs everything (Docker, `.env` with random DB passwords, swap, build, start):
+The repository is private, so use the bootstrap script, which sets up read-only GitHub access, clones the repository and runs the installer. The full walkthrough from a blank SD card is in [raspberry-pi-install.md](./raspberry-pi-install.md). In short, after flashing the 64-bit OS and logging in over SSH (step 1.1-1.2), this installs everything (Docker, `.env` with random DB passwords, swap, build, start):
 
 ```bash
-sudo apt update && sudo apt install -y git
-git clone <repository-url> ~/dartscorator
-cd ~/dartscorator
-bash scripts/pi/install-pi.sh
+bash bootstrap-pi.sh      # copied from scripts/pi/ with scp
 ```
+
+If the repository is already cloned on the Pi, `bash scripts/pi/install-pi.sh` does the same without the GitHub step.
 
 The first build takes 10-20 minutes on a Pi 3. Use `--no-build` if you loaded prebuilt images from the PC (Option A below), and `--swap 0` to leave the swap size alone. The script can be re-run safely; an existing `.env` is kept. The manual steps follow if you prefer to do it yourself.
 

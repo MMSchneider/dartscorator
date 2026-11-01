@@ -2,9 +2,9 @@
 # One-shot installer for Dart Scorator on a Raspberry Pi 3/4/5 (64-bit Raspberry Pi OS).
 # Installs Docker, creates .env with random database passwords, builds the images on the Pi and starts the stack.
 #
-# Run it from a checkout of the repository on the Pi:
-#   git clone <repository-url> ~/dartscorator && cd ~/dartscorator
-#   ./scripts/pi/install-pi.sh
+# Run it from a checkout of the repository on the Pi. For a private repository on a fresh Pi use
+# scripts/pi/bootstrap-pi.sh instead, which sets up GitHub access, clones and calls this script.
+#   cd ~/dartscorator && bash scripts/pi/install-pi.sh
 #
 # Options:
 #   --no-build   do not build; use images already loaded with scripts/build-pi-images.ps1
