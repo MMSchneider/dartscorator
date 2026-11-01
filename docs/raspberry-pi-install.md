@@ -2,7 +2,15 @@
 
 Complete, start-to-finish installation: from a blank SD card to a running app, with the code coming from the private repository `MMSchneider/dartscorator2`.
 
-Works on a Raspberry Pi 3, 4 and 5 with a **64-bit** OS. A Pi 3 has 1 GB of RAM: enough, but run nothing else on it.
+Works on a Raspberry Pi 3, 4 and 5 with a **64-bit** OS. The same installer is used for all of them and adapts to the board:
+
+| Board | RAM | What differs |
+|-------|-----|--------------|
+| Pi 3 | 1 GB | Enough, but run nothing else on it. The installer adds 1 GB of swap and starts Chromium in a low-memory mode. The first build takes 10-20 minutes. |
+| Pi 4 | 1-8 GB | 1 GB: like the Pi 3. 2 GB: 512 MB swap, normal browser. 4 GB and more: no extra swap. Much faster builds and a smoother display. |
+| Pi 5 | 2-16 GB | Same rules as the Pi 4, and the fastest. Use the official 27 W (5 V / 5 A) power supply. Its two micro-HDMI ports appear as `HDMI-A-1` / `HDMI-A-2` under **Settings → Display → Monitor connection** when both are used. |
+
+Choose the matching device in the Raspberry Pi Imager; everything after that is identical. A Pi 4 or Pi 5 can also boot from an SSD or USB stick, which is more robust than an SD card.
 
 What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and optionally `keyserver` (Dartkeypad bridge). Details and day-to-day operation are in [raspberry-pi-docker.md](./raspberry-pi-docker.md).
 
@@ -18,7 +26,7 @@ What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and optiona
 ## 1. Flash the SD card
 
 1. Install the [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on the PC.
-2. Choose the device (Pi 3), then **Raspberry Pi OS Lite (64-bit)** (under *Raspberry Pi OS (other)*), and an SD card of at least 16 GB.
+2. Choose the device (Pi 3, Pi 4 or Pi 5), then **Raspberry Pi OS Lite (64-bit)** (under *Raspberry Pi OS (other)*), and an SD card of at least 16 GB.
 3. In the OS customisation dialog set:
    - hostname: a **unique** name, e.g. `dartscorator-test` (two devices with the same name on one network clash; the installer checks this and lets you rename later)
    - username and password
@@ -63,7 +71,7 @@ What it does, in order:
 4. Runs `scripts/pi/install-pi.sh`, which:
    - **asks for the hostname** (default: the current one) and rejects a name another device already answers to, then installs and starts mDNS (`avahi-daemon`) so the Pi is reachable as `<hostname>.local`
    - frees ports 80/8080 (stops a classic Apache/MariaDB install if present)
-   - sets the swap to 1 GB (uses the swap setting of the OS, or adds a swap file when there is none; `bash scripts/pi/setup-swap.sh` does the same later, and every update checks it)
+   - sets the swap by the installed RAM: 1 GB → 1 GB swap, 2 GB → 512 MB, 4 GB and more → none (uses the swap setting of the OS, or adds a swap file when there is none; `bash scripts/pi/setup-swap.sh [MB]` does the same later, and every update checks it)
    - installs Docker and adds your user to the `docker` group
    - creates `.env` with random database passwords
    - builds the images on the Pi (**10-20 minutes on a Pi 3**) and starts the containers
@@ -225,7 +233,7 @@ Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compos
 | `Repository not found` with `--https` | Token does not cover this repository or lacks *Contents: Read* |
 | `docker: permission denied` | Log out and in again (docker group), or prefix with `sudo` |
 | Port 80 busy | Old Apache still running: `sudo systemctl disable --now apache2`, or set `WEB_PORT` in `.env` |
-| Browser tab shows "Aw, Snap!" and has to be reloaded | The tab ran out of memory (1 GB RAM is shared with the database and web server) or the Pi is under-powered. Run `dartscorator-diagnose`: it lists memory/swap, out-of-memory kills, under-voltage, browser crashes and container memory. Updating adds swap if it is missing and starts Chromium in a low-memory mode. Close the extra display tab when it is not needed. |
+| Browser tab shows "Aw, Snap!" and has to be reloaded | The tab ran out of memory (1 GB RAM is shared with the database and web server) or the Pi is under-powered. Run `dartscorator-diagnose`: it lists memory/swap, out-of-memory kills, under-voltage, browser crashes and container memory. Updating checks the swap against the RAM of the board and starts Chromium in a low-memory mode only on boards with less than 2 GB. Close the extra display tab when it is not needed. |
 | Build killed / Pi freezes | Out of memory: check `free -m`, make sure swap is 1 GB (`bash scripts/pi/setup-swap.sh`), close other programs |
 | `<hostname>.local` not found | Use the IP address (`hostname -I` on the Pi, or the router's device list). On the Pi check `systemctl status avahi-daemon` and run `bash scripts/pi/set-hostname.sh --keep`; on a Windows PC install Bonjour |
 | `.local` opens the wrong Pi / name ends in `-2` | Two devices share a hostname: rename the new one with `bash scripts/pi/set-hostname.sh --name <unique-name>` |

@@ -2,11 +2,17 @@
 # Makes sure the Pi has enough swap. 1 GB of RAM is tight for Chromium + database + web server together, and
 # without swap the browser tab dies with "Aw, Snap!" when memory runs out. Safe to re-run.
 #
-#   bash scripts/pi/setup-swap.sh [MB]      (default 1024)
+#   bash scripts/pi/setup-swap.sh [MB|auto]      (default auto: by RAM, 1 GB -> 1024, 2 GB -> 512, 4 GB and more -> none)
 set -euo pipefail
 
-MB="${1:-1024}"
-[[ "$MB" =~ ^[0-9]+$ ]] || { echo "Usage: setup-swap.sh [MB]" >&2; exit 1; }
+MB="${1:-auto}"
+if [ "$MB" = auto ]; then
+  # By installed RAM: a 1 GB Pi 3 needs 1 GB swap, 2 GB boards a little, 4 GB and more none
+  ram="$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
+  if [ "$ram" -lt 1500 ]; then MB=1024; elif [ "$ram" -lt 3500 ]; then MB=512; else MB=0; fi
+  echo "Swap: ${ram} MB RAM -> ${MB} MB swap wanted"
+fi
+[[ "$MB" =~ ^[0-9]+$ ]] || { echo "Usage: setup-swap.sh [MB|auto]" >&2; exit 1; }
 SUDO=""
 [ "$(id -u)" -ne 0 ] && SUDO=sudo
 [ "$MB" -gt 0 ] || exit 0

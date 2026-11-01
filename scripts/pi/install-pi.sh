@@ -8,14 +8,14 @@
 #
 # Options:
 #   --no-build   do not build; use images already loaded with scripts/build-pi-images.ps1
-#   --swap MB    swap size to configure (default 1024, 0 = leave unchanged)
+#   --swap MB    swap size to configure (default: automatic by RAM, 1 GB -> 1024, 2 GB -> 512, 4 GB+ -> none; 0 = leave unchanged)
 #   --hostname N set the hostname to N without asking (reachable as N.local); without it you are asked
 #   --keep-hostname  do not ask, keep the current hostname (mDNS is still installed)
 #   --no-kiosk   do not set up the Chromium kiosk (use this on a headless Pi)
 set -euo pipefail
 
 BUILD=1
-SWAP_MB=1024
+SWAP_MB=auto
 KIOSK=1
 HOST_ARGS=()
 while [ $# -gt 0 ]; do

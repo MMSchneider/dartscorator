@@ -97,6 +97,12 @@ rm -rf "$PROFILE/Default/Cache" "$PROFILE/Default/Code Cache" "$PROFILE/Default/
 sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"Crashed"/"exit_type":"Normal"/' \
   "$PROFILE/Default/Preferences" "$PROFILE/Local State" 2>/dev/null || true
 
+# Boards with less than 2 GB RAM (Pi 3) get a low-memory browser; Pi 4 / Pi 5 run it normally
+LOWMEM_ARGS=""
+if [ "$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)" -lt 2000 ]; then
+  LOWMEM_ARGS="--disable-dev-shm-usage --enable-low-end-device-mode --disk-cache-size=33554432"
+fi
+
 # shellcheck disable=SC2086
 exec "$BROWSER" \
   --user-data-dir="$PROFILE" \
@@ -109,8 +115,6 @@ exec "$BROWSER" \
   --check-for-update-interval=31536000 \
   --autoplay-policy=no-user-gesture-required \
   --password-store=basic \
-  --disable-dev-shm-usage \
-  --enable-low-end-device-mode \
-  --disk-cache-size=33554432 \
+  $LOWMEM_ARGS \
   $KIOSK_EXTRA_ARGS \
   "$URL"
