@@ -44,9 +44,8 @@ try {
     if (!file_exists(__DIR__ . '/config.php')) {
         criticalErrorHandler("Config file not found at " . __DIR__ . "/config.php");
     }
-    if (!file_exists(__DIR__ . '/config_smtp.php')) {
-        criticalErrorHandler("SMTP config file not found at " . __DIR__ . "/config_smtp.php");
-    }
+    // SMTP settings: saved on the settings page (Mail tab) or the server default
+    require_once __DIR__ . '/mail_config.php';
 } catch (Exception $e) {
     criticalErrorHandler("Error including required files: " . $e->getMessage());
 }
@@ -84,17 +83,14 @@ error_reporting(E_ALL);
 header('Content-Type: application/json');
 
 try {
-    // Load SMTP configuration with error checking
-    if (!file_exists(__DIR__ . '/config_smtp.php')) {
-        throw new Exception("SMTP config file not found");
-    }
-    $smtpConfig = require __DIR__ . '/config_smtp.php';
+    // Load SMTP configuration (settings page, Mail tab) with error checking
+    $smtpConfig = loadSmtpConfig();
     
     // Verify SMTP config has required fields
     $requiredSmtpFields = ['smtp_host', 'smtp_port', 'from_email', 'from_name', 'admin_email'];
     foreach ($requiredSmtpFields as $field) {
         if (empty($smtpConfig[$field])) {
-            throw new Exception("Missing required SMTP config field: $field");
+            throw new Exception("Mail is not set up (missing $field). Enter the mail server on the settings page, tab Mail");
         }
     }
     logMessage("SMTP Config", "SMTP configuration loaded successfully");
@@ -237,7 +233,7 @@ try {
         $mail->Host = $smtpConfig['smtp_host'];
         $mail->Port = $smtpConfig['smtp_port'];
         
-        if (!empty($smtpConfig['smtp_secure'])) {
+        if (!empty($smtpConfig['smtp_secure']) && $smtpConfig['smtp_secure'] !== 'none') {
             $mail->SMTPSecure = $smtpConfig['smtp_secure']; // Enable TLS or SSL encryption
         }
         

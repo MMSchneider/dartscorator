@@ -157,7 +157,7 @@ The scripts can be re-run safely: an existing checkout is updated and an existin
 
 All in `~/dartscorator/.env`; after changes run `docker compose up -d` in that folder.
 
-- **E-mail statistics:** fill in `SMTP_*`, `SMTP_FROM_EMAIL`, `ADMIN_EMAIL`.
+- **E-mail statistics:** enter the mail server in the app under **Settings → Mail** (server, port, encryption, user name, password, sender and administrator address) and press **Send test e-mail** to check it. What is saved there overrides the `SMTP_*` / `SMTP_FROM_EMAIL` / `ADMIN_EMAIL` defaults in `.env`; **Use the server default** removes it again. The password is stored on the Pi (`data/mail_settings.json`, only readable by the web server, not downloadable) and never shown again.
 - **Dartkeypad:** plug it in, find the stable path with `ls /dev/serial/by-id/`, then set `COMPOSE_PROFILES=keypad` and `KEYPAD_DEVICE=/dev/serial/by-id/...`.
 - **Existing data:** copy a dump to the Pi and import it, see "Import existing data" in [raspberry-pi-docker.md](./raspberry-pi-docker.md).
 - **Audio watchdog** (sound output on the Pi): see [pi-audio-watchdog.md](./pi-audio-watchdog.md).

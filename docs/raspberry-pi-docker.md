@@ -111,7 +111,7 @@ nano .env
 Set at least:
 
 - `DB_ROOT_PASSWORD` and `DB_PASSWORD`: choose your own passwords. They are only used when the database is created for the first time; changing them later does not change an existing database.
-- `SMTP_*`, `SMTP_FROM_EMAIL`, `ADMIN_EMAIL`: only needed for the statistics e-mails.
+- `SMTP_*`, `SMTP_FROM_EMAIL`, `ADMIN_EMAIL`: optional defaults for the statistics e-mails. Easier: leave them empty and enter the mail server in the app under Settings → Mail (it overrides these values).
 - `WEB_PORT`: leave at `80` unless the port is in use.
 
 Keep `.env` private: it holds passwords and is excluded from git.
@@ -228,6 +228,6 @@ Start over with an empty database (**deletes all data**): `docker compose down -
 | `keyserver` does not start | Keypad not plugged in, or wrong `KEYPAD_DEVICE`; see step 7 |
 | Keypad connected, but nothing in the browser | `docker compose logs -f keyserver`; open the browser console and look for the WebSocket URL it tries |
 | Pi gets slow or containers are killed | Out of memory: increase swap (step 1.5), close other programs, check with `free -m` and `docker stats` |
-| Mail is not sent | Check `SMTP_*` in `.env`, then `docker compose up -d` to apply, and `docker compose logs web` |
+| Mail is not sent | Settings → Mail → **Send test e-mail** shows the error of the mail server. Values saved there override `SMTP_*` in `.env`; check `docker compose logs web` |
 
 Changing values in `.env` needs `docker compose up -d` to take effect.

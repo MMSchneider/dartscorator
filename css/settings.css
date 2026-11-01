@@ -411,6 +411,25 @@ body {
   border-color: var(--border) var(--border) var(--surface);
 }
 
+/* Phones: one scrollable row instead of tabs wrapping onto several lines */
+@media (max-width: 575.98px) {
+  .settings-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .settings-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-tabs .nav-link {
+    white-space: nowrap;
+    font-size: 1rem;
+    padding: 0.7rem 1rem;
+  }
+}
+
 .settings-row {
   display: flex;
   flex-wrap: wrap;

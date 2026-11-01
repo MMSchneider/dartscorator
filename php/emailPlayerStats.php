@@ -6,8 +6,9 @@ require 'log.php';
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;
 
-// Load SMTP configuration
-$smtpConfig = require 'config_smtp.php';
+// Load SMTP configuration (settings page, Mail tab, or the server default)
+require_once __DIR__ . '/mail_config.php';
+$smtpConfig = loadSmtpConfig();
 
 // Enhanced logging for debugging
 logMessage("Email request received", "Method: " . $_SERVER['REQUEST_METHOD'] . ", Query: " . $_SERVER['QUERY_STRING']);
@@ -237,10 +238,10 @@ try {
     // Server settings from config
     $mail->isSMTP();
     $mail->Host = $smtpConfig['smtp_host'];
-    $mail->SMTPAuth = true;
-    $mail->Username = $smtpConfig['smtp_username'];
-    $mail->Password = $smtpConfig['smtp_password'];
-    $mail->SMTPSecure = $smtpConfig['smtp_secure'];
+    $mail->SMTPAuth = !empty($smtpConfig['smtp_username']);
+    $mail->Username = $smtpConfig['smtp_username'] ?? '';
+    $mail->Password = $smtpConfig['smtp_password'] ?? '';
+    $mail->SMTPSecure = ($smtpConfig['smtp_secure'] ?? '') === 'none' ? '' : ($smtpConfig['smtp_secure'] ?? '');
     $mail->Port = $smtpConfig['smtp_port'];
 
     // Set sender

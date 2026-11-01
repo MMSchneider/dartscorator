@@ -64,7 +64,19 @@
             type="button"
             role="tab"
           >
-            <i class="fas fa-display me-2"></i>Display
+            <i class="fas fa-desktop me-2"></i>Display
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button
+            class="nav-link"
+            id="tab-mail"
+            data-bs-toggle="tab"
+            data-bs-target="#pane-mail"
+            type="button"
+            role="tab"
+          >
+            <i class="fas fa-envelope me-2"></i>Mail
           </button>
         </li>
         <li class="nav-item" role="presentation">
@@ -162,6 +174,12 @@
           <div id="display-controls"></div>
         </div>
 
+        <!-- Mail -->
+        <div class="tab-pane fade" id="pane-mail" role="tabpanel">
+          <div id="mail-message" class="alert d-none" role="alert"></div>
+          <div id="mail-controls"></div>
+        </div>
+
         <!-- Advanced -->
         <div class="tab-pane fade" id="pane-advanced" role="tabpanel">
           <section class="panel">
@@ -193,6 +211,7 @@
 
     <script src="./js/soundSettings.js"></script>
     <script src="./js/displaySettings.js"></script>
+    <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
     <script>
       document.getElementById("display-url").textContent = new URL("display.html", location.href).href;

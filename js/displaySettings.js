@@ -169,5 +169,8 @@
     }
   });
 
-  document.getElementById("tab-display").addEventListener("shown.bs.tab", load);
+  const tabButton = document.getElementById("tab-display");
+  tabButton.addEventListener("shown.bs.tab", load);
+  // Opened directly with #display in the address: the tab is already active
+  if (tabButton.classList.contains("active")) load();
 })();
