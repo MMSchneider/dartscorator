@@ -488,92 +488,6 @@ body {
   }
 }
 
-/* Ticker */
-.ticker {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: stretch;
-  height: 13vh;
-  background: linear-gradient(180deg, #0c1220, #05070c);
-  border-top: 0.5vh solid var(--blue);
-  box-shadow: 0 -1vh 3vh rgba(0, 0, 0, 0.5);
-}
-
-.ticker-label {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 1vw;
-  padding: 0 2.4vw;
-  font-size: 4.2vh;
-  font-weight: 900;
-  letter-spacing: 0.15em;
-  color: #fff;
-  background: linear-gradient(90deg, #c4162a, #ff3a4d);
-  z-index: 2;
-}
-
-.ticker-label::before {
-  content: "";
-  width: 1.8vh;
-  height: 1.8vh;
-  border-radius: 50%;
-  background: #fff;
-  animation: blink 1s ease-in-out infinite;
-}
-
-.ticker-window {
-  position: relative;
-  flex: 1 1 auto;
-  overflow: hidden;
-}
-
-.ticker-track {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: max-content;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  white-space: nowrap;
-  will-change: transform;
-}
-
-.tk-item {
-  display: flex;
-  align-items: baseline;
-  gap: 1.2vw;
-  padding: 0 3.2vw 0 0;
-  font-size: 6vh;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.tk-item::after {
-  content: "\25C6";
-  margin-left: 2vw;
-  font-size: 3.6vh;
-  color: var(--blue);
-}
-
-.tk-name {
-  color: var(--gold);
-  font-weight: 800;
-}
-
-.tk-label {
-  color: var(--blue);
-  font-size: 0.7em;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.tk-hot {
-  color: #ff7a59;
-}
-
 /* Event overlay */
 .overlay {
   position: fixed;
@@ -798,8 +712,5 @@ body.is-idle #ticker {
 @media (orientation: portrait) {
   .chip {
     font-size: 1.8vh;
-  }
-  .tk-item {
-    font-size: 4.2vh;
   }
 }

@@ -309,10 +309,43 @@ function updatePlayerCards2() {
       gameData.currentPlayerIndex === index ? "active-player" : ""
     }`;
     playerCard.innerHTML = buildPlayerCardInner(player);
+    playerCard.dataset.player = index;
     playersDiv.appendChild(playerCard);
   });
 
   if (typeof fitPlayerGrid === "function") fitPlayerGrid();
+  animateScoreChanges();
+}
+
+// The score counts down (or up) to its new value and flashes, as on the beamer display. Cards are rebuilt
+// on every update, so the last shown scores are remembered per player.
+const lastShownScores = {};
+let scoreAnimationRun = 0;
+
+function animateScoreChanges() {
+  const run = ++scoreAnimationRun;
+  document.querySelectorAll("#players .pcard[data-player]").forEach((card) => {
+    const el = card.querySelector(".pc-score-value");
+    if (!el) return;
+    const key = card.dataset.player;
+    const to = Number(el.textContent);
+    const from = lastShownScores[key];
+    lastShownScores[key] = to;
+    if (from === undefined || from === to || Number.isNaN(to)) return;
+
+    const start = performance.now();
+    const duration = 700;
+    el.classList.add("flash");
+    el.addEventListener("animationend", () => el.classList.remove("flash"), { once: true });
+    (function step(now) {
+      // A newer update rebuilds the cards, so this element is gone or outdated then
+      if (run !== scoreAnimationRun || !el.isConnected) return;
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = Math.round(from + (to - from) * eased);
+      if (t < 1) requestAnimationFrame(step);
+    })(start);
+  });
 }
 
 // Theme 3 "Focus": the current player is one big card on top, the other players are smaller cards
@@ -355,6 +388,7 @@ function updatePlayerCards3() {
     const card = focusCards[index];
     card.className = `pcard ${current === index ? "active-player" : ""}`;
     card.innerHTML = buildPlayerCardInner(player);
+    card.dataset.player = index;
   });
 
   // Turn order starting with the player after the current one
@@ -366,6 +400,7 @@ function updatePlayerCards3() {
   root.dataset.others = order.length;
 
   if (typeof fitPlayerGrid === "function") fitPlayerGrid();
+  animateScoreChanges();
 
   // FLIP "last" + "invert" + "play"
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -395,11 +430,12 @@ function updatePlayerCards3() {
     }
     if (current === index && !wasActive[index]) {
       card.classList.add("turn-start");
-      card.addEventListener(
-        "animationend",
-        () => card.classList.remove("turn-start"),
-        { once: true }
-      );
+      const done = (e) => {
+        if (e.target !== card || e.animationName !== "turn-start") return;
+        card.classList.remove("turn-start");
+        card.removeEventListener("animationend", done);
+      };
+      card.addEventListener("animationend", done);
     }
   });
 }

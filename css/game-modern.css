@@ -206,6 +206,7 @@ body {
 }
 
 .pcard {
+  position: relative;
   container-type: size;
   min-width: 0;
   min-height: 0;
@@ -221,6 +222,63 @@ body {
   opacity: 1;
   border-color: var(--active);
   box-shadow: 0 0 28px rgba(53, 196, 106, 0.28);
+  animation: pc-pulse 2.4s ease-in-out infinite;
+}
+
+/* The glow of the current player pumps slowly */
+@keyframes pc-pulse {
+  50% {
+    box-shadow: 0 0 56px rgba(53, 196, 106, 0.62);
+  }
+}
+
+/* Light sweep over the current player */
+.pcard.active-player::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+  width: 30%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.09), transparent);
+  transform: skewX(-18deg);
+  animation: pc-sweep 5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes pc-sweep {
+  0%,
+  55% {
+    left: -40%;
+  }
+  100% {
+    left: 130%;
+  }
+}
+
+/* A changed score flashes gold while it counts (js/playerCards.js animateScoreChanges) */
+.pc-score-value.flash {
+  animation: pc-score-flash 0.9s ease-out;
+}
+
+@keyframes pc-score-flash {
+  0% {
+    color: var(--gold);
+    transform: scale(1.08);
+    transform-origin: left center;
+  }
+  100% {
+    color: #fff;
+    transform: scale(1);
+    transform-origin: left center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pcard.active-player,
+  .pcard.active-player::after {
+    animation: none;
+  }
 }
 
 /* Card content. --u is 1% of the design canvas of the active layout; all sizes are multiples of --u. */

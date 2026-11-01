@@ -66,9 +66,7 @@
     }
     if (document.body.classList.contains("is-idle")) {
       // coming from the waiting screen: restart the ticker with the facts of this game
-      track.innerHTML = "";
-      tickerX = 0;
-      factIndex = 0;
+      ticker.reset();
     }
     setIdle(false);
 
@@ -445,93 +443,8 @@
     }
   }
 
-  /* ---------- ticker: endless scrolling statistics ---------- */
-  const track = document.getElementById("ticker-track");
-  let tickerX = 0;
-  let tickerLast = performance.now();
-  let factIndex = 0;
-
-  const label = (text) => `<span class="tk-label">${esc(text)}</span>`;
-  const name = (text) => `<span class="tk-name">${esc(text)}</span>`;
-  const best = (players, key) => players.reduce((a, b) => (b[key] > a[key] ? b : a), players[0]);
-
-  // Rebuilt for every item, so the ticker always shows the current numbers
-  function facts() {
-    if (!state) return [`${name("DART SCORATOR")} ${label("live")}`];
-    const P = state.players;
-    const g = state.game;
-    const out = [];
-
-    out.push(`${label("Game")} ${esc(g.type)} ${esc(g.format)} ${g.sets} sets / ${g.legs} legs ${label("in")} ${esc(g.checkin)} ${label("out")} ${esc(g.checkout)}`);
-
-    P.forEach((p) => {
-      out.push(
-        `${name(p.name)} ${label("avg")} ${Number(p.game_average).toFixed(1)} ${label("darts")} ${p.darts} ${label("checkout")} ${p.checkouts}/${p.checkout_opportunities} (${Math.round(p.checkout_quote)}%)`
-      );
-    });
-
-    out.push(`${label("Score")} ${P.map((p) => `${name(p.name)} ${p.score}`).join(" &nbsp; ")}`);
-
-    const leader = best(P, "game_average");
-    if (leader.game_average > 0) out.push(`${label("Best average")} ${name(leader.name)} ${Number(leader.game_average).toFixed(1)}`);
-
-    const high = best(P, "highest");
-    if (high.highest > 0) out.push(`${label("Highest round")} ${name(high.name)} <span class="tk-hot">${high.highest}</span>`);
-
-    const sums = P.filter((p) => p.n180 > 0);
-    if (sums.length) out.push(`${label("180s")} ${sums.map((p) => `${name(p.name)} <span class="tk-hot">${p.n180}</span>`).join(" &nbsp; ")}`);
-
-    const n140 = P.filter((p) => p.n140 > 0);
-    if (n140.length) out.push(`${label("140+")} ${n140.map((p) => `${name(p.name)} ${p.n140}`).join(" &nbsp; ")}`);
-
-    const n100 = P.filter((p) => p.n100 > 0);
-    if (n100.length) out.push(`${label("100+")} ${n100.map((p) => `${name(p.name)} ${p.n100}`).join(" &nbsp; ")}`);
-
-    const checkers = P.filter((p) => p.checkout_opportunities > 0);
-    if (checkers.length) {
-      const top = best(checkers, "checkout_quote");
-      out.push(`${label("Best checkout")} ${name(top.name)} ${Math.round(top.checkout_quote)}%`);
-    }
-
-    const closest = P.reduce((a, b) => (b.score < a.score ? b : a), P[0]);
-    out.push(`${label("Closest to finish")} ${name(closest.name)} ${closest.score}${closest.finish ? " &nbsp;" + label("needs") + " " + esc(closest.finish.replace(/,/g, " ")) : ""}`);
-
-    if (P.some((p) => p.legs > 0 || p.sets > 0)) {
-      out.push(`${label("Legs")} ${P.map((p) => `${name(p.name)} ${p.legs}`).join(" &nbsp; ")} &nbsp; ${label("Sets")} ${P.map((p) => p.sets).join(" : ")}`);
-    }
-
-    out.push(`${label("Leg " + g.leg)} ${label("round")} ${g.round}`);
-    return out;
-  }
-
-  function appendFact() {
-    const list = facts();
-    const item = document.createElement("div");
-    item.className = "tk-item";
-    item.innerHTML = list[factIndex % list.length];
-    factIndex++;
-    track.appendChild(item);
-  }
-
-  function tickerFrame(now) {
-    const dt = Math.min(0.1, (now - tickerLast) / 1000);
-    tickerLast = now;
-    const speed = window.innerHeight * 0.17; // pixels per second
-    tickerX -= speed * dt;
-
-    let first = track.firstElementChild;
-    while (first && -tickerX >= first.offsetWidth) {
-      tickerX += first.offsetWidth;
-      first.remove();
-      first = track.firstElementChild;
-    }
-    const needed = track.parentElement.clientWidth * 2;
-    while (track.offsetWidth < needed && track.children.length < 60) appendFact();
-
-    track.style.transform = `translate3d(${tickerX}px, 0, 0)`;
-    requestAnimationFrame(tickerFrame);
-  }
-  requestAnimationFrame(tickerFrame);
+  /* ---------- ticker: endless scrolling statistics (js/ticker.js) ---------- */
+  const ticker = createTicker(document.getElementById("ticker-track"), () => state);
 
   setIdle(true);
   poll();

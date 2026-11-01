@@ -46,6 +46,13 @@
   opacity: 1;
   border-width: 5px;
   box-shadow: 0 0 40px rgba(53, 196, 106, 0.32);
+  animation: pc-pulse-main 2.4s ease-in-out infinite;
+}
+
+@keyframes pc-pulse-main {
+  50% {
+    box-shadow: 0 0 72px rgba(53, 196, 106, 0.68);
+  }
 }
 
 .focus-others .pcard {

@@ -1,0 +1,100 @@
+/* Scrolling stats ticker (js/ticker.js) of display.html.
+   Everything scales with --tk-h, the height of the ticker. */
+
+.ticker {
+  --tk-h: 13vh;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  height: var(--tk-h);
+  background: linear-gradient(180deg, #0c1220, #05070c);
+  border-top: calc(var(--tk-h) * 0.04) solid #6ea8ff;
+  box-shadow: 0 -1vh 3vh rgba(0, 0, 0, 0.5);
+}
+
+.ticker[hidden] {
+  display: none;
+}
+
+.ticker-label {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--tk-h) * 0.08);
+  padding: 0 calc(var(--tk-h) * 0.2);
+  font-size: calc(var(--tk-h) * 0.32);
+  font-weight: 900;
+  letter-spacing: 0.15em;
+  color: #fff;
+  background: linear-gradient(90deg, #c4162a, #ff3a4d);
+  z-index: 2;
+}
+
+.ticker-label::before {
+  content: "";
+  width: calc(var(--tk-h) * 0.14);
+  height: calc(var(--tk-h) * 0.14);
+  border-radius: 50%;
+  background: #fff;
+  animation: tk-blink 1s ease-in-out infinite;
+}
+
+@keyframes tk-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.ticker-window {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.ticker-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.tk-item {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--tk-h) * 0.09);
+  padding: 0 calc(var(--tk-h) * 0.25) 0 0;
+  font-size: calc(var(--tk-h) * 0.46);
+  font-weight: 700;
+  color: #f1f4fb;
+}
+
+.tk-item::after {
+  content: "\25C6";
+  margin-left: calc(var(--tk-h) * 0.15);
+  font-size: 0.6em;
+  color: #6ea8ff;
+}
+
+/* One font size for the whole line: labels (blue), names (gold) and values (white) differ in color and
+   weight only, never in size, so everything stays readable from a distance. */
+.tk-name {
+  color: #ffd24a;
+  font-weight: 800;
+}
+
+.tk-label {
+  color: #8fbaff;
+  font-size: 1em;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.tk-hot {
+  color: #ff8a6b;
+}
