@@ -50,6 +50,11 @@ fi
 log() { printf '\n==> %s\n' "$*"; }
 OWNER="${REPO%%/*}"
 
+log "Waiting for the first-boot setup to finish"
+if command -v cloud-init >/dev/null 2>&1; then
+  sudo cloud-init status --wait >/dev/null 2>&1 || true
+fi
+
 log "Installing git and curl"
 sudo apt-get update -qq
 sudo apt-get install -y -qq git curl openssh-client ca-certificates
