@@ -3,9 +3,56 @@
 # Settings come from /etc/default/dartscorator-kiosk (KIOSK_URL, KIOSK_EXTRA_ARGS).
 URL="${KIOSK_URL:-http://localhost/index.html}"
 
+# Display settings written by the web app (settings page, tab Display) and published modes for it
+DISPLAY_DIR="${DISPLAY_SETTINGS_DIR:-/var/lib/dartscorator/display}"
+DISPLAY_CONF="$DISPLAY_DIR/display.conf"
+
+# Value of key=value from the settings file; only the file content is read, it is never executed
+conf_value() { sed -n "s/^$1=//p" "$DISPLAY_CONF" 2>/dev/null | head -n 1 | tr -d '\r'; }
+
+apply_display() {
+  local out mode rot matrix args
+  out="$(conf_value output)"; mode="$(conf_value mode)"; rot="$(conf_value rotation)"
+  [ -z "$out" ] && out=auto
+  [ -z "$mode" ] && mode=auto
+  [ -z "$rot" ] && rot=normal
+  [[ "$rot" =~ ^(normal|left|right|inverted)$ ]] || rot=normal
+  [[ "$mode" =~ ^([0-9]{3,5}x[0-9]{3,5}|auto)$ ]] || mode=auto
+  [[ "$out" =~ ^[A-Za-z0-9-]{1,32}$ ]] || out=auto
+  if [ "$out" = auto ]; then
+    out="$(xrandr --query | awk '$2 == "connected" {print $1; exit}')"
+  fi
+
+  if [ -n "$out" ]; then
+    args=(--output "$out" --rotate "$rot")
+    if [ "$mode" = auto ]; then args+=(--auto); else args+=(--mode "$mode"); fi
+    # A mode the monitor rejects must not leave a black screen
+    xrandr "${args[@]}" || xrandr --output "$out" --auto --rotate normal || true
+  fi
+
+  # Touchscreens do not follow the rotation by themselves
+  case "$rot" in
+    left) matrix="0 -1 1 1 0 0 0 0 1" ;;
+    right) matrix="0 1 0 -1 0 1 0 0 1" ;;
+    inverted) matrix="-1 0 1 0 -1 1 0 0 1" ;;
+    *) matrix="1 0 0 0 1 0 0 0 1" ;;
+  esac
+  if command -v xinput >/dev/null 2>&1; then
+    xinput list --short 2>/dev/null | grep -i 'touch' | grep -o 'id=[0-9]*' | cut -d= -f2 | while read -r id; do
+      # shellcheck disable=SC2086
+      xinput set-prop "$id" "Coordinate Transformation Matrix" $matrix 2>/dev/null || true
+    done
+  fi
+
+  # The settings page reads this to offer the resolutions of the connected monitor
+  xrandr --query > "$DISPLAY_DIR/xrandr.txt" 2>/dev/null || true
+}
+
 xset s off
 xset -dpms
 xset s noblank
+
+apply_display
 
 command -v openbox >/dev/null 2>&1 && openbox &
 

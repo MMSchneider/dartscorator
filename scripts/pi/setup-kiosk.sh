@@ -7,18 +7,21 @@
 #
 #   --url URL     page to show (default http://localhost:<WEB_PORT>/index.html)
 #   --user NAME   user that runs the browser (default: the current user)
+#   --prepare     only create the shared display settings folder (the installer does this before starting the containers)
 #   --uninstall   remove the kiosk service (installed packages are kept)
 set -euo pipefail
 
 URL=""
 KIOSK_USER="${USER:-$(id -un)}"
 UNINSTALL=0
+PREPARE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --url) URL="${2:?--url needs a value}"; shift ;;
     --user) KIOSK_USER="${2:?--user needs a value}"; shift ;;
+    --prepare) PREPARE=1 ;;
     --uninstall) UNINSTALL=1 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift
@@ -33,9 +36,27 @@ log() { printf '\n==> %s\n' "$*"; }
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 
+# Folder shared with the web container (mounted as data/display): the settings page writes display.conf,
+# the kiosk session writes xrandr.txt. Group 33 is www-data inside the container.
+DISPLAY_DIR=/var/lib/dartscorator/display
+prepare_display_dir() {
+  sudo install -d -o "$KIOSK_USER" -g 33 -m 2775 "$DISPLAY_DIR"
+  if [ ! -f "$DISPLAY_DIR/display.conf" ]; then
+    printf 'output=auto\nmode=auto\nrotation=normal\n' | sudo tee "$DISPLAY_DIR/display.conf" >/dev/null
+  fi
+  sudo chown "$KIOSK_USER":33 "$DISPLAY_DIR/display.conf"
+  sudo chmod 664 "$DISPLAY_DIR/display.conf"
+}
+
+if [ "$PREPARE" -eq 1 ]; then
+  prepare_display_dir
+  exit 0
+fi
+
 if [ "$UNINSTALL" -eq 1 ]; then
-  sudo systemctl disable --now dartscorator-kiosk.service 2>/dev/null || true
-  sudo rm -f /etc/systemd/system/dartscorator-kiosk.service /usr/local/bin/dartscorator-kiosk-session
+  sudo systemctl disable --now dartscorator-display.path dartscorator-kiosk.service 2>/dev/null || true
+  sudo rm -f /etc/systemd/system/dartscorator-kiosk.service /usr/local/bin/dartscorator-kiosk-session \
+        /etc/systemd/system/dartscorator-display.path /etc/systemd/system/dartscorator-display.service
   sudo systemctl daemon-reload
   echo "Kiosk service removed (/etc/default/dartscorator-kiosk was kept)."
   exit 0
@@ -51,7 +72,7 @@ sudo apt-get update -qq
 if apt-cache show chromium >/dev/null 2>&1; then chromium_pkg=chromium; else chromium_pkg=chromium-browser; fi
 sudo apt-get install -y -qq --no-install-recommends \
   xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-legacy xinit x11-xserver-utils \
-  openbox "$chromium_pkg" curl fonts-dejavu-core
+  openbox "$chromium_pkg" curl fonts-dejavu-core xinput
 
 # Let a systemd-started X server run for the kiosk user
 printf 'allowed_users=anybody\nneeds_root_rights=yes\n' | sudo tee /etc/X11/Xwrapper.config >/dev/null
@@ -66,6 +87,7 @@ for dm in lightdm gdm3 sddm; do
 done
 
 log "Installing the kiosk service"
+prepare_display_dir
 sudo install -m 0755 "$here/kiosk-session.sh" /usr/local/bin/dartscorator-kiosk-session
 
 if [ ! -f /etc/default/dartscorator-kiosk ]; then
@@ -111,8 +133,29 @@ RestartSec=10
 WantedBy=multi-user.target
 EOF
 
+sudo tee /etc/systemd/system/dartscorator-display.service >/dev/null <<EOF
+[Unit]
+Description=Apply the Dart Scorator display settings (restarts the kiosk)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart --no-block dartscorator-kiosk.service
+EOF
+
+sudo tee /etc/systemd/system/dartscorator-display.path >/dev/null <<EOF
+[Unit]
+Description=Watch the Dart Scorator display settings
+
+[Path]
+PathChanged=$DISPLAY_DIR/display.conf
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 sudo systemctl daemon-reload
 sudo systemctl enable dartscorator-kiosk.service
+sudo systemctl enable --now dartscorator-display.path
 sudo systemctl restart dartscorator-kiosk.service
 sleep 3
 systemctl is-active dartscorator-kiosk.service || true

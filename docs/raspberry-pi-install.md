@@ -108,6 +108,22 @@ Together with Docker (enabled at boot, containers `restart: unless-stopped`) eve
 
 To exit the kiosk with a keyboard attached press `Ctrl+Alt+F2` for a text console (log in and stop the service). `Alt+F4` closes Chromium, but the service starts it again after 10 seconds.
 
+### Screen size and rotation
+
+In the app: **Settings → Display** shows the resolutions the connected monitor supports and a rotation selector (landscape, portrait right, upside down, portrait left). **Apply and restart display** saves the choice; the screen goes black for 10-20 seconds while the kiosk restarts with the new settings. The choice is kept across reboots and updates.
+
+How it works: the web container cannot change the screen itself. The settings page writes `display.conf` into the shared folder `/var/lib/dartscorator/display` (mounted into the container as `data/display`). The systemd path unit `dartscorator-display.path` notices the change and restarts the kiosk; the kiosk start-up script applies it with `xrandr` (and rotates a touchscreen's input to match) and publishes the supported resolutions to `xrandr.txt` for the settings page.
+
+| Task | Command |
+|------|---------|
+| Current settings | `cat /var/lib/dartscorator/display/display.conf` |
+| Reset to automatic landscape | `printf 'output=auto\nmode=auto\nrotation=normal\n' > /var/lib/dartscorator/display/display.conf` |
+| Monitor info on the Pi | `cat /var/lib/dartscorator/display/xrandr.txt` |
+
+The Display tab only works on the Pi kiosk; elsewhere it says so. On a Pi that was installed before this feature, run `bash scripts/pi/update-pi.sh` once: it creates the shared folder, recreates the web container with the new mount and refreshes the kiosk.
+
+If the monitor shows nothing after a change, plug in a keyboard, press `Ctrl+Alt+F2`, log in and run the reset command above, then `sudo systemctl restart dartscorator-kiosk`. A resolution the monitor rejects falls back to automatic by itself.
+
 ### Variations
 
 | Need | Command |

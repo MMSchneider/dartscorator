@@ -55,6 +55,18 @@
             <i class="fas fa-volume-high me-2"></i>Sounds
           </button>
         </li>
+        <li class="nav-item" role="presentation">
+          <button
+            class="nav-link"
+            id="tab-display"
+            data-bs-toggle="tab"
+            data-bs-target="#pane-display"
+            type="button"
+            role="tab"
+          >
+            <i class="fas fa-display me-2"></i>Display
+          </button>
+        </li>
       </ul>
 
       <div class="tab-content">
@@ -144,6 +156,12 @@
 
           <div id="sound-events"></div>
         </div>
+
+        <!-- Display -->
+        <div class="tab-pane fade" id="pane-display" role="tabpanel">
+          <div id="display-message" class="alert d-none" role="alert"></div>
+          <div id="display-controls"></div>
+        </div>
       </div>
     </main>
 
@@ -152,6 +170,7 @@
     </footer>
 
     <script src="./js/soundSettings.js"></script>
+    <script src="./js/displaySettings.js"></script>
     <script>
       document.getElementById("display-url").textContent = new URL("display.html", location.href).href;
     </script>

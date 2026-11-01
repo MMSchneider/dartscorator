@@ -26,6 +26,8 @@ services:
     volumes:
       - logs:/var/www/html/logs
       - appdata:/var/www/html/data
+      # Display settings shared with the kiosk on the Pi host, see scripts/pi/setup-kiosk.sh
+      - /var/lib/dartscorator/display:/var/www/html/data/display
       - sounds:/var/www/html/audio/events
     depends_on:
       db:

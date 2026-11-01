@@ -117,6 +117,8 @@ if [ "$BUILD" -eq 1 ]; then
 fi
 
 log "Starting the containers"
+# The web container mounts this folder, it must exist with the right owner before the first start
+bash "$PWD/scripts/pi/setup-kiosk.sh" --prepare
 "${DOCKER[@]}" compose up -d
 
 log "Waiting for the database to become healthy"

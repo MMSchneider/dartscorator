@@ -19,7 +19,16 @@ fi
 echo "==> Pulling the latest code"
 git pull --ff-only
 
+# Shared folder for the display settings (mounted into the web container)
+bash scripts/pi/setup-kiosk.sh --prepare
+
 echo "==> Rebuilding and restarting"
 "${DOCKER[@]}" compose up -d --build
 "${DOCKER[@]}" image prune -f >/dev/null
+
+# Refresh the kiosk scripts and services when the kiosk is installed
+if systemctl list-unit-files dartscorator-kiosk.service 2>/dev/null | grep -q dartscorator-kiosk; then
+  echo "==> Updating the kiosk"
+  bash scripts/pi/setup-kiosk.sh
+fi
 "${DOCKER[@]}" compose ps
