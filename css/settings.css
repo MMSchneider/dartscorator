@@ -474,3 +474,35 @@ body {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(76, 154, 255, 0.35);
 }
+
+/* Phone keypad dialog (index.html) */
+.keypad-qr {
+  width: min(100%, 280px);
+  aspect-ratio: 1;
+  margin: 0.5rem auto 1rem;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.keypad-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.keypad-url {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.keypad-url code {
+  font-size: 1.05rem;
+  word-break: break-all;
+}

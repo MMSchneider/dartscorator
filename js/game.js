@@ -37,6 +37,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     updatePlayerCards(); // Add this line to show cards immediately
     listenToKeyserver();
+    listenToRemoteKeys(); // phone / tablet keypad
     showStatus("Game Started - Ready to Play"); // Initial status message
     loadFinishes();
 

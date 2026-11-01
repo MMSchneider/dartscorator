@@ -63,6 +63,7 @@ function buildLiveState(active = true) {
       round: gameData.currentRound,
     },
     finished: !!gameData.gameFinished,
+    multiplier: gameData.currentMultiplier || 1,
     winner: gameData.gameFinished && gameData.currentPlayer ? gameData.currentPlayer.name : "",
     players,
     events: liveEvents,

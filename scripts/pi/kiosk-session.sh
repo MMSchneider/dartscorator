@@ -54,6 +54,18 @@ xset s noblank
 
 apply_display
 
+# The phone keypad QR code needs the LAN address, which the web container cannot see. Docker's own
+# interfaces are left out; refreshed every minute in case the address changes (DHCP, WiFi).
+publish_host_info() {
+  local tmp="$DISPLAY_DIR/host.txt.tmp"
+  {
+    echo "hostname=$(hostname)"
+    ip -4 -o addr show scope global 2>/dev/null |
+      awk '$2 !~ /^(docker|br-|veth)/ { split($4, a, "/"); print "ip=" a[1] }'
+  } > "$tmp" 2>/dev/null && mv -f "$tmp" "$DISPLAY_DIR/host.txt"
+}
+( while true; do publish_host_info; sleep 60; done ) &
+
 command -v openbox >/dev/null 2>&1 && openbox &
 
 # The containers may still be starting after a boot

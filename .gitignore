@@ -13,6 +13,9 @@ sql/darts-dump.sql
 # Sound selection of the settings page (per installation)
 data/sound_settings.json
 data/live_state.json
+data/remote_keys.json
+data/remote_keys.json.tmp
+data/remote_keys.lock
 
 # Dependencies installed on the Pi
 node_modules/

@@ -1,0 +1,537 @@
+/* Dart Scorator - phone / tablet keypad (keypad.html)
+   Self-contained (no CDN) so it also works on a network without internet.
+   Portrait: status on top, keypad in the middle, Undo / OK at the bottom.
+   Landscape: status with Undo / OK on the left, keypad on the right. Sizes follow the screen (vmin). */
+
+:root {
+  --bg: #0e1116;
+  --surface: #171b22;
+  --surface-2: #1f242d;
+  --surface-3: #2a3140;
+  --border: #2a303b;
+  --text: #e8eaed;
+  --muted: #9aa4b2;
+  --accent: #4c9aff;
+  --purple: #a78bfa;
+  --green: #34c98b;
+  --amber: #f5a623;
+  --red: #ff5d6c;
+  --radius: 16px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+.app {
+  --gap: clamp(6px, 1.6vmin, 14px);
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "status" "pad" "actions";
+  gap: var(--gap);
+  padding: max(var(--gap), var(--safe-t)) max(var(--gap), var(--safe-r)) max(var(--gap), var(--safe-b))
+    max(var(--gap), var(--safe-l));
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+/* Status ---------------------------------------------------------------- */
+.status {
+  grid-area: status;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "top top"
+    "player score"
+    "darts darts"
+    "finish finish"
+    "others others"
+    "notice notice";
+  align-items: center;
+  gap: calc(var(--gap) * 0.6) var(--gap);
+  padding: calc(var(--gap) * 1.2);
+  background: linear-gradient(180deg, var(--surface), #131821);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.status-top {
+  grid-area: top;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75em;
+  font-size: clamp(0.7rem, 2.6vmin, 0.95rem);
+  color: var(--muted);
+  min-width: 0;
+}
+
+.conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.dot {
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  background: var(--muted);
+  box-shadow: 0 0 0 0 transparent;
+}
+
+.conn[data-state="online"] .dot {
+  background: var(--green);
+  box-shadow: 0 0 0.6em var(--green);
+}
+.conn[data-state="waiting"] .dot {
+  background: var(--amber);
+}
+.conn[data-state="offline"] .dot {
+  background: var(--red);
+}
+
+.round {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player {
+  grid-area: player;
+  font-size: clamp(1.05rem, 4.4vmin, 1.9rem);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.score {
+  grid-area: score;
+  font-size: clamp(2rem, 10vmin, 4.2rem);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+.darts {
+  grid-area: darts;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--gap) * 0.6);
+}
+
+.dart {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  padding: 0.35em 0.2em;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: clamp(0.95rem, 3.8vmin, 1.5rem);
+  font-weight: 700;
+  min-height: 1.9em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dart.busted {
+  color: var(--red);
+  border-color: rgba(255, 93, 108, 0.5);
+}
+
+.dart.next {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.round-sum {
+  flex: 0 0 auto;
+  min-width: 2.6em;
+  text-align: right;
+  font-size: clamp(0.8rem, 3.2vmin, 1.2rem);
+  color: var(--muted);
+}
+
+.round-sum b {
+  display: block;
+  color: var(--text);
+  font-size: 1.3em;
+}
+
+.finish {
+  grid-area: finish;
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--gap) * 0.5);
+  font-size: clamp(0.8rem, 3.2vmin, 1.15rem);
+}
+
+.finish:empty {
+  display: none;
+}
+
+.finish span {
+  padding: 0.2em 0.6em;
+  border-radius: 999px;
+  background: rgba(52, 201, 139, 0.14);
+  border: 1px solid rgba(52, 201, 139, 0.45);
+  color: var(--green);
+  font-weight: 700;
+}
+
+.others {
+  grid-area: others;
+  display: flex;
+  gap: calc(var(--gap) * 0.6);
+  overflow-x: auto;
+  scrollbar-width: none;
+  font-size: clamp(0.75rem, 3vmin, 1.05rem);
+}
+
+.others::-webkit-scrollbar {
+  display: none;
+}
+
+.others:empty {
+  display: none;
+}
+
+.chip {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 0.6em;
+  padding: 0.25em 0.7em;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chip b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.notice {
+  grid-area: notice;
+  padding: 0.55em 0.8em;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: clamp(0.85rem, 3.4vmin, 1.2rem);
+  text-align: center;
+  background: rgba(76, 154, 255, 0.16);
+  border: 1px solid rgba(76, 154, 255, 0.5);
+  animation: pop 0.25s ease-out;
+}
+
+.notice[hidden] {
+  display: none;
+}
+
+.notice.good {
+  background: rgba(52, 201, 139, 0.16);
+  border-color: rgba(52, 201, 139, 0.55);
+}
+
+.notice.bad {
+  background: rgba(255, 93, 108, 0.16);
+  border-color: rgba(255, 93, 108, 0.55);
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+}
+
+/* Keypad ---------------------------------------------------------------- */
+.pad {
+  grid-area: pad;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--gap);
+  min-height: 0;
+}
+
+.numbers {
+  display: contents;
+}
+
+.k {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 0.8);
+  cursor: pointer;
+  transition: transform 0.06s ease-out, background 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+
+.k small {
+  font-size: 0.4em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.k:active,
+.k.pressed {
+  transform: scale(0.95);
+  background: var(--surface-3);
+}
+
+.k:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.num {
+  font-size: clamp(1.3rem, 7vmin, 2.8rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.app[data-mult="2"] .num::before,
+.app[data-mult="3"] .num::before {
+  position: absolute;
+  top: 0.3em;
+  left: 0.45em;
+  font-size: 0.42em;
+  font-weight: 800;
+}
+
+.app[data-mult="2"] .num::before {
+  content: "D";
+  color: var(--accent);
+}
+
+.app[data-mult="3"] .num::before {
+  content: "T";
+  color: var(--purple);
+}
+
+.app[data-mult="2"] .num {
+  border-color: rgba(76, 154, 255, 0.55);
+}
+
+.app[data-mult="3"] .num {
+  border-color: rgba(167, 139, 250, 0.55);
+}
+
+.special {
+  font-size: clamp(0.95rem, 4vmin, 1.7rem);
+}
+
+.bull {
+  background: linear-gradient(180deg, rgba(52, 201, 139, 0.28), rgba(52, 201, 139, 0.12));
+  border-color: rgba(52, 201, 139, 0.55);
+}
+
+.miss {
+  background: linear-gradient(180deg, rgba(255, 93, 108, 0.22), rgba(255, 93, 108, 0.08));
+  border-color: rgba(255, 93, 108, 0.45);
+}
+
+.mult.double {
+  background: linear-gradient(180deg, rgba(76, 154, 255, 0.26), rgba(76, 154, 255, 0.1));
+  border-color: rgba(76, 154, 255, 0.55);
+}
+
+.mult.triple {
+  background: linear-gradient(180deg, rgba(167, 139, 250, 0.26), rgba(167, 139, 250, 0.1));
+  border-color: rgba(167, 139, 250, 0.55);
+}
+
+.app[data-mult="2"] .mult.double {
+  background: var(--accent);
+  border-color: #fff;
+  color: #06121f;
+  box-shadow: 0 0 1.2em rgba(76, 154, 255, 0.7);
+}
+
+.app[data-mult="3"] .mult.triple {
+  background: var(--purple);
+  border-color: #fff;
+  color: #120a26;
+  box-shadow: 0 0 1.2em rgba(167, 139, 250, 0.7);
+}
+
+.app[data-mult="2"] .mult.double small,
+.app[data-mult="3"] .mult.triple small {
+  color: inherit;
+}
+
+/* Undo / OK ------------------------------------------------------------- */
+.actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+  height: clamp(3.4rem, 12vmin, 5.5rem);
+}
+
+.undo {
+  background: linear-gradient(180deg, rgba(245, 166, 35, 0.24), rgba(245, 166, 35, 0.1));
+  border-color: rgba(245, 166, 35, 0.5);
+  font-size: clamp(1rem, 4.2vmin, 1.8rem);
+}
+
+.ok {
+  background: linear-gradient(180deg, #2fbf86, #1f9a69);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #04140d;
+  font-size: clamp(1.1rem, 4.6vmin, 2rem);
+}
+
+.ok small {
+  color: rgba(4, 20, 13, 0.7);
+}
+
+.ok:active,
+.ok.pressed {
+  background: #1f9a69;
+}
+
+/* Landscape: status + Undo/OK left, keypad right ------------------------- */
+@media (orientation: landscape) {
+  .app {
+    grid-template-columns: minmax(190px, 31%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "status pad"
+      "actions pad";
+    max-width: none;
+  }
+
+  .status {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "top"
+      "player"
+      "score"
+      "darts"
+      "finish"
+      "others"
+      "notice";
+    align-content: start;
+    overflow: hidden;
+  }
+
+  .score {
+    justify-self: start;
+  }
+
+  .others {
+    flex-wrap: wrap;
+    overflow: hidden;
+  }
+
+  /* 20 columns: numbers take 4 (5 per row), the four special keys take 5 (4 per row) */
+  .pad {
+    grid-template-columns: repeat(20, minmax(0, 1fr));
+  }
+
+  .num {
+    grid-column: span 4;
+  }
+
+  .special {
+    grid-column: span 5;
+  }
+
+  .actions {
+    height: clamp(3rem, 20vmin, 5.5rem);
+  }
+}
+
+/* Low landscape screens (phones): keep the essentials */
+@media (orientation: landscape) and (max-height: 440px) {
+  .others {
+    display: none;
+  }
+
+  .status {
+    gap: calc(var(--gap) * 0.4);
+  }
+
+  .score {
+    font-size: clamp(1.8rem, 14vmin, 3.4rem);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 340px) {
+  .finish {
+    display: none;
+  }
+}
+
+/* Short portrait screens: drop the player list to give the keys room */
+@media (orientation: portrait) and (max-height: 700px) {
+  .others {
+    display: none;
+  }
+}
+
+/* Large screens (tablet, desktop): do not stretch the keypad endlessly in portrait */
+@media (orientation: portrait) and (min-width: 700px) {
+  .app {
+    max-width: 760px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .k,
+  .notice {
+    transition: none;
+    animation: none;
+  }
+}

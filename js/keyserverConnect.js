@@ -51,6 +51,99 @@ function sendToKeyserver(message) {
   }
 }
 
+// Key characters of the Dartkeypad and what they mean. The hardware keypad (through the keyserver) and the
+// phone keypad (keypad.html, through php/remote_keys.php) send the same characters.
+const KEYPAD_NUMBERS = {
+  1: "1",
+  2: "2",
+  3: "3",
+  4: "4",
+  5: "5",
+  6: "6",
+  7: "7",
+  8: "8",
+  9: "9",
+  0: "10",
+  A: "11",
+  B: "12",
+  C: "13",
+  D: "14",
+  E: "15",
+  F: "16",
+  G: "17",
+  H: "18",
+  I: "19",
+  J: "20",
+  K: "25",
+  M: "0",
+};
+
+function processKeypadData(value) {
+  if (!gameData) return;
+  const dataString = String(value)
+    .trim()
+    .replace(/[\x00-\x1F\x7F-\x9F]/g, "");
+
+  if (dataString.length === 1 && KEYPAD_NUMBERS[dataString]) {
+    blinkingOff();
+    gameData.handleThrow(parseInt(KEYPAD_NUMBERS[dataString]));
+  }
+
+  if (dataString === "N") {
+    handleMultiplier(2);
+    console.log(
+      `2x button clicked, multiplier set to ${gameData.currentMultiplier}`
+    );
+  } else if (dataString === "O") {
+    handleMultiplier(3);
+    console.log(
+      `3x button clicked, multiplier set to ${gameData.currentMultiplier}`
+    );
+  } else if (dataString === "P") {
+    console.log(`P Button`);
+  } else if (dataString === "Q") {
+    console.log(`Q Button`);
+    gameData.undo();
+  } else if (dataString === "R") {
+    console.log("Received R, OK");
+    const legModal = document.getElementById("legWinnerModal");
+    const setModal = document.getElementById("setWinnerModal");
+    const gameModal = document.getElementById("gameWinnerModal");
+
+    if (legModal.classList.contains("show")) {
+      startNewLeg();
+    } else if (setModal.classList.contains("show")) {
+      startNewSet();
+    } else if (gameModal.classList.contains("show")) {
+      startNewGame();
+    } else {
+      gameData.redo();
+    }
+  }
+}
+
+// Keys pressed on a phone or tablet (keypad.html). The relay answers as soon as a key arrives (long polling).
+let remoteKeysLast = null;
+let remoteKeysRunning = false;
+
+async function listenToRemoteKeys() {
+  if (remoteKeysRunning) return;
+  remoteKeysRunning = true;
+  while (true) {
+    try {
+      const after = remoteKeysLast === null ? "" : `&after=${remoteKeysLast}`;
+      const response = await fetch(`./php/remote_keys.php?action=poll&wait=15${after}`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || response.status);
+      remoteKeysLast = result.last;
+      (result.keys || []).forEach((entry) => processKeypadData(entry.key));
+    } catch (error) {
+      // Server restarting or offline: try again shortly
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+}
+
 function listenToKeyserver() {
   console.log("Server name: ", window.location.hostname);
   gameData.serverIP = window.location.hostname;
@@ -65,76 +158,7 @@ function listenToKeyserver() {
 
     socket.addEventListener("message", (event) => {
       const data = JSON.parse(event.data);
-      if (data !== undefined) {
-        const mappedData = {
-          1: "1",
-          2: "2",
-          3: "3",
-          4: "4",
-          5: "5",
-          6: "6",
-          7: "7",
-          8: "8",
-          9: "9",
-          0: "10",
-          A: "11",
-          B: "12",
-          C: "13",
-          D: "14",
-          E: "15",
-          F: "16",
-          G: "17",
-          H: "18",
-          I: "19",
-          J: "20",
-          K: "25",
-          M: "0",
-        };
-
-        const dataString = String(data.data)
-          .trim()
-          .replace(/[\x00-\x1F\x7F-\x9F]/g, "");
-
-        if (dataString.length === 1 && mappedData[dataString]) {
-          blinkingOff();
-          gameData.handleThrow(parseInt(mappedData[dataString]));
-        }
-
-        if (dataString === "N") {
-          handleMultiplier(2);
-          console.log(
-            `2x button clicked, multiplier set to ${gameData.currentMultiplier}`
-          );
-        } else if (dataString === "O") {
-          handleMultiplier(3);
-          console.log(
-            `3x button clicked, multiplier set to ${gameData.currentMultiplier}`
-          );
-        } else if (dataString === "P") {
-          console.log(`P Button`);
-        } else if (dataString === "Q") {
-          console.log(`Q Button`);
-          console.log("..........................................");
-          gameData.undo();
-        } else if (dataString === "R") {
-          console.log("Received R, OK");
-          const legModal = document.getElementById("legWinnerModal");
-          const setModal = document.getElementById("setWinnerModal");
-          const gameModal = document.getElementById("gameWinnerModal");
-
-          if (legModal.classList.contains("show")) {
-            startNewLeg();
-          } else if (setModal.classList.contains("show")) {
-            startNewSet();
-          } else if (gameModal.classList.contains("show")) {
-            startNewGame();
-          } else {
-            gameData.redo();
-          }
-        } else if (dataString in mappedData) {
-          const mappedValue = mappedData[dataString];
-        }
-      }
+      if (data !== undefined) processKeypadData(data.data);
     });
 
     socket.addEventListener("open", () => {

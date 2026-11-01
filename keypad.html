@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0e1116" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Keypad" />
+    <title>Dart Scorator - Keypad</title>
+    <link rel="icon" href="favicon.ico" />
+    <link rel="apple-touch-icon" href="images/dubmajor.png" />
+    <link rel="stylesheet" href="./css/keypad.css" />
+  </head>
+  <body>
+    <div class="app" id="app" data-mult="1">
+      <section class="status" aria-live="polite">
+        <div class="status-top">
+          <span class="conn" id="conn" data-state="waiting"
+            ><i class="dot"></i><span id="conn-text">Connecting...</span></span
+          >
+          <span class="round" id="round"></span>
+        </div>
+        <div class="player" id="player">-</div>
+        <div class="score" id="score"></div>
+        <div class="darts" id="darts">
+          <span class="dart"></span><span class="dart"></span><span class="dart"></span>
+          <span class="round-sum" id="round-sum"><b>0</b>round</span>
+        </div>
+        <div class="finish" id="finish"></div>
+        <div class="others" id="others"></div>
+        <div class="notice" id="notice" hidden></div>
+      </section>
+
+      <section class="pad" aria-label="Keypad">
+        <div class="numbers" id="numbers"></div>
+        <button type="button" class="k special miss" data-key="M">Miss<small>0 points</small></button>
+        <button type="button" class="k special bull" data-key="K">Bull<small>25</small></button>
+        <button type="button" class="k special mult double" data-key="N">Double<small>x2</small></button>
+        <button type="button" class="k special mult triple" data-key="O">Triple<small>x3</small></button>
+      </section>
+
+      <section class="actions">
+        <button type="button" class="k undo" data-key="Q">Undo</button>
+        <button type="button" class="k ok" data-key="R">OK<small>next / redo</small></button>
+      </section>
+    </div>
+
+    <noscript>This keypad needs JavaScript.</noscript>
+    <script src="./js/keypad.js"></script>
+  </body>
+</html>

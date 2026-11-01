@@ -1,0 +1,96 @@
+<?php
+// Relay for the phone / tablet keypad (keypad.html). It works without a hardware keypad or keyserver:
+// the keypad page posts the key characters of the Dartkeypad, the game page (game.html) picks them up.
+//
+//   POST action=press key=<char>       one of 0-9 A-K M N O Q R (see js/keyserverConnect.js)
+//   GET  ?action=poll&after=<id>       keys newer than <id>; waits up to `wait` seconds (long polling, max 25)
+//   GET  ?action=poll                  without `after`: only returns the current position, no old keys
+//
+// The keys are kept for a short time in data/remote_keys.json (not part of the code).
+
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+
+$file = __DIR__ . '/../data/remote_keys.json';
+$lockFile = __DIR__ . '/../data/remote_keys.lock';
+const KEY_PATTERN = '/^[0-9A-KMNOQR]$/';
+const KEEP_SECONDS = 30;
+const MAX_KEYS = 200;
+const MAX_WAIT_SECONDS = 25;
+
+function fail(int $status, string $message): void
+{
+    http_response_code($status);
+    echo json_encode(['error' => $message]);
+    exit;
+}
+
+function readQueue(string $file): array
+{
+    $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+    if (!is_array($data) || !isset($data['last']) || !is_array($data['keys'] ?? null)) {
+        return ['last' => 0, 'keys' => []];
+    }
+    return $data;
+}
+
+$action = $_POST['action'] ?? $_GET['action'] ?? 'poll';
+
+if ($action === 'press' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $key = (string) ($_POST['key'] ?? '');
+    if (!preg_match(KEY_PATTERN, $key)) {
+        fail(400, 'Unknown key');
+    }
+    $dir = dirname($file);
+    if (!is_dir($dir) && !mkdir($dir, 0775, true)) {
+        fail(500, 'Cannot create the data folder');
+    }
+    $lock = fopen($lockFile, 'c');
+    if (!$lock || !flock($lock, LOCK_EX)) {
+        fail(500, 'Cannot lock the key queue');
+    }
+    $queue = readQueue($file);
+    $now = time();
+    $queue['last']++;
+    $queue['keys'][] = ['id' => $queue['last'], 'key' => $key, 't' => $now];
+    $queue['keys'] = array_slice(
+        array_values(array_filter($queue['keys'], fn($k) => $now - ($k['t'] ?? 0) <= KEEP_SECONDS)),
+        -MAX_KEYS
+    );
+    // Replaced atomically so a polling game page never reads half a file
+    $tmp = $file . '.tmp';
+    if (file_put_contents($tmp, json_encode($queue)) === false || !rename($tmp, $file)) {
+        flock($lock, LOCK_UN);
+        fail(500, 'Cannot store the key (no write permission for the data folder)');
+    }
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    echo json_encode(['ok' => true, 'id' => $queue['last']]);
+    exit;
+}
+
+if ($action === 'poll') {
+    $after = isset($_GET['after']) && $_GET['after'] !== '' ? (int) $_GET['after'] : null;
+    $wait = min(MAX_WAIT_SECONDS, max(0, (int) ($_GET['wait'] ?? 0)));
+    set_time_limit($wait + 10);
+    $deadline = microtime(true) + $wait;
+
+    while (true) {
+        clearstatcache(true, $file);
+        $queue = readQueue($file);
+        if ($after === null) {
+            // First request of a game page: start at the current position, never replay old keys
+            echo json_encode(['keys' => [], 'last' => $queue['last']]);
+            exit;
+        }
+        // The queue was reset (data folder wiped): continue from its position
+        $keys = $after > $queue['last'] ? [] : array_values(array_filter($queue['keys'], fn($k) => $k['id'] > $after));
+        if ($keys || $after > $queue['last'] || microtime(true) >= $deadline) {
+            echo json_encode(['keys' => $keys, 'last' => $queue['last']]);
+            exit;
+        }
+        usleep(80000);
+    }
+}
+
+fail(400, 'Unknown action');

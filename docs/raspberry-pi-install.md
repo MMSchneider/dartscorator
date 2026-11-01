@@ -124,6 +124,20 @@ The Display tab only works on the Pi kiosk; elsewhere it says so. On a Pi that w
 
 If the monitor shows nothing after a change, plug in a keyboard, press `Ctrl+Alt+F2`, log in and run the reset command above, then `sudo systemctl restart dartscorator-kiosk`. A resolution the monitor rejects falls back to automatic by itself.
 
+### Phone / tablet keypad
+
+For players without the hardware Dartkeypad (or in addition to it), an iPhone, iPad or Android device works as a keypad. On the start page press **Phone Keypad**: a QR code and the address of the keypad page (`keypad.html`) are shown. Scan the code with the camera of a device on the same WiFi and the keypad opens. It has the numbers 1-20, Miss, Bull, Double, Triple, Undo and OK, and shows the current player, score, darts of the round and checkout hint. It fits phones and tablets in portrait and landscape. Several devices can be used at the same time, and together with the hardware keypad.
+
+The keys use the same characters as the Dartkeypad, so the game handles them exactly alike. The phone posts them to `php/remote_keys.php` and the game page (`game.html`) receives them by long polling, so no keyserver, serial device or extra container is needed. The status on the phone comes from the same live state as the beamer display.
+
+The kiosk browser opens the app as `http://localhost`, which a phone cannot use. The kiosk start-up script therefore publishes the Pi's LAN address (`hostname=` / `ip=` lines in `/var/lib/dartscorator/display/host.txt`, refreshed every minute) and the dialog builds the QR code from it: IP addresses first, then `<hostname>.local`. On a Pi without the kiosk, or when the app is opened through its network address, the address of the page itself is used.
+
+| Problem | Check |
+|---------|-------|
+| QR code shows `localhost` and a warning | No address published yet: `cat /var/lib/dartscorator/display/host.txt`; run `dartscorator-update` once on a Pi installed before this feature, then `sudo systemctl restart dartscorator-kiosk` |
+| Phone cannot open the page | Phone and Pi must be in the same network (not a guest WiFi with client isolation); try the IP address instead of the `.local` name |
+| Keys are not counted | A game must be running on the Pi (`game.html` open); the phone shows "Waiting for a game" otherwise |
+
 ### Variations
 
 | Need | Command |

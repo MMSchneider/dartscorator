@@ -25,6 +25,14 @@
           <a href="display.html" class="btn btn-outline-primary" target="_blank"
             ><i class="fas fa-tv me-2"></i>Display</a
           >
+          <button
+            type="button"
+            class="btn btn-outline-primary"
+            data-bs-toggle="modal"
+            data-bs-target="#keypadModal"
+          >
+            <i class="fas fa-qrcode me-2"></i>Phone Keypad
+          </button>
           <a href="settings.html" class="btn btn-outline-primary"
             ><i class="fas fa-gear me-2"></i>Settings</a
           >
@@ -383,6 +391,43 @@
       </div>
     </div>
 
+    <!-- Phone keypad: QR code and address of keypad.html -->
+    <div class="modal fade" id="keypadModal" tabindex="-1" aria-labelledby="keypadModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="keypadModalLabel">
+              <i class="fas fa-mobile-screen-button me-2"></i>Phone Keypad
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body text-center">
+            <p class="panel-hint">
+              Scan the code with the camera of an iPhone, iPad or Android device that is on the same WiFi.
+              The phone then works as a keypad, alone or together with the hardware keypad.
+            </p>
+            <div id="keypad-qr" class="keypad-qr" aria-label="QR code of the keypad address"></div>
+            <div class="keypad-url">
+              <code id="keypad-url"></code>
+              <button type="button" class="btn btn-sm btn-outline-primary" id="keypad-copy">
+                <i class="fas fa-copy me-1"></i>Copy
+              </button>
+            </div>
+            <div id="keypad-alt" class="panel-hint mt-2 mb-0"></div>
+            <div id="keypad-note" class="alert alert-warning mt-3 mb-0 d-none text-start"></div>
+          </div>
+          <div class="modal-footer">
+            <a id="keypad-open" href="keypad.html" target="_blank" class="btn btn-outline-primary"
+              ><i class="fas fa-up-right-from-square me-2"></i>Open keypad here</a
+            >
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="./js/lib/qrcode.js"></script>
+    <script src="./js/keypadQr.js"></script>
     <script type="module" src="./js/settings.js"></script>
     <script>
       document.addEventListener("DOMContentLoaded", function () {

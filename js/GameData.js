@@ -1480,11 +1480,13 @@ class GameData {
   setMultiplier(multiplier) {
     this.currentMultiplier = multiplier;
     this.updateMultiplierButtons();
+    if (typeof pushLiveState === "function") pushLiveState(); // phone keypad shows x2 / x3
   }
 
   resetMultiplier() {
     this.currentMultiplier = 1;
     this.updateMultiplierButtons();
+    if (typeof pushLiveState === "function") pushLiveState();
   }
 
   updateMultiplierButtons() {
