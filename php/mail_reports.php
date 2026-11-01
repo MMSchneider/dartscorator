@@ -342,14 +342,15 @@ function buildOverallMail(mysqli $db, array $options): array
             }
             $h = statsHeadToHeadFor($pairs, $single['id'], $o['id']);
             if ($h['games'] > 0) {
-                $oppRows[] = [$o['name'], (string) $h['games'], (string) $h['wins'], (string) $h['losses'], reportPct($h['wins'] / $h['games'] * 100)];
+                $decided = $h['wins'] + $h['losses'];
+                $oppRows[] = [$o['name'], (string) $h['games'], (string) $h['wins'], (string) $h['losses'], $decided > 0 ? reportPct($h['wins'] / $decided * 100) : '-'];
             }
         }
         if ($oppRows) {
             usort($oppRows, function ($a, $b) { return (int) $b[1] <=> (int) $a[1]; });
             $inner .= mailSection('Against the others', mailTable([
                 ['label' => 'Opponent'], ['label' => 'Games', 'align' => 'right'], ['label' => 'Won', 'align' => 'right'], ['label' => 'Lost', 'align' => 'right'], ['label' => 'Win %', 'align' => 'right'],
-            ], $oppRows), 'Games they played against each other (all time)');
+            ], $oppRows), 'Games they played against each other (all time). Win % counts the games decided between the two.');
         }
     } elseif (count($h2hPlayers) >= 2) {
         $cols = [['label' => '']];

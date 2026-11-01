@@ -175,6 +175,8 @@ The administrator address is the main recipient; players receive the mail as a *
 
 The **Game History** page (`Game History` on the start page) shows the totals, the standings and every game, with search, player / game / period filters, sorting and a detail view per game; it adapts to phones and tablets.
 
+The **Player Statistics** page (`Player Statistics` on the start page) profiles one or several players. Tap the player chips to add or remove players (up to six are compared side by side) and choose the period (all time, last 12 months, last 30 days). Each player gets a card with rank, 3-dart average and trend, win rate, record and current form. Below that: highlights, a 3-dart average chart over the last games (filled dot = win, hollow = loss), a comparison table with the best value of each line highlighted, the scoring profile (60+/100+/140+/180), results per game type, monthly activity, a head-to-head matrix, personal records and the latest games. **E-mail** sends the same selection and period as a statistics mail. The link `playerStats.html?players=1,2&period=12m` opens a selection directly.
+
 ## Updating
 
 Updates are never installed automatically. Push your changes from the PC to GitHub, then update the Pi in one of two ways.

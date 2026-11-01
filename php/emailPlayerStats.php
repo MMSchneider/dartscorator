@@ -12,7 +12,14 @@ try {
     $db = statsConnect();
 
     $playerId = (int) ($data['playerId'] ?? 0);
-    if ($playerId > 0) {
+    $requested = $data['players'] ?? [];
+    if (is_string($requested)) {
+        $requested = explode(',', $requested);
+    }
+    $requested = array_values(array_unique(array_filter(array_map('intval', (array) $requested))));
+    if ($requested) {
+        $focus = $requested;
+    } elseif ($playerId > 0) {
         $focus = [$playerId];
     } else {
         $focus = [];
