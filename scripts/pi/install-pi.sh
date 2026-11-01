@@ -11,18 +11,21 @@
 #   --swap MB    swap size to configure (default 1024, 0 = leave unchanged)
 #   --hostname N set the hostname to N without asking (reachable as N.local); without it you are asked
 #   --keep-hostname  do not ask, keep the current hostname (mDNS is still installed)
+#   --no-kiosk   do not set up the Chromium kiosk (use this on a headless Pi)
 set -euo pipefail
 
 BUILD=1
 SWAP_MB=1024
+KIOSK=1
 HOST_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) BUILD=0 ;;
+    --no-kiosk) KIOSK=0 ;;
     --swap) SWAP_MB="${2:?--swap needs a value}"; shift ;;
     --hostname) HOST_ARGS=(--name "${2:?--hostname needs a value}"); shift ;;
     --keep-hostname) HOST_ARGS=(--keep) ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift
@@ -108,10 +111,16 @@ for _ in $(seq 1 60); do
 done
 "${DOCKER[@]}" compose ps
 
+if [ "$KIOSK" -eq 1 ]; then
+  log "Setting up the Chromium kiosk (starts automatically on boot)"
+  bash "$PWD/scripts/pi/setup-kiosk.sh"
+fi
+
 port=$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)
 port=${port:-80}
 ip=$(hostname -I | awk '{print $1}')
 suffix=""; [ "$port" != "80" ] && suffix=":$port"
 log "Done"
 echo "Open  http://${ip}${suffix}/   or   http://$(hostname).local${suffix}/"
+[ "$KIOSK" -eq 1 ] && echo "The kiosk browser starts on the Pi's screen on every boot (settings: /etc/default/dartscorator-kiosk)."
 echo "Commands (run in $(pwd)):  docker compose ps | logs -f web | stop | up -d"

@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Turns the Pi into a kiosk: on every boot it starts a minimal X session (Xorg + Openbox) with Chromium
+# in kiosk mode showing the Dart Scorator. No desktop environment or display manager is needed.
+# Safe to re-run. Run it from a checkout of the repository.
+#
+#   bash scripts/pi/setup-kiosk.sh [--url URL] [--user NAME] [--uninstall]
+#
+#   --url URL     page to show (default http://localhost:<WEB_PORT>/index.html)
+#   --user NAME   user that runs the browser (default: the current user)
+#   --uninstall   remove the kiosk service (installed packages are kept)
+set -euo pipefail
+
+URL=""
+KIOSK_USER="${USER:-$(id -un)}"
+UNINSTALL=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --url) URL="${2:?--url needs a value}"; shift ;;
+    --user) KIOSK_USER="${2:?--user needs a value}"; shift ;;
+    --uninstall) UNINSTALL=1 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 1 ;;
+  esac
+  shift
+done
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Run as a normal user (it uses sudo where needed), not as root." >&2
+  exit 1
+fi
+
+log() { printf '\n==> %s\n' "$*"; }
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/../.." && pwd)"
+
+if [ "$UNINSTALL" -eq 1 ]; then
+  sudo systemctl disable --now dartscorator-kiosk.service 2>/dev/null || true
+  sudo rm -f /etc/systemd/system/dartscorator-kiosk.service /usr/local/bin/dartscorator-kiosk-session
+  sudo systemctl daemon-reload
+  echo "Kiosk service removed (/etc/default/dartscorator-kiosk was kept)."
+  exit 0
+fi
+
+if [ -z "$URL" ]; then
+  port=$(sed -n 's/^WEB_PORT=//p' "$root/.env" 2>/dev/null | tail -n 1)
+  URL="http://localhost:${port:-80}/index.html"
+fi
+
+log "Installing the kiosk packages (X server, Openbox, Chromium)"
+sudo apt-get update -qq
+if apt-cache show chromium >/dev/null 2>&1; then chromium_pkg=chromium; else chromium_pkg=chromium-browser; fi
+sudo apt-get install -y -qq \
+  xserver-xorg xserver-xorg-legacy xinit x11-xserver-utils openbox "$chromium_pkg" curl fonts-dejavu-core
+
+# Let a systemd-started X server run for the kiosk user
+printf 'allowed_users=anybody\nneeds_root_rights=yes\n' | sudo tee /etc/X11/Xwrapper.config >/dev/null
+sudo usermod -aG video,input,render,tty,audio "$KIOSK_USER" 2>/dev/null || sudo usermod -aG video,input,tty,audio "$KIOSK_USER"
+
+# A desktop image would start its own display manager on the same screen
+for dm in lightdm gdm3 sddm; do
+  if systemctl is-enabled "$dm.service" >/dev/null 2>&1; then
+    echo "Disabling $dm: the kiosk service replaces it."
+    sudo systemctl disable --now "$dm.service" || true
+  fi
+done
+
+log "Installing the kiosk service"
+sudo install -m 0755 "$here/kiosk-session.sh" /usr/local/bin/dartscorator-kiosk-session
+
+if [ ! -f /etc/default/dartscorator-kiosk ]; then
+  sudo tee /etc/default/dartscorator-kiosk >/dev/null <<EOF
+# Settings for dartscorator-kiosk.service. Apply changes with: sudo systemctl restart dartscorator-kiosk
+KIOSK_URL=$URL
+# Extra Chromium flags, e.g. --force-device-scale-factor=1.25
+KIOSK_EXTRA_ARGS=
+# Xorg arguments. -nocursor hides the mouse pointer; remove it if you use a mouse.
+KIOSK_XARGS=-nocursor
+EOF
+else
+  sudo sed -i "s|^KIOSK_URL=.*|KIOSK_URL=$URL|" /etc/default/dartscorator-kiosk
+fi
+
+sudo tee /etc/systemd/system/dartscorator-kiosk.service >/dev/null <<EOF
+[Unit]
+Description=Dart Scorator kiosk (Xorg + Chromium)
+After=systemd-user-sessions.service docker.service network-online.target
+Wants=docker.service
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+User=$KIOSK_USER
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+EnvironmentFile=-/etc/default/dartscorator-kiosk
+ExecStart=/usr/bin/xinit /usr/local/bin/dartscorator-kiosk-session -- :0 vt1 -nolisten tcp \$KIOSK_XARGS
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable dartscorator-kiosk.service
+sudo systemctl restart dartscorator-kiosk.service
+sleep 3
+systemctl is-active dartscorator-kiosk.service || true
+
+echo "Kiosk enabled: Chromium opens $URL on every boot (needs a screen on the Pi)."
+echo "Settings: /etc/default/dartscorator-kiosk   Logs: journalctl -u dartscorator-kiosk -f"

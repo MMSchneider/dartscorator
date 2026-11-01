@@ -67,7 +67,8 @@ What it does, in order:
    - installs Docker and adds your user to the `docker` group
    - creates `.env` with random database passwords
    - builds the images on the Pi (**10-20 minutes on a Pi 3**) and starts the containers
-   - waits for the database and prints the URL
+   - waits for the database, then **sets up the kiosk** (see below)
+   - prints the URL
 
 When it finishes, open `http://<hostname>.local/` (or the IP address it prints). If the hostname was changed, reconnect SSH with the new name.
 
@@ -85,6 +86,26 @@ bash scripts/pi/set-hostname.sh --keep                     # keep the name, only
 It validates the name (lowercase letters, digits, `-`), checks that no other device answers to `<name>.local`, updates `/etc/hostname`, `/etc/hosts` and cloud-init, restarts Avahi and verifies the name resolves to this Pi. Two Pis with the same name cannot both be reached by name: Avahi silently renames the second one to `name-2.local`.
 
 The PC needs mDNS too: macOS, Linux and current Windows 10/11 have it. If `.local` names do not resolve on Windows, install Apple's Bonjour or use the IP address (give the Pi a fixed address in the router).
+
+### Kiosk mode (screen on the Pi)
+
+`scripts/pi/setup-kiosk.sh` (called by the installer, safe to re-run) turns the Pi into a dedicated display:
+
+- installs a minimal graphical stack only: Xorg, Openbox and Chromium. No full desktop and no display manager, so Raspberry Pi OS **Lite** is enough
+- creates the systemd service `dartscorator-kiosk`, enabled at boot, which starts X and Chromium full screen on `http://localhost/index.html`; it waits until the web container answers, and restarts the browser if it exits or crashes
+- turns off screen blanking and hides the mouse pointer
+
+Together with Docker (enabled at boot, containers `restart: unless-stopped`) everything starts by itself after power-on: Docker → containers → browser. Connect an HDMI screen to the Pi before booting.
+
+| Task | Command |
+|------|---------|
+| Change URL, hide/show pointer, extra Chromium flags | `sudo nano /etc/default/dartscorator-kiosk`, then `sudo systemctl restart dartscorator-kiosk` |
+| Browser log | `journalctl -u dartscorator-kiosk -f` |
+| Stop the browser temporarily (get the console back) | `sudo systemctl stop dartscorator-kiosk` |
+| Disable autostart | `sudo systemctl disable --now dartscorator-kiosk` or `bash scripts/pi/setup-kiosk.sh --uninstall` |
+| Skip kiosk during install (headless Pi) | `bash bootstrap-pi.sh -- --no-kiosk` |
+
+To exit the kiosk with a keyboard attached press `Ctrl+Alt+F2` for a text console (log in and stop the service). `Alt+F4` closes Chromium, but the service starts it again after 10 seconds.
 
 ### Variations
 
@@ -138,6 +159,7 @@ Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compos
 
 | Problem | Fix |
 |---------|-----|
+| Browser does not start / black screen | `journalctl -u dartscorator-kiosk -n 50`; check an HDMI screen was connected at boot; `sudo systemctl restart dartscorator-kiosk` |
 | `invalid option name: set: pipefail` or `\r: command not found` | The script has Windows line endings. Copy it again from a fresh checkout, or fix it on the Pi: `sed -i 's/\r$//' bootstrap-pi.sh` |
 | `uname -m` prints `armv7l` | 32-bit OS: re-flash the 64-bit image (MariaDB has no 32-bit image) |
 | `Permission denied (publickey)` while cloning | The deploy key is not added to the right repository, or *Deploy keys* was added to another repo. Re-run the script; it shows the key again |
