@@ -199,6 +199,23 @@
                 >
               </div>
             </div>
+
+            <div class="settings-wide">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="email-summary" />
+                <label class="form-check-label" for="email-summary">
+                  Send an e-mail summary after each game
+                </label>
+              </div>
+              <div class="form-text">
+                The statistics go to the administrator address, the players are added as CC. Set up the mail
+                server under <a href="settings.html#mail">Settings &rarr; Mail</a>.
+              </div>
+              <div class="form-text text-warning d-none" id="email-summary-warning">
+                <i class="fas fa-triangle-exclamation me-1"></i>The mail server is not set up yet, so no
+                e-mail can be sent.
+              </div>
+            </div>
           </div>
 
           <div id="settings-output" class="start-area">

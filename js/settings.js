@@ -17,6 +17,7 @@ let gameSettings = {
   gameFormat: "First To",
   speechLanguage: "English",
   speechType: "WAV",
+  emailSummary: false,
 };
 
 let isSavingSettings = false; // Flag to control the execution of checkForUpdates
@@ -66,6 +67,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const speechType = document.querySelector(
       'input[name="speech-type"]:checked'
     ).value;
+    const emailSummary = document.getElementById("email-summary").checked;
 
     const settings = {
       gameType,
@@ -76,6 +78,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       gameFormat,
       speechLanguage,
       speechType,
+      emailSummary,
     };
     console.log("Settings", settings);
     isSavingSettings = true; // Disable checkForUpdates
@@ -495,6 +498,26 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
   }
 
+  // Warn when the e-mail summary is switched on but no mail server is configured (Settings -> Mail)
+  function setupEmailSummaryHint() {
+    const checkbox = document.getElementById("email-summary");
+    const warning = document.getElementById("email-summary-warning");
+    let mailConfigured = true;
+
+    const update = () => warning.classList.toggle("d-none", !(checkbox.checked && !mailConfigured));
+
+    fetch("./php/mail_settings.php?action=get")
+      .then((response) => response.json())
+      .then((info) => {
+        mailConfigured = info.source !== "none";
+        update();
+      })
+      .catch(() => {});
+    checkbox.addEventListener("change", update);
+    // The checkbox is also set when another device changes the settings
+    setInterval(update, 2000);
+  }
+
   populateDropdown("sets");
   populateDropdown("legs");
   console.log("Game settings before load:", gameSettings);
@@ -502,6 +525,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   console.log("Game settings after load:", gameSettings);
   populateFormFields(gameSettings);
   await attachSettingsListeners(gameSettings, saveSettings);
+  setupEmailSummaryHint();
   await loadStoredPlayers();
   await loadSelectedPlayers();
 

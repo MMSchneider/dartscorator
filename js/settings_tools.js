@@ -30,6 +30,8 @@ export function populateFormFields(gameSettings) {
   document.getElementById("game-format").value = gameSettings.game_format;
   document.getElementById("speech-language").value =
     gameSettings.speech_language;
+  document.getElementById("email-summary").checked =
+    Number(gameSettings.email_summary ?? gameSettings.emailSummary ?? 0) === 1;
 
   const speechTypeElement = document.querySelector(
     `input[name="speech-type"][value="${gameSettings.speech_type}"]`
@@ -57,6 +59,7 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
     gameSettings.speech_type = document.querySelector(
       'input[name="speech-type"]:checked'
     ).value;
+    gameSettings.email_summary = document.getElementById("email-summary").checked ? 1 : 0;
     console.log("GAME SETTINGS AFTER CHANGE", gameSettings);
     await saveSettings(gameSettings);
     isUpdating = false;
@@ -105,6 +108,7 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
       updateGameSettings();
     });
   });
+  document.getElementById("email-summary").addEventListener("change", updateGameSettings);
 }
 
 export function renderPlayersList(storedPlayers, addToSelectedPlayers) {

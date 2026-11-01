@@ -8,6 +8,7 @@ async function loadSettings() {
   let numLegs = 1;
   let speechLanguage = "English";
   let speechType = "WAV";
+  let emailSummary = false;
 
   try {
     const response = await fetch("./php/load_settings.php");
@@ -21,6 +22,7 @@ async function loadSettings() {
     numLegs = data.legs || numLegs;
     speechLanguage = data.speech_language || speechLanguage;
     speechType = data.speech_type || speechType;
+    emailSummary = Number(data.email_summary) === 1;
   } catch (err) {
     console.error("Error loading settings:", err);
   }
@@ -51,6 +53,8 @@ async function loadSettings() {
   console.log("Speech Language: ", gameData.speechLanguage);
   gameData.speechType = speechType;
   console.log("Speech Type: ", gameData.speechType);
+  gameData.emailSummary = emailSummary;
+  console.log("E-mail summary: ", gameData.emailSummary);
   console.log("Model: ", gameData.model);
   console.log("Model Path: ", gameData.modelPath);
   console.log("WAV Path: ", gameData.wavPath);

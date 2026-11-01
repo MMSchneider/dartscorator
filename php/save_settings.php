@@ -45,24 +45,25 @@ try {
     $pdo = new PDO("mysql:host={$config['host']};dbname={$config['database']}", $config['username'], $config['password']);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
+    require_once __DIR__ . '/game_settings_schema.php';
+    $emailColumn = ensureEmailSummaryColumn($pdo);
+
+    // The mail option is optional in the request (older cached pages do not send it): then keep the current value
+    if (array_key_exists('emailSummary', $data)) {
+        $emailSummary = filter_var($data['emailSummary'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+    } else {
+        $emailSummary = $emailColumn
+            ? (int) $pdo->query("SELECT email_summary FROM game_settings ORDER BY created_at DESC LIMIT 1")->fetchColumn()
+            : 0;
+    }
+
     // Truncate the game_settings table
     $pdo->exec("TRUNCATE TABLE game_settings");
 
     // Insert or update settings
-    $stmt = $pdo->prepare("
-        INSERT INTO game_settings (game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type)
-        VALUES (:game_type, :checkin_rule, :checkout_rule, :sets, :legs, :game_format, :speech_language, :speech_type)
-        ON DUPLICATE KEY UPDATE
-            game_type = VALUES(game_type),
-            checkin_rule = VALUES(checkin_rule),
-            checkout_rule = VALUES(checkout_rule),
-            sets = VALUES(sets),
-            legs = VALUES(legs),
-            game_format = VALUES(game_format),
-            speech_language = VALUES(speech_language),
-            speech_type = VALUES(speech_type)
-    ");
-    $stmt->execute([
+    $columns = 'game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type';
+    $values = ':game_type, :checkin_rule, :checkout_rule, :sets, :legs, :game_format, :speech_language, :speech_type';
+    $params = [
         ':game_type' => $gameType,
         ':checkin_rule' => $checkinRule,
         ':checkout_rule' => $checkoutRule,
@@ -71,7 +72,14 @@ try {
         ':game_format' => $gameFormat,
         ':speech_language' => $speechLanguage,
         ':speech_type' => $speechType,
-    ]);
+    ];
+    if ($emailColumn) {
+        $columns .= ', email_summary';
+        $values .= ', :email_summary';
+        $params[':email_summary'] = $emailSummary;
+    }
+    $stmt = $pdo->prepare("INSERT INTO game_settings ($columns) VALUES ($values)");
+    $stmt->execute($params);
 
     echo json_encode(['success' => true]);
 } catch (PDOException $e) {

@@ -73,6 +73,7 @@ CREATE TABLE `game_settings` (
   `updated_at` datetime DEFAULT NULL ON UPDATE current_timestamp(),
   `speech_language` varchar(20) NOT NULL,
   `speech_type` varchar(10) NOT NULL,
+  `email_summary` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

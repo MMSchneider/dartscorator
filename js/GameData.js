@@ -21,6 +21,7 @@ class GameData {
       // Add more finishes as needed
     }; // Initialize finishes
     this.speechLanguage = "English";
+    this.emailSummary = false; // send the statistics e-mail after the game (game setting, off by default)
     this.speechType = "WAV";
     this.modelPath = "/var/www/html/models/";
     this.wavPath = "/var/www/html/audio/";
@@ -1463,11 +1464,12 @@ class GameData {
 
     // Disable further throws
     this.gameFinished = true;
-    console.log(
-      "---------------------> Sending GameStat Email:",
-      this.gameFinished
-    );
-    sendGameStatEmail();
+    if (this.emailSummary) {
+      console.log("---------------------> Sending GameStat Email:", this.gameFinished);
+      sendGameStatEmail();
+    } else {
+      console.log("E-mail summary is switched off in the game settings");
+    }
     updatePlayerCards();
     this.createSnapshot();
     this.nextPlayerLegSet();
