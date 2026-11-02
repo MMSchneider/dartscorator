@@ -37,6 +37,11 @@ echo "==> Rebuilding and restarting"
 "${DOCKER[@]}" compose up -d --build
 "${DOCKER[@]}" image prune -f >/dev/null
 
+# The app stores its state in data/ (live state, keypad keys, the secret for the tournament admin tokens): make sure the web server may write there
+echo "==> Checking the data folder"
+"${DOCKER[@]}" compose exec -T web sh -c 'su -s /bin/sh www-data -c "test -w /var/www/html/data" || { chown www-data:www-data /var/www/html/data && echo "Fixed the permissions of the data folder"; }; [ ! -e /var/www/html/data/tournament_secret ] || chown www-data:www-data /var/www/html/data/tournament_secret' \
+  || echo "The data folder could not be checked (continuing)."
+
 echo "==> Updating the update tooling"
 bash scripts/pi/setup-updates.sh --user "$OWNER"
 

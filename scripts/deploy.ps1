@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 
-$excludes = @('.git', '.gitignore', 'scripts', 'logs', 'node_modules', 'php/config_smtp.php', 'sql/darts-dump.sql', 'data/sound_settings.json', 'data/live_state.json', '.vscode', 'docker', 'docs', 'docker-compose.yml', 'docker-compose.pi.yml', '.env.pi.example', '.dockerignore', 'README.md') |
+$excludes = @('.git', '.gitignore', 'scripts', 'logs', 'node_modules', 'php/config_smtp.php', 'sql/darts-dump.sql', 'data/sound_settings.json', 'data/live_state.json', 'data/tournament_secret', 'data/remote_keys.json', 'data/remote_keys.lock', 'data/live_state-*.json', 'data/remote_keys-*', '.vscode', 'docker', 'docs', 'docker-compose.yml', 'docker-compose.pi.yml', '.env.pi.example', '.dockerignore', 'README.md') |
     ForEach-Object { "--exclude=$_" }
 
 if ($DryRun) {
