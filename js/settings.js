@@ -63,12 +63,10 @@ document.addEventListener("DOMContentLoaded", async function () {
     const sets = document.getElementById("sets").value;
     const legs = document.getElementById("legs").value;
     const gameFormat = document.getElementById("game-format").value;
-    const speechLanguage = document.getElementById("speech-language").value;
-    const speechType = document.querySelector(
-      'input[name="speech-type"]:checked'
-    ).value;
-    const emailSummary = document.getElementById("email-summary").checked;
+    const emailSummary = document.getElementById("email-summary").value === "1";
 
+    // The announcement settings (speechLanguage, speechType) are saved on the sound settings page,
+    // the server keeps their current values when they are not sent
     const settings = {
       gameType,
       checkinRule,
@@ -76,8 +74,6 @@ document.addEventListener("DOMContentLoaded", async function () {
       sets,
       legs,
       gameFormat,
-      speechLanguage,
-      speechType,
       emailSummary,
     };
     console.log("Settings", settings);
@@ -119,6 +115,16 @@ document.addEventListener("DOMContentLoaded", async function () {
           lastLeg: player.last_leg || "Never",
         }));
         renderPlayersList(storedPlayers, addToSelectedPlayers);
+        // A player edited in the dialog keeps the right name in the selected list
+        let renamed = false;
+        selectedPlayers.forEach((selected) => {
+          const stored = storedPlayers.find((p) => String(p.id) === String(selected.id));
+          if (stored && stored.name !== selected.name) {
+            selected.name = stored.name;
+            renamed = true;
+          }
+        });
+        if (renamed) renderSelectedPlayersList();
       } catch (err) {
         console.error("Error parsing players JSON:", err);
         console.error("Response text:", text);
@@ -130,7 +136,6 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   window.deletePlayer = async function (index) {
     const player = storedPlayers[index];
-    const modal = new bootstrap.Modal(document.getElementById("deleteModal"));
     const confirmButton = document.getElementById("confirmDeleteButton");
 
     confirmButton.onclick = async function () {
@@ -152,11 +157,11 @@ document.addEventListener("DOMContentLoaded", async function () {
       } catch (err) {
         console.error("Error deleting player:", err);
       } finally {
-        modal.hide();
+        bootstrap.Modal.getInstance(document.getElementById("deleteModal")).hide();
       }
     };
 
-    modal.show();
+    showOverPlayers("deleteModal");
   };
 
   function addToSelectedPlayers(index) {
@@ -188,15 +193,23 @@ document.addEventListener("DOMContentLoaded", async function () {
         listItem.dataset.id = player.id; // Ensure the player ID is stored
         listItem.innerHTML = `
           <div class="d-flex justify-content-between">
-            <span>${player.name}</span>
+            <span>${escapeHtml(player.name)}</span>
             <div>
-              <button class="btn btn-light btn-sm" onclick="movePlayer(${index}, -1)">
+              <button class="btn btn-light btn-sm" title="Move up" onclick="movePlayer(${index}, -1)">
                 <i class="fas fa-arrow-up"></i>
               </button>
-              <button class="btn btn-light btn-sm" onclick="movePlayer(${index}, 1)">
+              <button class="btn btn-light btn-sm" title="Move down" onclick="movePlayer(${index}, 1)">
                 <i class="fas fa-arrow-down"></i>
               </button>
-              <button class="btn btn-danger btn-sm" onclick="removePlayer(${index})">Remove</button>
+              <a href="playerStats.html?playerId=${player.id}" class="btn btn-light btn-sm" title="Player stats">
+                <i class="fas fa-chart-line"></i>
+              </a>
+              <button class="btn btn-light btn-sm" title="Edit player" onclick="editPlayerById(${player.id})">
+                <i class="fas fa-pen"></i>
+              </button>
+              <button class="btn btn-danger btn-sm" title="Remove from game" onclick="removePlayer(${index})">
+                <i class="fas fa-trash"></i>
+              </button>
             </div>
           </div>`;
         selectedPlayersList.appendChild(listItem);
@@ -204,6 +217,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
     addDragAndDropHandlers();
     updateSelectedPlayersUI();
+    // Selected players are not offered again in the players dialog
+    renderPlayersList(storedPlayers, addToSelectedPlayers);
   }
 
   function addDragAndDropHandlers() {
@@ -232,6 +247,12 @@ document.addEventListener("DOMContentLoaded", async function () {
       window.DartScoratorActiveGame && window.DartScoratorActiveGame.has()
     );
     startGameButton.classList.toggle("d-none", hasActiveGame);
+    // "Discard and start new" needs players to start with
+    const discardStart = document.getElementById("discard-start-button");
+    if (discardStart) {
+      discardStart.disabled = selectedPlayers.length === 0;
+      discardStart.title = selectedPlayers.length === 0 ? "Select players first" : "";
+    }
     if (window.DartScoratorActiveGame) {
       window.DartScoratorActiveGame.renderHome();
     }
@@ -241,10 +262,13 @@ document.addEventListener("DOMContentLoaded", async function () {
       startGameButton.disabled = true; // Disable Start Game button
     } else {
       emptySelectedMessage.style.display = "none";
-      randomizeContainer.style.display = "block";
+      randomizeContainer.style.display = "flex";
       startGameButton.disabled = hasActiveGame; // Resume/discard controls replace Start Game while active
     }
   }
+
+  // Discarding the running game brings the Start Game button back
+  window.addEventListener("activegamechange", updateSelectedPlayersUI);
 
   const saveSelectedPlayers = async (callback) => {
     const playersWithPosition = selectedPlayers.map((player, index) => ({
@@ -305,15 +329,17 @@ document.addEventListener("DOMContentLoaded", async function () {
       const text = await response.text();
       try {
         const data = JSON.parse(text);
-        if (data.playersUpdated > lastUpdateTimes.players) {
+        // A different value (not only a newer one) counts: clearing the selected players or deleting a player lowers it
+        const changed = (field, key) => typeof data[field] === "number" && data[field] !== lastUpdateTimes[key];
+        if (changed("playersUpdated", "players")) {
           lastUpdateTimes.players = data.playersUpdated;
           await loadStoredPlayers();
         }
-        if (data.selected_playersUpdated > lastUpdateTimes.selected_players) {
+        if (changed("selected_playersUpdated", "selected_players")) {
           lastUpdateTimes.selected_players = data.selected_playersUpdated;
           await loadSelectedPlayers();
         }
-        if (data.game_settingsUpdated > lastUpdateTimes.game_settings) {
+        if (changed("game_settingsUpdated", "game_settings")) {
           lastUpdateTimes.game_settings = data.game_settingsUpdated;
           await loadSettings();
         }
@@ -417,38 +443,106 @@ document.addEventListener("DOMContentLoaded", async function () {
     saveSelectedPlayers(); // Update the database
   };
 
+  // Players modal: everybody who is not in the game yet. A player added to the game disappears from this list.
   function renderPlayersList(storedPlayers, addToSelectedPlayers) {
     const playersList = document.getElementById("players-list");
+    const query = (document.getElementById("players-search")?.value || "").trim().toLowerCase();
+    const selectedIds = new Set(selectedPlayers.map((p) => String(p.id)));
+    const available = storedPlayers
+      .map((player, index) => ({ player, index }))
+      .filter(({ player }) => !selectedIds.has(String(player.id)));
+    const visible = available.filter(({ player }) => player.name.toLowerCase().includes(query));
+    const full = selectedPlayers.length >= 6;
+
+    const count = document.getElementById("players-count");
+    if (count) count.textContent = available.length;
+
     playersList.innerHTML = "";
-    if (storedPlayers.length === 0) {
-      playersList.innerHTML =
-        '<li class="list-group-item text-muted">No players found. Add new players to start.</li>';
+    if (visible.length === 0) {
+      const message =
+        storedPlayers.length === 0
+          ? "No players found. Create a new player to start."
+          : available.length === 0
+          ? "All players are in the game."
+          : "No player matches your search.";
+      playersList.innerHTML = `<li class="list-group-item text-muted">${message}</li>`;
       return;
     }
 
-    storedPlayers.forEach((player, index) => {
+    visible.forEach(({ player, index }) => {
       const listItem = document.createElement("li");
-      listItem.className = "list-group-item list-group-item-action";
+      listItem.className = "list-group-item";
       listItem.innerHTML = `
-            <div class="d-flex justify-content-between">
-                <div>
-                    <strong>${player.name}</strong><br>
-                    <small>Average: ${player.average} | Legs Played: ${player.legsPlayed} | 
-                    Legs Against: ${player.legsAgainst} | Last Leg: ${player.lastLeg}</small>
-                </div>
-                <div>
-                    <a href="playerStats.html?playerId=${player.id}" class="btn btn-success btn-sm me-2" onclick="event.stopPropagation()">Stats</a>
-                    <button class="btn btn-primary btn-sm me-2" onclick="event.stopPropagation(); editPlayer(${index})">Edit</button>
-                    <button class="btn btn-danger btn-sm" onclick="event.stopPropagation(); deletePlayer(${index})">Delete</button>
-                </div>
-            </div>
-        `;
-      listItem.addEventListener("click", () => addToSelectedPlayers(index));
+        <div class="player-row-info">
+          <strong>${escapeHtml(player.name)}</strong>
+          <small>Average ${player.average} · ${player.legsPlayed} legs played · Last leg: ${escapeHtml(player.lastLeg)}</small>
+        </div>
+        <div class="player-row-actions">
+          <button type="button" class="btn btn-success" data-add="${index}" ${full ? "disabled" : ""}>
+            <i class="fas fa-plus me-2"></i>Add to game
+          </button>
+          <a href="playerStats.html?playerId=${player.id}" class="btn btn-light btn-sm" title="Stats"><i class="fas fa-chart-line"></i></a>
+          <button type="button" class="btn btn-light btn-sm" title="Edit" data-edit="${index}"><i class="fas fa-pen"></i></button>
+          <button type="button" class="btn btn-danger btn-sm" title="Delete" data-delete="${index}"><i class="fas fa-trash"></i></button>
+        </div>`;
       playersList.appendChild(listItem);
     });
   }
 
-  // Add edit player functionality
+  function escapeHtml(text) {
+    return String(text).replace(
+      /[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+    );
+  }
+
+  // Opens another dialog (Bootstrap shows one modal at a time). Started from the players dialog, it returns to the players afterwards.
+  function showOverPlayers(modalId) {
+    const playersElement = document.getElementById("playersModal");
+    const target = document.getElementById(modalId);
+    const fromPlayers = playersElement.classList.contains("show");
+    const open = () => {
+      if (fromPlayers) {
+        target.addEventListener("hidden.bs.modal", () => bootstrap.Modal.getOrCreateInstance(playersElement).show(), {
+          once: true,
+        });
+      }
+      bootstrap.Modal.getOrCreateInstance(target).show();
+    };
+    if (fromPlayers) {
+      playersElement.addEventListener("hidden.bs.modal", open, { once: true });
+      bootstrap.Modal.getInstance(playersElement).hide();
+    } else {
+      open();
+    }
+  }
+
+  document.getElementById("players-list").addEventListener("click", (e) => {
+    const button = e.target.closest("button[data-add], button[data-edit], button[data-delete]");
+    if (!button) return;
+    if (button.dataset.add !== undefined) addToSelectedPlayers(Number(button.dataset.add));
+    if (button.dataset.edit !== undefined) window.editPlayer(Number(button.dataset.edit));
+    if (button.dataset.delete !== undefined) window.deletePlayer(Number(button.dataset.delete));
+  });
+  document
+    .getElementById("players-search")
+    .addEventListener("input", () => renderPlayersList(storedPlayers, addToSelectedPlayers));
+  document.getElementById("players-add-button").addEventListener("click", () => showOverPlayers("addPlayerModal"));
+  // A fresh start in the dialog: nothing left over from the last search
+  document.getElementById("playersModal").addEventListener("show.bs.modal", () => {
+    document.getElementById("players-search").value = "";
+    renderPlayersList(storedPlayers, addToSelectedPlayers);
+  });
+  document.getElementById("addPlayerModal").addEventListener("shown.bs.modal", () => {
+    document.getElementById("player-name-input")?.focus();
+  });
+
+  // Edit player functionality
+  window.editPlayerById = function (id) {
+    const index = storedPlayers.findIndex((player) => String(player.id) === String(id));
+    if (index >= 0) window.editPlayer(index);
+  };
+
   window.editPlayer = function (index) {
     const player = storedPlayers[index];
 
@@ -457,11 +551,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     document.getElementById("edit-player-name").value = player.name;
     document.getElementById("edit-player-email").value = player.email || "";
 
-    // Show the modal
-    const editModal = new bootstrap.Modal(
-      document.getElementById("editPlayerModal")
-    );
-    editModal.show();
+    showOverPlayers("editPlayerModal");
 
     // Set up the update button event handler
     document.getElementById("update-player-button").onclick = updatePlayer;
@@ -511,7 +601,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const warning = document.getElementById("email-summary-warning");
     let mailConfigured = true;
 
-    const update = () => warning.classList.toggle("d-none", !(checkbox.checked && !mailConfigured));
+    const update = () => warning.classList.toggle("d-none", !(checkbox.value === "1" && !mailConfigured));
 
     fetch("./php/mail_settings.php?action=get")
       .then((response) => response.json())

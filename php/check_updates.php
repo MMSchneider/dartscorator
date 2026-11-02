@@ -29,8 +29,8 @@ foreach ($tables as $table => $timestampColumn) {
     $result = $conn->query($sql);
     if ($result->num_rows > 0) {
         $row = $result->fetch_assoc();
-        $updateTime = strtotime($row['last_update']);
-        $response[$table . 'Updated'] = $updateTime;
+        // MAX() is NULL for an empty table (for example after the selected players were cleared): 0
+        $response[$table . 'Updated'] = $row['last_update'] !== null ? (int) strtotime($row['last_update']) : 0;
     }
 }
 

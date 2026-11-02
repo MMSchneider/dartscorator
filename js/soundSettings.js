@@ -302,6 +302,44 @@
     if (e.target.matches("input[type=checkbox]")) saveSetting("display_sound", "enabled", e.target.checked ? "1" : "0");
   });
 
+  // Score announcements are a game setting (php/load_settings.php, php/save_settings.php): every request only sends its own field
+  async function loadAnnouncements() {
+    try {
+      const settings = await (await fetch("./php/load_settings.php")).json();
+      if (settings.error) throw new Error(settings.error);
+      const type = settings.speech_type ?? settings.speechType ?? "WAV";
+      const language = settings.speech_language ?? settings.speechLanguage ?? "English";
+      const radio = document.querySelector(`input[name="speech-type"][value="${type}"]`);
+      if (radio) radio.checked = true;
+      document.getElementById("speech-language").value = language;
+    } catch (error) {
+      showMessage(`Could not load the announcement settings: ${error.message}`, "danger");
+    }
+  }
+
+  async function saveAnnouncement(change) {
+    try {
+      const response = await fetch("./php/save_settings.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(change),
+      });
+      const result = await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || `Server error ${response.status}`);
+      showMessage("Saved");
+    } catch (error) {
+      showMessage(`Could not save: ${error.message}`, "danger");
+      loadAnnouncements();
+    }
+  }
+
+  document.getElementById("speech-type").addEventListener("change", (e) => {
+    if (e.target.matches("input[type=radio]")) saveAnnouncement({ speechType: e.target.value });
+  });
+  document.getElementById("speech-language").addEventListener("change", (e) => {
+    saveAnnouncement({ speechLanguage: e.target.value });
+  });
+
   container.addEventListener("change", (e) => {
     if (e.target.matches("input[type=radio]")) {
       select(e.target.dataset.event, e.target.value);
@@ -350,4 +388,5 @@
   }
 
   load();
+  loadAnnouncements();
 })();

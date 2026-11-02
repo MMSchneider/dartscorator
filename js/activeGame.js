@@ -162,17 +162,18 @@
   function clear() {
     localStorage.removeItem(STORAGE_KEY);
     renderHome();
+    window.dispatchEvent(new Event("activegamechange"));
   }
 
   function summary(saved) {
     const state = saved.state;
-    const players = state.players.map((player) => player.name).join(" vs ");
-    const scores = state.players
-      .map((player) => `${player.name}: ${player.score}`)
-      .join(" · ");
     return {
-      title: `${state.gameType} · ${players}`,
-      details: `${scores} · Set ${state.currentSet}, leg ${state.currentLeg}`,
+      meta: `${state.gameType} · Set ${state.currentSet} · Leg ${state.currentLeg}`,
+      players: state.players.map((player, index) => ({
+        name: player.name,
+        score: player.score,
+        current: index === state.currentPlayerIndex,
+      })),
       savedAt: saved.savedAt,
     };
   }
@@ -188,15 +189,40 @@
     if (!saved) return;
 
     const info = summary(saved);
-    const title = document.getElementById("active-game-title");
-    const details = document.getElementById("active-game-details");
-    if (title) title.textContent = info.title;
-    if (details) details.textContent = info.details;
+    const meta = document.getElementById("active-game-meta");
+    const players = document.getElementById("active-game-players");
+    if (meta) meta.textContent = info.meta;
+    if (players) {
+      players.replaceChildren(
+        ...info.players.map((player) => {
+          const item = document.createElement("span");
+          item.className = "active-game-player" + (player.current ? " is-current" : "");
+          const name = document.createElement("span");
+          name.className = "active-game-player-name";
+          name.textContent = player.name;
+          const score = document.createElement("span");
+          score.className = "active-game-player-score";
+          score.textContent = player.score;
+          item.append(name, score);
+          return item;
+        })
+      );
+    }
   }
 
   function startNewGame() {
     clear();
     window.location.href = "game.html?new=1";
+  }
+
+  // End the game without starting another: the start page returns to Start Game and the display to its waiting screen
+  function discard() {
+    clear();
+    fetch("./php/live_state.php", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ active: false, players: [] }),
+    }).catch(() => {});
   }
 
   window.DartScoratorActiveGame = {
@@ -207,6 +233,7 @@
     clear,
     renderHome,
     startNewGame,
+    discard,
   };
 
   if (document.readyState === "loading") {

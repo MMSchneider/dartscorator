@@ -111,7 +111,7 @@
               </div>
               <a href="display.html" class="btn btn-primary" target="dartscorator-display"
                 onclick="window.open(this.href, 'dartscorator-display'); return false;"
-                ><i class="fas fa-tv me-2"></i>Open display</a
+                ><i class="fas fa-tower-broadcast me-2"></i>Open live display</a
               >
             </div>
           </section>
@@ -184,6 +184,46 @@
             <div class="sound-options mt-3" id="sound-display"></div>
           </section>
 
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Score announcements</h2>
+            </div>
+            <div class="settings-grid">
+              <div class="setting">
+                <div class="setting-label">
+                  <span class="form-label">Announce the score</span>
+                  <button type="button" class="info-btn" aria-label="About score announcements" data-info-title="Score announcements"
+                    data-info="Reads the score out loud after every round. Recorded: plays the recorded voice files (fast, works offline). AI voice: creates the voice with a text-to-speech model on the device. Off: no score announcements. The event sounds below are not affected.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <div class="segmented" id="speech-type">
+                  <input class="btn-check" type="radio" name="speech-type" id="speech-off" value="off" />
+                  <label class="btn btn-outline-primary" for="speech-off">Off</label>
+                  <input class="btn-check" type="radio" name="speech-type" id="speech-wav" value="WAV" />
+                  <label class="btn btn-outline-primary" for="speech-wav">Recorded</label>
+                  <input class="btn-check" type="radio" name="speech-type" id="speech-ai" value="AI" />
+                  <label class="btn btn-outline-primary" for="speech-ai">AI voice</label>
+                </div>
+              </div>
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="speech-language" class="form-label">Language</label>
+                  <button type="button" class="info-btn" aria-label="About the language" data-info-title="Language"
+                    data-info="Language of the AI voice. The recorded voice files are English only.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="speech-language" class="form-select">
+                  <option value="English">English</option>
+                  <option value="Deutsch">Deutsch</option>
+                  <option value="Italiano">Italiano</option>
+                  <option value="Française">Française</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
           <div id="sound-events"></div>
         </div>
 
@@ -228,6 +268,7 @@
       Dart Scorator &copy; 2026 - dubmajor.de - Mike Schneider
     </footer>
 
+    <script src="./js/infoPopovers.js"></script>
     <script src="./js/soundSettings.js"></script>
     <script src="./js/displaySettings.js"></script>
     <script src="./js/mailSettings.js"></script>

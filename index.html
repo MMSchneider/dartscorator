@@ -24,7 +24,7 @@
         <nav class="app-nav">
           <a href="display.html" class="btn btn-outline-primary" target="dartscorator-display"
             onclick="window.open(this.href, 'dartscorator-display'); return false;"
-            ><i class="fas fa-tv me-2"></i>Display</a
+            ><i class="fas fa-tower-broadcast me-2"></i>Live Display</a
           >
           <button
             type="button"
@@ -34,32 +34,64 @@
           >
             <i class="fas fa-qrcode me-2"></i>Phone Keypad
           </button>
-          <a href="settings.html" class="btn btn-outline-primary"
-            ><i class="fas fa-gear me-2"></i>Settings</a
-          >
           <a href="gameStats.html" class="btn btn-outline-primary"
             ><i class="fas fa-chart-line me-2"></i>Game History</a
+          >
+          <a href="settings.html" class="btn btn-outline-primary"
+            ><i class="fas fa-gear me-2"></i>Settings</a
           >
         </nav>
       </div>
     </header>
 
     <main class="app-main">
+      <!-- Start / resume the game -->
+      <section class="area-start" id="settings-output">
+        <div id="active-game-panel" class="active-game-panel d-none" role="status">
+          <div class="active-game-info">
+            <div class="active-game-head">
+              <span class="active-game-kicker"><span class="active-game-dot"></span>Game in progress</span>
+              <span id="active-game-meta" class="active-game-meta"></span>
+            </div>
+            <div id="active-game-players" class="active-game-players"></div>
+          </div>
+          <div class="active-game-actions">
+            <a href="game.html?resume=1" class="btn btn-success btn-start">
+              <i class="fas fa-play me-2"></i>Resume Game
+            </a>
+            <button
+              type="button"
+              class="btn btn-outline-danger active-game-discard"
+              data-bs-toggle="modal"
+              data-bs-target="#newGameConfirmationModal"
+            >
+              <i class="fas fa-trash-can me-2"></i>Discard Game
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="btn btn-success btn-start"
+          id="start-game-button"
+          onclick="window.DartScoratorActiveGame.startNewGame();"
+          disabled
+        >
+          <i class="fas fa-play me-2"></i>Start Game
+        </button>
+      </section>
+
       <!-- Selected Players -->
       <section class="panel area-selected">
         <div class="panel-head">
           <h2 class="panel-title">Selected Players</h2>
-          <div id="randomize-container" style="display: none" class="panel-actions">
-            <button class="btn btn-warning" onclick="randomizePlayers()">
-              <i class="fas fa-shuffle me-2"></i>Randomize Order
-            </button>
-            <button class="btn btn-danger" onclick="resetSelectedPlayers()">
-              <i class="fas fa-rotate-left me-2"></i>Reset Players
-            </button>
-            <a href="playerStats.html" class="btn btn-success" target="_self"
-              ><i class="fas fa-chart-simple me-2"></i>Player Stats</a
-            >
-          </div>
+          <button
+            type="button"
+            class="btn btn-success"
+            data-bs-toggle="modal"
+            data-bs-target="#playersModal"
+          >
+            <i class="fas fa-user-plus me-2"></i>Add / Edit Players
+          </button>
         </div>
         <ul id="selected-players-list" class="list-group">
           <li
@@ -69,31 +101,17 @@
             Please select players to start
           </li>
         </ul>
-      </section>
-
-      <!-- All Players -->
-      <section class="panel area-all">
-        <div class="panel-head">
-          <h2 class="panel-title">All Players</h2>
-          <div class="panel-actions">
-            <button
-              class="btn btn-outline-primary"
-              data-bs-toggle="modal"
-              data-bs-target="#statsMailModal"
-            >
-              <i class="fas fa-envelope me-2"></i>E-mail Statistics
-            </button>
-            <button
-              class="btn btn-success"
-              data-bs-toggle="modal"
-              data-bs-target="#addPlayerModal"
-            >
-              <i class="fas fa-user-plus me-2"></i>Add Player
-            </button>
-          </div>
+        <div id="randomize-container" style="display: none" class="panel-actions selected-tools">
+          <button type="button" class="btn btn-warning" onclick="randomizePlayers()">
+            <i class="fas fa-shuffle me-2"></i>Randomize Order
+          </button>
+          <button type="button" class="btn btn-secondary" onclick="resetSelectedPlayers()" title="Takes all players out of this game. The players themselves are kept.">
+            <i class="fas fa-user-xmark me-2"></i>Clear Selection
+          </button>
+          <a href="playerStats.html" class="btn btn-success" target="_self"
+            ><i class="fas fa-code-compare me-2"></i>Compare Players</a
+          >
         </div>
-        <p class="panel-hint">Tap a player to add them to the game.</p>
-        <ul id="players-list" class="list-group"></ul>
       </section>
 
       <!-- Game Settings -->
@@ -102,160 +120,133 @@
           <div class="panel-head">
             <h2 class="panel-title">Game Settings</h2>
           </div>
-          <div class="settings-grid">
-            <div>
-              <label for="game-type" class="form-label">Game Type</label>
-              <select id="game-type" class="form-select">
-                <option value="301">301</option>
-                <option value="501" selected>501</option>
-                <option value="701">701</option>
-              </select>
-            </div>
-
-            <div>
-              <label for="checkin-rule" class="form-label">Check-in Rule</label>
-              <select id="checkin-rule" class="form-select">
-                <option value="Straight">Straight</option>
-                <option value="Double">Double</option>
-                <option value="Bulls">Bulls</option>
-              </select>
-            </div>
-
-            <div>
-              <label for="checkout-rule" class="form-label"
-                >Checkout Rule</label
-              >
-              <select id="checkout-rule" class="form-select">
-                <option value="Straight">Straight</option>
-                <option value="Double">Double</option>
-                <option value="Bulls">Bulls</option>
-              </select>
-            </div>
-
-            <div>
-              <label for="game-format" class="form-label">Format</label>
-              <select id="game-format" class="form-select">
-                <option value="First to">First to</option>
-                <option value="Best of">Best of</option>
-              </select>
-            </div>
-
-            <div>
-              <label for="sets" class="form-label">Sets</label>
-              <select id="sets" class="form-select"></select>
-            </div>
-
-            <div>
-              <label for="legs" class="form-label">Legs</label>
-              <select id="legs" class="form-select"></select>
-            </div>
-
-            <div>
-              <label for="speech-language" class="form-label"
-                >Speech Language</label
-              >
-              <select id="speech-language" class="form-select">
-                <option value="English">English</option>
-                <option value="Deutsch">Deutsch</option>
-                <option value="Italiano">Italiano</option>
-                <option value="Française">Française</option>
-              </select>
-            </div>
-
-            <div>
-              <label for="themeSelector" class="form-label">Theme</label>
-              <select id="themeSelector" class="form-select">
-                <option value="1">Theme 1</option>
-                <option value="2">Theme 2</option>
-                <option value="3">Theme 3 (Focus)</option>
-              </select>
-            </div>
-
-            <div class="settings-wide">
-              <span class="form-label d-block">Speech Type</span>
-              <div class="segmented">
-                <input
-                  class="btn-check"
-                  type="radio"
-                  name="speech-type"
-                  id="ai-speech"
-                  value="AI"
-                />
-                <label class="btn btn-outline-primary" for="ai-speech">AI</label>
-
-                <input
-                  class="btn-check"
-                  type="radio"
-                  name="speech-type"
-                  id="wav-speech"
-                  value="WAV"
-                  checked
-                />
-                <label class="btn btn-outline-primary" for="wav-speech"
-                  >WAV</label
-                >
-
-                <input
-                  class="btn-check"
-                  type="radio"
-                  name="speech-type"
-                  id="off-speech"
-                  value="off"
-                />
-                <label class="btn btn-outline-primary" for="off-speech"
-                  >Off</label
-                >
+          <div class="settings-group">
+            <h3 class="settings-group-title">Match</h3>
+            <div class="settings-grid">
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="game-type" class="form-label">Game type</label>
+                  <button type="button" class="info-btn" aria-label="About game type" data-info-title="Game type"
+                    data-info="The score every player starts each leg with and has to bring down to exactly zero. 501 is the standard in professional darts, 301 makes a shorter game, 701 a long one.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="game-type" class="form-select">
+                  <option value="301">301</option>
+                  <option value="501" selected>501</option>
+                  <option value="701">701</option>
+                </select>
               </div>
-            </div>
 
-            <div class="settings-wide">
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="email-summary" />
-                <label class="form-check-label" for="email-summary">
-                  Send an e-mail summary after each game
-                </label>
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="game-format" class="form-label">Format</label>
+                  <button type="button" class="info-btn" aria-label="About format" data-info-title="Format"
+                    data-info="First to: whoever wins the chosen number of legs (and sets) first wins the match, for example first to 3 legs. Best of: the number is the maximum of games played, so the winner needs more than half of them (best of 5 = first to 3). Best of needs an odd number.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="game-format" class="form-select">
+                  <option value="First to">First to</option>
+                  <option value="Best of">Best of</option>
+                </select>
               </div>
-              <div class="form-text">
-                The statistics go to the administrator address, the players are added as a blind copy. Set up the mail
-                server under <a href="settings.html#mail">Settings &rarr; Mail</a>.
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="sets" class="form-label">Sets</label>
+                  <button type="button" class="info-btn" aria-label="About sets" data-info-title="Sets"
+                    data-info="A set is a group of legs. The player who wins the required number of sets wins the match. Choose 1 to play legs only, without sets.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="sets" class="form-select"></select>
               </div>
-              <div class="form-text text-warning d-none" id="email-summary-warning">
-                <i class="fas fa-triangle-exclamation me-1"></i>The mail server is not set up yet, so no
-                e-mail can be sent.
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="legs" class="form-label">Legs</label>
+                  <button type="button" class="info-btn" aria-label="About legs" data-info-title="Legs"
+                    data-info="A leg is one complete game from the start score down to zero. This is the number of legs a player has to win to take a set (or the match, if you play with 1 set).">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="legs" class="form-select"></select>
               </div>
             </div>
           </div>
 
-          <div id="settings-output" class="start-area">
-            <div id="active-game-panel" class="active-game-panel d-none" role="status">
-              <div class="active-game-copy">
-                <span class="active-game-kicker"><i class="fas fa-circle-play me-2"></i>Game in progress</span>
-                <strong id="active-game-title">Active game</strong>
-                <span id="active-game-details" class="active-game-details"></span>
+          <div class="settings-group">
+            <h3 class="settings-group-title">Rules</h3>
+            <div class="settings-grid">
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="checkin-rule" class="form-label">Check-in</label>
+                  <button type="button" class="info-btn" aria-label="About check-in" data-info-title="Check-in"
+                    data-info="How a player has to start scoring in a leg: straight in (every dart counts), double in or bulls in. The rule is shown on the game screen, but the scorer does not enforce it yet.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="checkin-rule" class="form-select">
+                  <option value="Straight">Straight in</option>
+                  <option value="Double">Double in</option>
+                  <option value="Bulls">Bulls in</option>
+                </select>
               </div>
-              <div class="active-game-actions">
-                <a href="game.html?resume=1" class="btn btn-success btn-start">
-                  <i class="fas fa-play me-2"></i>Resume Game
-                </a>
-                <button
-                  type="button"
-                  class="btn btn-outline-danger"
-                  data-bs-toggle="modal"
-                  data-bs-target="#newGameConfirmationModal"
-                >
-                  <i class="fas fa-rotate me-2"></i>Start New Game
-                </button>
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="checkout-rule" class="form-label">Check-out</label>
+                  <button type="button" class="info-btn" aria-label="About check-out" data-info-title="Check-out"
+                    data-info="How a leg has to be finished. Straight out: any dart that brings the score to exactly zero wins. Double out: the last dart has to hit a double (standard in competitions); a remaining score of 1 is a bust. Bulls out is shown on the game screen, but the scorer does not enforce it yet.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="checkout-rule" class="form-select">
+                  <option value="Straight">Straight out</option>
+                  <option value="Double">Double out</option>
+                  <option value="Bulls">Bulls out</option>
+                </select>
               </div>
             </div>
-            <button
-              type="button"
-              class="btn btn-success btn-start"
-              id="start-game-button"
-              onclick="window.DartScoratorActiveGame.startNewGame();"
-              disabled
-            >
-              <i class="fas fa-play me-2"></i>Start Game
-            </button>
+          </div>
+
+          <div class="settings-group">
+            <h3 class="settings-group-title">Options</h3>
+            <div class="settings-grid">
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="themeSelector" class="form-label">Scoreboard theme</label>
+                  <button type="button" class="info-btn" aria-label="About the scoreboard theme" data-info-title="Scoreboard theme"
+                    data-info="The look of the scoreboard on the game screen. This is remembered per device and browser. The sounds and announcements are set under Settings &rarr; Sounds.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="themeSelector" class="form-select">
+                  <option value="1">Theme 1</option>
+                  <option value="2">Theme 2</option>
+                  <option value="3">Theme 3 (Focus)</option>
+                </select>
+              </div>
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="email-summary" class="form-label">E-mail summary</label>
+                  <button type="button" class="info-btn" aria-label="About the e-mail summary" data-info-title="E-mail summary"
+                    data-info="The statistics of the finished game are sent to the administrator address, the players are added as a blind copy. The mail server is set up under Settings &rarr; Mail.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="email-summary" class="form-select">
+                  <option value="0">Off</option>
+                  <option value="1">After each game</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-text text-warning d-none" id="email-summary-warning">
+              <i class="fas fa-triangle-exclamation me-1"></i>The mail server is not set up yet, so no
+              e-mail can be sent.
+            </div>
           </div>
         </form>
       </section>
@@ -275,17 +266,22 @@
       <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title" id="newGameConfirmationLabel">Start a new game?</h5>
+            <h5 class="modal-title" id="newGameConfirmationLabel">Discard this game?</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
-            The running game will be discarded. This cannot be undone. Would you like to continue?
+            The running game cannot be restored once it is discarded.
           </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Keep current game</button>
-            <button type="button" class="btn btn-danger" onclick="window.DartScoratorActiveGame.startNewGame()">
-              <i class="fas fa-rotate me-2"></i>Discard and start new
+          <div class="modal-footer discard-actions">
+            <button type="button" class="btn btn-danger" id="discard-start-button" onclick="window.DartScoratorActiveGame.startNewGame()">
+              <i class="fas fa-rotate me-2"></i>Discard and start a new game
+              <small>with the selected players</small>
             </button>
+            <button type="button" class="btn btn-outline-danger" data-bs-dismiss="modal" onclick="window.DartScoratorActiveGame.discard()">
+              <i class="fas fa-trash-can me-2"></i>Discard only
+              <small>end the game and stay here</small>
+            </button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Keep game</button>
           </div>
         </div>
       </div>
@@ -328,6 +324,40 @@
             >
               Delete
             </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Players Modal: everybody who is not in the game yet -->
+    <div class="modal fade" id="playersModal" tabindex="-1" aria-labelledby="playersModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="playersModalLabel">
+              <i class="fas fa-users me-2"></i>Add / Edit Players <span id="players-count" class="players-count"></span>
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <input
+              type="search"
+              id="players-search"
+              class="form-control mb-3"
+              placeholder="Search player"
+              autocomplete="off"
+              aria-label="Search player"
+            />
+            <ul id="players-list" class="list-group"></ul>
+          </div>
+          <div class="modal-footer">
+            <a href="gameStats.html" class="btn btn-outline-primary me-auto" id="players-stats-link">
+              <i class="fas fa-chart-line me-2"></i>Statistics
+            </a>
+            <button type="button" class="btn btn-success" id="players-add-button">
+              <i class="fas fa-user-plus me-2"></i>New Player
+            </button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Done</button>
           </div>
         </div>
       </div>
@@ -552,6 +582,7 @@
     </div>
 
     <script src="./js/lib/qrcode.js"></script>
+    <script src="./js/infoPopovers.js"></script>
     <script src="./js/keypadQr.js"></script>
     <script src="./js/statsMail.js"></script>
     <script src="./js/activeGame.js"></script>

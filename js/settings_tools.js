@@ -22,23 +22,19 @@ export function populateDropdown(id) {
 }
 
 export function populateFormFields(gameSettings) {
-  document.getElementById("game-type").value = gameSettings.game_type;
-  document.getElementById("checkin-rule").value = gameSettings.checkin_rule;
-  document.getElementById("checkout-rule").value = gameSettings.checkout_rule;
-  document.getElementById("sets").value = gameSettings.sets;
-  document.getElementById("legs").value = gameSettings.legs;
-  document.getElementById("game-format").value = gameSettings.game_format;
-  document.getElementById("speech-language").value =
-    gameSettings.speech_language;
-  document.getElementById("email-summary").checked =
-    Number(gameSettings.email_summary ?? gameSettings.emailSummary ?? 0) === 1;
-
-  const speechTypeElement = document.querySelector(
-    `input[name="speech-type"][value="${gameSettings.speech_type}"]`
-  );
-  if (speechTypeElement) {
-    speechTypeElement.checked = true;
-  }
+  // The server answers with snake_case keys, or camelCase defaults on a new installation
+  const pick = (snake, camel) => gameSettings[snake] ?? gameSettings[camel];
+  const set = (id, value) => {
+    if (value !== undefined && value !== null) document.getElementById(id).value = value;
+  };
+  set("game-type", pick("game_type", "gameType"));
+  set("checkin-rule", pick("checkin_rule", "checkinRule"));
+  set("checkout-rule", pick("checkout_rule", "checkoutRule"));
+  set("sets", gameSettings.sets);
+  set("legs", gameSettings.legs);
+  set("game-format", pick("game_format", "gameFormat"));
+  document.getElementById("email-summary").value =
+    Number(gameSettings.email_summary ?? gameSettings.emailSummary ?? 0) === 1 ? "1" : "0";
 }
 
 export async function attachSettingsListeners(gameSettings, saveSettings) {
@@ -54,12 +50,7 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
     gameSettings.sets = parseInt(document.getElementById("sets").value, 10);
     gameSettings.legs = parseInt(document.getElementById("legs").value, 10);
     gameSettings.game_format = document.getElementById("game-format").value;
-    gameSettings.speech_language =
-      document.getElementById("speech-language").value;
-    gameSettings.speech_type = document.querySelector(
-      'input[name="speech-type"]:checked'
-    ).value;
-    gameSettings.email_summary = document.getElementById("email-summary").checked ? 1 : 0;
+    gameSettings.email_summary = document.getElementById("email-summary").value === "1" ? 1 : 0;
     console.log("GAME SETTINGS AFTER CHANGE", gameSettings);
     await saveSettings(gameSettings);
     isUpdating = false;
@@ -97,17 +88,6 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
 
       isUpdating = false;
     });
-  const speechLanguageElement = document.getElementById("speech-language");
-  if (speechLanguageElement) {
-    speechLanguageElement.addEventListener("change", function () {
-      updateGameSettings();
-    });
-  }
-  document.querySelectorAll('input[name="speech-type"]').forEach((element) => {
-    element.addEventListener("change", function () {
-      updateGameSettings();
-    });
-  });
   document.getElementById("email-summary").addEventListener("change", updateGameSettings);
 }
 

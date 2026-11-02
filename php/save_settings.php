@@ -12,31 +12,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $input = file_get_contents('php://input');
 $data = json_decode($input, true);
 
-// Validate the input data
-$requiredFields = ['gameType', 'checkinRule', 'checkoutRule', 'sets', 'legs', 'gameFormat', 'speechLanguage', 'speechType'];
-$missingFields = [];
-
-foreach ($requiredFields as $field) {
-    if (!isset($data[$field])) {
-        $missingFields[] = $field;
-    }
-}
-
-if (!empty($missingFields)) {
+if (!is_array($data)) {
     http_response_code(400); // Bad Request
-    echo json_encode(['error' => 'Invalid input data', 'missing_fields' => $missingFields]);
+    echo json_encode(['error' => 'Invalid input data']);
     exit;
 }
-
-// Sanitize and assign the input data
-$gameType = filter_var($data['gameType'], FILTER_SANITIZE_STRING);
-$checkinRule = filter_var($data['checkinRule'], FILTER_SANITIZE_STRING);
-$checkoutRule = filter_var($data['checkoutRule'], FILTER_SANITIZE_STRING);
-$sets = filter_var($data['sets'], FILTER_VALIDATE_INT);
-$legs = filter_var($data['legs'], FILTER_VALIDATE_INT);
-$gameFormat = filter_var($data['gameFormat'], FILTER_SANITIZE_STRING);
-$speechLanguage = filter_var($data['speechLanguage'], FILTER_SANITIZE_STRING);
-$speechType = filter_var($data['speechType'], FILTER_SANITIZE_STRING);
 
 // Include database config
 $config = require '../php/config.php';
@@ -48,13 +28,44 @@ try {
     require_once __DIR__ . '/game_settings_schema.php';
     $emailColumn = ensureEmailSummaryColumn($pdo);
 
+    // Every setting is optional in the request (the start page and the sound settings each save their own part):
+    // a missing one keeps its current value, a new installation uses the defaults
+    $current = $pdo->query("SELECT * FROM game_settings ORDER BY created_at DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: [];
+    $defaults = [
+        'gameType' => ['game_type', '501'],
+        'checkinRule' => ['checkin_rule', 'Straight'],
+        'checkoutRule' => ['checkout_rule', 'Straight'],
+        'sets' => ['sets', 1],
+        'legs' => ['legs', 1],
+        'gameFormat' => ['game_format', 'First to'],
+        'speechLanguage' => ['speech_language', 'English'],
+        'speechType' => ['speech_type', 'WAV'],
+    ];
+    $values = [];
+    foreach ($defaults as $field => [$column, $default]) {
+        $values[$field] = isset($data[$field]) ? $data[$field] : ($current[$column] ?? $default);
+    }
+
+    // Sanitize and assign the input data
+    $gameType = filter_var($values['gameType'], FILTER_SANITIZE_STRING);
+    $checkinRule = filter_var($values['checkinRule'], FILTER_SANITIZE_STRING);
+    $checkoutRule = filter_var($values['checkoutRule'], FILTER_SANITIZE_STRING);
+    $sets = filter_var($values['sets'], FILTER_VALIDATE_INT);
+    $legs = filter_var($values['legs'], FILTER_VALIDATE_INT);
+    $gameFormat = filter_var($values['gameFormat'], FILTER_SANITIZE_STRING);
+    $speechLanguage = filter_var($values['speechLanguage'], FILTER_SANITIZE_STRING);
+    $speechType = filter_var($values['speechType'], FILTER_SANITIZE_STRING);
+    if ($sets === false || $legs === false) {
+        http_response_code(400); // Bad Request
+        echo json_encode(['error' => 'Invalid input data']);
+        exit;
+    }
+
     // The mail option is optional in the request (older cached pages do not send it): then keep the current value
     if (array_key_exists('emailSummary', $data)) {
         $emailSummary = filter_var($data['emailSummary'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
     } else {
-        $emailSummary = $emailColumn
-            ? (int) $pdo->query("SELECT email_summary FROM game_settings ORDER BY created_at DESC LIMIT 1")->fetchColumn()
-            : 0;
+        $emailSummary = $emailColumn ? (int) ($current['email_summary'] ?? 0) : 0;
     }
 
     // Truncate the game_settings table
@@ -62,7 +73,7 @@ try {
 
     // Insert or update settings
     $columns = 'game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type';
-    $values = ':game_type, :checkin_rule, :checkout_rule, :sets, :legs, :game_format, :speech_language, :speech_type';
+    $placeholders = ':game_type, :checkin_rule, :checkout_rule, :sets, :legs, :game_format, :speech_language, :speech_type';
     $params = [
         ':game_type' => $gameType,
         ':checkin_rule' => $checkinRule,
@@ -75,10 +86,10 @@ try {
     ];
     if ($emailColumn) {
         $columns .= ', email_summary';
-        $values .= ', :email_summary';
+        $placeholders .= ', :email_summary';
         $params[':email_summary'] = $emailSummary;
     }
-    $stmt = $pdo->prepare("INSERT INTO game_settings ($columns) VALUES ($values)");
+    $stmt = $pdo->prepare("INSERT INTO game_settings ($columns) VALUES ($placeholders)");
     $stmt->execute($params);
 
     echo json_encode(['success' => true]);
