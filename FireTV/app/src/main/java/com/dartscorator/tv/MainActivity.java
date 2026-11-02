@@ -29,7 +29,6 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 public final class MainActivity extends Activity {
-    private static final String DEFAULT_URL = "http://192.168.73.85";
     private static final long RECONNECT_DELAY_MS = 5_000L;
     private static final long LONG_PRESS_MS = 900L;
 
@@ -185,8 +184,7 @@ public final class MainActivity extends Activity {
     }
 
     private void loadConfiguredUrl() {
-        loadedUrl = getSharedPreferences(SettingsActivity.PREFS_NAME, MODE_PRIVATE)
-                .getString(SettingsActivity.KEY_SERVER_URL, DEFAULT_URL);
+        loadedUrl = SettingsActivity.getConfiguredUrl(this);
         webView.loadUrl(loadedUrl);
     }
 
@@ -230,8 +228,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         enterImmersiveMode();
         if (webView != null) {
-            String configured = getSharedPreferences(SettingsActivity.PREFS_NAME, MODE_PRIVATE)
-                    .getString(SettingsActivity.KEY_SERVER_URL, DEFAULT_URL);
+            String configured = SettingsActivity.getConfiguredUrl(this);
             if (!configured.equals(loadedUrl)) {
                 loadedUrl = configured;
                 retryNow();

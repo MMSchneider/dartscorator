@@ -4,7 +4,8 @@ A small native Android kiosk app that opens the existing DartScorator web applic
 
 ## Features
 
-- Starts at `http://192.168.73.85` in immersive fullscreen.
+- Starts at `http://dartscorator.local/display.html` in immersive fullscreen.
+- Provides remote-friendly switches for Live Display versus the site root and `dartscorator.local` versus a configured IP address.
 - Accepts HTTP/HTTPS IP addresses and hostnames such as `http://dartscorator.local`.
 - JavaScript, DOM storage, cookies, WebSockets, and HTML5 media are enabled.
 - Automatically retries a failed connection every five seconds.
@@ -62,6 +63,13 @@ dist/DartScorator-FireTV.apk
 ```sh
 adb connect FIRE_TV_IP:5555
 adb install -r dist/DartScorator-FireTV.apk
+```
+
+On Windows, when using the SDK downloaded by `build.bat`, run these commands from the repository root instead:
+
+```powershell
+.\FireTV\.tooling\android-sdk\platform-tools\adb.exe connect FIRE_TV_IP:5555
+.\FireTV\.tooling\android-sdk\platform-tools\adb.exe install -r .\FireTV\dist\DartScorator-FireTV.apk
 ```
 
 Confirm the debugging authorization prompt on the television. Launch **DartScorator** from the Fire TV Apps list.

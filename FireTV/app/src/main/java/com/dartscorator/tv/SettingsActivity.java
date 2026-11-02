@@ -1,6 +1,8 @@
 package com.dartscorator.tv;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
@@ -14,6 +16,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.net.HttpURLConnection;
@@ -26,15 +29,52 @@ import java.util.concurrent.Executors;
 public final class SettingsActivity extends Activity {
     public static final String PREFS_NAME = "dartscorator_settings";
     public static final String KEY_SERVER_URL = "server_url";
-    private static final String DEFAULT_URL = "http://192.168.73.85";
+    private static final String KEY_USE_LOCAL = "use_local_hostname";
+    private static final String KEY_LIVE_DISPLAY = "use_live_display";
+    private static final String KEY_USE_HTTPS = "use_https";
+    private static final String KEY_IP_ADDRESS = "ip_address";
+    private static final String DEFAULT_HOST = "dartscorator.local";
+    private static final String DEFAULT_IP = "192.168.73.85";
+    public static final String DEFAULT_URL = "http://dartscorator.local/display.html";
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private EditText urlInput;
+    private Switch localSwitch;
+    private Switch liveDisplaySwitch;
+    private Switch httpsSwitch;
+    private EditText hostInput;
+    private TextView urlPreview;
     private TextView status;
     private ProgressBar progress;
     private Button testButton;
     private Button saveButton;
+
+    public static String getConfiguredUrl(Context context) {
+        SharedPreferences preferences = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        boolean useLocal = preferences.getBoolean(KEY_USE_LOCAL, true);
+        boolean liveDisplay = preferences.getBoolean(KEY_LIVE_DISPLAY, true);
+        boolean useHttps = preferences.getBoolean(KEY_USE_HTTPS, false);
+        String address = preferences.getString(KEY_IP_ADDRESS, legacyIpAddress(preferences));
+        try {
+            return buildUrl(useLocal, liveDisplay, useHttps, address);
+        } catch (IllegalArgumentException ignored) {
+            return DEFAULT_URL;
+        }
+    }
+
+    private static String legacyIpAddress(SharedPreferences preferences) {
+        String legacy = preferences.getString(KEY_SERVER_URL, "");
+        try {
+            URI uri = new URI(legacy);
+            String host = uri.getHost();
+            if (host != null && !host.trim().isEmpty() && !host.equalsIgnoreCase(DEFAULT_HOST)) {
+                return uri.getPort() > 0 ? host + ":" + uri.getPort() : host;
+            }
+        } catch (Exception ignored) {
+            // Use the original project IP when migrating an invalid legacy value.
+        }
+        return DEFAULT_IP;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,58 +82,81 @@ public final class SettingsActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         enterImmersiveMode();
         setContentView(createContent());
-        urlInput.requestFocus();
+        localSwitch.requestFocus();
     }
 
     private View createContent() {
+        SharedPreferences preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
-        root.setPadding(dp(72), dp(32), dp(72), dp(32));
+        root.setPadding(dp(72), dp(20), dp(72), dp(20));
         root.setBackgroundColor(Color.rgb(7, 24, 33));
 
-        TextView title = text("Server settings", 30, Color.WHITE);
-        root.addView(title, wrap());
+        root.addView(text("DartScorator settings", 30, Color.WHITE), wrap());
 
-        TextView help = text("Enter an HTTP or HTTPS address. IP addresses and .local hostnames are supported.",
-                17, Color.rgb(169, 186, 189));
-        help.setGravity(Gravity.CENTER);
+        TextView help = text("Choose the server and the page shown when the app starts.",
+                16, Color.rgb(169, 186, 189));
         LinearLayout.LayoutParams helpParams = wrap();
-        helpParams.topMargin = dp(10);
+        helpParams.topMargin = dp(6);
         root.addView(help, helpParams);
 
-        urlInput = new EditText(this);
-        urlInput.setSingleLine(true);
-        urlInput.setText(getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                .getString(KEY_SERVER_URL, DEFAULT_URL));
-        urlInput.setTextSize(20);
-        urlInput.setSelectAllOnFocus(false);
-        urlInput.setHint("http://dartscorator.local");
-        urlInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+        LinearLayout choices = new LinearLayout(this);
+        choices.setOrientation(LinearLayout.HORIZONTAL);
+        choices.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams choicesParams = wrap();
+        choicesParams.topMargin = dp(14);
+        root.addView(choices, choicesParams);
+
+        localSwitch = optionSwitch("Use dartscorator.local", preferences.getBoolean(KEY_USE_LOCAL, true));
+        choices.addView(localSwitch, switchParams());
+
+        liveDisplaySwitch = optionSwitch("Open Live Display", preferences.getBoolean(KEY_LIVE_DISPLAY, true));
+        LinearLayout.LayoutParams liveParams = switchParams();
+        liveParams.leftMargin = dp(30);
+        choices.addView(liveDisplaySwitch, liveParams);
+
+        httpsSwitch = optionSwitch("Use HTTPS", preferences.getBoolean(KEY_USE_HTTPS, false));
+        LinearLayout.LayoutParams httpsParams = switchParams();
+        httpsParams.leftMargin = dp(30);
+        choices.addView(httpsSwitch, httpsParams);
+
+        hostInput = new EditText(this);
+        hostInput.setSingleLine(true);
+        hostInput.setText(preferences.getString(KEY_IP_ADDRESS, legacyIpAddress(preferences)));
+        hostInput.setTextSize(19);
+        hostInput.setHint("192.168.73.85 or 192.168.73.85:8080");
+        hostInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
-                Math.min(dp(760), getResources().getDisplayMetrics().widthPixels - dp(144)), dp(64));
-        inputParams.topMargin = dp(24);
-        root.addView(urlInput, inputParams);
+                Math.min(dp(760), getResources().getDisplayMetrics().widthPixels - dp(144)), dp(58));
+        inputParams.topMargin = dp(14);
+        root.addView(hostInput, inputParams);
 
-        status = text("The address will be tested before it is saved.", 16,
+        urlPreview = text("", 17, Color.rgb(169, 230, 219));
+        urlPreview.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams previewParams = wrap();
+        previewParams.topMargin = dp(10);
+        root.addView(urlPreview, previewParams);
+
+        status = text("The selected address will be tested before it is saved.", 15,
                 Color.rgb(169, 186, 189));
         status.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams statusParams = wrap();
-        statusParams.topMargin = dp(14);
+        statusParams.topMargin = dp(8);
         root.addView(status, statusParams);
 
         progress = new ProgressBar(this);
         progress.setVisibility(View.GONE);
-        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(34), dp(34));
-        progressParams.topMargin = dp(12);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(30), dp(30));
+        progressParams.topMargin = dp(8);
         root.addView(progress, progressParams);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams actionsParams = wrap();
-        actionsParams.topMargin = dp(18);
+        actionsParams.topMargin = dp(10);
         root.addView(actions, actionsParams);
 
         testButton = button("Test connection");
@@ -112,18 +175,54 @@ public final class SettingsActivity extends Activity {
         cancelParams.leftMargin = dp(16);
         actions.addView(cancel, cancelParams);
 
-        TextView remoteHint = text("Remote: hold OK or press Menu to open this screen • Back returns to DartScorator",
-                14, Color.rgb(122, 143, 147));
+        TextView remoteHint = text("Switches: OK toggles • Hold OK or press Menu to open settings • Back returns",
+                13, Color.rgb(122, 143, 147));
         LinearLayout.LayoutParams hintParams = wrap();
-        hintParams.topMargin = dp(24);
+        hintParams.topMargin = dp(14);
         root.addView(remoteHint, hintParams);
+
+        View.OnClickListener update = v -> updateSelection();
+        localSwitch.setOnClickListener(update);
+        liveDisplaySwitch.setOnClickListener(update);
+        httpsSwitch.setOnClickListener(update);
+        hostInput.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) updateSelection();
+        });
+        updateSelection();
         return root;
+    }
+
+    private void updateSelection() {
+        boolean local = localSwitch.isChecked();
+        hostInput.setEnabled(!local);
+        hostInput.setAlpha(local ? 0.5f : 1.0f);
+        try {
+            urlPreview.setText("Selected URL: " + selectedUrl());
+        } catch (IllegalArgumentException error) {
+            urlPreview.setText("Selected URL: enter a valid IP address");
+        }
+    }
+
+    private String selectedUrl() {
+        return buildUrl(localSwitch.isChecked(), liveDisplaySwitch.isChecked(),
+                httpsSwitch.isChecked(), hostInput.getText().toString());
+    }
+
+    private static String buildUrl(boolean useLocal, boolean liveDisplay, boolean useHttps, String address) {
+        String authority = useLocal ? DEFAULT_HOST : (address == null ? "" : address.trim());
+        if (authority.isEmpty()) throw new IllegalArgumentException("Enter an IP address.");
+        if (authority.contains("://") || authority.contains("/") || authority.contains("?")) {
+            throw new IllegalArgumentException("Enter only an IP address or hostname, with an optional port.");
+        }
+        String candidate = (useHttps ? "https://" : "http://") + authority
+                + (liveDisplay ? "/display.html" : "/");
+        return normalizeAndValidate(candidate);
     }
 
     private void test(boolean saveOnSuccess) {
         String normalized;
         try {
-            normalized = normalizeAndValidate(urlInput.getText().toString());
+            normalized = selectedUrl();
         } catch (IllegalArgumentException error) {
             showStatus(error.getMessage(), true);
             return;
@@ -138,11 +237,16 @@ public final class SettingsActivity extends Activity {
                 if (error == null) {
                     if (saveOnSuccess) {
                         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                                .putString(KEY_SERVER_URL, normalized).apply();
-                        showStatus("Connected. Server address saved.", false);
+                                .putBoolean(KEY_USE_LOCAL, localSwitch.isChecked())
+                                .putBoolean(KEY_LIVE_DISPLAY, liveDisplaySwitch.isChecked())
+                                .putBoolean(KEY_USE_HTTPS, httpsSwitch.isChecked())
+                                .putString(KEY_IP_ADDRESS, hostInput.getText().toString().trim())
+                                .putString(KEY_SERVER_URL, normalized)
+                                .apply();
+                        showStatus("Connected. Startup page saved.", false);
                         mainHandler.postDelayed(this::finish, 650L);
                     } else {
-                        showStatus("Connection successful. Select Test & save to use this server.", false);
+                        showStatus("Connection successful. Select Test & save to apply it.", false);
                         saveButton.requestFocus();
                     }
                 } else {
@@ -153,10 +257,7 @@ public final class SettingsActivity extends Activity {
         });
     }
 
-    private static String normalizeAndValidate(String value) {
-        String candidate = value == null ? "" : value.trim();
-        if (candidate.isEmpty()) throw new IllegalArgumentException("Enter a server address.");
-        if (!candidate.contains("://")) candidate = "http://" + candidate;
+    private static String normalizeAndValidate(String candidate) {
         try {
             URI uri = new URI(candidate);
             String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
@@ -173,7 +274,7 @@ public final class SettingsActivity extends Activity {
         } catch (IllegalArgumentException error) {
             throw error;
         } catch (Exception error) {
-            throw new IllegalArgumentException("Enter a valid server URL.");
+            throw new IllegalArgumentException("Enter a valid server address.");
         }
     }
 
@@ -185,10 +286,10 @@ public final class SettingsActivity extends Activity {
             connection.setReadTimeout(5_000);
             connection.setInstanceFollowRedirects(true);
             connection.setRequestMethod("GET");
-            connection.setRequestProperty("User-Agent", "DartScorator-TV/1.0");
+            connection.setRequestProperty("User-Agent", "DartScorator-TV/1.1");
             int code = connection.getResponseCode();
-            if (code >= 100 && code <= 599) return null;
-            return "unexpected response from server";
+            if (code >= 100 && code <= 399) return null;
+            return "server returned HTTP " + code;
         } catch (javax.net.ssl.SSLException error) {
             return "HTTPS certificate could not be verified";
         } catch (java.net.UnknownHostException error) {
@@ -205,7 +306,10 @@ public final class SettingsActivity extends Activity {
 
     private void setBusy(boolean busy) {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
-        urlInput.setEnabled(!busy);
+        localSwitch.setEnabled(!busy);
+        liveDisplaySwitch.setEnabled(!busy);
+        httpsSwitch.setEnabled(!busy);
+        hostInput.setEnabled(!busy && !localSwitch.isChecked());
         testButton.setEnabled(!busy);
         saveButton.setEnabled(!busy);
     }
@@ -244,6 +348,17 @@ public final class SettingsActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
+    private Switch optionSwitch(String value, boolean checked) {
+        Switch option = new Switch(this);
+        option.setText(value);
+        option.setTextSize(17);
+        option.setTextColor(Color.WHITE);
+        option.setChecked(checked);
+        option.setFocusable(true);
+        option.setPadding(dp(12), dp(6), dp(12), dp(6));
+        return option;
+    }
+
     private TextView text(String value, int sp, int color) {
         TextView view = new TextView(this);
         view.setText(value);
@@ -267,8 +382,12 @@ public final class SettingsActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
+    private LinearLayout.LayoutParams switchParams() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56));
+    }
+
     private LinearLayout.LayoutParams buttonParams() {
-        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(58));
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56));
     }
 
     private int dp(int value) {
