@@ -80,7 +80,7 @@ function pushLiveState() {
   livePushTimer = setTimeout(() => {
     if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
     try {
-      fetch("./php/live_state.php", {
+      fetch("./php/live_state.php" + DartScoratorChannel.param("?"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildLiveState()),
@@ -99,7 +99,7 @@ setInterval(pushLiveState, 30000);
 window.addEventListener("pagehide", () => {
   if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
   navigator.sendBeacon(
-    "./php/live_state.php",
+    "./php/live_state.php" + DartScoratorChannel.param("?"),
     new Blob([JSON.stringify(buildLiveState(!gameData.gameFinished))], {
       type: "application/json",
     })

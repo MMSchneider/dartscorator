@@ -4,6 +4,7 @@
   "use strict";
 
   const POLL_URL = "php/live_state.php";
+  const channel = window.DartScoratorChannel;
   const STALE_SECONDS = 6 * 3600;
 
   const board = document.getElementById("board");
@@ -37,7 +38,7 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 25000);
       try {
-        const response = await fetch(`${POLL_URL}?since=${version}`, { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(`${POLL_URL}?since=${version}${channel.param("&")}`, { signal: controller.signal, cache: "no-store" });
         const data = await response.json();
         linkDot.classList.add("ok");
         if (data.version !== version) {

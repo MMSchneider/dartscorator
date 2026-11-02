@@ -6,12 +6,19 @@
 //   GET                   current state at once
 //   GET ?since=<version>  waits up to ~12 seconds until there is a newer version (long polling)
 //
-// The state is kept in data/live_state.json (not part of the code).
+// The state is kept in data/live_state.json (not part of the code). Besides the main game (no parameter), every channel has its
+// own state: ?channel=t1-b2 -> data/live_state-t1-b2.json (boards of a tournament).
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 
-$file = __DIR__ . '/../data/live_state.json';
+$channel = (string) ($_GET['channel'] ?? 'main');
+if (!preg_match('/^[A-Za-z0-9_-]{1,40}$/', $channel)) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Invalid channel']);
+    exit;
+}
+$file = __DIR__ . '/../data/live_state' . ($channel === 'main' ? '' : '-' . $channel) . '.json';
 const MAX_STATE_BYTES = 200000;
 
 function readState(string $file): ?array

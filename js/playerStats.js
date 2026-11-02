@@ -166,157 +166,49 @@ function updatePlayersAllTimeStats() {
     // player.playerStats.allTimeGameLostAgainst = (player.playerStats.allTimeGameLostAgainst || []).concat(player.playerStats.currentGameLostAgainst || []);
   });
 
-  //console.log("Updated player stats", gameData.players[0].playerStats);
-  sendPlayerStatsUpdate();
-
-  // After updating player stats, record the game completion
-  //recordGameCompletion();
+  // The all-time numbers above are the local copy that the game screens show. The server calculates and stores the real ones
+  // itself (php/finishGame.php, one transaction), so nothing is written from here.
 }
 
-async function sendPlayerStatsUpdate() {
-  if (!gameData || !gameData.players) return;
-  console.log("Sending player stats update", gameData.players);
+// Everything the server needs to record the finished game (php/finishGame.php)
+function buildFinishPayload() {
+  if (!gameData || !gameData.players || gameData.players.length === 0) return null;
 
-  try {
-    const response = await fetch("./php/updatePlayerAllTimeStats.php", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(
-        gameData.players.map((player) => ({
-          ...player.playerStats,
-          id: player.id, // Include the player ID
-        }))
-      ),
-    });
+  const winner = gameData.players.find((p) => p.numberOfGamesWon > 0);
+  const toIso = (value) => {
+    const date = value ? new Date(value) : new Date();
+    return isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+  };
+  const start = toIso(gameData.gameStartDateTime);
+  const end = toIso(gameData.gameEndDateTime);
 
-    const result = await response.json();
-    console.log("Server response:", result); // Log the server response
-    if (result.error) {
-      console.error("Error updating player stats:", result.error);
-    } else {
-      console.log("Player stats updated successfully:", result);
-    }
-  } catch (error) {
-    console.error("Error sending player stats update:", error);
-  }
+  return {
+    gameInfo: {
+      gameId: gameData.gameId,
+      gameType: gameData.gameType,
+      gameFormat: gameData.gameFormat,
+      checkinRule: gameData.checkinRule,
+      checkoutRule: gameData.checkoutRule,
+      numSets: gameData.numSets,
+      numLegs: gameData.numLegs,
+      gameStartDateTime: start,
+      gameEndDateTime: end,
+      gameDuration: Math.max(0, Math.floor((new Date(end) - new Date(start)) / 1000)),
+      winnerId: winner ? winner.id : null,
+    },
+    players: gameData.players.map((player) => ({
+      id: player.id,
+      name: player.name,
+      playerStats: player.playerStats,
+    })),
+  };
 }
 
-async function recordGameCompletion(forceRecord = false) {
-  if (gameData.recordGameState === true) {
-    console.log("Saving Game Record");
-    if (!gameData || !gameData.players) {
-      console.error("Cannot save game: gameData or players are missing");
-      return;
-    }
-
-    this.recordGameState = false;
-    //console.log("Game Data", gameData);
-
-    // Only send if the game is finished or forceRecord is true
-    // if (!gameData.gameFinished && !forceRecord) {
-    // if (!forceRecord) {
-    //   console.log("Game not finished yet, aborting record");
-    //   return;
-    // }
-
-    try {
-      // Set winner ID (finding player with most games won, or just use first player if testing)
-      const winner = gameData.players.find((p) => p.numberOfGamesWon > 0);
-      const winnerId = winner
-        ? winner.id
-        : forceRecord
-        ? gameData.players[0].id
-        : null;
-
-      // Format dates consistently in ISO format
-      function formatDateForDatabase(dateStr) {
-        if (!dateStr || dateStr === "") {
-          return new Date().toISOString();
-        }
-
-        // Try to parse the date string
-        const date = new Date(dateStr);
-        if (isNaN(date.getTime())) {
-          console.warn("Invalid date:", dateStr, "using current date instead");
-          return new Date().toISOString();
-        }
-
-        return date.toISOString();
-      }
-
-      // Set game end date and duration if not already set
-      const startDateTime = formatDateForDatabase(gameData.gameStartDateTime);
-      const endDateTime = formatDateForDatabase(
-        gameData.gameEndDateTime || new Date().toISOString()
-      );
-
-      // Recalculate duration in seconds
-      const duration = Math.floor(
-        (new Date(endDateTime) - new Date(startDateTime)) / 1000
-      );
-
-      const gameInfo = {
-        gameId: gameData.gameId || "test_" + new Date().getTime().toString(36),
-        gameType: gameData.gameType,
-        gameFormat: gameData.gameFormat,
-        checkinRule: gameData.checkinRule,
-        checkoutRule: gameData.checkoutRule,
-        numSets: gameData.numSets,
-        numLegs: gameData.numLegs,
-        gameStartDateTime: startDateTime,
-        gameEndDateTime: endDateTime,
-        gameDuration: duration,
-        winnerId: winnerId,
-      };
-
-      //console.log("Game info to be sent:", gameInfo);
-      //console.log("Players to be sent:", gameData.players);
-
-      const response = await fetch("./php/recordGameCompletion.php", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          gameInfo: gameInfo,
-          players: gameData.players.map((player) => ({
-            id: player.id,
-            name: player.name,
-            playerStats: player.playerStats,
-          })),
-        }),
-      });
-
-      const responseText = await response.text();
-      //console.log("Raw server response:", responseText);
-
-      try {
-        const result = JSON.parse(responseText);
-        //console.log("Parsed game record response:", result);
-
-        if (result.error) {
-          console.error(
-            "Server error recording game completion:",
-            result.error
-          );
-          //alert("Error recording game: " + result.error);
-        } else {
-          console.log("Game record saved successfully:", result);
-          //alert("Game record saved successfully!");
-        }
-      } catch (parseError) {
-        console.error("Failed to parse server response:", parseError);
-        //alert("Server returned invalid response. Check console for details.");
-      }
-    } catch (error) {
-      console.error("Error recording game completion:", error);
-      //alert("Error recording game: " + error.message);
-    }
-  } else {
-    console.log("Game Record already saved");
-  }
+// True when the server has the game; otherwise it is kept and sent again later (js/gameFinish.js)
+async function finishGameOnServer() {
+  const payload = buildFinishPayload();
+  if (!payload) return false;
+  return window.DartScoratorFinish.send(payload);
 }
 
 async function sendGameStatEmail() {

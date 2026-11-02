@@ -6,13 +6,21 @@
 //   GET  ?action=poll&after=<id>       keys newer than <id>; waits up to `wait` seconds (long polling, max 25)
 //   GET  ?action=poll                  without `after`: only returns the current position, no old keys
 //
-// The keys are kept for a short time in data/remote_keys.json (not part of the code).
+// The keys are kept for a short time in data/remote_keys.json (not part of the code). Every channel (?channel=t1-b2, see
+// js/channel.js) has its own queue (data/remote_keys-t1-b2.json); without the parameter it is the main game.
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 
-$file = __DIR__ . '/../data/remote_keys.json';
-$lockFile = __DIR__ . '/../data/remote_keys.lock';
+$channel = (string) ($_GET['channel'] ?? 'main');
+if (!preg_match('/^[A-Za-z0-9_-]{1,40}$/', $channel)) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Invalid channel']);
+    exit;
+}
+$suffix = $channel === 'main' ? '' : '-' . $channel;
+$file = __DIR__ . '/../data/remote_keys' . $suffix . '.json';
+$lockFile = __DIR__ . '/../data/remote_keys' . $suffix . '.lock';
 const KEY_PATTERN = '/^[0-9A-KMNOQR]$/';
 const KEEP_SECONDS = 30;
 const MAX_KEYS = 200;

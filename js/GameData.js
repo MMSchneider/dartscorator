@@ -1400,39 +1400,11 @@ class GameData {
     this.createModal(modal, "game");
     updatePlayersAllTimeStats();
 
-    await recordGameCompletion();
-
-    // Store player stats in the database
-    this.players.forEach(async (player) => {
-      const response = await fetch("./php/storePlayerAverage.php", {
-        // Updated path to include ./php/
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({
-          playerId: player.id,
-          playerName: player.name,
-          gameId: this.gameId,
-          dateTime: this.gameEndDateTime,
-          gameAverage: player.gameAverage,
-        }),
-      });
-
-      try {
-        // Add error handling for JSON parsing
-        const result = await response.json();
-        if (result.success) {
-          console.log(`Player stats for ${player.name} stored successfully.`);
-        } else {
-          console.error(
-            `Failed to store player stats for ${player.name}: ${result.message}`
-          );
-        }
-      } catch (error) {
-        console.error(`Error processing response for ${player.name}:`, error);
-      }
-    });
+    // One call records the game and all statistics on the server; it is kept and re-sent until the server has it
+    const gameSaved = await finishGameOnServer();
+    if (!gameSaved) {
+      showStatus("Game not saved yet - it will be sent again automatically");
+    }
 
     modal.show();
 
@@ -1464,7 +1436,7 @@ class GameData {
 
     // Disable further throws
     this.gameFinished = true;
-    if (this.emailSummary) {
+    if (this.emailSummary && gameSaved) {
       console.log("---------------------> Sending GameStat Email:", this.gameFinished);
       sendGameStatEmail();
     } else {

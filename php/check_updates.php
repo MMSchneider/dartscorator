@@ -34,6 +34,14 @@ foreach ($tables as $table => $timestampColumn) {
     }
 }
 
+// A game that is saved on the server (resume on another device) changes this number
+require_once __DIR__ . '/lib/active_game_store.php';
+try {
+    $response['active_gameUpdated'] = activeGameLastUpdate(dartsPdo());
+} catch (Throwable $e) {
+    $response['active_gameUpdated'] = 0;
+}
+
 echo json_encode($response);
 
 $conn->close();

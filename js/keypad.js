@@ -4,7 +4,8 @@
 (function () {
   "use strict";
 
-  const KEY_URL = "./php/remote_keys.php";
+  const channel = window.DartScoratorChannel;
+  const KEY_URL = "./php/remote_keys.php" + channel.param("?");
   const LIVE_URL = "./php/live_state.php";
   const STALE_SECONDS = 120; // the game page refreshes the state every 30 s
   const app = document.getElementById("app");
@@ -220,7 +221,10 @@
     let since = null;
     for (;;) {
       try {
-        const response = await fetch(since === null ? LIVE_URL : `${LIVE_URL}?since=${since}`, { cache: "no-store" });
+        const response = await fetch(
+          since === null ? LIVE_URL + channel.param("?") : `${LIVE_URL}?since=${since}${channel.param("&")}`,
+          { cache: "no-store" }
+        );
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const state = await response.json();
         since = state.version ?? 0;

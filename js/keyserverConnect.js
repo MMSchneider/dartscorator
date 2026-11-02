@@ -20,6 +20,8 @@ function getWebSocketUrl() {
 }
 
 function sendToKeyserver(message) {
+  // only the scoring page that owns the hardware keypad talks to it
+  if (window.DartScoratorChannel && !window.DartScoratorChannel.hardwareKeypad) return;
   if (!socket || socket.readyState === WebSocket.CLOSED) {
     const serverUrl = getWebSocketUrl();
     console.log(`Attempting to connect to ${serverUrl}`);
@@ -132,7 +134,7 @@ async function listenToRemoteKeys() {
   while (true) {
     try {
       const after = remoteKeysLast === null ? "" : `&after=${remoteKeysLast}`;
-      const response = await fetch(`./php/remote_keys.php?action=poll&wait=15${after}`, { cache: "no-store" });
+      const response = await fetch(`./php/remote_keys.php?action=poll&wait=15${after}${DartScoratorChannel.param("&")}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok || result.error) throw new Error(result.error || response.status);
       remoteKeysLast = result.last;

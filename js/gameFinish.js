@@ -1,0 +1,90 @@
+// Hands a finished game to the server (php/finishGame.php) and makes sure it arrives: the game is kept in the browser
+// until the server has confirmed it, and sent again after a lost connection, a crashed page or a power loss.
+// The server records a game id only once, so repeating is always safe.
+(function () {
+  "use strict";
+
+  const STORAGE_KEY = "dartscorator.pendingFinish.v1";
+  const RETRY_MS = 30000;
+  let flushing = null;
+  let timer = null;
+
+  function readQueue() {
+    try {
+      const queue = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      return Array.isArray(queue) ? queue : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function writeQueue(queue) {
+    try {
+      if (queue.length === 0) localStorage.removeItem(STORAGE_KEY);
+      else localStorage.setItem(STORAGE_KEY, JSON.stringify(queue));
+    } catch (error) {
+      console.warn("Could not store the pending game:", error);
+    }
+  }
+
+  // "saved": on the server; "rejected": the server will never accept it; "retry": try again later
+  async function post(payload) {
+    try {
+      const response = await fetch("./php/finishGame.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && result.success) return "saved";
+      if (response.status >= 400 && response.status < 500) {
+        console.error("The server rejected the game:", result.error);
+        return "rejected";
+      }
+    } catch (error) {
+      console.warn("Game could not be sent yet:", error);
+    }
+    return "retry";
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (readQueue().length > 0) timer = setTimeout(flush, RETRY_MS);
+  }
+
+  // Sends everything that is waiting, oldest first; returns the game ids that are saved now
+  function flush() {
+    if (flushing) return flushing;
+    flushing = (async () => {
+      const saved = [];
+      for (const entry of readQueue()) {
+        const outcome = await post(entry);
+        if (outcome === "retry") break;
+        writeQueue(readQueue().filter((item) => item.gameInfo.gameId !== entry.gameInfo.gameId));
+        if (outcome === "saved") saved.push(entry.gameInfo.gameId);
+      }
+      flushing = null;
+      schedule();
+      return saved;
+    })();
+    return flushing;
+  }
+
+  // Queue the game and try to send it right away; true = the server has it
+  async function send(payload) {
+    const queue = readQueue().filter((item) => item.gameInfo.gameId !== payload.gameInfo.gameId);
+    queue.push(payload);
+    writeQueue(queue);
+    const id = payload.gameInfo.gameId;
+    let saved = await flush();
+    // a send that was already running may have started before this game was queued
+    if (!saved.includes(id) && readQueue().some((item) => item.gameInfo.gameId === id)) {
+      saved = saved.concat(await flush());
+    }
+    return saved.includes(id);
+  }
+
+  window.DartScoratorFinish = { send, flush, hasPending: () => readQueue().length > 0 };
+  window.addEventListener("online", flush);
+  if (readQueue().length > 0) flush();
+})();

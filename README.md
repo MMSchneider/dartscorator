@@ -24,6 +24,14 @@ docker compose up -d
 
 Not available locally: the Raspberry Pi hardware key server (`RP5/server/keyserver.js`, port 8080), the camera stream and audio playback. On a Linux host the key server can be started as a container with `docker compose --profile keypad up -d`.
 
+### Tests
+
+```powershell
+docker compose exec -T web php tests/php/run.php
+```
+
+The PHP tests use their own database (`darts_test`) and leave the normal data alone. A running game is also stored on the server (`active_games`), so it can be resumed on another device; a finished game is recorded by one atomic, repeatable call (`php/finishGame.php`). Work on tournaments is described in [docs/tournament.md](docs/tournament.md), the current state in [docs/progress.md](docs/progress.md).
+
 ## Run on a Raspberry Pi (Docker)
 
 The whole app (web, database, keypad bridge) can run as containers on a Raspberry Pi 3/4/5. See [docs/raspberry-pi-docker.md](docs/raspberry-pi-docker.md) for the step-by-step installation.

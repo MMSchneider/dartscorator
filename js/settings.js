@@ -39,6 +39,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     players: 0,
     selected_players: 0,
     game_settings: 0,
+    active_game: 0,
   };
 
   async function loadSettings() {
@@ -349,6 +350,12 @@ document.addEventListener("DOMContentLoaded", async function () {
         if (changed("game_settingsUpdated", "game_settings")) {
           lastUpdateTimes.game_settings = data.game_settingsUpdated;
           await loadSettings();
+        }
+        // another device started, changed or ended the running game
+        if (changed("active_gameUpdated", "active_game") && window.DartScoratorActiveGame) {
+          lastUpdateTimes.active_game = data.active_gameUpdated;
+          await window.DartScoratorActiveGame.syncFromServer();
+          window.DartScoratorActiveGame.renderHome();
         }
       } catch (err) {
         console.error("Error parsing updates JSON:", err);

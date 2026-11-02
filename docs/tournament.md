@@ -1,6 +1,6 @@
 # Tournaments - feasibility study and implementation notes
 
-Status: **study only, nothing of this is implemented yet.** This file collects everything that is needed to build tournaments
+Status: **study; phase 0 (foundation) is implemented, see [progress.md](./progress.md).** This file collects everything that is needed to build tournaments
 so the work can be split into small, safe steps.
 
 ## 1a. Decisions taken (2026-11-02)
@@ -155,7 +155,8 @@ The e-mail summary and sounds stay client/after-commit actions and are not part 
 
 ### 4.4 Live state per board
 
-- Generalise `live_state.php` with a key: `?key=board-2` (default `main`, so today's single game keeps working unchanged).
+- Generalise `live_state.php` with a channel: `?channel=board-2` (default `main`, so today's single game keeps working unchanged;
+  **implemented in phase 0**, see `js/channel.js`).
   Storage: either one JSON file per key in `data/live/` or a small table `live_state(key PK, json, version)`. A table is
   recommended (consistent with the rest, atomic, no file locking), but the single-game path can stay on the file.
   In a tournament the key is `t<tournamentId>-b<boardNo>`.
@@ -442,7 +443,7 @@ server-side finish as every other game.
   configurable). A *single-board* display can optionally show the bracket from time to time as well (setting in the URL,
   `&bracket=1`, default off). A finished match or a started match can interrupt the rotation for a few seconds (banner +
   winner animation exist already).
-- Data: `live_state.php?tournament=<id>` (all running boards + version) or `live_state.php?key=t<id>-b<n>` for one board.
+- Data: `live_state.php?tournament=<id>` (all running boards + version) or `live_state.php?channel=t<id>-b<n>` for one board.
   `js/display.js` currently assumes one `state`; it has to be refactored so a board card renderer is reusable
   (`buildCards`/`updateCards` per board, `fitBoard` for the grid).
 - Sounds: "also play on the display" is **per display and per board**: a `display.html?board=<n>` plays only the sounds of its
@@ -452,7 +453,7 @@ server-side finish as every other game.
 
 | Phase | Content | Value on its own |
 |---|---|---|
-| **0 Foundation** | Server checkpoint table + `checkpoint`/`restore` API; atomic idempotent `finish` library (prepared statements, server-side all-time stats, replaces the three client calls); `?key=` for live state and **keypad relay (queue per key)**; gate the hardware-keypad WebSocket to a flag (board 1 / Pi). | Normal games become resumable on any device, no half-written statistics, no lost updates |
+| **0 Foundation** (done, see [progress.md](./progress.md)) | Server copy of the running game + resume on another device; atomic idempotent `finish` library (prepared statements, server-side all-time stats, replaces the three client calls); `?channel=` for live state and **keypad relay (queue per channel)**; gate the hardware-keypad WebSocket (main channel / `hw=1`). | Normal games become resumable on any device, no half-written statistics, no lost updates |
 | **1 Engine + data** | Tables + migration, pure engine (**single elimination + round robin**, seeding random/average/manual, tie-breaks) with CLI tests, `tournament.php` create/get/start incl. **admin PIN** and **per round match settings**, setup wizard (guests on the fly), `tournament.html` with SVG bracket (static, polling) | Tournament can be created and viewed |
 | **2 Multi-client play** | claim/heartbeat/takeover, `game.html?match=`, scorer hub per board, **keypad pairing per board (QR / board chooser, presence)**, `finish_match` + advancement, iPad specifics (wake lock, sounds unlock, offline queue) | Playable on up to 4 boards with several devices, crash-safe |
 | **3 Statistics** | Tournament aggregation, history/hall of fame, player page extension, mail | |
