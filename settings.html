@@ -166,6 +166,24 @@
             <div class="sound-options" id="sound-output"></div>
           </section>
 
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Volume</h2>
+            </div>
+            <p class="panel-hint">
+              Volume of all sounds and announcements, for the device speaker, the browser and the display.
+              It is applied to the sound itself, so it works with every sound card. The loudness of the
+              Raspberry Pi itself (<code>alsamixer</code>) stays the maximum.
+            </p>
+            <div class="volume-row">
+              <i class="fas fa-volume-low"></i>
+              <input type="range" class="form-range" id="sound-volume" min="0" max="100" step="5" value="100" aria-label="Volume" />
+              <i class="fas fa-volume-high"></i>
+              <span id="sound-volume-value" class="volume-value">100%</span>
+            </div>
+            <div class="sound-options mt-3" id="sound-display"></div>
+          </section>
+
           <div id="sound-events"></div>
         </div>
 

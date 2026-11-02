@@ -328,7 +328,15 @@ function playNextInQueue() {
 let serverAudioDisabledUntil = 0;
 
 async function playQueuedFile(file) {
+  await refreshSoundSettings();
+  sendSoundToDisplay(file);
   const mode = (soundSettings && soundSettings.output) || "auto";
+  if (mode === "both") {
+    // Device speaker and browser at the same time; a browser that still waits for a click must not repeat the speaker
+    const [browserResult] = await Promise.all([playInBrowser(file), playOnServer(file)]);
+    if (browserResult === "blocked") showStatus("Browser sound is blocked. Click once on the page to enable it.");
+    return "ok";
+  }
   if (mode === "browser" || (mode === "auto" && Date.now() < serverAudioDisabledUntil)) {
     return playInBrowser(file);
   }
@@ -363,11 +371,19 @@ async function playOnServer(file) {
   }
 }
 
+// The beamer display (display.html, possibly on another device) plays the sound itself: it gets the web path
+// of the file and the volume as a live event, see js/display.js
+function sendSoundToDisplay(file) {
+  if (!soundSettings || !soundSettings.display_sound || !file.startsWith(gameData.wavPath)) return;
+  addLiveEvent("sound", "audio/" + file.slice(gameData.wavPath.length), "", { volume: browserVolume() });
+}
+
 // Server path (/var/www/html/audio/en/en-5.wav) -> web path (audio/en/en-5.wav)
 function playInBrowser(file) {
   return new Promise((resolve) => {
     if (!file.startsWith(gameData.wavPath)) return resolve("error");
     const audio = new Audio("audio/" + file.slice(gameData.wavPath.length));
+    audio.volume = browserVolume();
     let finished = false;
     const finish = (result) => {
       if (finished) return;
@@ -428,9 +444,22 @@ async function loadSoundSettings() {
   try {
     const response = await fetch("./php/sounds.php?action=list");
     soundSettings = await response.json();
+    lastSoundSettingsLoad = Date.now();
   } catch (error) {
     console.error("Could not load the sound settings:", error);
   }
+}
+
+// Output and volume can be changed on the settings page while a game runs
+let lastSoundSettingsLoad = 0;
+async function refreshSoundSettings() {
+  if (Date.now() - lastSoundSettingsLoad > 5000) await loadSoundSettings();
+}
+
+// Same curve as the device speaker (SoX gain in php/audio/announceScoreWAV.php): slider 0-100 -> (v/100)^2
+function browserVolume() {
+  const volume = soundSettings && Number.isFinite(soundSettings.volume) ? soundSettings.volume : 100;
+  return Math.pow(volume / 100, 2);
 }
 
 function playEventSound(eventId) {

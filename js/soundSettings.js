@@ -6,6 +6,7 @@
   const messageBox = document.getElementById("sound-message");
   let audioDir = "";
   let currentOutput = "auto";
+  let currentVolume = 100;
   let previewAudio = null;
   let messageTimer = null;
 
@@ -60,7 +61,10 @@
   function render(state) {
     audioDir = state.audio_dir;
     currentOutput = state.output;
+    currentVolume = state.volume;
     renderOutput(state.output);
+    renderVolume(state.volume);
+    renderDisplaySound(state.display_sound);
     container.innerHTML = state.events.map(renderEvent).join("");
   }
 
@@ -68,7 +72,22 @@
     ["auto", "Automatic", "Device speaker, switches to the browser if the device has no working sound card"],
     ["server", "Device speaker only", "The speaker of the device that runs the app (Raspberry Pi)"],
     ["browser", "Browser only", "Played by the browser on the screen you are looking at"],
+    ["both", "Device speaker and browser", "Both at the same time"],
   ];
+
+  function renderVolume(volume) {
+    const slider = document.getElementById("sound-volume");
+    if (document.activeElement !== slider) slider.value = volume;
+    document.getElementById("sound-volume-value").textContent = `${volume}%`;
+  }
+
+  function renderDisplaySound(enabled) {
+    document.getElementById("sound-display").innerHTML = `
+      <label class="sound-option ${enabled ? "selected" : ""}">
+        <input type="checkbox" id="sound-display-enabled" ${enabled ? "checked" : ""} />
+        <span class="sound-option-label">Also play on the display <small class="text-muted">Sounds and announcements are played by every open display page (display.html), for example on a Fire TV. The display needs no sound card setting, it uses its own speaker.</small></span>
+      </label>`;
+  }
 
   function renderOutput(output) {
     document.getElementById("sound-output").innerHTML = OUTPUT_OPTIONS.map(
@@ -149,18 +168,20 @@
     if (wasPlaying) return;
     const url = `audio/events/${button.dataset.event}/${encodeURIComponent(button.dataset.file)}`;
     previewAudio = new Audio(url);
+    previewAudio.volume = Math.pow(currentVolume / 100, 2);
     previewAudio.addEventListener("ended", stopPreview);
     previewAudio.play().catch(() => showMessage("The browser could not play this file", "danger"));
     button.querySelector("i").className = "fas fa-stop";
   }
 
   async function playOnSpeaker(button) {
-    // Same rules as in the game: browser only, device only, or device with browser as fallback
+    // Same rules as in the game: browser only, device only, both, or device with browser as fallback
     const previewButton = button.parentElement.querySelector("[data-action=preview]");
     if (currentOutput === "browser") {
       previewFile(previewButton);
       return;
     }
+    if (currentOutput === "both") previewFile(previewButton);
     const body = new URLSearchParams({
       file: `${audioDir}/events/${button.dataset.event}/${button.dataset.file}`,
     });
@@ -252,6 +273,33 @@
 
   document.getElementById("sound-output").addEventListener("change", (e) => {
     if (e.target.matches("input[type=radio]")) setOutput(e.target.value);
+  });
+
+  async function saveSetting(action, field, value) {
+    const data = new FormData();
+    data.append(field, value);
+    try {
+      render(await request(action, data));
+      showMessage("Saved");
+    } catch (error) {
+      showMessage(error.message, "danger");
+      load();
+    }
+  }
+
+  const volumeSlider = document.getElementById("sound-volume");
+  volumeSlider.addEventListener("input", () => {
+    document.getElementById("sound-volume-value").textContent = `${volumeSlider.value}%`;
+  });
+  // On release: save and play a short sample so the new volume can be judged
+  volumeSlider.addEventListener("change", async () => {
+    await saveSetting("volume", "volume", volumeSlider.value);
+    const sample = container.querySelector("[data-action=speaker]");
+    if (sample) playOnSpeaker(sample);
+  });
+
+  document.getElementById("sound-display").addEventListener("change", (e) => {
+    if (e.target.matches("input[type=checkbox]")) saveSetting("display_sound", "enabled", e.target.checked ? "1" : "0");
   });
 
   container.addEventListener("change", (e) => {

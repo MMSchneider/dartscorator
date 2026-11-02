@@ -484,10 +484,29 @@ body {
   background: rgba(53, 196, 106, 0.1);
 }
 
-.sound-option input[type="radio"] {
+.sound-option input[type="radio"],
+.sound-option input[type="checkbox"] {
   width: 1.3rem;
   height: 1.3rem;
   flex: none;
+}
+
+.volume-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 1.3rem;
+}
+
+.volume-row .form-range {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.volume-value {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .sound-option-label {

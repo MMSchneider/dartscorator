@@ -5,13 +5,18 @@ const liveEvents = [];
 let livePushTimer = null;
 
 // Notable moments (180, bust, leg won, ...) and status messages, shown as animations on the display
-function addLiveEvent(type, text, playerName) {
-  liveEvents.push({
-    id: Date.now() * 100 + (liveEventCounter++ % 100),
-    type,
-    text: text || "",
-    player: playerName || "",
-  });
+function addLiveEvent(type, text, playerName, extra) {
+  liveEvents.push(
+    Object.assign(
+      {
+        id: Date.now() * 100 + (liveEventCounter++ % 100),
+        type,
+        text: text || "",
+        player: playerName || "",
+      },
+      extra
+    )
+  );
   if (liveEvents.length > 20) liveEvents.shift();
   pushLiveState();
 }

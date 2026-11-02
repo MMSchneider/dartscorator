@@ -5,7 +5,9 @@
 //
 //   GET  ?action=list                      events, their files and the current selection
 //   POST action=select  event, file        file = a file name, "*" (random file) or "" (no sound)
-//   POST action=output  output             auto | server | browser (where sounds are played)
+//   POST action=output  output             auto | server | browser | both (where sounds are played)
+//   POST action=volume  volume             0-100, the volume of the sounds (device speaker and browser)
+//   POST action=display_sound  enabled     1 | 0, also play the sounds on the beamer display (display.html)
 //   POST action=upload  event, sound[]     upload one or more wav files into the event folder
 //   POST action=delete  event, file        delete a file from the event folder
 
@@ -13,9 +15,9 @@ header('Content-Type: application/json');
 
 const RANDOM_FILE = '*';
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-// Where sounds are played: the speaker of the device that runs the app, the browser, or the speaker
-// with the browser as fallback when the device has no working sound card
-const OUTPUT_MODES = ['auto', 'server', 'browser'];
+// Where sounds are played: the speaker of the device that runs the app, the browser, the speaker
+// with the browser as fallback when the device has no working sound card, or both at the same time
+const OUTPUT_MODES = ['auto', 'server', 'browser', 'both'];
 
 // Events with the file that is selected as long as nothing else was chosen
 const SOUND_EVENTS = [
@@ -112,6 +114,7 @@ function buildList(): array
     global $audioRoot;
     $settings = loadSettings();
     $output = $settings['_output'] ?? 'auto';
+    $volume = $settings['_volume'] ?? 100;
     $events = [];
     foreach (SOUND_EVENTS as $id => $info) {
         $files = listFiles($id);
@@ -126,6 +129,8 @@ function buildList(): array
     return [
         'audio_dir' => $audioRoot,
         'output' => in_array($output, OUTPUT_MODES, true) ? $output : 'auto',
+        'volume' => is_numeric($volume) ? max(0, min(100, (int) $volume)) : 100,
+        'display_sound' => !empty($settings['_display_sound']),
         'events' => $events,
     ];
 }
@@ -170,6 +175,26 @@ if ($action === 'output') {
     }
     $settings = loadSettings();
     $settings['_output'] = $mode;
+    saveSettings($settings);
+    echo json_encode(buildList());
+    exit;
+}
+
+if ($action === 'volume') {
+    $volume = $_POST['volume'] ?? '';
+    if (!is_numeric($volume) || $volume < 0 || $volume > 100) {
+        fail(400, 'Volume must be between 0 and 100');
+    }
+    $settings = loadSettings();
+    $settings['_volume'] = (int) round((float) $volume);
+    saveSettings($settings);
+    echo json_encode(buildList());
+    exit;
+}
+
+if ($action === 'display_sound') {
+    $settings = loadSettings();
+    $settings['_display_sound'] = !empty($_POST['enabled']) && $_POST['enabled'] !== '0';
     saveSettings($settings);
     echo json_encode(buildList());
     exit;

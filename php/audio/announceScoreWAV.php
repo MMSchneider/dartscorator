@@ -19,8 +19,15 @@ if (isset($_POST['file'])) {
         $playCommand = "powershell -c (New-Object Media.SoundPlayer $audioWebPath).PlaySync();";
     } else {
         // Unix-like (Linux, macOS)
+        // The volume of the settings page is applied by SoX (a gain on the sound itself), so it works the same
+        // for every sound card and sound server; the system volume (alsamixer) stays the maximum loudness.
         // timeout: a stuck audio device must not block the web server process forever
-        $playCommand = "timeout 30 play $audioFile";
+        $settings = json_decode((string) @file_get_contents(__DIR__ . '/../../data/sound_settings.json'), true);
+        $volume = is_array($settings) && is_numeric($settings['_volume'] ?? null)
+            ? max(0, min(100, (int) $settings['_volume']))
+            : 100;
+        $volumeEffect = $volume < 100 ? ' vol ' . number_format(($volume / 100) ** 2, 4, '.', '') : '';
+        $playCommand = "timeout 30 play $audioFile$volumeEffect";
     }
 
     error_log("Executing play command: $playCommand");
