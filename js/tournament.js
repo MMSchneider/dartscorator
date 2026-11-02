@@ -131,6 +131,7 @@
     const admin = isAdmin();
     const buttons = [];
     if (t.status === "running") buttons.push(`<a class="btn btn-primary" href="board.html?t=${id}"><i class="fas fa-bullseye me-2"></i>Score a match</a>`);
+    if (t.status !== "setup" && t.status !== "aborted") buttons.push(`<a class="btn btn-outline-secondary" target="_blank" rel="noopener" href="display.html?t=${id}" title="Display of all boards, bracket and table"><i class="fas fa-tower-broadcast me-2"></i>Display</a>`);
     if (admin && t.status === "setup") buttons.push(`<button class="btn btn-success" data-action="start"><i class="fas fa-play me-2"></i>Start tournament</button>`);
     if (admin && t.status === "running") buttons.push(`<button class="btn btn-outline-danger" data-action="abort"><i class="fas fa-ban me-2"></i>Abort</button>`);
     if (admin && t.status === "finished") buttons.push(`<button class="btn btn-outline-primary" data-action="email"><i class="fas fa-envelope me-2"></i>E-mail result</button>`);

@@ -53,9 +53,17 @@ function buildLiveState(active = true) {
     };
   });
 
+  // a match of a tournament tells the displays where it belongs (js/matchMode.js)
+  const matchMode = window.DartScoratorMatchMode;
+  const tournament =
+    matchMode && matchMode.active && matchMode.data
+      ? { id: matchMode.data.tournament.id, name: matchMode.data.tournament.name, round_name: matchMode.data.round_name, board: window.DartScoratorMatch.board }
+      : null;
+
   return {
     active,
-    game_id: gameData.gameId || "",
+    tournament,
+    game_id: gameData.gameId || ""
     game: {
       type: gameData.gameType,
       format: gameData.gameFormat,

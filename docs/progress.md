@@ -12,7 +12,7 @@ Legend: **done** = implemented and tested, **in progress**, **todo**.
 | 1 Engine + data | Tables, bracket/round robin engine, setup wizard, admin PIN, bracket page | **done** (results entered by the admin) |
 | 2 Multi-client play | Claim/lease, scoring page of a match, board page, keypad pairing, finish of a match | **done** (not tried on real devices yet) |
 | 3 Statistics | Tournament statistics, hall of fame, player page, e-mail | **done** |
-| 4 Display | All-boards grid, one display per board, bracket rotation | todo |
+| 4 Display | All-boards tiles, one display per board, rotation with bracket / table / podium, display menu | **done** (not tried on the real screens yet) |
 | 5 More formats | Double elimination, groups + knockout, Swiss | todo |
 
 ## Phase 0 - Foundation (done)
@@ -137,6 +137,18 @@ without horizontal scroll.
 | Tests | **done** | `tests/php/tournament_stats_test.php`; whole suite: 406 checks. |
 
 Notes: the game history (`gameStats.html`) lists tournament games like every other game; "fastest leg / longest leg" is not available because legs are not stored per game.
-## Phase 4 - Display (todo) / Phase 5 - More formats (todo)
+## Phase 4 - Display (done, to be checked on the real screens)
+
+| Item | Status | Details |
+| --- | --- | --- |
+| All boards | **done** | `display.html?t=<id>` (`js/displayTournament.js`, `css/displayTournament.css`): a tile per board (1-4) with the live score of the match (player names, remaining score, current thrower, last darts, checkout suggestion, legs/sets, average); idle boards show the next match or "Free"; the tiles use the biggest possible size (columns chosen like `fitBoard` in `js/display.js`). |
+| Rotation | **done** | boards (40 s), bracket (12 s) or the table of a round robin (8 s); after the end the podium (15 s) and the bracket / table. URL parameters set the seconds (`&boards=40&bracket=12&standings=8&final=15`, 0 skips a view) or pin one view (`&view=boards\|bracket\|table\|final`). A match that starts or ends brings the boards back, with a banner ("A beats B 3:1"); 180s and won legs/sets of the boards are announced in the banner. |
+| One display per board | **done** | `display.html?t=<id>&board=<n>`: the familiar scoreboard (`js/display.js`) of this board's channel; the top bar shows tournament and round; the waiting screen shows the next match of the board (or the winner when the tournament is over). `&bracket=1` shows the bracket for 12 s every 90 s (every 30 s while the board is idle). Sounds are only those of this board (the channel); the all boards display plays none. |
+| Live state of all boards | **done** | `php/live_state.php?tournament=<id>` returns the states of boards 1-4 in one answer (long polling, version = sum of the board versions, last 5 events per board). The scoring page adds `tournament` (name, round, board) to its live state. A state counts only for the match with its game id (`T<id>M<match>`), old files do not show up. |
+| Menu on the start page | **done** | "Live Display" opens a menu while a tournament runs (single game, all boards, board 1-4, each with open + copy link); without a running tournament it opens the display as before (`js/displayMenu.js`). The tournament page has a "Display" button, the board page a link to the display of its board. |
+| Podium and table | **done** | Big winner screen, table with the latest results and the next matches, bracket scaled to the screen (`TournamentView.renderBracket`). |
+
+Notes: the layout was checked at 1280x720, 1920x1080, portrait 600x900 and 375x700 (no overflow). Portrait screens show the tiles below each other with smaller type.
+## Phase 5 - More formats (todo)
 
 See [tournament.md](./tournament.md), sections 9, 11 and 6.

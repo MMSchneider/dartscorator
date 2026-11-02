@@ -7,6 +7,8 @@
     <link rel="icon" href="favicon.ico" />
     <link rel="stylesheet" href="css/display.css" />
     <link rel="stylesheet" href="css/ticker.css" />
+    <link rel="stylesheet" href="css/tournament.css" />
+    <link rel="stylesheet" href="css/displayTournament.css" />
   </head>
   <body>
     <div id="bg"></div>
@@ -22,6 +24,14 @@
     <div id="banner" class="banner"></div>
 
     <main id="board" data-count="0"></main>
+
+    <!-- Tournament: all boards, bracket, table, podium (js/displayTournament.js) -->
+    <div id="tview" class="tview">
+      <section id="tv-boards" class="tv-view"></section>
+      <section id="tv-bracket" class="tv-view"></section>
+      <section id="tv-table" class="tv-view"></section>
+      <section id="tv-final" class="tv-view"></section>
+    </div>
 
     <div id="ticker" class="ticker">
       <div class="ticker-label">LIVE</div>
@@ -42,6 +52,8 @@
     <script src="js/channel.js"></script>
     <script src="js/ticker.js"></script>
     <script src="js/display.js"></script>
+    <script src="js/tournamentView.js"></script>
+    <script src="js/displayTournament.js"></script>
     <script src="js/displayNav.js"></script>
   </body>
 </html>

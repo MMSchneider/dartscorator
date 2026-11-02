@@ -1354,3 +1354,46 @@
 .hf-table .num {
   text-align: right;
 }
+
+/* ---------- display menu (start page, js/displayMenu.js) ---------- */
+.dm-group {
+  margin: 1rem 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.dm-group:first-child {
+  margin-top: 0;
+}
+
+.dm-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 0.5rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.dm-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dm-text strong {
+  display: block;
+}
+
+.dm-text small {
+  display: block;
+  color: var(--muted);
+}
+
+.dm-option .btn {
+  white-space: nowrap;
+}
