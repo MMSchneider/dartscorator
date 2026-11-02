@@ -100,20 +100,32 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
   }
 
+  // players.php and selected_players.php return the all-time statistics columns of the players table
+  function mapPlayer(row) {
+    const updated = row.updated_at ? new Date(String(row.updated_at).replace(" ", "T")) : null;
+    return {
+      id: row.id,
+      name: row.name,
+      email: row.email || "",
+      average: Number(row.allTimeAverage) || 0,
+      gamesPlayed: Number(row.allTimeGamesPlayed) || 0,
+      legsPlayed: Number(row.allTimeLegsPlayed) || 0,
+      lastPlayed: updated && !isNaN(updated) ? updated : null,
+    };
+  }
+
+  function formatLastPlayed(player) {
+    if (!player.lastPlayed || player.gamesPlayed === 0) return "Not played yet";
+    return "Last played " + player.lastPlayed.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
+
   async function loadStoredPlayers() {
     try {
       const response = await fetch("./php/players.php");
       const text = await response.text();
       try {
         const data = JSON.parse(text);
-        storedPlayers = data.map((player) => ({
-          id: player.id,
-          name: player.name,
-          average: player.average || 0,
-          legsPlayed: player.legs_played || 0,
-          legsAgainst: player.legs_against || 0,
-          lastLeg: player.last_leg || "Never",
-        }));
+        storedPlayers = data.map(mapPlayer);
         renderPlayersList(storedPlayers, addToSelectedPlayers);
         // A player edited in the dialog keeps the right name in the selected list
         let renamed = false;
@@ -193,7 +205,10 @@ document.addEventListener("DOMContentLoaded", async function () {
         listItem.dataset.id = player.id; // Ensure the player ID is stored
         listItem.innerHTML = `
           <div class="d-flex justify-content-between">
-            <span>${escapeHtml(player.name)}</span>
+            <div class="selected-player-info">
+              <span class="selected-player-name">${escapeHtml(player.name)}</span>
+              <small>Ø ${player.average.toFixed(1)} · ${formatLastPlayed(player)}</small>
+            </div>
             <div>
               <button class="btn btn-light btn-sm" title="Move up" onclick="movePlayer(${index}, -1)">
                 <i class="fas fa-arrow-up"></i>
@@ -299,15 +314,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       const text = await response.text();
       try {
         const data = JSON.parse(text);
-        selectedPlayers = data.map((player) => ({
-          id: player.id,
-          name: player.name,
-          average: player.average || 0,
-          legsPlayed: player.legs_played || 0,
-          legsAgainst: player.legs_against || 0,
-          lastLeg: player.last_leg || "Never",
-          position: player.position,
-        }));
+        selectedPlayers = data.map((player) => ({ ...mapPlayer(player), position: player.position }));
         selectedPlayers.sort((a, b) => a.position - b.position); // Ensure the order is correct
         renderSelectedPlayersList();
       } catch (err) {
@@ -475,7 +482,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       listItem.innerHTML = `
         <div class="player-row-info">
           <strong>${escapeHtml(player.name)}</strong>
-          <small>Average ${player.average} · ${player.legsPlayed} legs played · Last leg: ${escapeHtml(player.lastLeg)}</small>
+          <small>Ø ${player.average.toFixed(1)} · ${player.gamesPlayed} games · ${player.legsPlayed} legs · ${formatLastPlayed(player)}</small>
         </div>
         <div class="player-row-actions">
           <button type="button" class="btn btn-success" data-add="${index}" ${full ? "disabled" : ""}>

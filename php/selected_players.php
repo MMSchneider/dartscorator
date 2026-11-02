@@ -14,7 +14,9 @@ if ($conn->connect_error) {
 $sql = "
     SELECT 
         sp.player_id AS id, 
-        p.name, 
+        p.name,
+        p.email,
+        p.updated_at, 
         p.allTimeTotalGamePoints, 
         p.allTimeHighestTotal, 
         p.allTimeCheckoutOpportunities, 

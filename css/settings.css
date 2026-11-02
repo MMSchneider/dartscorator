@@ -374,13 +374,25 @@ body {
   min-width: 0;
 }
 
-#selected-players-list .draggable > .d-flex > span {
+#selected-players-list .draggable > .d-flex > .selected-player-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#selected-players-list .selected-player-name {
   font-size: 1.4rem;
   font-weight: 600;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
-#selected-players-list .draggable > .d-flex > div {
+#selected-players-list .selected-player-info small {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+#selected-players-list .draggable > .d-flex > div:last-child {
   display: flex;
   gap: 0.5rem;
   flex: none;
