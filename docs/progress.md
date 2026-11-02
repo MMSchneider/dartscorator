@@ -15,6 +15,22 @@ Legend: **done** = implemented and tested, **in progress**, **todo**.
 | 4 Display | All-boards tiles, one display per board, rotation with bracket / table / podium, display menu | **done** (not tried on the real screens yet) |
 | 5 More formats | Double elimination, groups + knockout, Swiss system | **done** |
 
+## Status of the whole feature and checklist for the merge into `main`
+
+All phases (0-5) are built and tested on the dev stack (1519 PHP checks, browser checks of every page, a full match played through the
+scoring page into the tournament with the display showing it). The branch is `feature/tournaments`; it is **not merged yet**.
+
+Left for the people with the devices (cannot be checked on the dev stack):
+
+1. `docker compose exec -T web php tests/php/run.php` -> 0 failures (run it once more on the final commit).
+2. Pi: play a normal game (audio, hardware keypad, display, game history, player statistics) - nothing of the normal game was changed on purpose, but phase 0 touched its core (finish, saving, channels).
+3. Pi: a tournament with 2 boards: board 1 with the hardware keypad (`&hw=1`, switch on the board page), board 2 with an iPad as scorer and an iPhone as keypad (QR code), one display per board and the all-boards display (Fire TV start URL: `display.html?t=<id>`).
+4. iPad / iPhone: scoring page (the screen stays on, `js/wakeLock.js`), keypad pairing by QR and by board chooser, "wrong board" refused, take over a match on a second device (PIN), pull the power of the scorer and resume.
+5. Finish a match while the network is down: the game must appear once in the history after the network is back.
+6. Fire TV: `display.html?t=<id>&board=<n>` in the WebView (layout, no frame around the logo).
+7. Then: merge `feature/tournaments` into `main`; the Pi updates from `main`. The new tables are created on first use, no manual migration.
+
+Known limits: the legs of a match with several sets are those of the last set; the Swiss and group tables have no head-to-head tie-break; sounds are played by the Pi (the scoring devices do not play sound, so no sound unlock is needed on iPad); a result cannot be corrected after it was entered (only a match in progress can be reset).
 ## Phase 0 - Foundation (done)
 
 Goal: remove the weaknesses of the single game that tournaments would amplify. All of it also improves normal games.
@@ -122,7 +138,7 @@ without horizontal scroll.
 - A game that was finished on a device that lost its claim to another device in the meantime is rejected (409); this should not
   happen because the page stops scoring as soon as it learns that the match was taken over.
 - The legs of a match with several sets are the legs of the last set (`currentNumberOfLegsWon`); the tie-break "leg difference" is exact for legs-only matches.
-- iPad specifics (wake lock on the scoring page, sound unlock) are not done yet.
+- iPad: the scoring page keeps the screen on (js/wakeLock.js); sound is played by the Pi, so no sound unlock is needed.
 - Display of the boards and statistics of tournaments: phases 3 and 4.
 ## Phase 3 - Statistics (done)
 

@@ -32,6 +32,14 @@ docker compose exec -T web php tests/php/run.php
 
 The PHP tests use their own database (`darts_test`) and leave the normal data alone. A running game is also stored on the server (`active_games`), so it can be resumed on another device; a finished game is recorded by one atomic, repeatable call (`php/finishGame.php`). Work on tournaments is described in [docs/tournament.md](docs/tournament.md), the current state in [docs/progress.md](docs/progress.md).
 
+## Tournaments
+
+The start page has a tab **Tournament**: single elimination, double elimination, round robin, groups + knock-out and Swiss system, up to four boards,
+admin PIN, guests, seeding (random / by average / manual) and match settings per round. Every board is played on its own scoring device
+(`board.html` -> `game.html?t=..&m=..&board=..`) with its own keypad (QR code or board chooser) and display (`display.html?t=..` for all boards,
+`&board=n` for one). Tournament games count for the statistics of the players; the tournament page shows statistics, a hall of fame and can e-mail the result.
+The tables are created on first use (the `data` folder must be writable: it also holds the secret for the admin tokens). Design: [docs/tournament.md](docs/tournament.md),
+state and checklist: [docs/progress.md](docs/progress.md).
 ## Run on a Raspberry Pi (Docker)
 
 The whole app (web, database, keypad bridge) can run as containers on a Raspberry Pi 3/4/5. See [docs/raspberry-pi-docker.md](docs/raspberry-pi-docker.md) for the step-by-step installation.

@@ -11,6 +11,28 @@
   let running = [];
   let modal = null;
   let modalEl = null;
+  const FORMAT = window.TournamentView ? window.TournamentView.FORMAT : {};
+
+  // A card on top of the start page for every running tournament, like the card of a game in progress
+  function renderCards() {
+    const box = document.getElementById("running-tournaments");
+    if (!box) return;
+    box.innerHTML = running
+      .map(
+        (t) => `<div class="active-game-panel running-tournament" role="status">
+          <div class="active-game-info">
+            <div class="active-game-head"><span class="active-game-kicker"><span class="active-game-dot"></span>Tournament running</span>
+              <span class="active-game-meta">${esc(FORMAT[t.format] || t.format)} · ${t.players} players · ${t.boards} board${t.boards > 1 ? "s" : ""}</span></div>
+            <div class="active-game-players"><span class="active-game-player is-current"><span class="active-game-player-name">${esc(t.name)}</span><span class="active-game-player-score">${t.done}/${t.total}</span></span></div>
+          </div>
+          <div class="active-game-actions">
+            <a href="board.html?t=${t.id}" class="btn btn-success btn-start"><i class="fas fa-bullseye me-2"></i>Score a match</a>
+            <a href="tournament.html?id=${t.id}" class="btn btn-outline-primary"><i class="fas fa-sitemap me-2"></i>Open tournament</a>
+          </div>
+        </div>`
+      )
+      .join("");
+  }
 
   async function loadRunning() {
     try {
@@ -18,6 +40,7 @@
       if (!response.ok) return;
       running = (await response.json()).tournaments.filter((t) => t.status === "running");
       link.title = running.length ? "Choose a display: single game, all boards or one board" : "";
+      renderCards();
     } catch (error) {
       // without the list the button opens the display of the game
     }

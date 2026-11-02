@@ -63,7 +63,7 @@ function buildLiveState(active = true) {
   return {
     active,
     tournament,
-    game_id: gameData.gameId || ""
+    game_id: gameData.gameId || "",
     game: {
       type: gameData.gameType,
       format: gameData.gameFormat,

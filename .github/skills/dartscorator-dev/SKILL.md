@@ -37,6 +37,10 @@ databases upgrade without a manual migration.
   (for example `/docs/tournament.md`), clearing `localStorage`, and loading the page again (navigate away from a game page first, its
   `pagehide` handler would write the old game back).
 - Pages that were opened with `page.route(...)` mocks keep them: call `page.unrouteAll()` before testing against the real backend.
+- After every JS edit made by a script (PowerShell string replacement) load all pages and look for `pageerror` / console errors: a lost comma
+  or backtick does not show in the PHP tests (this once broke the live state for a whole phase). Test the real flow, not hand-made data
+  (play a match through `game.html`, do not post a live state by hand). Do not run a browser step and a database reset in the same
+  parallel tool call.
 
 ## Test data hygiene
 
