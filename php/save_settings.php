@@ -46,15 +46,24 @@ try {
         $values[$field] = isset($data[$field]) ? $data[$field] : ($current[$column] ?? $default);
     }
 
-    // Sanitize and assign the input data
-    $gameType = filter_var($values['gameType'], FILTER_SANITIZE_STRING);
-    $checkinRule = filter_var($values['checkinRule'], FILTER_SANITIZE_STRING);
-    $checkoutRule = filter_var($values['checkoutRule'], FILTER_SANITIZE_STRING);
+    // Text settings are short labels (letters, digits, spaces); anything else is refused instead of stored
+    $text = function ($value) {
+        $value = trim((string) $value);
+        if (!preg_match('/^[\p{L}\p{N} ._-]{1,20}$/u', $value)) {
+            http_response_code(400); // Bad Request
+            echo json_encode(['error' => 'Invalid input data']);
+            exit;
+        }
+        return $value;
+    };
+    $gameType = $text($values['gameType']);
+    $checkinRule = $text($values['checkinRule']);
+    $checkoutRule = $text($values['checkoutRule']);
     $sets = filter_var($values['sets'], FILTER_VALIDATE_INT);
     $legs = filter_var($values['legs'], FILTER_VALIDATE_INT);
-    $gameFormat = filter_var($values['gameFormat'], FILTER_SANITIZE_STRING);
-    $speechLanguage = filter_var($values['speechLanguage'], FILTER_SANITIZE_STRING);
-    $speechType = filter_var($values['speechType'], FILTER_SANITIZE_STRING);
+    $gameFormat = $text($values['gameFormat']);
+    $speechLanguage = $text($values['speechLanguage']);
+    $speechType = $text($values['speechType']);
     if ($sets === false || $legs === false) {
         http_response_code(400); // Bad Request
         echo json_encode(['error' => 'Invalid input data']);

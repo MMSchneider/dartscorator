@@ -69,6 +69,15 @@ try {
         }
     }
 
+    // Tournament record of the shown players (empty when the tournament tables do not exist yet)
+    $tournaments = (object) [];
+    try {
+        require_once __DIR__ . '/lib/tournament_stats.php';
+        $tournaments = (object) tournamentPlayerRecords(dartsPdo(), $shown);
+    } catch (Throwable $e) {
+        error_log('playerStatsData.php: tournament record: ' . $e->getMessage());
+    }
+
     echo json_encode([
         'period' => $period,
         'periods' => STATS_PERIODS,
@@ -76,6 +85,7 @@ try {
         'all_players' => $all,
         'selected' => $requested,
         'profiles' => $profiles,
+        'tournaments' => $tournaments,
         'pairs' => $pairs,
         'activity' => array_values($activity),
         'recent' => statsRecentGamesFor($rows, $shown),

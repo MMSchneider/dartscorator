@@ -1,4 +1,6 @@
-async function loadSettings() {
+// rules: the settings of a tournament match (gameType, gameFormat, checkinRule, checkoutRule, numSets, numLegs) replace the
+// rules of the normal game; speech and e-mail still come from the settings page
+async function loadSettings(rules = null) {
   // Load settings from load_settings.php
   let gameType = "501";
   let gameFormat = "First to";
@@ -25,6 +27,15 @@ async function loadSettings() {
     emailSummary = Number(data.email_summary) === 1;
   } catch (err) {
     console.error("Error loading settings:", err);
+  }
+  if (rules) {
+    gameType = rules.gameType || gameType;
+    gameFormat = rules.gameFormat || gameFormat;
+    checkinRule = rules.checkinRule || checkinRule;
+    checkoutRule = rules.checkoutRule || checkoutRule;
+    numSets = Number(rules.numSets) || numSets;
+    numLegs = Number(rules.numLegs) || numLegs;
+    emailSummary = false; // the tournament page has its own results
   }
 
   if (speechLanguage === "English") {
@@ -61,12 +72,11 @@ async function loadSettings() {
 }
 
 //Number of darts at a double divided by number of successful darts at double is your checkout percentage.
-async function loadPlayers(playersUrl = "./php/load_players.php") {
-  console.log("Loading players from:", playersUrl);
+// preloaded: players in the shape of load_players.php that are already known (the two players of a tournament match)
+async function loadPlayers(playersUrl = "./php/load_players.php", preloaded = null) {
+  console.log("Loading players from:", preloaded ? "the match" : playersUrl);
   try {
-    const response = await fetch(playersUrl);
-    console.log("Raw Response:", response); // Log the raw HTTP response
-    const loadedPlayers = await response.json();
+    const loadedPlayers = preloaded || (await (await fetch(playersUrl)).json());
     console.log("Players loaded:", loadedPlayers);
     if (Array.isArray(loadedPlayers) && loadedPlayers.length > 0) {
       gameData.players = loadedPlayers.map((player) => ({

@@ -1,0 +1,133 @@
+/* Scoring page of a tournament match (js/matchMode.js): full page message and the match badge in the title card.
+   The game page has its own themes, so this file brings its own colours. */
+
+.dm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(8, 10, 14, 0.9);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.dm-overlay[hidden] {
+  display: none;
+}
+
+.dm-card {
+  width: min(32rem, 100%);
+  padding: 2rem 1.75rem;
+  text-align: center;
+  color: #e8eaed;
+  background: #171b22;
+  border: 1px solid #2a303b;
+  border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+
+.dm-icon {
+  width: 4.5rem;
+  height: 4.5rem;
+  margin: 0 auto 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.9rem;
+  color: #4c9aff;
+  background: rgba(76, 154, 255, 0.12);
+  border-radius: 50%;
+}
+
+.dm-card h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.dm-card p {
+  margin: 0 0 1.25rem;
+  color: #9aa4b2;
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+
+.dm-actions,
+.dm-pin {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.dm-pin {
+  margin-bottom: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid #2a303b;
+}
+
+.dm-pin input {
+  flex: 1 1 8rem;
+  min-width: 0;
+  max-width: 12rem;
+  padding: 0.65rem 0.9rem;
+  font-size: 1.05rem;
+  text-align: center;
+  color: #e8eaed;
+  background: #0e1116;
+  border: 1px solid #2a303b;
+  border-radius: 10px;
+}
+
+.dm-btn {
+  min-height: 2.9rem;
+  padding: 0.6rem 1.2rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #e8eaed;
+  background: #1f242d;
+  border: 1px solid #2a303b;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.dm-btn:hover {
+  border-color: #4c9aff;
+}
+
+.dm-primary {
+  color: #fff;
+  background: #2f7dea;
+  border-color: #2f7dea;
+}
+
+.dm-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.75rem;
+  padding: 0.2rem 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #8cc0ff;
+  background: rgba(76, 154, 255, 0.14);
+  border: 1px solid rgba(76, 154, 255, 0.35);
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+@media (max-width: 575.98px) {
+  .dm-card {
+    padding: 1.5rem 1.1rem;
+  }
+
+  .dm-pill {
+    margin: 0.35rem 0 0;
+  }
+}

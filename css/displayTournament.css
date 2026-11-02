@@ -1,0 +1,527 @@
+/* Display of a tournament (display.html?t=<id>), see js/displayTournament.js: tiles for all boards, bracket, table, podium.
+   Sizes follow the screen (vh / --u of the tile grid), so it works from a laptop to a beamer. */
+
+/* the tokens that css/tournament.css (bracket, table) expects, in the colours of the display */
+#tview {
+  --surface: #111723;
+  --surface-2: #172033;
+  --border: #26324a;
+  --text: #f1f4fb;
+  --muted: #93a0ba;
+  --accent: #6ea8ff;
+  --ok: #35c46a;
+  --gold: #ffd24a;
+  --silver: #c4ccd8;
+  --bronze: #d08a52;
+}
+
+.tview {
+  display: none;
+  position: relative;
+  z-index: 1;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+body.t-all .tview {
+  display: block;
+}
+
+body.t-all #board,
+body.t-all #ticker,
+body.t-all #idle {
+  display: none;
+}
+
+/* one board: the bracket comes over the game for a few seconds (&bracket=1) */
+body.t-board .tview {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 45;
+  background: var(--bg);
+}
+
+body.t-board:not(.t-overlay) .tview {
+  display: none;
+}
+
+body.t-board.t-overlay .tview {
+  display: block;
+}
+
+.tv-view {
+  display: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.tv-view.show {
+  display: flex;
+  animation: tv-in 0.6s ease both;
+}
+
+@keyframes tv-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+/* ---------- tiles of the boards ---------- */
+#tv-boards {
+  display: grid;
+  align-items: stretch;
+  gap: var(--gap);
+  padding: var(--gap);
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr));
+  --u: 8px;
+}
+
+.tt {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--u) * 2.2);
+  min-width: 0;
+  min-height: 0;
+  padding: calc(var(--u) * 3);
+  overflow: hidden;
+  background: linear-gradient(160deg, var(--panel-2), var(--panel));
+  border: calc(var(--u) * 0.5) solid var(--line);
+  border-radius: calc(var(--u) * 3);
+  opacity: 0.86;
+  transition: opacity 0.4s ease, border-color 0.4s ease;
+}
+
+.tt.live {
+  opacity: 1;
+}
+
+.tt.has-active {
+  border-color: rgba(53, 196, 106, 0.55);
+}
+
+.tt-top {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 2.5);
+  min-width: 0;
+  font-size: calc(var(--u) * 4.4);
+  color: var(--muted);
+}
+
+.tt-board {
+  flex: none;
+  padding: calc(var(--u) * 0.6) calc(var(--u) * 2.4);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #0d1320;
+  background: var(--blue);
+  border-radius: 999px;
+}
+
+.tt-top .tt-round {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.tt-rule {
+  flex: none;
+  white-space: nowrap;
+}
+
+.tt-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: calc(var(--u) * 3);
+  padding: calc(var(--u) * 2) calc(var(--u) * 2.5);
+  background: rgba(255, 255, 255, 0.03);
+  border: calc(var(--u) * 0.4) solid transparent;
+  border-radius: calc(var(--u) * 2.2);
+  transition: border-color 0.4s ease, background 0.4s ease, box-shadow 0.4s ease;
+}
+
+.tt-row.active {
+  background: rgba(53, 196, 106, 0.1);
+  border-color: var(--green);
+  box-shadow: 0 0 calc(var(--u) * 4) rgba(53, 196, 106, 0.35);
+}
+
+.tt-row.win {
+  background: rgba(255, 210, 74, 0.1);
+  border-color: var(--gold);
+}
+
+.tt-name {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 1.6);
+  overflow: hidden;
+  font-size: calc(var(--u) * 8);
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tt-dot {
+  flex: none;
+  width: calc(var(--u) * 2.2);
+  height: calc(var(--u) * 2.2);
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 calc(var(--u) * 2) var(--green);
+}
+
+.tt-winner {
+  flex: none;
+  padding: 0 calc(var(--u) * 1.6);
+  font-size: calc(var(--u) * 3.6);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #1a1300;
+  background: var(--gold);
+  border-radius: 999px;
+}
+
+.tt-sub {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 2);
+  margin-top: calc(var(--u) * 1.2);
+  min-width: 0;
+}
+
+.tt-boxes {
+  display: inline-flex;
+  gap: calc(var(--u) * 1);
+}
+
+.tt-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(var(--u) * 8.2);
+  height: calc(var(--u) * 6);
+  padding: 0 calc(var(--u) * 0.8);
+  font-size: calc(var(--u) * 3.8);
+  font-weight: 700;
+  background: #0b1424;
+  border: calc(var(--u) * 0.4) solid #3a6cab;
+  border-radius: calc(var(--u) * 1.2);
+}
+
+.tt-box.busted {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.tt-fin {
+  padding: 0 calc(var(--u) * 1.6);
+  font-size: calc(var(--u) * 3.8);
+  font-weight: 700;
+  color: #1a1300;
+  background: var(--gold);
+  border-radius: calc(var(--u) * 1.2);
+  white-space: nowrap;
+}
+
+.tt-avg {
+  margin-left: auto;
+  font-size: calc(var(--u) * 3.8);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tt-pips {
+  display: flex;
+  gap: calc(var(--u) * 2.4);
+  font-size: calc(var(--u) * 3.4);
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.tt-pips span {
+  display: flex;
+  flex-direction: column;
+}
+
+.tt-pips b {
+  font-size: calc(var(--u) * 7);
+  color: var(--gold);
+  letter-spacing: 0;
+}
+
+.tt-score {
+  min-width: 2.4em;
+  font-size: calc(var(--u) * 19);
+  font-weight: 800;
+  line-height: 1;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 calc(var(--u) * 3) rgba(110, 168, 255, 0.35);
+}
+
+.tt-idle-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 2.4);
+  text-align: center;
+}
+
+.tt-idle-body .tt-label {
+  font-size: calc(var(--u) * 5);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tt-vs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: calc(var(--u) * 10);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.tt-vs i {
+  font-size: calc(var(--u) * 4.6);
+  font-style: normal;
+  color: var(--muted);
+}
+
+.tt-idle-body .tt-round {
+  font-size: calc(var(--u) * 4.4);
+  color: var(--blue);
+}
+
+/* ---------- bracket ---------- */
+#tv-bracket {
+  padding: 2vh 2vw;
+}
+
+#tv-bracket .tb-svg {
+  flex: none;
+}
+
+#tv-bracket .tb-name,
+#tv-bracket .tb-score {
+  fill: var(--text);
+}
+
+/* ---------- round robin table ---------- */
+#tv-table {
+  padding: 2vh 3vw;
+}
+
+.tv-table-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 3vw;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+}
+
+.tv-table-grid .tb-table {
+  font-size: 3.4vh;
+}
+
+.tv-table-grid .tb-table th {
+  font-size: 2.2vh;
+}
+
+.tv-side h3 {
+  margin: 0 0 1.2vh;
+  font-size: 2.4vh;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tv-matches {
+  margin: 0 0 3vh;
+  padding: 0;
+  list-style: none;
+}
+
+.tv-matches li {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1.5vw;
+  padding: 1.1vh 1.4vw;
+  margin-bottom: 1vh;
+  font-size: 3vh;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 1.6vh;
+}
+
+.tv-matches li span:last-child {
+  text-align: right;
+}
+
+.tv-matches li b {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-matches li.p1 span:first-child,
+.tv-matches li.p2 span:last-child {
+  font-weight: 800;
+  color: var(--green);
+}
+
+/* ---------- podium ---------- */
+.tv-final {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.tv-trophy svg {
+  display: block;
+  width: 22vh;
+  height: 22vh;
+  fill: var(--gold);
+  filter: drop-shadow(0 0 2.4vh rgba(255, 210, 74, 0.55));
+  animation: float 4s ease-in-out infinite;
+}
+
+.tv-kicker {
+  margin-top: 1.5vh;
+  font-size: 3.4vh;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tv-champion {
+  margin-top: 1vh;
+  font-size: 13vh;
+  font-weight: 900;
+  line-height: 1.05;
+  background: linear-gradient(90deg, #ffd24a, #fff3b8, #ffd24a);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shine 6s linear infinite;
+}
+
+.tv-sub {
+  font-size: 4.4vh;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.tv-places {
+  display: flex;
+  gap: 4vw;
+  margin-top: 5vh;
+}
+
+.tv-place {
+  padding: 2vh 3vw;
+  min-width: 22vw;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 2vh;
+}
+
+.tv-place span {
+  display: block;
+  font-size: 2.8vh;
+  color: var(--muted);
+}
+
+.tv-place b {
+  font-size: 5.6vh;
+}
+
+.tv-place.r2 {
+  border-color: var(--silver);
+}
+
+.tv-place.r3 {
+  border-color: var(--bronze);
+}
+
+/* portrait screens: tiles below each other, table above the lists */
+@media (orientation: portrait) {
+  .tv-table-grid {
+    grid-template-columns: 1fr;
+    align-content: center;
+  }
+
+  .tv-places {
+    flex-direction: column;
+    gap: 2vh;
+  }
+
+  .tv-champion {
+    font-size: 8vh;
+  }
+}
+
+.tv-table-grid .tb-table td {
+  color: var(--text);
+}
+
+.tv-table-grid .tb-table td.player {
+  font-weight: 700;
+}
+
+
+/* groups on the display */
+.tv-groups .tb-groups {
+  grid-template-columns: repeat(auto-fit, minmax(26vw, 1fr));
+  gap: 2vh 2vw;
+}
+
+.tv-groups .tb-group-card {
+  padding: 1.6vh 1.4vw;
+}
+
+.tv-groups .tb-group-title {
+  font-size: 2.2vh;
+}
+
+.tv-groups .tb-table {
+  font-size: 2.6vh;
+}
+
+.tv-groups .tb-table th {
+  font-size: 1.7vh;
+}
+
+.tv-groups .tb-table td {
+  color: var(--text);
+}
+
+#tv-bracket .tb-section {
+  fill: var(--blue);
+}

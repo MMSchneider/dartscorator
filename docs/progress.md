@@ -1,0 +1,181 @@
+# Tournament feature - progress
+
+Branch: `feature/tournaments`. Design and decisions: [tournament.md](./tournament.md). Last update: 2026-11-02.
+
+Legend: **done** = implemented and tested, **in progress**, **todo**.
+
+## Overview
+
+| Phase | Content | Status |
+|---|---|---|
+| 0 Foundation | Atomic finish, server copy of the running game, channels for live state and keypad | **done** (to be reviewed/merged) |
+| 1 Engine + data | Tables, bracket/round robin engine, setup wizard, admin PIN, bracket page | **done** (results entered by the admin) |
+| 2 Multi-client play | Claim/lease, scoring page of a match, board page, keypad pairing, finish of a match | **done** (not tried on real devices yet) |
+| 3 Statistics | Tournament statistics, hall of fame, player page, e-mail | **done** |
+| 4 Display | All-boards tiles, one display per board, rotation with bracket / table / podium, display menu | **done** (not tried on the real screens yet) |
+| 5 More formats | Double elimination, groups + knockout, Swiss system | **done** |
+
+## Status of the whole feature and checklist for the merge into `main`
+
+All phases (0-5) are built and tested on the dev stack (1519 PHP checks, browser checks of every page, a full match played through the
+scoring page into the tournament with the display showing it). The branch is `feature/tournaments`; it is **not merged yet**.
+
+Left for the people with the devices (cannot be checked on the dev stack):
+
+1. `docker compose exec -T web php tests/php/run.php` -> 0 failures (run it once more on the final commit).
+2. Pi: play a normal game (audio, hardware keypad, display, game history, player statistics) - nothing of the normal game was changed on purpose, but phase 0 touched its core (finish, saving, channels).
+3. Pi: a tournament with 2 boards: board 1 with the hardware keypad (`&hw=1`, switch on the board page), board 2 with an iPad as scorer and an iPhone as keypad (QR code), one display per board and the all-boards display (Fire TV start URL: `display.html?t=<id>`).
+4. iPad / iPhone: scoring page (the screen stays on, `js/wakeLock.js`), keypad pairing by QR and by board chooser, "wrong board" refused, take over a match on a second device (PIN), pull the power of the scorer and resume.
+5. Finish a match while the network is down: the game must appear once in the history after the network is back.
+6. Fire TV: `display.html?t=<id>&board=<n>` in the WebView (layout, no frame around the logo).
+7. Then: merge `feature/tournaments` into `main`; the Pi updates from `main`. The new tables are created on first use, no manual migration.
+
+Known limits: the legs of a match with several sets are those of the last set; the Swiss and group tables have no head-to-head tie-break; sounds are played by the Pi (the scoring devices do not play sound, so no sound unlock is needed on iPad); a result cannot be corrected after it was entered (only a match in progress can be reset).
+## Phase 0 - Foundation (done)
+
+Goal: remove the weaknesses of the single game that tournaments would amplify. All of it also improves normal games.
+
+| Item | Status | Details |
+|---|---|---|
+| Atomic, idempotent finish | **done** | `php/lib/game_finish.php` + `php/finishGame.php`. One transaction writes `game_history`, `game_player_stats`, the all-time values of `players` (calculated on the server with row locks) and `player_averages`. The same game id is recorded only once (`status: duplicate`). Prepared statements only. |
+| Client sends one call and retries | **done** | `js/gameFinish.js`: the finished game is kept in `localStorage` until the server confirmed it, re-sent after a lost connection / crash / power loss (every 30 s, on `online`, on the next page load). `js/playerStats.js` builds the payload (`buildFinishPayload`, `finishGameOnServer`); `js/GameData.js` uses it; the e-mail summary is only sent when the game is saved. |
+| Old finish endpoints removed | **done** | `recordGameCompletion.php`, `updatePlayerAllTimeStats.php`, `storePlayerAverage.php` deleted (they overwrote all-time values with numbers from the browser = lost updates, and built SQL by string interpolation). |
+| Server copy of the running game | **done** | Table `active_games` (`sql/schema.sql`, also created on first use), `php/lib/active_game_store.php`, `php/active_game.php`. Versioned saves (a stale device gets 409 `conflict`/`gone`), `force` for a game that is started on purpose. `js/activeGameSync.js` pushes after every change (debounced, undo history trimmed to 5 steps, ~30 KB), flushes when the page closes, pulls on the start page / before resume. `check_updates.php` reports `active_gameUpdated` so another device's start page shows the resume card. |
+| Resume on another device | **done** | Start page and `game.html?resume=1` take over the server copy (`DartScoratorActiveGame.syncFromServer`). A game that ended elsewhere is dropped locally. A second device that keeps playing a taken-over game is told so (`activegame-conflict`). |
+| Channels for live state and keypad | **done** | `js/channel.js` (`?channel=<id>`, default `main`). `php/live_state.php` and `php/remote_keys.php` keep one state / one key queue per channel (`data/live_state-<channel>.json`, `data/remote_keys-<channel>.json`). Game page, keypad and display send/poll their channel. |
+| Hardware keypad only on its own board | **done** | Only the main channel (or a page with `&hw=1`) opens the keyserver WebSocket and talks to it (`js/game.js`, `js/keyserverConnect.js`). Before, every game page did. |
+| Tests | **done** | `tests/php/run.php` (54 checks): finish (all-time maths, idempotency, rollback, validation, time zones) and the server copy (versioning, conflict, gone, validation, size). |
+| Documentation / skills | **done** | This file, `docs/tournament.md`, `.github/skills/dartscorator-ui`, `.github/skills/dartscorator-dev`. |
+
+Verified end to end on the Docker dev stack (PHP 8.2 + MariaDB): a full game via the UI (finish recorded once, correct all-time
+values), finish while the network is down (kept, sent later, counted once), resume on a second "device" (start page card, game
+page restore, further saves), stale device refused, channel isolation of the keypad relay and live state, regression of
+index / game / display / keypad pages (no console errors).
+
+### Behaviour changes to know about
+
+- **All-time average and checkout quote keep their decimals** (23.50 instead of 23.00): the old update bound every value as an
+  integer and truncated them. Existing rows are not changed.
+- The all-time numbers are now computed on the server from the stored values; the browser still keeps a local copy for display.
+- `save_settings.php` accepts partial updates (a missing field keeps its value) and validates text fields; settings are saved by
+  the start page (match settings) and the sounds tab (score announcements) independently. The deprecated `FILTER_SANITIZE_STRING`
+  notices that broke the JSON answers on the dev stack are gone.
+- `check_updates.php` no longer prints a PHP notice for an empty table and detects deletions (value changes, not only increases).
+- Running games are also stored in the database (`active_games`); `docker`/Pi deployments need no manual migration.
+
+### Known gaps / next steps for phase 0
+
+- The key of the server copy is fixed to `main` (one running game). Tournament matches will use their own keys (phase 2).
+- The e-mail summary is not retried when the game could only be saved later.
+- `tests/php` runs inside the container only (no PHP on the host); there is no JavaScript test runner yet.
+- Merge into `main` only after a manual check on the Pi (audio, hardware keypad, display) - see below.
+
+### Checklist before merging phase 0 into `main`
+
+1. `docker compose exec -T web php tests/php/run.php` -> 0 failures.
+2. Play a full game on the Pi, finish it, check *Game History* and the player statistics.
+3. Hardware keypad still drives the game; phone keypad (`keypad.html`) works; display shows the game.
+4. Start a game on one device, resume it on another; discard it, see the other device drop it.
+5. Pull the network cable while a game finishes; plug in again; the game must appear once.
+
+## Phase 1 - Engine + data (done)
+
+Tournaments can be set up, drawn, started, played (results entered by the admin) and finished. Playing a match on a board with the
+scoring page is phase 2.
+
+| Item | Status | Details |
+|---|---|---|
+| Pure engine | **done** | `php/lib/tournament_engine.php`: seeding order, single elimination (2-32 players, byes for the best seeds, optional third place match), round robin (3-12 players, circle method, optional second round), result entry with winner/loser advancement, round robin standings (points, leg difference, legs won, head-to-head, average), final ranks. |
+| Tables | **done** | `tournaments`, `tournament_players`, `tournament_matches` (+ `players.is_guest`), created on first use (`php/lib/tournament_schema.php`, existing databases need no manual step); `players.is_guest` also in `sql/schema.sql`. |
+| Repository + API | **done** | `php/lib/tournament_repo.php`, `php/tournament.php`: `list`, `get` (with `since` for cheap polling), `preview`, `create`, `unlock`, `start`, `set_result`, `abort`, `delete`. Input is validated (formats, 2-32 / 3-12 players, boards 1-4, match settings per round, best-of needs odd numbers). Results are applied in one transaction. |
+| Admin PIN | **done** | Set at setup (4-8 digits, stored as `password_hash`, never returned). `unlock` gives a signed token bound to the tournament (HMAC with `data/tournament_secret`, 30 minutes, header `X-Admin-Token`). Start, result, abort and delete need it; wrong PINs are counted and lock the tournament (5 tries, then 15 s doubling up to 5 min). |
+| Guests | **done** | Created on the fly in the setup, stored as players flagged `is_guest` and not shown in the normal player list (`php/players.php`). |
+| Player protection | **done** | `php/delete_player.php` refuses a player who takes part in a tournament that is not over. |
+| Setup wizard | **done** | Tournament tab on the start page (tabs Match / Tournament) with the list of tournaments, and a modal wizard (full screen on small screens): 1 Basics (name, format, boards 1-4, third place / points / second round, keypad pairing option, PIN), 2 Players (search, pick from all players, guests, seeding random / by average / manual with drag and drop and arrows), 3 Matches (settings per round, copy to later rounds / apply to all), 4 Review (summary and bracket preview from the server). |
+| Tournament page | **done** | `tournament.html` + `js/tournament.js`: header with status, progress, admin actions; podium when finished; bracket (SVG, scrolls on phones) or match list (default on phones); round robin schedule and standings; players with seeds and places; PIN dialog; result dialog (winner + legs); refreshes every 3 s. |
+| Shared drawing code | **done** | `js/tournamentView.js` (bracket, table, cards, podium) and `css/tournament.css`, used by the wizard preview and the tournament page. |
+| Tests | **done** | `tests/php/engine_test.php` and `tests/php/tournament_test.php`; the whole suite: 304 checks. |
+
+Verified in the browser on the dev stack: full wizard (validation, 6 players incl. a guest, by-average seeding, per round settings,
+review), creation, start, playing a knock-out to the end (third place, podium), round robin with standings, PIN prompt (wrong and
+right PIN), phone width (390 px, no horizontal scroll), 401 without or with another tournament's token, player delete guard.
+
+### Known gaps / notes
+
+- Results can be entered by the admin on the tournament page; matches that are played with the scorer enter their result by themselves (phase 2).
+- The average used as the last tie-break of the round robin comes from the games of the tournament (phase 2).
+- `reopen_match` / correcting a result is not there yet (the engine only moves forward).
+- The tournament page polls `get&since=` every 3 s; long polling can replace it if many clients are connected.
+- Statistics over tournaments (hall of fame, per player), the home page card "tournament in progress" and the display are phases 3 and 4.
+## Phase 2 - Multi-client play (done, to be checked on the real devices)
+
+A match is played on one device at a time. The server hands it out (claim with a lease), the running game is saved per match,
+the keypad of a board is paired with exactly this board, and a finished match stores the statistics and moves the winner on in
+one transaction.
+
+| Item | Status | Details |
+| --- | --- | --- |
+| Claim / lease | **done** | `php/lib/tournament_play.php`: `claim` (45 s lease, renewed by `heartbeat` every 15 s, `release` on Back). A match is held by one device; a device holds one match; a board plays one match at a time. A dead device loses the match after the lease, the admin can take it over at once (PIN). Admin can `reset_match` (discards the running game) and `assign_board`. |
+| Scoring page of a match | **done** | `game.html?t=<id>&m=<match>&board=<n>` (`js/channel.js` makes the channel `t<id>-b<n>`, `js/matchMode.js` claims the match, takes the rules from the round settings and the two players from the match, sets game id `T<id>M<match>`). Full page message when the match is held by another device (with PIN take-over) or taken over while playing. The Pi hardware keypad only with `&hw=1`. |
+| Resume on another device | **done** | The running game is saved on the server under the key `t<id>-m<match>` (`js/activeGameSync.js` / `js/activeGame.js` use per-match keys). A device that takes the match over adopts the server copy (`syncFromServer(true)`), also when it had unsent changes of its own. |
+| `finish_match` | **done** | One transaction: row locks on tournament and match, `finishGameRecord` joins the transaction (game history, per-game stats, **all-time stats of the players**, averages), the match result with legs/sets, advancement of the winner, final ranks, deletes the saved game. Settings and game id come from the match, not the client. Idempotent (`duplicate`), retried by `js/gameFinish.js` (entries have their own endpoint). `game_history.tournament_id/tournament_match_id` link the games. |
+| Board page | **done** | `board.html?t=<id>[&board=<n>]` + `js/board.js`: board chooser, the matches of the board (Start / Resume / Take over), keypad QR codes (QR and/or chooser as set up), devices and keypads of the board, device name, "this is the Pi with the hardware keypad" for board 1, link to the display of the board. |
+| Keypad pairing | **done** | `keypad.html?t=<id>&board=<n>&via=qr` or `?t=<id>&via=chooser` (`js/keypad.js`): `board_join` gives a keypad token (HMAC, 14 days, bound to tournament + board + device). `php/remote_keys.php` refuses keys for `t<id>-b<n>` without the token for exactly this board (403), also after the admin removed the keypad. A paired keypad cannot jump to another board (403). The pairing is remembered, the plain keypad address opens the same board; the "pairing" setting of the tournament decides whether QR, chooser or both are allowed. |
+| Tournament page | **done** | Boards panel (match, scoring device, keypads with online dot, remove keypad, links to the board page and the display), "Score a match" button, per match: result by hand, reset (admin), board assignment (admin). |
+| Shared | **done** | `js/device.js` (device id + name), `js/hostAddress.js` (LAN addresses + QR, also used by the "Phone Keypad" dialog). |
+| Tests | **done** | `tests/php/tournament_play_test.php`: claims, lease expiry, take-over, finish (statistics, linking, idempotency, rejected winners/players), keypad token (board binding, admin token is not a keypad token, tampering, unpair), board assignment. The whole suite: 369 checks. |
+
+### Verified in the browser (dev stack)
+
+Board page, claim, play, simulated second device (take-over with PIN, resume from the server copy), finishing a match (history row with
+tournament link, winner moved to the final, saved game deleted), keypad pairing (QR link, chooser, "already paired with board 1",
+redirect from the plain address), key press with / without / wrong-board token, admin removes a keypad, normal game unchanged, 375 px width
+without horizontal scroll.
+
+### Known gaps / notes
+
+- Not tried on real iPads, Fire TV and the Pi yet (see the checklist in tournament.md).
+- A game that was finished on a device that lost its claim to another device in the meantime is rejected (409); this should not
+  happen because the page stops scoring as soon as it learns that the match was taken over.
+- The legs of a match with several sets are the legs of the last set (`currentNumberOfLegsWon`); the tie-break "leg difference" is exact for legs-only matches.
+- iPad: the scoring page keeps the screen on (js/wakeLock.js); sound is played by the Pi, so no sound unlock is needed.
+- Display of the boards and statistics of tournaments: phases 3 and 4.
+## Phase 3 - Statistics (done)
+
+| Item | Status | Details |
+| --- | --- | --- |
+| Tournament statistics | **done** | `php/lib/tournament_stats.php` (`GET php/tournament.php?action=stats&id=`): per player matches won/lost, legs, **tournament average** (points / darts over all games of the tournament), best game average, 180s, highest round, checkout rate, fastest win (darts); highlights (best average, highest round, most 180s, fastest win, biggest upset by seed, best checkout rate); path of every player through the draw; numbers per match. Calculated from `game_history.tournament_id` + `game_player_stats`; results entered by hand count for the match record but have no game numbers. |
+| Tournament page | **done** | Highlights, statistics table (best value of a column in green, player column stays visible when scrolling on phones), bars of the tournament average, round robin head-to-head matrix, "tap a player for the way through the tournament". |
+| Hall of fame | **done** | `GET ?action=hall`: winners/podium of finished tournaments and a table of titles, finals, podiums per player (guests left out). Shown in the Tournament tab of the start page. |
+| Player statistics page | **done** | `php/playerStatsData.php` returns the tournament record per shown player (titles, finals, podiums, match record, last tournaments); `playerStats.html` shows a card "Tournaments" (hidden when nobody took part in one). |
+| E-mail result | **done** | `POST {action: "email_result"}` (admin): `php/lib/tournament_mail.php` builds the mail in the look of the game report (final ranking, highlights, player table, average bars); to the administrator address of the mail settings, players with an address in blind copy. Button "E-mail result" on a finished tournament. |
+| Layout fix | **done** | `.t-stack` is a `minmax(0, 1fr)` grid (wide tables no longer widen the page); selected player rows on the start page wrap their buttons on phones. |
+| Tests | **done** | `tests/php/tournament_stats_test.php`; whole suite: 406 checks. |
+
+Notes: the game history (`gameStats.html`) lists tournament games like every other game; "fastest leg / longest leg" is not available because legs are not stored per game.
+## Phase 4 - Display (done, to be checked on the real screens)
+
+| Item | Status | Details |
+| --- | --- | --- |
+| All boards | **done** | `display.html?t=<id>` (`js/displayTournament.js`, `css/displayTournament.css`): a tile per board (1-4) with the live score of the match (player names, remaining score, current thrower, last darts, checkout suggestion, legs/sets, average); idle boards show the next match or "Free"; the tiles use the biggest possible size (columns chosen like `fitBoard` in `js/display.js`). |
+| Rotation | **done** | boards (40 s), bracket (12 s) or the table of a round robin (8 s); after the end the podium (15 s) and the bracket / table. URL parameters set the seconds (`&boards=40&bracket=12&standings=8&final=15`, 0 skips a view) or pin one view (`&view=boards\|bracket\|table\|final`). A match that starts or ends brings the boards back, with a banner ("A beats B 3:1"); 180s and won legs/sets of the boards are announced in the banner. |
+| One display per board | **done** | `display.html?t=<id>&board=<n>`: the familiar scoreboard (`js/display.js`) of this board's channel; the top bar shows tournament and round; the waiting screen shows the next match of the board (or the winner when the tournament is over). `&bracket=1` shows the bracket for 12 s every 90 s (every 30 s while the board is idle). Sounds are only those of this board (the channel); the all boards display plays none. |
+| Live state of all boards | **done** | `php/live_state.php?tournament=<id>` returns the states of boards 1-4 in one answer (long polling, version = sum of the board versions, last 5 events per board). The scoring page adds `tournament` (name, round, board) to its live state. A state counts only for the match with its game id (`T<id>M<match>`), old files do not show up. |
+| Menu on the start page | **done** | "Live Display" opens a menu while a tournament runs (single game, all boards, board 1-4, each with open + copy link); without a running tournament it opens the display as before (`js/displayMenu.js`). The tournament page has a "Display" button, the board page a link to the display of its board. |
+| Podium and table | **done** | Big winner screen, table with the latest results and the next matches, bracket scaled to the screen (`TournamentView.renderBracket`). |
+
+Notes: the layout was checked at 1280x720, 1920x1080, portrait 600x900 and 375x700 (no overflow). Portrait screens show the tiles below each other with smaller type.
+## Phase 5 - More formats (done: double elimination, groups + knock-out, Swiss system)
+
+| Item | Status | Details |
+| --- | --- | --- |
+| Engine | **done** | `php/lib/tournament_engine.php`: `tournamentNormalize` now repeats until nothing changes and knows "dead" slots (the loser of a bye does not exist), so byes can empty whole lines of a losers bracket. New match stages `L` (losers bracket), `F` (grand final, round 2 = bracket reset), `G1..G8` (groups); new feed kinds `A`/`B` (same player as in the grand final) and slot references `p1_ref`/`p2_ref` ("G2:1" = first of group 2). `tournamentSettle` fills the knock-out stage when a group is finished. |
+| Double elimination (4-32 players) | **done** | Winners bracket + losers bracket (drop-ins in reversed order against early rematches) + grand final + optional bracket reset (skipped when the winners bracket player wins the grand final). Places: grand final, then by the losers bracket round of the second defeat. Bracket drawn with the losers bracket below and the final at the right. |
+| Groups + knock-out (6-32 players) | **done** | 2-8 groups of 3-5 players (snake seeding, "automatic" = about four each), round robin in each group, the first one or two move on; the knock-out stage is drawn at once with placeholders ("Group A · 1st") and crossing so that group games are not repeated in round 1; optional third place match; points per win as in the round robin. Players that did not move on are placed after the others by their position in the group. |
+| Swiss system (4-32 players) | **done** | `php/lib/tournament_swiss.php`. A fixed number of rounds (automatic: ceil(log2 n), 2-9, at most n-1). Round 1 pairs the upper half of the seeds with the lower half; every following round is paired when the round before is finished, by points (then Buchholz, leg difference, legs, average, seed), nobody meets twice while that is possible (backtracking, a rematch only as last resort). All matches of all rounds exist from the start; later rounds are empty (`p1_ref = "S"`) and are filled by `tournamentPairSwiss`. Odd number of players: one bye per round (counts as a win; nobody gets a second before everybody had one; the bye slots are not counted as matches). Table with Buchholz column; places = table order. |
+| Match settings | **done** | Blocks per format (`setting_rounds`): single elimination keeps the round number as key; double elimination `W1..`, `L1..`, `F1`; groups `G` (all group games) and `W1..` for the knock-out rounds. |
+| Pages | **done** | Setup wizard (format choice, groups / advance / bracket reset options, review with group tables and bracket), tournament page (groups with the players that move on highlighted, group matches, knock-out as bracket or list), display (rotation boards - table (groups) - bracket), match cards and statistics use the round name of the server (`round_name`). |
+| Tests | **done** | `tests/php/engine_formats_test.php` (structure, every size 4-32 played with random results, places, groups, byes in the knock-out stage), `tests/php/tournament_formats_test.php` (database, settings per block, reset, group → knock-out, validation). The whole suite: 1519 checks; Swiss: `tests/php/engine_swiss_test.php` and the database tests. |
+
+Notes: the matrix "head to head" is only shown for the round robin. The Swiss table has no head-to-head tie-break (Buchholz and leg difference decide).
+See [tournament.md](./tournament.md), sections 9, 11 and 6.

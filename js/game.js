@@ -14,11 +14,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     gameData = new GameData();
     const query = new URLSearchParams(window.location.search);
     const activeGame = window.DartScoratorActiveGame;
-    const startFresh = query.get("new") === "1";
+    // A match of a tournament: the server has to give it to this device first (js/matchMode.js)
+    const matchMode = window.DartScoratorMatchMode;
+    const matchData = matchMode && matchMode.active ? await matchMode.start() : null;
+    const startFresh = query.get("new") === "1" && !matchData;
+    // A game that another device saved on the server can be resumed here too; for a match the saved game of the server is
+    // the truth (the device that had it before may have sent its last throws or not)
+    if (!startFresh && activeGame) await activeGame.syncFromServer(Boolean(matchData));
     const shouldResume =
       !startFresh && (query.get("resume") === "1" || (activeGame && activeGame.has()));
 
-    if (startFresh && activeGame) activeGame.clear();
+    if (startFresh && activeGame) {
+      activeGame.clear();
+      window.DartScoratorActiveGameSync?.beginNew(); // the new game may replace a saved one on the server
+    }
 
     // Read selected theme from localStorage and assign it
     const storedTheme = localStorage.getItem("selectedTheme");
@@ -31,9 +40,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     );
 
     if (!resumed) {
-      await loadSettings();
-      await loadPlayers();
+      await loadSettings(matchData ? matchData.settings : null);
+      await loadPlayers(undefined, matchData ? matchData.players : null);
       gameData.gameInit();
+      if (matchData) gameData.gameId = matchData.game_id; // the finished game is linked to the match with this id
 
       // Set all players' startedLeg flag to false then mark the current player.
       if (gameData.players && gameData.players.length > 0) {
@@ -51,7 +61,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadSoundSettings(); // event sounds, selected on the settings page
     updateGameSettings();
     updatePlayerCards();
-    listenToKeyserver();
+    // The hardware Dartkeypad of the Pi belongs to the main game (or the board marked with &hw=1), not to every scoring page
+    if (window.DartScoratorChannel.hardwareKeypad) listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
     loadFinishes();
@@ -59,9 +70,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     const saveBeforeLeaving = () => {
       if (window.DartScoratorActiveGame && gameData) {
         window.DartScoratorActiveGame.save(gameData);
+        window.DartScoratorActiveGameSync?.flushNow();
       }
     };
     window.addEventListener("pagehide", saveBeforeLeaving);
+    window.addEventListener("activegame-conflict", (event) => {
+      const ended = event.detail && event.detail.status === "gone";
+      showStatus(
+        ended
+          ? "This game was ended on another device - it is no longer saved on the server"
+          : "This game is being played on another device - it is no longer saved on the server"
+      );
+    });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") saveBeforeLeaving();
     });

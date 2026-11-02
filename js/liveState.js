@@ -53,8 +53,16 @@ function buildLiveState(active = true) {
     };
   });
 
+  // a match of a tournament tells the displays where it belongs (js/matchMode.js)
+  const matchMode = window.DartScoratorMatchMode;
+  const tournament =
+    matchMode && matchMode.active && matchMode.data
+      ? { id: matchMode.data.tournament.id, name: matchMode.data.tournament.name, round_name: matchMode.data.round_name, board: window.DartScoratorMatch.board }
+      : null;
+
   return {
     active,
+    tournament,
     game_id: gameData.gameId || "",
     game: {
       type: gameData.gameType,
@@ -80,7 +88,7 @@ function pushLiveState() {
   livePushTimer = setTimeout(() => {
     if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
     try {
-      fetch("./php/live_state.php", {
+      fetch("./php/live_state.php" + DartScoratorChannel.param("?"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildLiveState()),
@@ -99,7 +107,7 @@ setInterval(pushLiveState, 30000);
 window.addEventListener("pagehide", () => {
   if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
   navigator.sendBeacon(
-    "./php/live_state.php",
+    "./php/live_state.php" + DartScoratorChannel.param("?"),
     new Blob([JSON.stringify(buildLiveState(!gameData.gameFinished))], {
       type: "application/json",
     })

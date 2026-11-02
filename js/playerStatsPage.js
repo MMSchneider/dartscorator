@@ -67,6 +67,7 @@
     renderActivity();
     renderH2H();
     renderRecords();
+    renderTournaments();
     renderRecent();
   }
 
@@ -364,6 +365,32 @@
           ${streak}</div>`;
       })
       .join("");
+  }
+
+  // Titles, finals and the last tournaments of the shown players (only those who took part in a finished tournament)
+  function renderTournaments() {
+    const records = data.tournaments || {};
+    const cards = data.profiles
+      .filter((p) => records[p.id] && records[p.id].played > 0)
+      .map((p) => {
+        const r = records[p.id];
+        const place = (rank) => (rank === null ? "-" : rank === 1 ? "Winner" : rank === 2 ? "Runner-up" : `${rank}. place`);
+        const recent = r.recent
+          .map((t) => `<a class="record" href="tournament.html?id=${t.id}"><i class="fas ${t.rank === 1 ? "fa-trophy" : "fa-medal"}"></i><div class="record-label">${escapeHtml(t.name)}<small>${fmtDate(Date.parse(String(t.finished_at).replace(" ", "T")) / 1000)} &middot; ${t.players} players</small></div><div class="record-value">${place(t.rank)}</div></a>`)
+          .join("");
+        return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${escapeHtml(p.name)}</div>
+          <div class="hero-stats">
+            <div><b>${r.titles}</b><span>Titles</span></div>
+            <div><b>${r.finals}</b><span>Finals</span></div>
+            <div><b>${r.podiums}</b><span>Podiums</span></div>
+            <div><b>${r.played}</b><span>Played</span></div>
+          </div>
+          <div class="muted-note" style="margin:.5rem 0">Matches won - lost: ${r.wins} - ${r.losses}${r.best_rank !== null ? ` &middot; best place: ${r.best_rank}.` : ""}</div>
+          ${recent}</div>`;
+      })
+      .join("");
+    $("tournaments-panel").hidden = !cards;
+    $("tournaments").innerHTML = cards;
   }
 
   function renderRecent() {

@@ -1,7 +1,9 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "dartscorator.activeGame.v1";
+  // A match of a tournament has its own saved game (js/channel.js), the normal game keeps its key
+  const match = window.DartScoratorMatch;
+  const STORAGE_KEY = match ? `dartscorator.activeGame.v1.${match.key}` : "dartscorator.activeGame.v1";
   const SCHEMA_VERSION = 1;
   const MAX_SAVED_SNAPSHOTS = 30;
 
@@ -110,20 +112,18 @@
     };
 
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ ...base, state: buildState(gameData, true) })
-      );
+      const saved = { ...base, state: buildState(gameData, true) };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      sync()?.push(saved);
       renderHome();
       return true;
     } catch (error) {
       // A very long match can exceed a browser's storage quota. Preserve the
       // current match even if the older undo history has to be omitted.
       try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({ ...base, state: buildState(gameData, false) })
-        );
+        const saved = { ...base, state: buildState(gameData, false) };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+        sync()?.push(saved);
         return true;
       } catch (fallbackError) {
         console.error("Could not save the active game:", fallbackError);
@@ -161,9 +161,31 @@
 
   function clear() {
     localStorage.removeItem(STORAGE_KEY);
+    sync()?.remove();
     renderHome();
     window.dispatchEvent(new Event("activegamechange"));
   }
+
+  // The game ended on another device: forget the local copy
+  function dropLocal() {
+    localStorage.removeItem(STORAGE_KEY);
+    renderHome();
+    window.dispatchEvent(new Event("activegamechange"));
+  }
+
+  // A game that another device saved on the server replaces the local copy (js/activeGameSync.js)
+  function adopt(saved) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+    } catch (error) {
+      console.error("Could not store the game of the other device:", error);
+      return;
+    }
+    renderHome();
+    window.dispatchEvent(new Event("activegamechange"));
+  }
+
+  const sync = () => window.DartScoratorActiveGameSync;
 
   function summary(saved) {
     const state = saved.state;
@@ -231,6 +253,8 @@
     save,
     restore,
     clear,
+    dropLocal,
+    adopt,
     renderHome,
     startNewGame,
     discard,
@@ -240,5 +264,12 @@
     document.addEventListener("DOMContentLoaded", renderHome);
   } else {
     renderHome();
+  }
+
+  // The start page shows the game of another device too; the game page waits for this before it decides to resume
+  window.DartScoratorActiveGame.syncFromServer = (authoritative = false) =>
+    sync() ? sync().pull(authoritative) : Promise.resolve("none");
+  if (document.getElementById("active-game-panel")) {
+    sync()?.pull();
   }
 })();

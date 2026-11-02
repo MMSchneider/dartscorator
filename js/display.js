@@ -4,6 +4,9 @@
   "use strict";
 
   const POLL_URL = "php/live_state.php";
+  const channel = window.DartScoratorChannel;
+  // the display of all boards of a tournament is drawn by js/displayTournament.js
+  if (channel.allBoards) return;
   const STALE_SECONDS = 6 * 3600;
 
   const board = document.getElementById("board");
@@ -37,7 +40,7 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 25000);
       try {
-        const response = await fetch(`${POLL_URL}?since=${version}`, { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(`${POLL_URL}?since=${version}${channel.param("&")}`, { signal: controller.signal, cache: "no-store" });
         const data = await response.json();
         linkDot.classList.add("ok");
         if (data.version !== version) {
@@ -85,7 +88,9 @@
   /* ---------- top bar ---------- */
   function renderInfo(data) {
     const g = data.game;
+    const tournament = data.tournament;
     const chips = [
+      ...(tournament ? [["", tournament.name], ["", tournament.round_name]] : []),
       ["", g.type],
       ["", `${g.format} ${g.sets} set${g.sets > 1 ? "s" : ""} / ${g.legs} leg${g.legs > 1 ? "s" : ""}`],
       ["In", g.checkin],

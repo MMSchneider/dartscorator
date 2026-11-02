@@ -11,6 +11,7 @@
     />
 
     <link href="css/modal.css" rel="stylesheet" />
+    <link href="css/match.css" rel="stylesheet" />
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
@@ -74,6 +75,7 @@
               Toggle Input
             </button> -->
             <button
+              id="displayButton"
               class="btn btn-secondary back-button"
               onclick="window.open('display.html', 'dartscorator-display')"
               title="Open the beamer display"
@@ -89,6 +91,7 @@
               <i class="fas fa-keyboard"></i>
             </button>
             <button
+              id="backButton"
               class="btn btn-secondary back-button"
               onclick="window.location.href='index.html'"
             >
@@ -384,16 +387,22 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
     <!-- Load application scripts in correct order -->
+    <script src="/js/channel.js"></script>
     <script src="/js/keyserverConnect.js"></script>
     <script src="/js/audio.js"></script>
     <script src="/js/playerCards.js"></script>
     <script src="/js/playerLayout.js"></script>
     <script src="/js/liveState.js"></script>
 
+    <script src="/js/device.js"></script>
+    <script src="/js/wakeLock.js"></script>
+    <script src="/js/activeGameSync.js"></script>
     <script src="/js/activeGame.js"></script>
+    <script src="/js/gameFinish.js"></script>
     <script src="/js/GameData.js"></script>
     <script src="/js/playerStats.js"></script>
     <script src="/js/loadData.js"></script>
+    <script src="/js/matchMode.js"></script>
 
     <script src="/js/game.js"></script>
 

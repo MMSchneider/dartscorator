@@ -24,6 +24,7 @@
           <span class="conn" id="conn" data-state="waiting"
             ><i class="dot"></i><span id="conn-text">Connecting...</span></span
           >
+          <span class="board" id="board" hidden></span>
           <span class="round" id="round"></span>
         </div>
         <div class="player" id="player">-</div>
@@ -51,7 +52,19 @@
       </section>
     </div>
 
+    <!-- Tournament: choose the board / pairing problems (js/keypad.js) -->
+    <div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title" hidden>
+      <div class="gate-card">
+        <div class="gate-icon" id="gate-icon"><i></i></div>
+        <h2 id="gate-title"></h2>
+        <p id="gate-text"></p>
+        <div class="gate-actions" id="gate-actions"></div>
+      </div>
+    </div>
+
     <noscript>This keypad needs JavaScript.</noscript>
+    <script src="./js/channel.js"></script>
+    <script src="./js/device.js"></script>
     <script src="./js/keypad.js"></script>
   </body>
 </html>

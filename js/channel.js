@@ -1,0 +1,44 @@
+// The channel of this page: which game/board it belongs to. Live state (display, keypad) and keypad keys are exchanged per
+// channel, so several games can run next to each other (boards of a tournament). The default channel "main" is the normal
+// single game and behaves exactly as before.
+//
+//   game.html?channel=t1-b2      scoring page of board 2 of tournament 1
+//   keypad.html?channel=t1-b2    keypad of that board
+//   display.html?channel=t1-b2   display of that board
+//   display.html?t=1             display of all boards of tournament 1 (rotates with bracket / table, js/displayTournament.js)
+//   &hw=1                        this scoring page also listens to the hardware Dartkeypad (keyserver, board of the Pi)
+//   keypad.html?t=1&board=2      the same board, linked with tournament and board (so it can be paired)
+//   game.html?t=1&m=3&board=2    match 3 of tournament 1 on board 2: channel t1-b2, the running game is saved per match (t1-m3)
+(function () {
+  "use strict";
+
+  const params = new URLSearchParams(window.location.search);
+  const positive = (name) => {
+    const value = params.get(name);
+    return /^[1-9][0-9]{0,8}$/.test(value || "") ? Number(value) : null;
+  };
+  const tournament = positive("t");
+  const board = positive("board");
+  const matchId = positive("m");
+  // Pages of a board (game, keypad, display) are linked with t and board; a scoring page of a match also has m
+  const boardChannel = tournament && board && board <= 4 ? `t${tournament}-b${board}` : null;
+  const match = boardChannel && matchId ? { tournament, match: matchId, board, key: `t${tournament}-m${matchId}`, channel: boardChannel } : null;
+  const requested = boardChannel || params.get("channel") || "main";
+  const channel = /^[A-Za-z0-9_-]{1,40}$/.test(requested) ? requested : "main";
+
+  window.DartScoratorMatch = match;
+  window.DartScoratorChannel = {
+    channel,
+    isMain: channel === "main",
+    tournament: boardChannel ? tournament : null,
+    board: boardChannel ? board : null,
+    // display.html?t=1 (no board): the display of all boards of a tournament
+    allBoards: !boardChannel && tournament ? tournament : null,
+    // The hardware keypad of the Pi belongs to the main game, or to the board that is marked with hw=1
+    hardwareKeypad: channel === "main" || params.get("hw") === "1",
+    // "?channel=..." / "&channel=..." for the URLs of the PHP endpoints, empty for the main channel
+    param(prefix = "?") {
+      return channel === "main" ? "" : `${prefix}channel=${encodeURIComponent(channel)}`;
+    },
+  };
+})();
