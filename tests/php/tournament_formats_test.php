@@ -127,3 +127,46 @@ test('input of the new formats is validated', function () use ($pdo, $fPlayers) 
     checkEquals(['G', 'W1', 'W2'], array_column($preview['setting_rounds'], 'key'), 'setting blocks in the preview');
     checkEquals(2, count($preview['groups']), 'groups in the preview');
 });
+
+test('swiss system through the database', function () use ($pdo, $fPlayers) {
+    $input = tournamentTestInput([
+        'name' => 'Swiss', 'format' => 'swiss', 'swiss_rounds' => 3, 'players' => array_map(fn($id) => ['id' => $id], array_slice($fPlayers, 0, 7)),
+        'match_settings' => ['default' => ['gameType' => '501', 'gameFormat' => 'First to', 'numSets' => 1, 'numLegs' => 2], 'rounds' => ['S3' => ['numLegs' => 4]]],
+    ]);
+    $id = tournamentCreate($pdo, $input, '3333');
+    $t = tournamentLoad($pdo, $id);
+    checkEquals(['Round 1', 'Round 2', 'Round 3'], array_column($t['rounds'], 'name'), 'rounds');
+    checkEquals(9, $t['tournament']['progress']['total'], '3 rounds x 3 matches, the byes do not count');
+    $listed = array_values(array_filter(tournamentList($pdo), fn($x) => $x['id'] === $id))[0];
+    checkEquals(9, $listed['total'], 'the list counts the same');
+    $third = array_values(array_filter($t['matches'], fn($m) => $m['round'] === 3))[0];
+    checkEquals(4, $third['settings']['numLegs'], 'settings of round 3');
+    checkEquals(2, array_values(array_filter($t['matches'], fn($m) => $m['round'] === 1))[0]['settings']['numLegs'], 'default settings');
+    checkEquals(7, count($t['standings']), 'standings of everybody');
+
+    tournamentStart($pdo, $id);
+    $t = tournamentLoad($pdo, $id);
+    checkEquals(3, count(array_filter($t['matches'], fn($m) => $m['status'] === 'ready')), 'round 1 can be played');
+    $t = playOutTournament($pdo, $id, fn($m) => min($m['p1_id'], $m['p2_id']));
+    checkEquals('finished', $t['tournament']['status'], 'finished after round 3');
+    checkEquals(9, $t['tournament']['progress']['done'], 'all 9 matches played');
+    $ranks = array_column($t['players'], 'final_rank', 'id');
+    $values = array_values($ranks);
+    sort($values);
+    checkEquals(range(1, 7), $values, 'places 1 to 7');
+    checkEquals($fPlayers[0], $t['tournament']['winner_id'], 'the best seed wins');
+    $paired = array_filter($t['matches'], fn($m) => $m['status'] !== 'bye' && ($m['p1_id'] === null || $m['p2_id'] === null));
+    checkEquals(0, count($paired), 'every round was paired');
+});
+
+test('swiss input is validated', function () use ($pdo, $fPlayers) {
+    $players = fn($n) => array_map(fn($id) => ['id' => $id], array_slice($fPlayers, 0, $n));
+    foreach (['three players' => ['players' => $players(3)], 'one round' => ['players' => $players(6), 'swiss_rounds' => 1], 'too many rounds' => ['players' => $players(5), 'swiss_rounds' => 5]] as $label => $override) {
+        $e = tournamentThrows(fn() => tournamentCleanInput(tournamentTestInput(['format' => 'swiss'] + $override)));
+        check($e !== null && $e->status === 400, "refused: $label");
+    }
+    $clean = tournamentCleanInput(tournamentTestInput(['format' => 'swiss', 'players' => $players(8)]));
+    checkEquals(3, $clean['settings']['swiss_rounds'], 'default rounds for 8 players');
+    $preview = tournamentPreview($pdo, tournamentTestInput(['format' => 'swiss', 'players' => $players(6), 'swiss_rounds' => 2]));
+    checkEquals(['S1', 'S2'], array_column($preview['setting_rounds'], 'key'), 'setting blocks in the preview');
+});

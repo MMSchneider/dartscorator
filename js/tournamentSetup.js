@@ -8,12 +8,14 @@
   const esc = V.esc;
   const API = "./php/tournament.php";
   const STEPS = ["Basics", "Players", "Matches", "Review"];
-  const LIMITS = { single_elim: [2, 32], round_robin: [3, 12], double_elim: [4, 32], groups_ko: [6, 32] };
+  const LIMITS = { single_elim: [2, 32], round_robin: [3, 12], double_elim: [4, 32], groups_ko: [6, 32], swiss: [4, 32] };
   const FORMAT = V.FORMAT;
   const FORMAT_HELP =
-    "Single elimination: whoever loses is out. Double elimination: out after the second defeat, with a losers bracket and a grand final. Round robin: everybody plays everybody. Groups + knock-out: groups play round robin, the best move into a knock-out round.";
+    "Single elimination: whoever loses is out. Double elimination: out after the second defeat, with a losers bracket and a grand final. Round robin: everybody plays everybody. Groups + knock-out: groups play round robin, the best move into a knock-out round. Swiss system: a fixed number of rounds, every round pairs players with the same number of points.";
   // the number of groups that is used when "automatic" is chosen (same rule as the server: about four players each)
   const defaultGroups = (n) => Math.max(2, Math.min(8, Math.round(n / 4)));
+  // Swiss rounds: ceil(log2(n)), at least 2, at most 9 and n - 1 (the same rule as the server)
+  const defaultSwissRounds = (n) => Math.max(2, Math.min(9, n - 1, Math.ceil(Math.log2(Math.max(n, 2)))));
   const PAIRING = { both: "QR code and board chooser", qr: "QR code only", chooser: "Board chooser only" };
   const SEEDING = { random: "Random", average: "By average", manual: "Manual" };
   const STATUS_TEXT = { setup: "Not started", running: "Running", finished: "Finished", aborted: "Aborted" };
@@ -75,6 +77,7 @@
       groups: "0",
       advance: "2",
       reset: "1",
+      swissRounds: "0",
       pairing: "both",
       pin: "",
       pin2: "",
@@ -159,6 +162,12 @@
           <select id="tw-advance" class="form-select" data-bind="advance">${options([["1", "The winner of each group"], ["2", "The best two of each group"]], s.advance)}</select>
         </div>
         ${third}${points}`;
+    }
+    if (s.format === "swiss") {
+      return `<div class="setting">
+          ${label("tw-swiss", "Rounds", "Rounds", "How many rounds are played. Everybody plays every round (with an odd number of players one has a bye). Automatic: enough rounds to find a clear winner. Every round pairs players with the same number of points, nobody meets twice if it can be avoided.")}
+          <select id="tw-swiss" class="form-select" data-bind="swissRounds">${options([["0", "Automatic"], ...range(2, 9).map(([v]) => [String(v), `${v} rounds`])], s.swissRounds)}</select>
+        </div>${points}`;
     }
     return `${points}
       <div class="setting">
@@ -289,6 +298,7 @@
       single_elim: "Longer matches in the later rounds? Set them here. The third place match uses the settings of the final.",
       double_elim: "Longer matches in the later rounds? Set them here. The bracket reset uses the settings of the grand final.",
       groups_ko: "The games of the groups can be short, the knock-out rounds longer. The third place match uses the settings of the final.",
+      swiss: "Every round can have its own settings, for example longer matches in the last round.",
     }[state.format];
     return `<p class="text-muted">${hint}</p>
       <div class="tw-rounds">${rounds
@@ -305,9 +315,11 @@
 
   // Number of groups of the draw (the choice, or the automatic number for the selected players)
   const groupCount = () => (Number(state.groups) > 0 ? Number(state.groups) : defaultGroups(state.selected.length));
+  const swissRounds = () => (Number(state.swissRounds) > 0 ? Number(state.swissRounds) : defaultSwissRounds(state.selected.length));
 
   function formatSummary() {
     const s = state;
+    if (s.format === "swiss") return `${FORMAT[s.format]}: ${swissRounds()} rounds`;
     if (s.format === "round_robin" && s.doubleRound === "1") return `${FORMAT[s.format]} (two rounds)`;
     if (s.format === "groups_ko") return `${FORMAT[s.format]}: ${groupCount()} groups, ${s.advance === "1" ? "winners" : "best two"} move on`;
     if (s.format === "double_elim") return `${FORMAT[s.format]}${s.reset === "1" ? " with bracket reset" : ""}`;
@@ -380,6 +392,7 @@
       body.groups = groupCount();
       body.advance = Number(state.advance);
     }
+    if (state.format === "swiss") body.swiss_rounds = swissRounds();
     return body;
   }
 
@@ -419,6 +432,7 @@
         const g = groupCount();
         if (n < g * 3 || n > g * 5) return `${n} players do not fit into ${g} groups of 3 to 5. Choose another number of groups in the basics.`;
       }
+      if (s.format === "swiss" && swissRounds() > n - 1) return `${n} players can play at most ${n - 1} rounds. Choose fewer rounds in the basics.`;
     }
     return "";
   }

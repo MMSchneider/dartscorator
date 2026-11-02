@@ -39,7 +39,7 @@ foreach (['Anna', 'Ben', 'Cris', 'Dave'] as $name) {
 test('input is validated', function () use ($pdo, $tPlayers) {
     $bad = [
         'no name' => ['name' => ' '],
-        'unknown format' => ['format' => 'swiss'],
+        'unknown format' => ['format' => 'ladder'],
         'five boards' => ['boards' => 5],
         'one player' => ['players' => [['id' => $tPlayers[0]]]],
         'duplicate player' => ['players' => [['id' => $tPlayers[0]], ['id' => $tPlayers[0]]]],

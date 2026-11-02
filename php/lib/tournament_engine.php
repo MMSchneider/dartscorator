@@ -4,17 +4,18 @@
 // A match is an array:
 //   id            number that identifies the match (temporary 1..n when generated, the database id later)
 //   stage         W (knock-out / winners bracket), L (losers bracket), F (grand final, round 2 = bracket reset), 3 (third place),
-//                 RR (round robin), G1..G8 (groups of a groups + knock-out tournament)
+//                 RR (round robin), G1..G8 (groups of a groups + knock-out tournament), S (Swiss system)
 //   round, slot   position in the draw
 //   p1_id, p2_id  player ids, null while unknown (or a bye)
 //   p1_from, p2_from, p1_kind, p2_kind   match whose winner (W) / loser (L) feeds this slot; A / B = the first / second player of
 //                 that match (the bracket reset has the same two players as the grand final)
-//   p1_ref, p2_ref   "G2:1" = the first of group 2 (knock-out stage of groups + knock-out), filled when the group is finished
+//   p1_ref, p2_ref   "G2:1" = the first of group 2 (knock-out stage of groups + knock-out), filled when the group is finished;
+//                 "S" = to be paired when the round before is finished (Swiss system)
 //   status        pending (a player is missing) | ready | running | finished | bye
 //   winner_id, p1_legs, p2_legs, p1_sets, p2_sets
 //
 // Formats: single elimination ("single_elim"), round robin ("round_robin"), double elimination ("double_elim"),
-// groups + knock-out ("groups_ko").
+// groups + knock-out ("groups_ko"), Swiss system ("swiss").
 
 const TOURNAMENT_MAX_KNOCKOUT = 32;
 const TOURNAMENT_MIN_DOUBLE_ELIM = 4;
@@ -23,6 +24,8 @@ const TOURNAMENT_MAX_ROUND_ROBIN = 12;
 const TOURNAMENT_MIN_GROUP_SIZE = 3;
 const TOURNAMENT_MAX_GROUP_SIZE = 5;
 const TOURNAMENT_MAX_GROUPS = 8;
+
+require_once __DIR__ . '/tournament_swiss.php';
 
 function tournamentIsPowerOfTwo(int $n): bool
 {
@@ -301,12 +304,12 @@ function tournamentResolveGroups(array $matches, array $options = []): array
     return $matches;
 }
 
-// Normalize and move finished groups into the knock-out stage, until nothing changes
+// Normalize, move finished groups into the knock-out stage and pair finished Swiss rounds, until nothing changes
 function tournamentSettle(array $matches, array $options = []): array
 {
     for ($pass = 0; $pass < 4; $pass++) {
         $before = $matches;
-        $matches = tournamentResolveGroups(tournamentNormalize($matches), $options);
+        $matches = tournamentPairSwiss(tournamentResolveGroups(tournamentNormalize($matches), $options), $options);
         if ($matches === $before) {
             break;
         }
@@ -459,6 +462,13 @@ function tournamentFinalRanks(string $format, array $playerIds, array $matches, 
     }
     if ($format === 'double_elim') {
         return tournamentDoubleEliminationRanks($matches);
+    }
+    if ($format === 'swiss') {
+        $ranks = [];
+        foreach (tournamentSwissStandings($playerIds, $matches, (int) ($options['points_win'] ?? 2), $options['averages'] ?? [], $options['seeds'] ?? []) as $row) {
+            $ranks[$row['player_id']] = $row['rank'];
+        }
+        return $ranks;
     }
 
     $rounds = 0;
@@ -787,6 +797,13 @@ function tournamentRounds(string $format, array $matches): array
         ksort($rounds);
         return array_values($rounds);
     }
+    if ($format === 'swiss') {
+        foreach ($matches as $m) {
+            $rounds[$m['round']] = ['round' => $m['round'], 'name' => 'Round ' . $m['round'], 'stage' => 'S'];
+        }
+        ksort($rounds);
+        return array_values($rounds);
+    }
     if ($format === 'groups_ko') {
         $names = [];
         foreach ($matches as $m) {
@@ -844,6 +861,8 @@ function tournamentSettingRounds(string $format, array $matches): array
     foreach (tournamentRounds($format, $matches) as $r) {
         if ($format === 'single_elim') {
             $result[] = ['key' => (string) $r['round'], 'name' => $r['name']];
+        } elseif ($format === 'swiss') {
+            $result[] = ['key' => 'S' . $r['round'], 'name' => $r['name']];
         } elseif ($format === 'double_elim') {
             if ($r['stage'] !== 'F' || $r['round'] === 1) {
                 $result[] = ['key' => $r['stage'] . $r['round'], 'name' => $r['name']];
@@ -867,6 +886,9 @@ function tournamentSettingsKey(?string $format, array $match): string
     }
     if ($format === 'groups_ko') {
         return preg_match('/^G\d+$/', $match['stage']) ? 'G' : 'W' . $match['round'];
+    }
+    if ($format === 'swiss') {
+        return 'S' . $match['round'];
     }
     return (string) $match['round'];
 }

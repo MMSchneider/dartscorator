@@ -17,8 +17,8 @@ class TournamentException extends RuntimeException
     }
 }
 
-const TOURNAMENT_FORMATS = ['single_elim', 'round_robin', 'double_elim', 'groups_ko'];
-const TOURNAMENT_FORMAT_NAMES = ['single_elim' => 'Single elimination', 'round_robin' => 'Round robin', 'double_elim' => 'Double elimination', 'groups_ko' => 'Groups + knock-out'];
+const TOURNAMENT_FORMATS = ['single_elim', 'round_robin', 'double_elim', 'groups_ko', 'swiss'];
+const TOURNAMENT_FORMAT_NAMES = ['single_elim' => 'Single elimination', 'round_robin' => 'Round robin', 'double_elim' => 'Double elimination', 'groups_ko' => 'Groups + knock-out', 'swiss' => 'Swiss system'];
 const TOURNAMENT_PAIRING = ['qr', 'chooser', 'both'];
 const TOURNAMENT_TOKEN_SECONDS = 1800;
 const TOURNAMENT_KEYPAD_TOKEN_SECONDS = 1209600;
@@ -117,6 +117,14 @@ function tournamentCleanInput(array $in): array
     if ($format === 'double_elim' && ($count < TOURNAMENT_MIN_DOUBLE_ELIM || $count > TOURNAMENT_MAX_KNOCKOUT)) {
         throw new TournamentException('Double elimination needs ' . TOURNAMENT_MIN_DOUBLE_ELIM . ' to ' . TOURNAMENT_MAX_KNOCKOUT . ' players');
     }
+    $swissRounds = null;
+    if ($format === 'swiss') {
+        $swissRounds = filter_var($in['swiss_rounds'] ?? tournamentDefaultSwissRounds($count), FILTER_VALIDATE_INT);
+        $problem = $swissRounds === false ? 'Invalid number of rounds' : tournamentSwissProblem($count, $swissRounds);
+        if ($problem !== null) {
+            throw new TournamentException($problem);
+        }
+    }
     $groups = null;
     $advance = null;
     if ($format === 'groups_ko') {
@@ -132,7 +140,7 @@ function tournamentCleanInput(array $in): array
     $default = tournamentCleanMatchSettings($ms['default'] ?? [], tournamentDefaultMatchSettings());
     $rounds = [];
     foreach ((array) ($ms['rounds'] ?? []) as $round => $settings) {
-        if (!preg_match('/^(\d{1,2}|[WLF]\d{1,2}|G)$/', (string) $round)) {
+        if (!preg_match('/^(\d{1,2}|[WLFS]\d{1,2}|G)$/', (string) $round)) {
             throw new TournamentException('Invalid round in the match settings');
         }
         $rounds[$round] = tournamentCleanMatchSettings($settings, $default);
@@ -153,6 +161,7 @@ function tournamentCleanInput(array $in): array
             'grand_final_reset' => $format === 'double_elim' ? !array_key_exists('grand_final_reset', $in) || !empty($in['grand_final_reset']) : false,
             'groups' => $groups,
             'advance' => $advance,
+            'swiss_rounds' => $swissRounds,
             'points_win' => $pointsWin,
             'seeding' => in_array($in['seeding'] ?? '', ['random', 'average', 'manual'], true) ? $in['seeding'] : 'manual',
             'match_settings' => ['default' => $default, 'rounds' => $rounds],
@@ -171,6 +180,8 @@ function tournamentBuildDraw(array $clean, array $ids): array
             return tournamentDoubleElimination($ids, $s['grand_final_reset']);
         case 'groups_ko':
             return tournamentGroupsKnockout($ids, $s['groups'], $s['advance'], $s['third_place']);
+        case 'swiss':
+            return tournamentSwiss($ids, $s['swiss_rounds']);
         default:
             return tournamentRoundRobin($ids, $s['double_round']);
     }
@@ -387,8 +398,8 @@ function tournamentLoad(PDO $pdo, int $id): array
         $matches[$i]['round_name'] = tournamentMatchRoundName($rounds, $m);
     }
 
-    // byes are not matches that are played
-    $played = array_filter($matches, fn($m) => $m['status'] !== 'bye');
+    // byes are not matches that are played (nor are the places of the Swiss byes that are not drawn yet)
+    $played = array_filter($matches, fn($m) => $m['status'] !== 'bye' && !tournamentIsByeSlot($m));
     $done = count(array_filter($played, fn($m) => $m['status'] === 'finished'));
     $result = [
         'tournament' => [
@@ -412,6 +423,10 @@ function tournamentLoad(PDO $pdo, int $id): array
             array_column($players, 'id'), $matches, (int) ($settings['points_win'] ?? 2), 0, $averages
         );
     }
+    if ($row['format'] === 'swiss') {
+        $options = tournamentEngineOptions($pdo, $id, $settings);
+        $result['standings'] = tournamentSwissStandings(array_column($players, 'id'), $matches, $options['points_win'], $averages, $options['seeds']);
+    }
     $result['averages'] = $averages;
     return $result;
 }
@@ -422,7 +437,8 @@ function tournamentList(PDO $pdo): array
     $rows = $pdo->query(
         "SELECT t.id, t.name, t.format, t.status, t.boards, t.created_at, t.winner_id, w.name AS winner_name,
                 (SELECT COUNT(*) FROM tournament_players tp WHERE tp.tournament_id = t.id) AS players,
-                (SELECT COUNT(*) FROM tournament_matches tm WHERE tm.tournament_id = t.id AND tm.status <> 'bye') AS matches_total,
+                (SELECT COUNT(*) FROM tournament_matches tm WHERE tm.tournament_id = t.id AND tm.status <> 'bye'
+                    AND NOT (tm.stage = 'S' AND tm.p2_id IS NULL AND tm.p2_ref IS NULL AND tm.p2_from IS NULL)) AS matches_total,
                 (SELECT COUNT(*) FROM tournament_matches tm WHERE tm.tournament_id = t.id AND tm.status = 'finished') AS matches_done
          FROM tournaments t LEFT JOIN players w ON w.id = t.winner_id
          ORDER BY FIELD(t.status, 'running', 'setup', 'finished', 'aborted'), t.created_at DESC, t.id DESC"

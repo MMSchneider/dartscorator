@@ -141,7 +141,7 @@
         ? `<button class="btn btn-outline-secondary" data-action="lock" title="Lock the admin functions"><i class="fas fa-lock-open me-2 t-lock open"></i>Admin unlocked</button>`
         : `<button class="btn btn-outline-primary" data-action="unlock"><i class="fas fa-lock me-2"></i>Admin</button>`
     );
-    const double = t.settings && t.settings.double_round ? " (two rounds)" : "";
+    const double = t.settings && t.settings.double_round ? " (two rounds)" : t.format === "swiss" && t.settings ? ` (${t.settings.swiss_rounds} rounds)` : "";
     return `
       <section class="panel t-hero">
         <div class="t-hero-top">
@@ -355,7 +355,7 @@
       ${boardsHtml()}
       ${t.status === "finished" ? `<div id="t-podium"></div>` : ""}
       ${drawPanelHtml()}
-      ${t.format === "round_robin" ? `<section class="panel"><div class="panel-head"><h2 class="panel-title">Standings</h2></div><div id="t-standings"></div></section>` : ""}
+      ${t.format === "round_robin" || t.format === "swiss" ? `<section class="panel"><div class="panel-head"><h2 class="panel-title">Standings</h2>${t.format === "swiss" ? `<span class="panel-hint-inline">Points, then Buchholz (points of the opponents), leg difference</span>` : ""}</div><div id="t-standings"></div></section>` : ""}
       ${highlightsHtml()}
       ${statsTableHtml()}
       ${matrixHtml()}
@@ -379,7 +379,7 @@
       V.renderGroups(document.getElementById("t-groups"), data);
       V.renderMatchList(document.getElementById("t-group-list"), data, { actions, stages: ["G"] });
     }
-    if (t.format === "round_robin") V.renderStandings(document.getElementById("t-standings"), data);
+    if (t.format === "round_robin" || t.format === "swiss") V.renderStandings(document.getElementById("t-standings"), data);
   }
 
   // Admin tools of a match card: enter the result by hand, reset a match in progress, fix the board of a match that waits

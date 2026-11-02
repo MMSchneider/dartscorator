@@ -249,8 +249,8 @@
 
   // ---------------------------------------------------------------- views and rotation
   // The views of a format besides the boards: a bracket (single / double elimination, knock-out stage), a table (round robin, groups)
-  const hasBracket = (format) => format !== "round_robin";
-  const hasTable = (format) => format === "round_robin" || format === "groups_ko";
+  const hasBracket = (format) => format !== "round_robin" && format !== "swiss";
+  const hasTable = (format) => format === "round_robin" || format === "groups_ko" || format === "swiss";
   const otherViews = (format) => [...(hasTable(format) ? ["table"] : []), ...(hasBracket(format) ? ["bracket"] : [])];
 
   function sequence() {

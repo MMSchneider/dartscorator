@@ -1469,3 +1469,12 @@
 .tb-group-card .tb-table td.player {
   white-space: nowrap;
 }
+
+/* a Swiss round that is not paired yet */
+.tb-note {
+  padding: 0.8rem 1rem;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}

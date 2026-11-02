@@ -16,7 +16,7 @@
     String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const truncate = (text, max) => (text.length > max ? text.slice(0, max - 1) + "…" : text);
 
-  const FORMAT = { single_elim: "Single elimination", round_robin: "Round robin", double_elim: "Double elimination", groups_ko: "Groups + knock-out" };
+  const FORMAT = { single_elim: "Single elimination", round_robin: "Round robin", double_elim: "Double elimination", groups_ko: "Groups + knock-out", swiss: "Swiss system" };
   const ordinal = (n) => (n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`);
   // the bracket reset of a double elimination that was not needed (the winners bracket player won the grand final)
   const skipped = (m) => m.stage === "F" && m.round === 2 && m.status === "bye";
@@ -69,6 +69,7 @@
       return { text: `${kind} of M${ix.number[from]}`, seed: "", known: false };
     }
     const ref = m[`p${side}_ref`];
+    if (ref === "S") return { text: "To be paired", seed: "", known: false };
     if (ref) {
       const [group, rank] = ref.split(":");
       return { text: `Group ${String.fromCharCode(64 + Number(group.slice(1)))} · ${ordinal(Number(rank))}`, seed: "", known: false };
@@ -233,10 +234,11 @@
       return;
     }
     const finished = options.trophy !== false && data.tournament && data.tournament.status === "finished";
+    const swiss = rows[0].buchholz !== undefined; // the Swiss system has the Buchholz column
     container.innerHTML = `
       <div class="tb-table-wrap"><table class="tb-table">
         <thead><tr><th class="rank">#</th><th>Player</th><th title="Played">P</th><th title="Won">W</th><th title="Lost">L</th>
-          <th title="Legs">Legs</th><th title="Leg difference">+/-</th><th class="pts" title="Points">Pts</th></tr></thead>
+          <th title="Legs">Legs</th><th title="Leg difference">+/-</th>${swiss ? '<th title="Buchholz: points of the opponents">Bu</th>' : ""}<th class="pts" title="Points">Pts</th></tr></thead>
         <tbody>${rows
           .map((r, i) => {
             const p = ix.players[r.player_id];
@@ -245,7 +247,7 @@
               <td class="rank">${r.rank}</td>
               <td class="player">${esc(p ? p.name : r.player_id)}${finished && i === 0 ? ' <i class="fas fa-trophy tb-trophy"></i>' : ""}</td>
               <td>${r.played}</td><td>${r.wins}</td><td>${r.losses}</td>
-              <td>${r.legs_for}:${r.legs_against}</td><td>${diff}</td><td class="pts">${r.points}</td></tr>`;
+              <td>${r.legs_for}:${r.legs_against}</td><td>${diff}</td>${swiss ? `<td>${r.buchholz}</td>` : ""}<td class="pts">${r.points}</td></tr>`;
           })
           .join("")}</tbody>
       </table></div>`;
@@ -277,6 +279,12 @@
         .filter((m) => m.round === r.round && (m.stage === r.stage || (m.stage === "3" && r.stage === "W")) && !skipped(m))
         .sort((a, b) => (a.stage === "3") - (b.stage === "3") || a.slot - b.slot);
       const shown = options.filter ? matches.filter(options.filter) : matches;
+      // a Swiss round that is not paired yet: a note instead of empty matches
+      const unpaired = shown.length > 0 && shown.every((m) => m.stage === "S" && m.p1_id === null && m.p1_ref === "S");
+      if (unpaired && (!options.stages || options.stages.includes(r.stage))) {
+        groups.push({ name: r.name, matches: [], note: `The pairings follow when round ${r.round - 1} is finished.` });
+        return;
+      }
       if (shown.length && (!options.stages || options.stages.some((s) => (s === "G" ? /^G\d+$/.test(r.stage) : s === r.stage)))) groups.push({ name: r.name, matches: shown });
     });
 
@@ -285,7 +293,7 @@
         (g) => `
       <section class="tb-group">
         <h3 class="tb-group-title">${esc(g.name)}</h3>
-        <div class="tb-cards">${g.matches.map((m) => card(m, ix, options)).join("")}</div>
+        <div class="tb-cards">${g.matches.map((m) => card(m, ix, options)).join("")}</div>${g.note ? `<div class="tb-note"><i class="fas fa-hourglass-half me-2"></i>${esc(g.note)}</div>` : ""}
       </section>`
       )
       .join("");
