@@ -208,7 +208,12 @@ function buildFinishPayload() {
 async function finishGameOnServer() {
   const payload = buildFinishPayload();
   if (!payload) return false;
-  return window.DartScoratorFinish.send(payload);
+  // a match of a tournament is sent to the tournament (statistics and advance of the winner in one step)
+  const matchMode = window.DartScoratorMatchMode;
+  if (matchMode && matchMode.active) Object.assign(payload, matchMode.finishRequest());
+  const saved = await window.DartScoratorFinish.send(payload);
+  if (saved && matchMode && matchMode.active) matchMode.markFinished();
+  return saved;
 }
 
 async function sendGameStatEmail() {

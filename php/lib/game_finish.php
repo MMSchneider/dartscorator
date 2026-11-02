@@ -135,16 +135,29 @@ function finishGameRecord(PDO $pdo, array $gameInfo, array $players): array
         : max(0, strtotime($end) - strtotime($start));
 
     $recorded = 0;
-    $pdo->beginTransaction();
+    // inside a transaction of the caller (tournament match) the caller decides about commit and rollback
+    $owner = !$pdo->inTransaction();
+    if ($owner) {
+        $pdo->beginTransaction();
+    }
     try {
         $existing = $pdo->prepare('SELECT 1 FROM game_history WHERE game_id = ? FOR UPDATE');
         $existing->execute([$gameId]);
         if ($existing->fetchColumn()) {
-            $pdo->rollBack();
+            if ($owner) {
+                $pdo->rollBack();
+            }
             return ['status' => 'duplicate', 'players' => 0];
         }
 
-        gfInsert($pdo, 'game_history', [
+        $tournamentLink = [];
+        if (!empty($gameInfo['tournamentId']) && !empty($gameInfo['tournamentMatchId'])) {
+            $tournamentLink = [
+                'tournament_id' => gfInt($gameInfo['tournamentId']),
+                'tournament_match_id' => gfInt($gameInfo['tournamentMatchId']),
+            ];
+        }
+        gfInsert($pdo, 'game_history', $tournamentLink + [
             'game_id' => $gameId,
             'game_type' => (string) $gameInfo['gameType'],
             'game_format' => (string) $gameInfo['gameFormat'],
@@ -187,9 +200,11 @@ function finishGameRecord(PDO $pdo, array $gameInfo, array $players): array
             ]);
             $recorded++;
         }
-        $pdo->commit();
+        if ($owner) {
+            $pdo->commit();
+        }
     } catch (Throwable $e) {
-        if ($pdo->inTransaction()) {
+        if ($owner && $pdo->inTransaction()) {
             $pdo->rollBack();
         }
         throw $e;

@@ -19,6 +19,8 @@
   let message = null;
   let messageTimer = null;
   let pinResolver = null;
+  let boardsInfo = []; // devices and running match per board (php/tournament.php?action=boards)
+  let boardsSignature = "";
 
   // ---------- admin token ----------
   function token() {
@@ -126,6 +128,7 @@
     const pct = t.progress.total ? Math.round((t.progress.done / t.progress.total) * 100) : 0;
     const admin = isAdmin();
     const buttons = [];
+    if (t.status === "running") buttons.push(`<a class="btn btn-primary" href="board.html?t=${id}"><i class="fas fa-bullseye me-2"></i>Score a match</a>`);
     if (admin && t.status === "setup") buttons.push(`<button class="btn btn-success" data-action="start"><i class="fas fa-play me-2"></i>Start tournament</button>`);
     if (admin && t.status === "running") buttons.push(`<button class="btn btn-outline-danger" data-action="abort"><i class="fas fa-ban me-2"></i>Abort</button>`);
     if (admin) buttons.push(`<button class="btn btn-outline-danger" data-action="delete"><i class="fas fa-trash me-2"></i>Delete</button>`);
@@ -174,6 +177,61 @@
       </section>`;
   }
 
+  // ---------- boards ----------
+  function boardsHtml() {
+    const t = data.tournament;
+    if (t.status !== "running" && t.status !== "setup") return "";
+    const names = {};
+    data.players.forEach((p) => (names[p.id] = p.name));
+    const admin = isAdmin();
+    const cards = Array.from({ length: t.boards }, (_, i) => {
+      const n = i + 1;
+      const info = boardsInfo[i] || { keypads: [], scorers: [] };
+      const match = data.matches.find((m) => m.status === "running" && m.board === n);
+      const holder = match && match.claim_active ? match.claim_label : null;
+      const scene = match
+        ? `<strong>${esc(names[match.p1_id] || "?")} <span class="text-muted">vs</span> ${esc(names[match.p2_id] || "?")}</strong>
+           <small>${holder ? `Scored on ${esc(holder)}` : "Waiting for a scoring device"}</small>`
+        : `<span class="text-muted">${t.status === "setup" ? "Not started" : "Free"}</span>`;
+      const devices = [
+        ...info.scorers.map((d) => `<li><i class="tb-dot ${d.online ? "on" : ""}"></i><i class="fas fa-tablet-screen-button"></i><span class="grow">${esc(d.label || "Device")}</span></li>`),
+        ...info.keypads.map(
+          (d) => `<li><i class="tb-dot ${d.online ? "on" : ""}"></i><i class="fas fa-keyboard"></i><span class="grow">${esc(d.label || "Keypad")}</span>
+            ${admin ? `<button class="btn btn-sm btn-outline-danger" data-action="unpair" data-client="${esc(d.client_id)}" title="Remove this keypad from the board" aria-label="Remove keypad ${esc(d.label || "")}"><i class="fas fa-link-slash"></i></button>` : ""}</li>`
+        ),
+      ].join("");
+      return `<article class="tb-board${match ? " busy" : ""}">
+        <header class="tb-board-head"><span class="tb-board-no">${n}</span><strong>Board ${n}</strong></header>
+        <div class="tb-board-match">${scene}</div>
+        <ul class="tb-board-devices">${devices || `<li class="text-muted">No device connected</li>`}</ul>
+        <footer class="tb-board-foot">
+          <a class="btn btn-sm btn-outline-primary" href="board.html?t=${id}&board=${n}"><i class="fas fa-tablet-screen-button me-1"></i>Scoring / keypad</a>
+          <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener" href="display.html?t=${id}&board=${n}"><i class="fas fa-tower-broadcast me-1"></i>Display</a>
+        </footer></article>`;
+    }).join("");
+    return `<section class="panel"><div class="panel-head"><h2 class="panel-title">Boards</h2></div><div class="tb-boards">${cards}</div></section>`;
+  }
+
+  async function loadBoards() {
+    if (!data || (data.tournament.status !== "running" && data.tournament.status !== "setup")) return;
+    try {
+      const result = await (await fetch(`${API}?action=boards&id=${id}`, { cache: "no-store" })).json();
+      setBoards(result.boards || []);
+    } catch (error) {
+      // the boards are a nice to have
+    }
+  }
+
+  // The devices are redrawn only when something changed that can be seen (not on every heartbeat)
+  function setBoards(list) {
+    const signature = JSON.stringify(list.map((b) => [b.board, b.scorers.map((d) => [d.client_id, d.label, d.online]), b.keypads.map((d) => [d.client_id, d.label, d.online])]));
+    boardsInfo = list;
+    if (signature !== boardsSignature) {
+      boardsSignature = signature;
+      render();
+    }
+  }
+
   function playersHtml() {
     return `
       <section class="panel">
@@ -197,6 +255,7 @@
     root.innerHTML = `
       ${messageHtml}
       ${heroHtml()}
+      ${boardsHtml()}
       ${t.status === "finished" ? `<div id="t-podium"></div>` : ""}
       ${drawPanelHtml()}
       ${t.format === "round_robin" ? `<section class="panel"><div class="panel-head"><h2 class="panel-title">Standings</h2></div><div id="t-standings"></div></section>` : ""}
@@ -212,12 +271,27 @@
     } else {
       V.renderMatchList(draw, data, {
         actions: (m) =>
-          t.status === "running" && m.status === "ready"
-            ? `<button class="btn btn-sm btn-success" data-action="result" data-match="${m.id}"><i class="fas fa-pen me-1"></i>Result</button>`
+          t.status === "running" && (m.status === "ready" || m.status === "running")
+            ? `<span class="d-inline-flex gap-1 align-items-center">${matchTools(m)}</span>`
             : "",
       });
     }
     if (t.format === "round_robin") V.renderStandings(document.getElementById("t-standings"), data);
+  }
+
+  // Admin tools of a match card: enter the result by hand, reset a match in progress, fix the board of a match that waits
+  function matchTools(m) {
+    const t = data.tournament;
+    const parts = [];
+    if (m.status === "ready" && isAdmin()) {
+      const options = [`<option value="">Auto</option>`, ...Array.from({ length: t.boards }, (_, i) => `<option value="${i + 1}"${m.board === i + 1 ? " selected" : ""}>Board ${i + 1}</option>`)].join("");
+      parts.push(`<select class="form-select form-select-sm tb-assign" data-assign="${m.id}" aria-label="Board of this match">${options}</select>`);
+    }
+    if (m.status === "running" && isAdmin()) {
+      parts.push(`<button class="btn btn-sm btn-outline-warning" data-action="reset" data-match="${m.id}" title="Discard the running game of this match"><i class="fas fa-rotate-left"></i></button>`);
+    }
+    parts.push(`<button class="btn btn-sm btn-success" data-action="result" data-match="${m.id}" title="Enter the result by hand"><i class="fas fa-pen me-1"></i>Result</button>`);
+    return parts.join("");
   }
 
   function onMatchClick(match) {
@@ -319,6 +393,20 @@
       } else if (action === "result") {
         const match = data.matches.find((m) => m.id === Number(button.dataset.match));
         if (match) openResult(match);
+      } else if (action === "reset") {
+        if (await confirmAction("The game in progress of this match is discarded. The match can be played again from the start.", "Reset match")) {
+          const result = await adminAction({ action: "reset_match", match_id: Number(button.dataset.match) });
+          if (result) {
+            data = result;
+            notify("Match reset", "warning");
+          }
+        }
+      } else if (action === "unpair") {
+        const result = await adminAction({ action: "board_remove", client_id: button.dataset.client, role: "keypad" });
+        if (result) {
+          setBoards(result.boards || []);
+          notify("Keypad removed from the board");
+        }
       } else if (action === "start") {
         const result = await adminAction({ action: "start" });
         if (result) {
@@ -344,6 +432,20 @@
     }
   });
 
+  root.addEventListener("change", async (event) => {
+    const select = event.target.closest("[data-assign]");
+    if (!select) return;
+    try {
+      const result = await adminAction({ action: "assign_board", match_id: Number(select.dataset.assign), board: select.value === "" ? null : Number(select.value) });
+      if (result) {
+        data = result;
+        notify(select.value === "" ? "The board is chosen when the match starts" : `Match assigned to board ${select.value}`);
+      }
+    } catch (error) {
+      notify(error.message, "danger");
+    }
+  });
+
   // ---------- loading ----------
   async function load() {
     try {
@@ -362,10 +464,10 @@
     root.innerHTML = `<div class="t-empty">No tournament selected.<div class="mt-3"><a class="btn btn-outline-primary" href="index.html">Back</a></div></div>`;
     return;
   }
-  load().then(() => {
+  load().then(loadBoards).then(() => {
     // every 3 seconds; the answer is tiny while nothing changes
     setInterval(() => {
-      if (!document.hidden) load();
+      if (!document.hidden) load().then(loadBoards);
     }, 3000);
   });
 })();

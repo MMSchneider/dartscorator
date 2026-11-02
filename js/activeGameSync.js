@@ -11,10 +11,13 @@
   "use strict";
 
   const ENDPOINT = "./php/active_game.php";
-  const GAME_KEY = "main";
+  // the game of a tournament match is saved under the key of the match (js/channel.js), next to the main game
+  const match = window.DartScoratorMatch;
+  const GAME_KEY = match ? match.key : "main";
+  const SUFFIX = match ? `.${match.key}` : "";
   const CLIENT_KEY = "dartscorator.clientId";
-  const VERSION_KEY = "dartscorator.activeGame.serverVersion";
-  const DIRTY_KEY = "dartscorator.activeGame.unsent";
+  const VERSION_KEY = "dartscorator.activeGame.serverVersion" + SUFFIX;
+  const DIRTY_KEY = "dartscorator.activeGame.unsent" + SUFFIX;
   const SERVER_SNAPSHOTS = 5; // undo steps kept on the server (the browser keeps more)
   const PUSH_DELAY_MS = 1000;
   const RETRY_MS = 10000;
@@ -139,7 +142,8 @@
   }
 
   // Take over the game of another device. Returns "none" | "own" | "same" | "adopted" | "kept" (local changes not sent yet)
-  async function pull() {
+  // authoritative: a copy of another device always wins (a match that was taken over), even when this device has unsent changes
+  async function pull(authoritative = false) {
     let server;
     try {
       const controller = new AbortController();
@@ -165,7 +169,7 @@
       return "own";
     }
     if (server.version === version) return "same";
-    if (localStorage.getItem(DIRTY_KEY)) return "kept";
+    if (!authoritative && localStorage.getItem(DIRTY_KEY)) return "kept";
 
     // another device has a newer copy: it replaces the local one
     window.DartScoratorActiveGame.adopt(server.state);

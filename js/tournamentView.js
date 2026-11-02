@@ -205,6 +205,7 @@
   /**
    * Matches as cards, grouped by round (the list view; also the view for phones).
    * options.actions(match) -> HTML string with buttons for the match (optional).
+   * options.filter(match) -> false hides a match (the numbers M1, M2, ... stay those of the whole draw).
    */
   function renderMatchList(container, data, options = {}) {
     const ix = index(data);
@@ -213,7 +214,8 @@
       const matches = data.matches
         .filter((m) => m.round === r.round && (r.stage === "RR" ? m.stage === "RR" : m.stage === "W" || m.stage === "3"))
         .sort((a, b) => (a.stage === "3") - (b.stage === "3") || a.slot - b.slot);
-      if (matches.length) groups.push({ name: r.name, matches });
+      const shown = options.filter ? matches.filter(options.filter) : matches;
+      if (shown.length) groups.push({ name: r.name, matches: shown });
     });
 
     container.innerHTML = groups

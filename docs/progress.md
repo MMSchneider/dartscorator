@@ -1,4 +1,4 @@
-﻿# Tournament feature - progress
+# Tournament feature - progress
 
 Branch: `feature/tournaments`. Design and decisions: [tournament.md](./tournament.md). Last update: 2026-11-02.
 
@@ -10,7 +10,7 @@ Legend: **done** = implemented and tested, **in progress**, **todo**.
 |---|---|---|
 | 0 Foundation | Atomic finish, server copy of the running game, channels for live state and keypad | **done** (to be reviewed/merged) |
 | 1 Engine + data | Tables, bracket/round robin engine, setup wizard, admin PIN, bracket page | **done** (results entered by the admin) |
-| 2 Multi-client play | Claim/lease, `game.html?match=`, iPad hub, keypad pairing, finish of a match | todo |
+| 2 Multi-client play | Claim/lease, scoring page of a match, board page, keypad pairing, finish of a match | **done** (not tried on real devices yet) |
 | 3 Statistics | Tournament statistics, history, e-mail | todo |
 | 4 Display | All-boards grid, one display per board, bracket rotation | todo |
 | 5 More formats | Double elimination, groups + knockout, Swiss | todo |
@@ -86,19 +86,44 @@ right PIN), phone width (390 px, no horizontal scroll), 401 without or with anot
 
 ### Known gaps / notes
 
-- Results are entered by the admin on the tournament page. Playing a match with the scorer and the keypad comes in phase 2 (then
-  `finish_match` uses `finishGameRecord` and the result is entered automatically).
-- The average used as the last tie-break of the round robin is 0 until the tournament games are recorded (phase 2/3).
+- Results can be entered by the admin on the tournament page; matches that are played with the scorer enter their result by themselves (phase 2).
+- The average used as the last tie-break of the round robin comes from the games of the tournament (phase 2).
 - `reopen_match` / correcting a result is not there yet (the engine only moves forward).
 - The tournament page polls `get&since=` every 3 s; long polling can replace it if many clients are connected.
 - Statistics over tournaments (hall of fame, per player), the home page card "tournament in progress" and the display are phases 3 and 4.
-## Phase 2 - Multi-client play (todo)
+## Phase 2 - Multi-client play (done, to be checked on the real devices)
 
-- [ ] claim / heartbeat / take over, `game.html?match=<id>`, scorer hub per board
-- [ ] keypad pairing per board (QR / chooser), board-bound keypad token
-- [ ] `finish_match` (uses `finishGameRecord`) + advancement of winners
-- [ ] iPad specifics (wake lock, sound unlock, offline queue)
+A match is played on one device at a time. The server hands it out (claim with a lease), the running game is saved per match,
+the keypad of a board is paired with exactly this board, and a finished match stores the statistics and moves the winner on in
+one transaction.
 
+| Item | Status | Details |
+| --- | --- | --- |
+| Claim / lease | **done** | `php/lib/tournament_play.php`: `claim` (45 s lease, renewed by `heartbeat` every 15 s, `release` on Back). A match is held by one device; a device holds one match; a board plays one match at a time. A dead device loses the match after the lease, the admin can take it over at once (PIN). Admin can `reset_match` (discards the running game) and `assign_board`. |
+| Scoring page of a match | **done** | `game.html?t=<id>&m=<match>&board=<n>` (`js/channel.js` makes the channel `t<id>-b<n>`, `js/matchMode.js` claims the match, takes the rules from the round settings and the two players from the match, sets game id `T<id>M<match>`). Full page message when the match is held by another device (with PIN take-over) or taken over while playing. The Pi hardware keypad only with `&hw=1`. |
+| Resume on another device | **done** | The running game is saved on the server under the key `t<id>-m<match>` (`js/activeGameSync.js` / `js/activeGame.js` use per-match keys). A device that takes the match over adopts the server copy (`syncFromServer(true)`), also when it had unsent changes of its own. |
+| `finish_match` | **done** | One transaction: row locks on tournament and match, `finishGameRecord` joins the transaction (game history, per-game stats, **all-time stats of the players**, averages), the match result with legs/sets, advancement of the winner, final ranks, deletes the saved game. Settings and game id come from the match, not the client. Idempotent (`duplicate`), retried by `js/gameFinish.js` (entries have their own endpoint). `game_history.tournament_id/tournament_match_id` link the games. |
+| Board page | **done** | `board.html?t=<id>[&board=<n>]` + `js/board.js`: board chooser, the matches of the board (Start / Resume / Take over), keypad QR codes (QR and/or chooser as set up), devices and keypads of the board, device name, "this is the Pi with the hardware keypad" for board 1, link to the display of the board. |
+| Keypad pairing | **done** | `keypad.html?t=<id>&board=<n>&via=qr` or `?t=<id>&via=chooser` (`js/keypad.js`): `board_join` gives a keypad token (HMAC, 14 days, bound to tournament + board + device). `php/remote_keys.php` refuses keys for `t<id>-b<n>` without the token for exactly this board (403), also after the admin removed the keypad. A paired keypad cannot jump to another board (403). The pairing is remembered, the plain keypad address opens the same board; the "pairing" setting of the tournament decides whether QR, chooser or both are allowed. |
+| Tournament page | **done** | Boards panel (match, scoring device, keypads with online dot, remove keypad, links to the board page and the display), "Score a match" button, per match: result by hand, reset (admin), board assignment (admin). |
+| Shared | **done** | `js/device.js` (device id + name), `js/hostAddress.js` (LAN addresses + QR, also used by the "Phone Keypad" dialog). |
+| Tests | **done** | `tests/php/tournament_play_test.php`: claims, lease expiry, take-over, finish (statistics, linking, idempotency, rejected winners/players), keypad token (board binding, admin token is not a keypad token, tampering, unpair), board assignment. The whole suite: 369 checks. |
+
+### Verified in the browser (dev stack)
+
+Board page, claim, play, simulated second device (take-over with PIN, resume from the server copy), finishing a match (history row with
+tournament link, winner moved to the final, saved game deleted), keypad pairing (QR link, chooser, "already paired with board 1",
+redirect from the plain address), key press with / without / wrong-board token, admin removes a keypad, normal game unchanged, 375 px width
+without horizontal scroll.
+
+### Known gaps / notes
+
+- Not tried on real iPads, Fire TV and the Pi yet (see the checklist in tournament.md).
+- A game that was finished on a device that lost its claim to another device in the meantime is rejected (409); this should not
+  happen because the page stops scoring as soon as it learns that the match was taken over.
+- The legs of a match with several sets are the legs of the last set (`currentNumberOfLegsWon`); the tie-break "leg difference" is exact for legs-only matches.
+- iPad specifics (wake lock on the scoring page, sound unlock) are not done yet.
+- Display of the boards and statistics of tournaments: phases 3 and 4.
 ## Phase 3 - Statistics (todo) / Phase 4 - Display (todo) / Phase 5 - More formats (todo)
 
 See [tournament.md](./tournament.md), sections 9, 11 and 6.

@@ -18,6 +18,9 @@ if (!is_array($data) || !is_array($data['gameInfo'] ?? null) || !is_array($data[
     jsonError(400, 'Invalid input: gameInfo and players are required');
 }
 
+// matches of a tournament are only finished through php/tournament.php
+unset($data['gameInfo']['tournamentId'], $data['gameInfo']['tournamentMatchId']);
+
 try {
     $result = finishGameRecord(dartsPdo(), $data['gameInfo'], $data['players']);
     jsonResponse(['success' => true] + $result);

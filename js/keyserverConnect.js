@@ -86,6 +86,10 @@ function processKeypadData(value) {
     .trim()
     .replace(/[\x00-\x1F\x7F-\x9F]/g, "");
 
+  // a match that another device took over is not scored here any more, a finished match is final (js/matchMode.js)
+  const matchMode = window.DartScoratorMatchMode;
+  if (matchMode && (matchMode.blocked || (matchMode.finished && dataString !== "R"))) return;
+
   if (dataString.length === 1 && KEYPAD_NUMBERS[dataString]) {
     blinkingOff();
     gameData.handleThrow(parseInt(KEYPAD_NUMBERS[dataString]));

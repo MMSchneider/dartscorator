@@ -1782,6 +1782,11 @@ function startNewSet() {
 }
 
 function startNewGame() {
+  // a match of a tournament is over after its game: back to the board page
+  if (window.DartScoratorMatchMode && window.DartScoratorMatchMode.active) {
+    window.DartScoratorMatchMode.leave();
+    return;
+  }
   const modal = bootstrap.Modal.getInstance(
     document.getElementById("gameWinnerModal")
   );

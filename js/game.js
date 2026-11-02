@@ -14,9 +14,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     gameData = new GameData();
     const query = new URLSearchParams(window.location.search);
     const activeGame = window.DartScoratorActiveGame;
-    const startFresh = query.get("new") === "1";
-    // A game that another device saved on the server can be resumed here too
-    if (!startFresh && activeGame) await activeGame.syncFromServer();
+    // A match of a tournament: the server has to give it to this device first (js/matchMode.js)
+    const matchMode = window.DartScoratorMatchMode;
+    const matchData = matchMode && matchMode.active ? await matchMode.start() : null;
+    const startFresh = query.get("new") === "1" && !matchData;
+    // A game that another device saved on the server can be resumed here too; for a match the saved game of the server is
+    // the truth (the device that had it before may have sent its last throws or not)
+    if (!startFresh && activeGame) await activeGame.syncFromServer(Boolean(matchData));
     const shouldResume =
       !startFresh && (query.get("resume") === "1" || (activeGame && activeGame.has()));
 
@@ -36,9 +40,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     );
 
     if (!resumed) {
-      await loadSettings();
-      await loadPlayers();
+      await loadSettings(matchData ? matchData.settings : null);
+      await loadPlayers(undefined, matchData ? matchData.players : null);
       gameData.gameInit();
+      if (matchData) gameData.gameId = matchData.game_id; // the finished game is linked to the match with this id
 
       // Set all players' startedLeg flag to false then mark the current player.
       if (gameData.players && gameData.players.length > 0) {

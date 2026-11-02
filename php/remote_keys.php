@@ -3,6 +3,7 @@
 // the keypad page posts the key characters of the Dartkeypad, the game page (game.html) picks them up.
 //
 //   POST action=press key=<char>       one of 0-9 A-K M N O Q R (see js/keyserverConnect.js)
+//                                      on a tournament board (channel t<id>-b<n>) the header X-Keypad-Token of a keypad that is paired with exactly this board is required
 //   GET  ?action=poll&after=<id>       keys newer than <id>; waits up to `wait` seconds (long polling, max 25)
 //   GET  ?action=poll                  without `after`: only returns the current position, no old keys
 //
@@ -42,12 +43,30 @@ function readQueue(string $file): array
     return $data;
 }
 
+// A keypad may only send keys to the board it was paired with (tournament boards; the main game stays open for every keypad)
+function requireKeypadToken(int $tournamentId, int $board): void
+{
+    require_once __DIR__ . '/lib/tournament_play.php';
+    try {
+        $allowed = tournamentKeypadAllowed(dartsPdo(), $_SERVER['HTTP_X_KEYPAD_TOKEN'] ?? null, $tournamentId, $board);
+    } catch (Throwable $e) {
+        error_log('remote_keys.php: ' . $e->getMessage());
+        fail(503, 'The keypad pairing cannot be checked');
+    }
+    if (!$allowed) {
+        fail(403, 'This keypad is not paired with this board');
+    }
+}
+
 $action = $_POST['action'] ?? $_GET['action'] ?? 'poll';
 
 if ($action === 'press' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $key = (string) ($_POST['key'] ?? '');
     if (!preg_match(KEY_PATTERN, $key)) {
         fail(400, 'Unknown key');
+    }
+    if (preg_match('/^t(\d+)-b(\d)$/', $channel, $board)) {
+        requireKeypadToken((int) $board[1], (int) $board[2]);
     }
     $dir = dirname($file);
     if (!is_dir($dir) && !mkdir($dir, 0775, true)) {

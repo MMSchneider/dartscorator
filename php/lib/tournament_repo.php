@@ -7,17 +7,20 @@ require_once __DIR__ . '/tournament_schema.php';
 class TournamentException extends RuntimeException
 {
     public int $status;
+    public array $data;
 
-    public function __construct(string $message, int $status = 400)
+    public function __construct(string $message, int $status = 400, array $data = [])
     {
         parent::__construct($message);
         $this->status = $status;
+        $this->data = $data;
     }
 }
 
 const TOURNAMENT_FORMATS = ['single_elim', 'round_robin'];
 const TOURNAMENT_PAIRING = ['qr', 'chooser', 'both'];
 const TOURNAMENT_TOKEN_SECONDS = 1800;
+const TOURNAMENT_KEYPAD_TOKEN_SECONDS = 1209600;
 const TOURNAMENT_PIN_MAX_FAILURES = 5;
 
 // ---------------------------------------------------------------- input
@@ -273,15 +276,39 @@ function tournamentMatchFromRow(array $row): array
         'p1_legs' => $int($row['p1_legs']), 'p2_legs' => $int($row['p2_legs']),
         'p1_sets' => $int($row['p1_sets']), 'p2_sets' => $int($row['p2_sets']),
         'board' => $int($row['board']), 'game_id' => $row['game_id'],
+        'claimed_by' => $row['claimed_by'] ?? null, 'claim_label' => $row['claim_label'] ?? null,
+        'claim_active' => !empty($row['claim_active']),
         'settings' => json_decode($row['settings'], true) ?: [],
     ];
 }
 
 function tournamentLoadMatches(PDO $pdo, int $id): array
 {
-    $stmt = $pdo->prepare('SELECT * FROM tournament_matches WHERE tournament_id = ? ORDER BY round, FIELD(stage, \'W\', \'RR\', \'3\'), slot, id');
+    $stmt = $pdo->prepare(
+        'SELECT *, (claim_expires IS NOT NULL AND claim_expires > NOW()) AS claim_active FROM tournament_matches
+         WHERE tournament_id = ? ORDER BY round, FIELD(stage, \'W\', \'RR\', \'3\'), slot, id'
+    );
     $stmt->execute([$id]);
     return array_map('tournamentMatchFromRow', $stmt->fetchAll());
+}
+
+// Average of every player over the games of this tournament (last tie-break of the round robin table)
+function tournamentAverages(PDO $pdo, int $id): array
+{
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT gps.player_id, AVG(gps.game_average) AS average FROM game_player_stats gps
+             JOIN game_history gh ON gh.game_id = gps.game_id WHERE gh.tournament_id = ? GROUP BY gps.player_id'
+        );
+        $stmt->execute([$id]);
+        $averages = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $averages[(int) $row['player_id']] = round((float) $row['average'], 2);
+        }
+        return $averages;
+    } catch (PDOException $e) {
+        return [];
+    }
 }
 
 // Everything a page needs; never contains the PIN hash
@@ -325,11 +352,13 @@ function tournamentLoad(PDO $pdo, int $id): array
         'matches' => $matches,
         'rounds' => tournamentRounds($row['format'], $matches),
     ];
+    $averages = tournamentAverages($pdo, $id);
     if ($row['format'] === 'round_robin') {
         $result['standings'] = tournamentStandings(
-            array_column($players, 'id'), $matches, (int) ($settings['points_win'] ?? 2), 0
+            array_column($players, 'id'), $matches, (int) ($settings['points_win'] ?? 2), 0, $averages
         );
     }
+    $result['averages'] = $averages;
     return $result;
 }
 
@@ -426,60 +455,75 @@ function tournamentDelete(PDO $pdo, int $id): void
 }
 
 /**
- * Enter the result of a match: the winner advances, the table is updated, the tournament ends with its last match.
- * One transaction; the matches of the tournament are locked meanwhile.
+ * Writes the result of a match inside an open transaction (the tournament row is locked by the caller): the winner advances,
+ * the table is updated, the tournament ends with its last match. Used for results entered by the admin and for matches that
+ * were played with the scorer (php/lib/tournament_play.php).
  */
+function tournamentStoreResult(PDO $pdo, array $row, int $matchId, int $winnerId, ?int $p1Legs, ?int $p2Legs, ?int $p1Sets = null, ?int $p2Sets = null, ?string $gameId = null): void
+{
+    $id = (int) $row['id'];
+    if ($row['status'] !== 'running') {
+        throw new TournamentException('The tournament is not running', 409);
+    }
+    $before = tournamentLoadMatches($pdo, $id);
+    try {
+        $after = tournamentApplyResult($before, $matchId, $winnerId, $p1Legs, $p2Legs, $p1Sets, $p2Sets);
+    } catch (InvalidArgumentException $e) {
+        throw new TournamentException($e->getMessage(), 409);
+    }
+
+    $changed = array_flip(tournamentChangedMatches($before, $after));
+    $update = $pdo->prepare(
+        'UPDATE tournament_matches SET p1_id = ?, p2_id = ?, status = ?, winner_id = ?, p1_legs = ?, p2_legs = ?,
+                p1_sets = ?, p2_sets = ?, finished_at = IF(? = \'finished\', NOW(), finished_at)
+         WHERE id = ? AND tournament_id = ?'
+    );
+    foreach ($after as $m) {
+        if (isset($changed[$m['id']])) {
+            $update->execute([
+                $m['p1_id'], $m['p2_id'], $m['status'], $m['winner_id'], $m['p1_legs'], $m['p2_legs'],
+                $m['p1_sets'], $m['p2_sets'], $m['status'], $m['id'], $id,
+            ]);
+        }
+    }
+    // the match is over: nobody holds it any more, its game is linked, the saved running game is not needed
+    $pdo->prepare('UPDATE tournament_matches SET claimed_by = NULL, claim_label = NULL, claim_expires = NULL, game_id = ? WHERE id = ? AND tournament_id = ?')
+        ->execute([$gameId, $matchId, $id]);
+    try {
+        $pdo->prepare('DELETE FROM active_games WHERE game_key = ?')->execute(["t{$id}-m{$matchId}"]);
+    } catch (PDOException $e) {
+        // no saved games on this installation
+    }
+
+    if (tournamentIsFinished($after)) {
+        $settings = json_decode($row['settings'], true) ?: [];
+        $stmt = $pdo->prepare('SELECT player_id FROM tournament_players WHERE tournament_id = ? ORDER BY seed');
+        $stmt->execute([$id]);
+        $playerIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        $standings = $row['format'] === 'round_robin'
+            ? tournamentStandings($playerIds, $after, (int) ($settings['points_win'] ?? 2), 0, tournamentAverages($pdo, $id))
+            : [];
+        $ranks = tournamentFinalRanks($row['format'], $playerIds, $after, $standings);
+        $setRank = $pdo->prepare('UPDATE tournament_players SET final_rank = ? WHERE tournament_id = ? AND player_id = ?');
+        $winner = null;
+        foreach ($ranks as $playerId => $rank) {
+            $setRank->execute([$rank, $id, $playerId]);
+            if ($rank === 1 && $winner === null) {
+                $winner = $playerId;
+            }
+        }
+        $pdo->prepare("UPDATE tournaments SET status = 'finished', finished_at = NOW(), winner_id = ? WHERE id = ?")
+            ->execute([$winner, $id]);
+    }
+    tournamentBump($pdo, $id);
+}
+
+// Result entered by the admin (own transaction)
 function tournamentSetResult(PDO $pdo, int $id, int $matchId, int $winnerId, ?int $p1Legs, ?int $p2Legs): void
 {
     $pdo->beginTransaction();
     try {
-        $row = tournamentLockRow($pdo, $id);
-        if ($row['status'] !== 'running') {
-            throw new TournamentException('The tournament is not running', 409);
-        }
-        $before = tournamentLoadMatches($pdo, $id);
-        try {
-            $after = tournamentApplyResult($before, $matchId, $winnerId, $p1Legs, $p2Legs);
-        } catch (InvalidArgumentException $e) {
-            throw new TournamentException($e->getMessage(), 409);
-        }
-
-        $changed = array_flip(tournamentChangedMatches($before, $after));
-        $update = $pdo->prepare(
-            'UPDATE tournament_matches SET p1_id = ?, p2_id = ?, status = ?, winner_id = ?, p1_legs = ?, p2_legs = ?,
-                    p1_sets = ?, p2_sets = ?, finished_at = IF(? = \'finished\', NOW(), finished_at)
-             WHERE id = ? AND tournament_id = ?'
-        );
-        foreach ($after as $m) {
-            if (isset($changed[$m['id']])) {
-                $update->execute([
-                    $m['p1_id'], $m['p2_id'], $m['status'], $m['winner_id'], $m['p1_legs'], $m['p2_legs'],
-                    $m['p1_sets'], $m['p2_sets'], $m['status'], $m['id'], $id,
-                ]);
-            }
-        }
-
-        if (tournamentIsFinished($after)) {
-            $settings = json_decode($row['settings'], true) ?: [];
-            $stmt = $pdo->prepare('SELECT player_id FROM tournament_players WHERE tournament_id = ? ORDER BY seed');
-            $stmt->execute([$id]);
-            $playerIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
-            $standings = $row['format'] === 'round_robin'
-                ? tournamentStandings($playerIds, $after, (int) ($settings['points_win'] ?? 2), 0)
-                : [];
-            $ranks = tournamentFinalRanks($row['format'], $playerIds, $after, $standings);
-            $setRank = $pdo->prepare('UPDATE tournament_players SET final_rank = ? WHERE tournament_id = ? AND player_id = ?');
-            $winner = null;
-            foreach ($ranks as $playerId => $rank) {
-                $setRank->execute([$rank, $id, $playerId]);
-                if ($rank === 1 && $winner === null) {
-                    $winner = $playerId;
-                }
-            }
-            $pdo->prepare("UPDATE tournaments SET status = 'finished', finished_at = NOW(), winner_id = ? WHERE id = ?")
-                ->execute([$winner, $id]);
-        }
-        tournamentBump($pdo, $id);
+        tournamentStoreResult($pdo, tournamentLockRow($pdo, $id), $matchId, $winnerId, $p1Legs, $p2Legs);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -517,25 +561,43 @@ function tournamentBase64Url(string $data): string
     return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
 }
 
+function tournamentSignToken(array $payload): string
+{
+    $body = tournamentBase64Url(json_encode($payload));
+    return $body . '.' . hash_hmac('sha256', $body, tournamentSecret());
+}
+
+// Payload of a token with a valid signature that is not expired, otherwise null
+function tournamentReadToken(?string $token, ?int $now = null): ?array
+{
+    if (!$token || substr_count($token, '.') !== 1) {
+        return null;
+    }
+    [$payload, $signature] = explode('.', $token);
+    if (!hash_equals(hash_hmac('sha256', $payload, tournamentSecret()), $signature)) {
+        return null;
+    }
+    $data = json_decode((string) base64_decode(strtr($payload, '-_', '+/')), true);
+    return is_array($data) && ($data['e'] ?? 0) >= ($now ?? time()) ? $data : null;
+}
+
 function tournamentIssueToken(int $id, ?int $now = null): string
 {
-    $payload = tournamentBase64Url(json_encode(['t' => $id, 'e' => ($now ?? time()) + TOURNAMENT_TOKEN_SECONDS]));
-    return $payload . '.' . hash_hmac('sha256', $payload, tournamentSecret());
+    return tournamentSignToken(['t' => $id, 'e' => ($now ?? time()) + TOURNAMENT_TOKEN_SECONDS]);
 }
 
 function tournamentTokenValid(?string $token, int $id, ?int $now = null): bool
 {
-    if (!$token || substr_count($token, '.') !== 1) {
-        return false;
-    }
-    [$payload, $signature] = explode('.', $token);
-    if (!hash_equals(hash_hmac('sha256', $payload, tournamentSecret()), $signature)) {
-        return false;
-    }
-    $data = json_decode((string) base64_decode(strtr($payload, '-_', '+/')), true);
-    return is_array($data) && ($data['t'] ?? null) === $id && ($data['e'] ?? 0) >= ($now ?? time());
+    $data = tournamentReadToken($token, $now);
+    // keypad tokens ("k") never work as admin token
+    return $data !== null && !isset($data['k']) && ($data['t'] ?? null) === $id;
 }
 
+// A keypad that was paired with a board of a tournament: it may send keys to this board only (checked by tournamentKeypadAllowed)
+function tournamentIssueKeypadToken(int $id, int $board, string $client, ?int $now = null): string
+{
+    return tournamentSignToken(['t' => $id, 'b' => $board, 'c' => $client, 'k' => 'keypad', 'e' => ($now ?? time()) + TOURNAMENT_KEYPAD_TOKEN_SECONDS]);
+}
 // Admin token for the correct PIN; wrong PINs are counted and lock the tournament for a growing time
 function tournamentUnlock(PDO $pdo, int $id, string $pin): string
 {

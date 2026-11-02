@@ -1,7 +1,9 @@
 (function () {
   "use strict";
 
-  const STORAGE_KEY = "dartscorator.activeGame.v1";
+  // A match of a tournament has its own saved game (js/channel.js), the normal game keeps its key
+  const match = window.DartScoratorMatch;
+  const STORAGE_KEY = match ? `dartscorator.activeGame.v1.${match.key}` : "dartscorator.activeGame.v1";
   const SCHEMA_VERSION = 1;
   const MAX_SAVED_SNAPSHOTS = 30;
 
@@ -265,8 +267,8 @@
   }
 
   // The start page shows the game of another device too; the game page waits for this before it decides to resume
-  window.DartScoratorActiveGame.syncFromServer = () =>
-    sync() ? sync().pull() : Promise.resolve("none");
+  window.DartScoratorActiveGame.syncFromServer = (authoritative = false) =>
+    sync() ? sync().pull(authoritative) : Promise.resolve("none");
   if (document.getElementById("active-game-panel")) {
     sync()?.pull();
   }

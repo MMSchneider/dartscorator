@@ -1,6 +1,8 @@
 // Hands a finished game to the server (php/finishGame.php) and makes sure it arrives: the game is kept in the browser
 // until the server has confirmed it, and sent again after a lost connection, a crashed page or a power loss.
 // The server records a game id only once, so repeating is always safe.
+//
+// A game of a tournament match is sent to php/tournament.php instead: its entry has "endpoint" and "extra" (action, ids of the match).
 (function () {
   "use strict";
 
@@ -30,10 +32,11 @@
   // "saved": on the server; "rejected": the server will never accept it; "retry": try again later
   async function post(payload) {
     try {
-      const response = await fetch("./php/finishGame.php", {
+      const { endpoint, extra, ...body } = payload;
+      const response = await fetch(endpoint || "./php/finishGame.php", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...extra, ...body }),
       });
       const result = await response.json().catch(() => ({}));
       if (response.ok && result.success) return "saved";

@@ -20,6 +20,7 @@
     finish: document.getElementById("finish"),
     others: document.getElementById("others"),
     notice: document.getElementById("notice"),
+    board: document.getElementById("board"),
   };
 
   // Dartkeypad characters: 1-9, 10 = 0, 11-20 = A-J (see js/keyserverConnect.js)
@@ -79,7 +80,11 @@
         const body = new FormData();
         body.append("action", "press");
         body.append("key", key);
-        const response = await fetch(KEY_URL, { method: "POST", body });
+        const response = await fetch(KEY_URL, { method: "POST", body, headers: pairing ? { "X-Keypad-Token": pairing.token } : {} });
+        if (response.status === 403 && pairing) {
+          pairingLost("This keypad is not paired with the board any more. Pair it again with the QR code of the board.");
+          return;
+        }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
       })
       .catch(() => {
@@ -129,6 +134,184 @@
     if (button && Date.now() - lastPointerAt > 700) press(button.dataset.key);
   });
 
+  // Tournament ---------------------------------------------------------------
+  // keypad.html?t=1&board=2&via=qr   paired with board 2 of tournament 1 (the QR code of the board page)
+  // keypad.html?t=1&via=chooser      choose the board here
+  // A paired keypad gets a token from the server; keys without it are refused on the boards of a tournament, and the token is
+  // only valid for this board. The pairing is remembered, so the plain keypad address opens the same board again.
+  const PAIR_KEY = "dartscorator.keypad.pairing";
+  const API = "./php/tournament.php";
+  const PING_MS = 15000;
+  const device = window.DartScoratorDevice;
+  const params = new URLSearchParams(location.search);
+  const tournamentId = Number(params.get("t")) || null;
+  const via = params.get("via") === "chooser" ? "chooser" : "qr";
+  const gate = {
+    root: document.getElementById("gate"),
+    icon: document.getElementById("gate-icon"),
+    title: document.getElementById("gate-title"),
+    text: document.getElementById("gate-text"),
+    actions: document.getElementById("gate-actions"),
+  };
+  let pairing = null;
+
+  const storedPairing = () => {
+    try {
+      return JSON.parse(localStorage.getItem(PAIR_KEY));
+    } catch (error) {
+      return null;
+    }
+  };
+  const boardUrl = (t, board) => `keypad.html?t=${t}&board=${board}&via=${via}`;
+
+  async function api(body, query = "") {
+    const response = await fetch(body ? API : `${API}?${query}`, {
+      ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+      cache: "no-store",
+    });
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(json.error || `Server error ${response.status}`);
+      error.status = response.status;
+      error.data = json;
+      throw error;
+    }
+    return json;
+  }
+
+  function showGate({ kind = "board", title, text, actions = [], boards = false }) {
+    gate.icon.dataset.kind = kind;
+    gate.title.textContent = title;
+    gate.text.textContent = text || "";
+    gate.actions.className = "gate-actions" + (boards ? " boards" : "");
+    gate.actions.replaceChildren(
+      ...actions.map((action) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "gate-btn" + (action.primary ? " primary" : "") + (action.pick ? " board-pick" : "");
+        button.textContent = action.label;
+        if (action.hint) {
+          const small = document.createElement("small");
+          small.textContent = action.hint;
+          button.appendChild(small);
+        }
+        button.addEventListener("click", action.onClick);
+        return button;
+      })
+    );
+    gate.root.hidden = false;
+  }
+  const hideGate = () => (gate.root.hidden = true);
+
+  const forgetPairing = () => localStorage.removeItem(PAIR_KEY);
+
+  // The server still knows this keypad (it may have been removed by the admin, or the tournament is over)
+  async function pairingValid(p) {
+    try {
+      await api({ action: "board_ping", id: p.t, board: p.board, role: "keypad", client_id: device.id });
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function pairingLost(text) {
+    forgetPairing();
+    pairing = null;
+    showGate({
+      kind: "error",
+      title: "Keypad not paired",
+      text,
+      actions: [
+        { label: "Pair again", primary: true, onClick: () => location.reload() },
+        { label: "Use as normal keypad", onClick: () => (location.href = "keypad.html?alone=1") },
+      ],
+    });
+  }
+
+  async function chooseBoard() {
+    showGate({ title: "Opening the tournament", text: "Please wait..." });
+    try {
+      const [data, boards] = await Promise.all([api(null, `action=get&id=${tournamentId}`), api(null, `action=boards&id=${tournamentId}`)]);
+      if (["finished", "aborted"].includes(data.tournament.status)) {
+        showGate({ kind: "error", title: "Tournament is over", text: data.tournament.name, actions: [{ label: "Normal keypad", primary: true, onClick: () => (location.href = "keypad.html?alone=1") }] });
+        return;
+      }
+      showGate({
+        title: "Which board?",
+        text: `${data.tournament.name}: this keypad will only work for the board you choose.`,
+        boards: true,
+        actions: boards.boards.map((b) => ({
+          label: String(b.board),
+          pick: true,
+          hint: b.keypads.length ? `${b.keypads.length} keypad${b.keypads.length > 1 ? "s" : ""}` : "Board " + b.board,
+          onClick: () => (location.href = boardUrl(tournamentId, b.board)),
+        })),
+      });
+    } catch (error) {
+      showGate({ kind: "error", title: "Tournament not available", text: error.message, actions: [{ label: "Try again", primary: true, onClick: () => location.reload() }] });
+    }
+  }
+
+  async function pairWithBoard() {
+    const board = channel.board;
+    const stored = storedPairing();
+    if (stored && stored.t === tournamentId && stored.board === board && (await pairingValid(stored))) {
+      return startPaired(stored);
+    }
+    try {
+      const joined = await api({ action: "board_join", id: tournamentId, board, role: "keypad", via, client_id: device.id, label: device.label() });
+      const p = { t: tournamentId, board, token: joined.token };
+      localStorage.setItem(PAIR_KEY, JSON.stringify(p));
+      startPaired(p);
+    } catch (error) {
+      const elsewhere = error.data && error.data.board;
+      const actions = [];
+      if (error.status === 403 && elsewhere) actions.push({ label: `Go to board ${elsewhere}`, primary: true, onClick: () => (location.href = boardUrl(tournamentId, elsewhere)) });
+      else if (error.status === 403) actions.push({ label: "Choose the board here", primary: true, onClick: () => (location.href = `keypad.html?t=${tournamentId}&via=chooser`) });
+      actions.push({ label: "Try again", onClick: () => location.reload() });
+      showGate({ kind: "error", title: "Keypad could not be paired", text: error.message, actions });
+    }
+  }
+
+  function startPaired(p) {
+    pairing = p;
+    hideGate();
+    els.board.textContent = `Board ${p.board}`;
+    els.board.hidden = false;
+    setInterval(async () => {
+      try {
+        await api({ action: "board_ping", id: p.t, board: p.board, role: "keypad", client_id: device.id });
+      } catch (error) {
+        if (error.status === 403) pairingLost("This keypad was removed from the board. Pair it again with the QR code of the board.");
+        else if (error.status === 404) pairingLost("The tournament does not exist any more.");
+      }
+    }, PING_MS);
+    pollState();
+  }
+
+  async function start() {
+    const stored = storedPairing();
+    if (!tournamentId) {
+      // the plain address on a keypad that belongs to a board of a tournament opens that board
+      if (stored && params.get("alone") !== "1" && (await pairingValid(stored))) {
+        location.replace(boardUrl(stored.t, stored.board));
+        return;
+      }
+      if (params.get("alone") === "1") forgetPairing();
+      pollState();
+      return;
+    }
+    if (!channel.board) {
+      if (stored && stored.t === tournamentId && (await pairingValid(stored))) {
+        location.replace(boardUrl(stored.t, stored.board));
+        return;
+      }
+      chooseBoard();
+      return;
+    }
+    pairWithBoard();
+  }
   // Status ------------------------------------------------------------------
   function renderState(state) {
     const players = state.players || [];
@@ -253,5 +436,5 @@
     if (document.visibilityState === "visible" && wakeLock === null && lastPressAt) keepAwake();
   });
 
-  pollState();
+  start();
 })();

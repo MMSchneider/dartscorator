@@ -88,5 +88,39 @@ function tournamentEnsureSchema(PDO $pdo): void
             FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
     );
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS tournament_board_clients (
+            tournament_id INT NOT NULL,
+            board_no      TINYINT NOT NULL,
+            role          VARCHAR(8) NOT NULL,
+            client_id     VARCHAR(40) NOT NULL,
+            label         VARCHAR(40) NULL,
+            last_seen     DATETIME NOT NULL,
+            PRIMARY KEY (tournament_id, board_no, role, client_id),
+            FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+    );
+    // phase 2: claim (lease) of a match by a scoring device
+    tournamentEnsureColumn($pdo, 'tournament_matches', 'claimed_by', 'VARCHAR(40) NULL');
+    tournamentEnsureColumn($pdo, 'tournament_matches', 'claim_label', 'VARCHAR(40) NULL');
+    tournamentEnsureColumn($pdo, 'tournament_matches', 'claim_expires', 'DATETIME NULL');
+    // games of a tournament are ordinary games in the history, linked to their match
+    try {
+        tournamentEnsureColumn($pdo, 'game_history', 'tournament_id', 'INT NULL');
+        tournamentEnsureColumn($pdo, 'game_history', 'tournament_match_id', 'INT NULL');
+    } catch (PDOException $e) {
+        error_log('game_history is not available yet: ' . $e->getMessage());
+    }
     $done = true;
+}
+
+function tournamentEnsureColumn(PDO $pdo, string $table, string $column, string $definition): void
+{
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
+    );
+    $stmt->execute([$table, $column]);
+    if ((int) $stmt->fetchColumn() === 0) {
+        $pdo->exec("ALTER TABLE $table ADD COLUMN $column $definition");
+    }
 }
