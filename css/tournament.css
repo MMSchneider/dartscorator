@@ -1397,3 +1397,75 @@
 .dm-option .btn {
   white-space: nowrap;
 }
+
+/* ---------- double elimination and groups ---------- */
+.tb-section {
+  fill: var(--accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+}
+
+.tb-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+  gap: 1rem;
+}
+
+.tb-group-card {
+  min-width: 0;
+  padding: 0.9rem 1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.tb-group-title {
+  margin: 0 0 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* the players that move on to the knock-out stage */
+.tb-table tr.adv td:first-child {
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+
+.tb-table tr.adv .player {
+  font-weight: 700;
+}
+
+.tw-sub {
+  margin: 1.25rem 0 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+#tw-format {
+  flex-wrap: wrap;
+}
+
+#tw-format .btn {
+  flex: 1 1 9rem;
+}
+
+/* group tables are narrow: tighter cells, the name stays in one line */
+.tb-group-card .tb-table {
+  font-size: 0.92rem;
+}
+
+.tb-group-card .tb-table th,
+.tb-group-card .tb-table td {
+  padding-left: 0.35rem;
+  padding-right: 0.35rem;
+}
+
+.tb-group-card .tb-table td.player {
+  white-space: nowrap;
+}

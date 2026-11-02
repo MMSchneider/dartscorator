@@ -104,6 +104,9 @@ function tournamentEnsureSchema(PDO $pdo): void
     tournamentEnsureColumn($pdo, 'tournament_matches', 'claimed_by', 'VARCHAR(40) NULL');
     tournamentEnsureColumn($pdo, 'tournament_matches', 'claim_label', 'VARCHAR(40) NULL');
     tournamentEnsureColumn($pdo, 'tournament_matches', 'claim_expires', 'DATETIME NULL');
+    // groups + knock-out: a slot of the knock-out stage that is filled when a group is finished ("G2:1" = first of group 2)
+    tournamentEnsureColumn($pdo, 'tournament_matches', 'p1_ref', 'VARCHAR(8) NULL');
+    tournamentEnsureColumn($pdo, 'tournament_matches', 'p2_ref', 'VARCHAR(8) NULL');
     // games of a tournament are ordinary games in the history, linked to their match
     try {
         tournamentEnsureColumn($pdo, 'game_history', 'tournament_id', 'INT NULL');

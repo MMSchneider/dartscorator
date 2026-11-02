@@ -8,8 +8,12 @@
   const esc = V.esc;
   const API = "./php/tournament.php";
   const STEPS = ["Basics", "Players", "Matches", "Review"];
-  const LIMITS = { single_elim: [2, 32], round_robin: [3, 12] };
-  const FORMAT = { single_elim: "Single elimination", round_robin: "Round robin" };
+  const LIMITS = { single_elim: [2, 32], round_robin: [3, 12], double_elim: [4, 32], groups_ko: [6, 32] };
+  const FORMAT = V.FORMAT;
+  const FORMAT_HELP =
+    "Single elimination: whoever loses is out. Double elimination: out after the second defeat, with a losers bracket and a grand final. Round robin: everybody plays everybody. Groups + knock-out: groups play round robin, the best move into a knock-out round.";
+  // the number of groups that is used when "automatic" is chosen (same rule as the server: about four players each)
+  const defaultGroups = (n) => Math.max(2, Math.min(8, Math.round(n / 4)));
   const PAIRING = { both: "QR code and board chooser", qr: "QR code only", chooser: "Board chooser only" };
   const SEEDING = { random: "Random", average: "By average", manual: "Manual" };
   const STATUS_TEXT = { setup: "Not started", running: "Running", finished: "Finished", aborted: "Aborted" };
@@ -68,6 +72,9 @@
       thirdPlace: "0",
       pointsWin: 2,
       doubleRound: "0",
+      groups: "0",
+      advance: "2",
+      reset: "1",
       pairing: "both",
       pin: "",
       pin2: "",
@@ -124,17 +131,52 @@
     ).join("");
   }
 
+  // The options that belong to the chosen format
+  function formatOptionsHtml() {
+    const s = state;
+    const third = `<div class="setting">
+        ${label("tw-third", "Third place match", "Third place match", "The two losing semi finalists play for third place.")}
+        <select id="tw-third" class="form-select" data-bind="thirdPlace">${options([["0", "No"], ["1", "Yes"]], s.thirdPlace)}</select>
+      </div>`;
+    const points = `<div class="setting">
+        ${label("tw-points", "Points per win", "Points per win", "The table is ordered by points, then leg difference, legs won, the games against each other and the average.")}
+        <select id="tw-points" class="form-select" data-bind="pointsWin">${options(range(1, 5), s.pointsWin)}</select>
+      </div>`;
+    if (s.format === "single_elim") return third;
+    if (s.format === "double_elim") {
+      return `<div class="setting">
+        ${label("tw-reset", "Grand final", "Grand final", "The winner of the winners bracket has not lost yet. With a bracket reset the player from the losers bracket gets a second chance: if he wins the grand final, a second final decides. Without it one grand final decides.")}
+        <select id="tw-reset" class="form-select" data-bind="reset">${options([["1", "With bracket reset"], ["0", "One grand final"]], s.reset)}</select>
+      </div>`;
+    }
+    if (s.format === "groups_ko") {
+      return `<div class="setting">
+          ${label("tw-groups", "Groups", "Groups", "How many groups the players are split into (3 to 5 players in each). The best seeds are spread over the groups. Automatic: about four players per group.")}
+          <select id="tw-groups" class="form-select" data-bind="groups">${options([["0", "Automatic"], ...range(2, 8).map(([v]) => [String(v), `${v} groups`])], s.groups)}</select>
+        </div>
+        <div class="setting">
+          ${label("tw-advance", "Move on", "Move on", "How many players of every group move into the knock-out round.")}
+          <select id="tw-advance" class="form-select" data-bind="advance">${options([["1", "The winner of each group"], ["2", "The best two of each group"]], s.advance)}</select>
+        </div>
+        ${third}${points}`;
+    }
+    return `${points}
+      <div class="setting">
+        ${label("tw-double", "Rounds", "Rounds", "With two rounds every pair plays twice, with swapped sides.")}
+        <select id="tw-double" class="form-select" data-bind="doubleRound">${options([["0", "Every pair plays once"], ["1", "Every pair plays twice"]], s.doubleRound)}</select>
+      </div>`;
+  }
+
   function basicsHtml() {
     const s = state;
-    const knockout = s.format === "single_elim";
     return `
       <div class="tw-grid">
         <div class="setting full">
           ${label("tw-name", "Name")}
           <input id="tw-name" class="form-control" data-bind="name" maxlength="100" placeholder="e.g. Friday night cup" value="${esc(s.name)}" autocomplete="off" />
         </div>
-        <div class="setting">
-          ${label("tw-format", "Format", "Format", "Single elimination: whoever loses is out, the last player wins. Round robin: everybody plays everybody, the best table position wins.")}
+        <div class="setting full">
+          ${label("tw-format", "Format", "Format", FORMAT_HELP)}
           <div class="segmented" id="tw-format" role="radiogroup">
             ${Object.entries(FORMAT)
               .map(([v, t]) => `<input class="btn-check" type="radio" name="tw-format" id="tw-f-${v}" value="${v}" data-bind="format" ${s.format === v ? "checked" : ""}><label class="btn btn-outline-primary" for="tw-f-${v}">${t}</label>`)
@@ -147,21 +189,7 @@
             ${[1, 2, 3, 4].map((n) => `<input class="btn-check" type="radio" name="tw-boards" id="tw-b-${n}" value="${n}" data-bind="boards" ${s.boards === n ? "checked" : ""}><label class="btn btn-outline-primary" for="tw-b-${n}">${n}</label>`).join("")}
           </div>
         </div>
-        ${
-          knockout
-            ? `<div class="setting">
-                ${label("tw-third", "Third place match", "Third place match", "The two losing semi finalists play for third place.")}
-                <select id="tw-third" class="form-select" data-bind="thirdPlace">${options([["0", "No"], ["1", "Yes"]], s.thirdPlace)}</select>
-              </div>`
-            : `<div class="setting">
-                ${label("tw-points", "Points per win", "Points per win", "The table is ordered by points, then leg difference, legs won, the games against each other and the average.")}
-                <select id="tw-points" class="form-select" data-bind="pointsWin">${options(range(1, 5), s.pointsWin)}</select>
-              </div>
-              <div class="setting">
-                ${label("tw-double", "Rounds", "Rounds", "With two rounds every pair plays twice, with swapped sides.")}
-                <select id="tw-double" class="form-select" data-bind="doubleRound">${options([["0", "Every pair plays once"], ["1", "Every pair plays twice"]], s.doubleRound)}</select>
-              </div>`
-        }
+        ${formatOptionsHtml()}
         <div class="setting">
           ${label("tw-pairing", "Keypad pairing", "Keypad pairing", "How phones and tablets are connected to a board as keypad: by scanning the QR code of the board, by choosing the board on the keypad, or both.")}
           <select id="tw-pairing" class="form-select" data-bind="pairing">${options(Object.entries(PAIRING), s.pairing)}</select>
@@ -256,18 +284,34 @@
     if (state.format === "round_robin") {
       return `<p class="text-muted">Every match of the round robin uses these settings.</p>${roundBlock("All matches", "default", state.ms.default, "")}`;
     }
-    const rounds = p.rounds.filter((r) => r.stage === "W");
-    return `<p class="text-muted">Longer matches in the later rounds? Set them here. The third place match uses the settings of the final.</p>
+    const rounds = p.setting_rounds || [];
+    const hint = {
+      single_elim: "Longer matches in the later rounds? Set them here. The third place match uses the settings of the final.",
+      double_elim: "Longer matches in the later rounds? Set them here. The bracket reset uses the settings of the grand final.",
+      groups_ko: "The games of the groups can be short, the knock-out rounds longer. The third place match uses the settings of the final.",
+    }[state.format];
+    return `<p class="text-muted">${hint}</p>
       <div class="tw-rounds">${rounds
         .map((r, i) => {
           const buttons =
             `<span class="d-flex gap-2">` +
-            (i < rounds.length - 1 ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-copy="${r.round}" title="Use these settings for all following rounds">Copy to later rounds</button>` : "") +
-            (i === 0 ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-copy-all="${r.round}" title="Use these settings for all rounds">Apply to all</button>` : "") +
+            (i < rounds.length - 1 ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-copy="${esc(r.key)}" title="Use these settings for all following rounds">Copy to later rounds</button>` : "") +
+            (i === 0 ? `<button type="button" class="btn btn-sm btn-outline-secondary" data-copy-all="${esc(r.key)}" title="Use these settings for all rounds">Apply to all</button>` : "") +
             `</span>`;
-          return roundBlock(r.name, r.round, state.ms.rounds[r.round] || state.ms.default, buttons);
+          return roundBlock(r.name, r.key, state.ms.rounds[r.key] || state.ms.default, buttons);
         })
         .join("")}</div>`;
+  }
+
+  // Number of groups of the draw (the choice, or the automatic number for the selected players)
+  const groupCount = () => (Number(state.groups) > 0 ? Number(state.groups) : defaultGroups(state.selected.length));
+
+  function formatSummary() {
+    const s = state;
+    if (s.format === "round_robin" && s.doubleRound === "1") return `${FORMAT[s.format]} (two rounds)`;
+    if (s.format === "groups_ko") return `${FORMAT[s.format]}: ${groupCount()} groups, ${s.advance === "1" ? "winners" : "best two"} move on`;
+    if (s.format === "double_elim") return `${FORMAT[s.format]}${s.reset === "1" ? " with bracket reset" : ""}`;
+    return FORMAT[s.format];
   }
 
   function reviewHtml() {
@@ -278,7 +322,7 @@
       <div class="tw-review">
         <div class="tw-summary">
           ${tile("Name", state.name)}
-          ${tile("Format", FORMAT[state.format] + (state.format === "round_robin" && state.doubleRound === "1" ? " (two rounds)" : ""))}
+          ${tile("Format", formatSummary())}
           ${tile("Players", `${state.order.length} · seeding ${SEEDING[state.seeding].toLowerCase()}`)}
           ${tile("Boards", state.boards)}
           ${tile("Keypad pairing", PAIRING[state.pairing])}
@@ -300,9 +344,13 @@
     if (window.initInfoButtons) window.initInfoButtons(body);
     if (state.step === 3 && state.preview) {
       const target = $("tw-preview");
-      if (state.format === "single_elim") {
+      if (state.format === "single_elim" || state.format === "double_elim") {
         target.innerHTML = '<div class="tb-scroll"></div>';
         V.renderBracket(target.firstChild, state.preview);
+      } else if (state.format === "groups_ko") {
+        target.innerHTML = '<div id="tw-groups-preview"></div><h3 class="tw-sub">Knockout</h3><div class="tb-scroll" id="tw-ko-preview"></div>';
+        V.renderGroups($("tw-groups-preview"), state.preview);
+        V.renderBracket($("tw-ko-preview"), state.preview);
       } else {
         V.renderMatchList(target, state.preview);
       }
@@ -315,7 +363,7 @@
       state.format === "round_robin"
         ? { default: state.ms.default, rounds: {} }
         : { default: state.ms.default, rounds: state.ms.rounds };
-    return {
+    const body = {
       name: state.name.trim(),
       format: state.format,
       boards: state.boards,
@@ -323,10 +371,16 @@
       third_place: state.thirdPlace === "1",
       points_win: Number(state.pointsWin),
       double_round: state.doubleRound === "1",
+      grand_final_reset: state.reset === "1",
       seeding: state.seeding,
       players: state.order.map((r) => (r.id ? { id: r.id } : { guest: r.name, email: r.email || "" })),
       match_settings: ms,
     };
+    if (state.format === "groups_ko") {
+      body.groups = groupCount();
+      body.advance = Number(state.advance);
+    }
+    return body;
   }
 
   async function loadPreview() {
@@ -334,12 +388,10 @@
     render();
     try {
       state.preview = await api({ action: "preview", ...requestBody() });
-      // one entry per round, filled with the default so every round can be changed on its own
-      state.preview.rounds
-        .filter((r) => r.stage === "W")
-        .forEach((r) => {
-          if (!state.ms.rounds[r.round]) state.ms.rounds[r.round] = { ...state.ms.default };
-        });
+      // one entry per block of settings, filled with the default so every round can be changed on its own
+      (state.preview.setting_rounds || []).forEach((r) => {
+        if (!state.ms.rounds[r.key]) state.ms.rounds[r.key] = { ...state.ms.default };
+      });
       // the settings may have changed in the meantime: preview again with the filled rounds
       state.preview = await api({ action: "preview", ...requestBody() });
       showError("");
@@ -363,6 +415,10 @@
       const [min, max] = LIMITS[s.format];
       const n = s.selected.length;
       if (n < min || n > max) return `${FORMAT[s.format]} needs ${min} to ${max} players (${n} selected).`;
+      if (s.format === "groups_ko") {
+        const g = groupCount();
+        if (n < g * 3 || n > g * 5) return `${n} players do not fit into ${g} groups of 3 to 5. Choose another number of groups in the basics.`;
+      }
     }
     return "";
   }
@@ -466,15 +522,15 @@
     }
     const copy = t.closest("[data-copy]");
     if (copy) {
-      const from = Number(copy.dataset.copy);
-      Object.keys(state.ms.rounds).forEach((r) => {
-        if (Number(r) > from) state.ms.rounds[r] = { ...state.ms.rounds[from] };
-      });
+      // from this block on, in the order of the blocks
+      const keys = (state.preview ? state.preview.setting_rounds : []).map((r) => r.key);
+      const from = keys.indexOf(copy.dataset.copy);
+      keys.slice(from + 1).forEach((k) => (state.ms.rounds[k] = { ...state.ms.rounds[copy.dataset.copy] }));
       return render();
     }
     const all = t.closest("[data-copy-all]");
     if (all) {
-      const from = state.ms.rounds[Number(all.dataset.copyAll)];
+      const from = state.ms.rounds[all.dataset.copyAll];
       Object.keys(state.ms.rounds).forEach((r) => (state.ms.rounds[r] = { ...from }));
       return render();
     }

@@ -248,12 +248,7 @@ function tournamentMatchPlay(PDO $pdo, int $tid, int $matchId): array
             $players[] = ['position' => $side] + $row;
         }
     }
-    $roundName = $match['stage'] === '3' ? 'Third place' : 'Round ' . $match['round'];
-    foreach ($data['rounds'] as $round) {
-        if ($round['round'] === $match['round'] && $match['stage'] !== '3') {
-            $roundName = $round['name'];
-        }
-    }
+    $roundName = $match['round_name'];
     return [
         'tournament' => [
             'id' => $data['tournament']['id'], 'name' => $data['tournament']['name'], 'format' => $data['tournament']['format'],

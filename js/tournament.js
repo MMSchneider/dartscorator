@@ -11,7 +11,7 @@
 
   const TOKEN_KEY = `dartscorator.tournament.${id}.token`;
   const VIEW_KEY = "dartscorator.tournament.view";
-  const FORMAT = { single_elim: "Single elimination", round_robin: "Round robin" };
+  const FORMAT = V.FORMAT;
   const STATUS_TEXT = { setup: "Not started", running: "Running", finished: "Finished", aborted: "Aborted" };
 
   let data = null;
@@ -165,22 +165,28 @@
       </section>`;
   }
 
+  // The draw: a bracket / list (single and double elimination), the schedule (round robin), or groups, their games and the knock-out stage
   function drawPanelHtml() {
     const t = data.tournament;
-    const knockout = t.format === "single_elim";
-    const toggle = knockout
+    const bracketed = ["single_elim", "double_elim", "groups_ko"].includes(t.format);
+    const toggle = bracketed
       ? `<div class="t-view-toggle" role="group" aria-label="View">
            <button type="button" data-view="bracket" class="${view === "bracket" ? "active" : ""}"><i class="fas fa-diagram-project me-1"></i>Bracket</button>
            <button type="button" data-view="list" class="${view === "list" ? "active" : ""}"><i class="fas fa-list me-1"></i>Matches</button>
          </div>`
       : "";
+    if (t.format === "groups_ko") {
+      return `
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Groups</h2><span class="panel-hint-inline">The best ${t.settings.advance === 1 ? "player" : `${t.settings.advance} players`} of every group move on</span></div><div id="t-groups"></div></section>
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Group matches</h2></div><div id="t-group-list"></div></section>
+      <section class="panel"><div class="panel-head"><h2 class="panel-title">Knockout</h2>${toggle}</div><div id="t-draw"></div></section>`;
+    }
     return `
       <section class="panel">
-        <div class="panel-head"><h2 class="panel-title">${knockout ? "Draw" : "Schedule"}</h2>${toggle}</div>
+        <div class="panel-head"><h2 class="panel-title">${bracketed ? "Draw" : "Schedule"}</h2>${toggle}</div>
         <div id="t-draw"></div>
       </section>`;
   }
-
   // ---------- boards ----------
   function boardsHtml() {
     const t = data.tournament;
@@ -358,17 +364,20 @@
 
     if (t.status === "finished") V.renderPodium(document.getElementById("t-podium"), data);
     const draw = document.getElementById("t-draw");
-    if (t.format === "single_elim" && view === "bracket") {
+    const actions = (m) =>
+      t.status === "running" && (m.status === "ready" || m.status === "running")
+        ? `<span class="d-inline-flex gap-1 align-items-center">${matchTools(m)}</span>`
+        : "";
+    if (["single_elim", "double_elim", "groups_ko"].includes(t.format) && view === "bracket") {
       draw.innerHTML = `<div class="tb-scroll"></div>`;
       V.renderBracket(draw.firstChild, data, { onMatchClick: (m) => onMatchClick(m) });
       draw.firstChild.scrollLeft = scrollLeft;
     } else {
-      V.renderMatchList(draw, data, {
-        actions: (m) =>
-          t.status === "running" && (m.status === "ready" || m.status === "running")
-            ? `<span class="d-inline-flex gap-1 align-items-center">${matchTools(m)}</span>`
-            : "",
-      });
+      V.renderMatchList(draw, data, { actions, stages: t.format === "groups_ko" ? ["W"] : undefined });
+    }
+    if (t.format === "groups_ko") {
+      V.renderGroups(document.getElementById("t-groups"), data);
+      V.renderMatchList(document.getElementById("t-group-list"), data, { actions, stages: ["G"] });
     }
     if (t.format === "round_robin") V.renderStandings(document.getElementById("t-standings"), data);
   }

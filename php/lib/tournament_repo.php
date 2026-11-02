@@ -17,7 +17,8 @@ class TournamentException extends RuntimeException
     }
 }
 
-const TOURNAMENT_FORMATS = ['single_elim', 'round_robin'];
+const TOURNAMENT_FORMATS = ['single_elim', 'round_robin', 'double_elim', 'groups_ko'];
+const TOURNAMENT_FORMAT_NAMES = ['single_elim' => 'Single elimination', 'round_robin' => 'Round robin', 'double_elim' => 'Double elimination', 'groups_ko' => 'Groups + knock-out'];
 const TOURNAMENT_PAIRING = ['qr', 'chooser', 'both'];
 const TOURNAMENT_TOKEN_SECONDS = 1800;
 const TOURNAMENT_KEYPAD_TOKEN_SECONDS = 1209600;
@@ -113,15 +114,28 @@ function tournamentCleanInput(array $in): array
     if ($format === 'round_robin' && ($count < TOURNAMENT_MIN_ROUND_ROBIN || $count > TOURNAMENT_MAX_ROUND_ROBIN)) {
         throw new TournamentException('Round robin needs ' . TOURNAMENT_MIN_ROUND_ROBIN . ' to ' . TOURNAMENT_MAX_ROUND_ROBIN . ' players');
     }
+    if ($format === 'double_elim' && ($count < TOURNAMENT_MIN_DOUBLE_ELIM || $count > TOURNAMENT_MAX_KNOCKOUT)) {
+        throw new TournamentException('Double elimination needs ' . TOURNAMENT_MIN_DOUBLE_ELIM . ' to ' . TOURNAMENT_MAX_KNOCKOUT . ' players');
+    }
+    $groups = null;
+    $advance = null;
+    if ($format === 'groups_ko') {
+        $groups = filter_var($in['groups'] ?? tournamentDefaultGroups($count), FILTER_VALIDATE_INT);
+        $advance = filter_var($in['advance'] ?? 2, FILTER_VALIDATE_INT);
+        $problem = $groups === false || $advance === false ? 'Invalid groups' : tournamentGroupsProblem($count, $groups, $advance);
+        if ($problem !== null) {
+            throw new TournamentException($problem);
+        }
+    }
 
     $ms = (array) ($in['match_settings'] ?? []);
     $default = tournamentCleanMatchSettings($ms['default'] ?? [], tournamentDefaultMatchSettings());
     $rounds = [];
     foreach ((array) ($ms['rounds'] ?? []) as $round => $settings) {
-        if (!ctype_digit((string) $round)) {
+        if (!preg_match('/^(\d{1,2}|[WLF]\d{1,2}|G)$/', (string) $round)) {
             throw new TournamentException('Invalid round in the match settings');
         }
-        $rounds[(int) $round] = tournamentCleanMatchSettings($settings, $default);
+        $rounds[$round] = tournamentCleanMatchSettings($settings, $default);
     }
 
     $pointsWin = filter_var($in['points_win'] ?? 2, FILTER_VALIDATE_INT);
@@ -133,8 +147,12 @@ function tournamentCleanInput(array $in): array
         'name' => $name, 'format' => $format, 'boards' => $boards, 'keypad_pairing' => $pairing,
         'players' => $players,
         'settings' => [
-            'third_place' => !empty($in['third_place']) && $format === 'single_elim',
+            'format' => $format,
+            'third_place' => !empty($in['third_place']) && in_array($format, ['single_elim', 'groups_ko'], true),
             'double_round' => !empty($in['double_round']) && $format === 'round_robin',
+            'grand_final_reset' => $format === 'double_elim' ? !array_key_exists('grand_final_reset', $in) || !empty($in['grand_final_reset']) : false,
+            'groups' => $groups,
+            'advance' => $advance,
             'points_win' => $pointsWin,
             'seeding' => in_array($in['seeding'] ?? '', ['random', 'average', 'manual'], true) ? $in['seeding'] : 'manual',
             'match_settings' => ['default' => $default, 'rounds' => $rounds],
@@ -145,17 +163,25 @@ function tournamentCleanInput(array $in): array
 // Draw for the (clean) input; $ids = one player id per entry of input.players, in seed order
 function tournamentBuildDraw(array $clean, array $ids): array
 {
-    if ($clean['format'] === 'single_elim') {
-        return tournamentSingleElimination($ids, $clean['settings']['third_place']);
+    $s = $clean['settings'];
+    switch ($clean['format']) {
+        case 'single_elim':
+            return tournamentSingleElimination($ids, $s['third_place']);
+        case 'double_elim':
+            return tournamentDoubleElimination($ids, $s['grand_final_reset']);
+        case 'groups_ko':
+            return tournamentGroupsKnockout($ids, $s['groups'], $s['advance'], $s['third_place']);
+        default:
+            return tournamentRoundRobin($ids, $s['double_round']);
     }
-    return tournamentRoundRobin($ids, $clean['settings']['double_round']);
 }
 
-// Settings of one match: the round overrides, the final's settings for the third place match, the default otherwise
+// Settings of one match: the override of its round (see tournamentSettingsKey), the default otherwise. The third place match has the round
+// of the final. Tournaments from before the other formats have no format in their settings: the key is the round number.
 function tournamentMatchSettings(array $settings, array $match): array
 {
     $ms = $settings['match_settings'];
-    return $ms['rounds'][$match['round']] ?? $ms['default'];
+    return $ms['rounds'][tournamentSettingsKey($settings['format'] ?? null, $match)] ?? $ms['default'];
 }
 
 // ---------------------------------------------------------------- preview and create
@@ -184,15 +210,22 @@ function tournamentPreview(PDO $pdo, array $input): array
         }
     }
     $matches = tournamentBuildDraw($clean, $ids);
+    $rounds = tournamentRounds($clean['format'], $matches);
     foreach ($matches as $i => $m) {
         $matches[$i]['settings'] = tournamentMatchSettings($clean['settings'], $m);
+        $matches[$i]['round_name'] = tournamentMatchRoundName($rounds, $m);
     }
-    return [
+    $preview = [
         'players' => $players,
         'matches' => $matches,
-        'rounds' => tournamentRounds($clean['format'], $matches),
+        'rounds' => $rounds,
+        'setting_rounds' => tournamentSettingRounds($clean['format'], $matches),
         'settings' => $clean['settings'],
     ];
+    if ($clean['format'] === 'groups_ko') {
+        $preview['groups'] = array_values(tournamentGroupStandings($matches, ['seeds' => array_column($players, 'seed', 'id')]));
+    }
+    return $preview;
 }
 
 function tournamentCreate(PDO $pdo, array $input, string $pin): int
@@ -235,19 +268,19 @@ function tournamentCreate(PDO $pdo, array $input, string $pin): int
             $addPlayer->execute([$tournamentId, $playerId, $seed + 1]);
         }
 
-        // matches are ordered by round, so the matches they depend on already have their database id
+        // the matches are generated so that the matches they depend on come first and already have their database id
         $dbId = [];
         $addMatch = $pdo->prepare(
             'INSERT INTO tournament_matches
-                (tournament_id, stage, round, slot, p1_id, p2_id, p1_from, p2_from, p1_kind, p2_kind, status, settings, winner_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                (tournament_id, stage, round, slot, p1_id, p2_id, p1_from, p2_from, p1_kind, p2_kind, p1_ref, p2_ref, status, settings, winner_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         foreach ($matches as $m) {
             $addMatch->execute([
                 $tournamentId, $m['stage'], $m['round'], $m['slot'], $m['p1_id'], $m['p2_id'],
                 $m['p1_from'] !== null ? $dbId[$m['p1_from']] : null,
                 $m['p2_from'] !== null ? $dbId[$m['p2_from']] : null,
-                $m['p1_kind'], $m['p2_kind'], $m['status'],
+                $m['p1_kind'], $m['p2_kind'], $m['p1_ref'], $m['p2_ref'], $m['status'],
                 json_encode(tournamentMatchSettings($clean['settings'], $m)), $m['winner_id'],
             ]);
             $dbId[$m['id']] = (int) $pdo->lastInsertId();
@@ -272,6 +305,7 @@ function tournamentMatchFromRow(array $row): array
         'p1_id' => $int($row['p1_id']), 'p2_id' => $int($row['p2_id']),
         'p1_from' => $int($row['p1_from']), 'p2_from' => $int($row['p2_from']),
         'p1_kind' => $row['p1_kind'], 'p2_kind' => $row['p2_kind'],
+        'p1_ref' => $row['p1_ref'] ?? null, 'p2_ref' => $row['p2_ref'] ?? null,
         'status' => $row['status'], 'winner_id' => $int($row['winner_id']),
         'p1_legs' => $int($row['p1_legs']), 'p2_legs' => $int($row['p2_legs']),
         'p1_sets' => $int($row['p1_sets']), 'p2_sets' => $int($row['p2_sets']),
@@ -286,7 +320,7 @@ function tournamentLoadMatches(PDO $pdo, int $id): array
 {
     $stmt = $pdo->prepare(
         'SELECT *, (claim_expires IS NOT NULL AND claim_expires > NOW()) AS claim_active FROM tournament_matches
-         WHERE tournament_id = ? ORDER BY round, FIELD(stage, \'W\', \'RR\', \'3\'), slot, id'
+         WHERE tournament_id = ? ORDER BY id'
     );
     $stmt->execute([$id]);
     return array_map('tournamentMatchFromRow', $stmt->fetchAll());
@@ -309,6 +343,18 @@ function tournamentAverages(PDO $pdo, int $id): array
     } catch (PDOException $e) {
         return [];
     }
+}
+
+// What the engine needs besides the matches: points per win, average of every player in this tournament (tie-break), seeds
+function tournamentEngineOptions(PDO $pdo, int $id, array $settings): array
+{
+    $stmt = $pdo->prepare('SELECT player_id, seed FROM tournament_players WHERE tournament_id = ?');
+    $stmt->execute([$id]);
+    $seeds = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $seeds[(int) $row['player_id']] = (int) $row['seed'];
+    }
+    return ['points_win' => (int) ($settings['points_win'] ?? 2), 'averages' => tournamentAverages($pdo, $id), 'seeds' => $seeds];
 }
 
 // Everything a page needs; never contains the PIN hash
@@ -336,6 +382,11 @@ function tournamentLoad(PDO $pdo, int $id): array
         'average' => (float) $p['average'], 'guest' => (bool) $p['is_guest'],
     ], $stmt->fetchAll());
 
+    $rounds = tournamentRounds($row['format'], $matches);
+    foreach ($matches as $i => $m) {
+        $matches[$i]['round_name'] = tournamentMatchRoundName($rounds, $m);
+    }
+
     // byes are not matches that are played
     $played = array_filter($matches, fn($m) => $m['status'] !== 'bye');
     $done = count(array_filter($played, fn($m) => $m['status'] === 'finished'));
@@ -350,9 +401,12 @@ function tournamentLoad(PDO $pdo, int $id): array
         ],
         'players' => $players,
         'matches' => $matches,
-        'rounds' => tournamentRounds($row['format'], $matches),
+        'rounds' => $rounds,
     ];
     $averages = tournamentAverages($pdo, $id);
+    if ($row['format'] === 'groups_ko') {
+        $result['groups'] = array_values(tournamentGroupStandings($matches, tournamentEngineOptions($pdo, $id, $settings)));
+    }
     if ($row['format'] === 'round_robin') {
         $result['standings'] = tournamentStandings(
             array_column($players, 'id'), $matches, (int) ($settings['points_win'] ?? 2), 0, $averages
@@ -466,8 +520,10 @@ function tournamentStoreResult(PDO $pdo, array $row, int $matchId, int $winnerId
         throw new TournamentException('The tournament is not running', 409);
     }
     $before = tournamentLoadMatches($pdo, $id);
+    $settings = json_decode($row['settings'], true) ?: [];
+    $options = tournamentEngineOptions($pdo, $id, $settings);
     try {
-        $after = tournamentApplyResult($before, $matchId, $winnerId, $p1Legs, $p2Legs, $p1Sets, $p2Sets);
+        $after = tournamentApplyResult($before, $matchId, $winnerId, $p1Legs, $p2Legs, $p1Sets, $p2Sets, $options);
     } catch (InvalidArgumentException $e) {
         throw new TournamentException($e->getMessage(), 409);
     }
@@ -496,14 +552,13 @@ function tournamentStoreResult(PDO $pdo, array $row, int $matchId, int $winnerId
     }
 
     if (tournamentIsFinished($after)) {
-        $settings = json_decode($row['settings'], true) ?: [];
         $stmt = $pdo->prepare('SELECT player_id FROM tournament_players WHERE tournament_id = ? ORDER BY seed');
         $stmt->execute([$id]);
         $playerIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
         $standings = $row['format'] === 'round_robin'
-            ? tournamentStandings($playerIds, $after, (int) ($settings['points_win'] ?? 2), 0, tournamentAverages($pdo, $id))
+            ? tournamentStandings($playerIds, $after, $options['points_win'], 0, $options['averages'])
             : [];
-        $ranks = tournamentFinalRanks($row['format'], $playerIds, $after, $standings);
+        $ranks = tournamentFinalRanks($row['format'], $playerIds, $after, $standings, $options);
         $setRank = $pdo->prepare('UPDATE tournament_players SET final_rank = ? WHERE tournament_id = ? AND player_id = ?');
         $winner = null;
         foreach ($ranks as $playerId => $rank) {

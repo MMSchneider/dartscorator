@@ -331,8 +331,8 @@ the same code for every format.
 |---|---|---|---|
 | **Single elimination** | 2-32 | **1st release** | Bracket size = next power of two, byes for the top seeds. Standard seeding (1 v n, 2 v n-1, ...). Optional 3rd place match. Seeding modes: random, by all-time average, manual. |
 | **Round robin** ("jeder gegen jeden") | 3-12 | **1st release** | Circle method for the schedule, optional double round. Standings: points (win 2 / loss 0, configurable), then leg difference, legs won, head-to-head, average. |
-| Double elimination | 4-32 | later | Winners + losers bracket + grand final (optional bracket reset). Loser of a winners match feeds a defined losers-round slot (standard mapping table). |
-| Groups + knockout | 6-32 | later | Groups sized 3-5, top 1-2 advance; crossing rule (A1 v B2, B1 v A2) to avoid early rematches; knock-out stage generated when the group stage is finished (or pre-created with placeholders). |
+| Double elimination | 4-32 | **built (phase 5)** | Winners + losers bracket + grand final (optional bracket reset). Loser of a winners match feeds a defined losers-round slot (standard mapping table). |
+| Groups + knockout | 6-32 | **built (phase 5)** | Groups sized 3-5, top 1-2 advance; crossing rule (A1 v B2, B1 v A2) to avoid early rematches; knock-out stage generated when the group stage is finished (or pre-created with placeholders). |
 | Swiss | 8-64 | later | Pairings per round by score. |
 
 Per round the admin can override the match settings (e.g. legs). Matches of a round are scheduled to free boards by

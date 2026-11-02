@@ -55,16 +55,7 @@ function tournamentStats(PDO $pdo, int $id): array
         ];
     }
 
-    $roundName = [];
-    foreach ($data['rounds'] as $r) {
-        $roundName[$r['stage'] . $r['round']] = $r['name'];
-    }
-    $nameOf = function (array $m) use ($roundName): string {
-        if ($m['stage'] === '3') {
-            return 'Third place';
-        }
-        return $roundName[($m['stage'] === 'RR' ? 'RR' : 'W') . $m['round']] ?? ('Round ' . $m['round']);
-    };
+    $nameOf = fn(array $m): string => $m['round_name'] ?? ('Round ' . $m['round']);
 
     $byId = [];
     $path = [];
@@ -180,7 +171,8 @@ function tournamentStats(PDO $pdo, int $id): array
         }
     }
     if ($upset) {
-        $roundText = ($upset['match']['stage'] === 'RR' ? 'in round ' . $upset['match']['round'] : 'in the ' . strtolower($nameOf($upset['match'])));
+        $stage = $upset['match']['stage'];
+        $roundText = $stage === 'RR' ? 'in round ' . $upset['match']['round'] : (preg_match('/^G\d+$/', $stage) ? 'in ' . $nameOf($upset['match']) : 'in the ' . strtolower($nameOf($upset['match'])));
         $add('up', 'Biggest upset', "{$names[$upset['winner']]} (seed {$seeds[$upset['winner']]}) beat {$names[$upset['loser']]} (seed {$seeds[$upset['loser']]}) $roundText", $upset['winner']);
     }
     $coPlayers = array_values(array_filter($players, fn($p) => $p['co_opps'] >= 3));

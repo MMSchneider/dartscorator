@@ -495,3 +495,33 @@ body.t-board.t-overlay .tview {
   font-weight: 700;
 }
 
+
+/* groups on the display */
+.tv-groups .tb-groups {
+  grid-template-columns: repeat(auto-fit, minmax(26vw, 1fr));
+  gap: 2vh 2vw;
+}
+
+.tv-groups .tb-group-card {
+  padding: 1.6vh 1.4vw;
+}
+
+.tv-groups .tb-group-title {
+  font-size: 2.2vh;
+}
+
+.tv-groups .tb-table {
+  font-size: 2.6vh;
+}
+
+.tv-groups .tb-table th {
+  font-size: 1.7vh;
+}
+
+.tv-groups .tb-table td {
+  color: var(--text);
+}
+
+#tv-bracket .tb-section {
+  fill: var(--blue);
+}

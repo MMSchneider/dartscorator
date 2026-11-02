@@ -23,7 +23,7 @@
   };
   const $ = (id) => document.getElementById(id);
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const FORMAT = { single_elim: "Single elimination", round_robin: "Round robin" };
+  const FORMAT = V.FORMAT;
 
   document.body.classList.add(boardNo ? "t-board" : "t-all");
 
@@ -36,9 +36,8 @@
 
   // ---------------------------------------------------------------- helpers
   function roundName(m) {
-    if (m.stage === "3") return "Third place";
-    const r = (data.rounds || []).find((x) => x.round === m.round && (m.stage === "RR" ? x.stage === "RR" : x.stage === "W"));
-    return r ? r.name : `Round ${m.round}`;
+    if (m.round_name) return m.round_name;
+    return m.stage === "3" ? "Third place" : `Round ${m.round}`;
   }
   const nameOf = (id) => {
     const p = data.players.find((x) => x.id === id);
@@ -222,12 +221,13 @@
     const next = data.matches.filter((m) => m.status === "ready" || m.status === "running").slice(0, 5);
     const line = (m, withScore) =>
       `<li class="${m.winner_id === m.p1_id ? "p1" : m.winner_id === m.p2_id ? "p2" : ""}"><span>${esc(nameOf(m.p1_id))}</span><b>${withScore ? `${m.p1_legs ?? "-"} : ${m.p2_legs ?? "-"}` : m.status === "running" ? `Board ${m.board || "?"}` : "vs"}</b><span>${esc(nameOf(m.p2_id))}</span></li>`;
-    el.innerHTML = `<div class="tv-table-grid"><div class="tv-standings"></div>
+    el.innerHTML = `<div class="tv-table-grid"><div class="tv-standings${data.tournament.format === "groups_ko" ? " tv-groups" : ""}"></div>
       <aside class="tv-side">
         ${next.length ? `<h3>Next</h3><ul class="tv-matches">${next.map((m) => line(m, false)).join("")}</ul>` : ""}
         ${done.length ? `<h3>Results</h3><ul class="tv-matches">${done.map((m) => line(m, true)).join("")}</ul>` : ""}
       </aside></div>`;
-    V.renderStandings(el.querySelector(".tv-standings"), data);
+    if (data.tournament.format === "groups_ko") V.renderGroups(el.querySelector(".tv-standings"), data);
+    else V.renderStandings(el.querySelector(".tv-standings"), data);
   }
 
   const TROPHY =
@@ -248,15 +248,23 @@
   }
 
   // ---------------------------------------------------------------- views and rotation
+  // The views of a format besides the boards: a bracket (single / double elimination, knock-out stage), a table (round robin, groups)
+  const hasBracket = (format) => format !== "round_robin";
+  const hasTable = (format) => format === "round_robin" || format === "groups_ko";
+  const otherViews = (format) => [...(hasTable(format) ? ["table"] : []), ...(hasBracket(format) ? ["bracket"] : [])];
+
   function sequence() {
     const t = data.tournament;
-    const knock = t.format === "single_elim";
     const pinned = params.get("view");
-    const second = knock ? "bracket" : "table";
-    if (pinned && ["boards", "bracket", "table", "final"].includes(pinned)) return [[pinned === "bracket" || pinned === "table" ? second : pinned, 0]];
-    if (t.status === "setup" || t.status === "aborted") return [[second, 0]];
-    if (t.status === "finished") return [["final", seconds("final", 15)], [second, seconds(knock ? "bracket" : "standings", 12)]];
-    return [["boards", seconds("boards", 40)], [second, seconds(knock ? "bracket" : "standings", knock ? 12 : 8)]];
+    const others = otherViews(t.format);
+    const secondsOf = (view) => (view === "bracket" ? seconds("bracket", 12) : seconds("standings", t.format === "groups_ko" ? 10 : 8));
+    if (pinned && ["boards", "bracket", "table", "final"].includes(pinned)) {
+      return [[(pinned === "bracket" || pinned === "table") && !others.includes(pinned) ? others[0] : pinned, 0]];
+    }
+    if (t.status === "setup" || t.status === "aborted") return [[others[0], 0]];
+    const rest = others.map((v) => [v, secondsOf(v)]);
+    if (t.status === "finished") return [["final", seconds("final", 15)], ...rest];
+    return [["boards", seconds("boards", 40)], ...rest];
   }
 
   function renderView(name) {
@@ -351,10 +359,10 @@
         const idle = document.body.classList.contains("is-idle");
         const every = idle ? 30 : 90;
         overlayTimer = setTimeout(() => {
-          const knock = data.tournament.format === "single_elim";
-          $(`tv-${knock ? "bracket" : "table"}`).classList.add("show");
+          const overlayView = otherViews(data.tournament.format).slice(-1)[0];
+          $(`tv-${overlayView}`).classList.add("show");
           document.body.classList.add("t-overlay");
-          renderView(knock ? "bracket" : "table");
+          renderView(overlayView);
           setTimeout(() => {
             document.body.classList.remove("t-overlay");
             ["bracket", "table"].forEach((v) => $(`tv-${v}`).classList.remove("show"));
@@ -371,7 +379,7 @@
     announceChanges();
     if (boardNo) {
       boardMode();
-      if (document.body.classList.contains("t-overlay")) renderView(view || (data.tournament.format === "single_elim" ? "bracket" : "table"));
+      if (document.body.classList.contains("t-overlay")) renderView(view || otherViews(data.tournament.format).slice(-1)[0]);
       return;
     }
     renderTop();

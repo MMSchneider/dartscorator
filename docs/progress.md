@@ -13,7 +13,7 @@ Legend: **done** = implemented and tested, **in progress**, **todo**.
 | 2 Multi-client play | Claim/lease, scoring page of a match, board page, keypad pairing, finish of a match | **done** (not tried on real devices yet) |
 | 3 Statistics | Tournament statistics, hall of fame, player page, e-mail | **done** |
 | 4 Display | All-boards tiles, one display per board, rotation with bracket / table / podium, display menu | **done** (not tried on the real screens yet) |
-| 5 More formats | Double elimination, groups + knockout, Swiss | todo |
+| 5 More formats | Double elimination, groups + knockout (Swiss: not built) | **done** |
 
 ## Phase 0 - Foundation (done)
 
@@ -149,6 +149,16 @@ Notes: the game history (`gameStats.html`) lists tournament games like every oth
 | Podium and table | **done** | Big winner screen, table with the latest results and the next matches, bracket scaled to the screen (`TournamentView.renderBracket`). |
 
 Notes: the layout was checked at 1280x720, 1920x1080, portrait 600x900 and 375x700 (no overflow). Portrait screens show the tiles below each other with smaller type.
-## Phase 5 - More formats (todo)
+## Phase 5 - More formats (done: double elimination, groups + knock-out; Swiss not done)
 
+| Item | Status | Details |
+| --- | --- | --- |
+| Engine | **done** | `php/lib/tournament_engine.php`: `tournamentNormalize` now repeats until nothing changes and knows "dead" slots (the loser of a bye does not exist), so byes can empty whole lines of a losers bracket. New match stages `L` (losers bracket), `F` (grand final, round 2 = bracket reset), `G1..G8` (groups); new feed kinds `A`/`B` (same player as in the grand final) and slot references `p1_ref`/`p2_ref` ("G2:1" = first of group 2). `tournamentSettle` fills the knock-out stage when a group is finished. |
+| Double elimination (4-32 players) | **done** | Winners bracket + losers bracket (drop-ins in reversed order against early rematches) + grand final + optional bracket reset (skipped when the winners bracket player wins the grand final). Places: grand final, then by the losers bracket round of the second defeat. Bracket drawn with the losers bracket below and the final at the right. |
+| Groups + knock-out (6-32 players) | **done** | 2-8 groups of 3-5 players (snake seeding, "automatic" = about four each), round robin in each group, the first one or two move on; the knock-out stage is drawn at once with placeholders ("Group A · 1st") and crossing so that group games are not repeated in round 1; optional third place match; points per win as in the round robin. Players that did not move on are placed after the others by their position in the group. |
+| Match settings | **done** | Blocks per format (`setting_rounds`): single elimination keeps the round number as key; double elimination `W1..`, `L1..`, `F1`; groups `G` (all group games) and `W1..` for the knock-out rounds. |
+| Pages | **done** | Setup wizard (format choice, groups / advance / bracket reset options, review with group tables and bracket), tournament page (groups with the players that move on highlighted, group matches, knock-out as bracket or list), display (rotation boards - table (groups) - bracket), match cards and statistics use the round name of the server (`round_name`). |
+| Tests | **done** | `tests/php/engine_formats_test.php` (structure, every size 4-32 played with random results, places, groups, byes in the knock-out stage), `tests/php/tournament_formats_test.php` (database, settings per block, reset, group → knock-out, validation). The whole suite: 1381 checks. |
+
+Notes: the matrix "head to head" is only shown for the round robin. Swiss is not built (pairings by score need their own engine: the draw is made round by round).
 See [tournament.md](./tournament.md), sections 9, 11 and 6.

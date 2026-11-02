@@ -5,8 +5,6 @@
 require_once __DIR__ . '/../mail_reports.php';
 require_once __DIR__ . '/tournament_stats.php';
 
-const TOURNAMENT_MAIL_FORMAT = ['single_elim' => 'Single elimination', 'round_robin' => 'Round robin'];
-
 /**
  * @param array $stats result of tournamentStats()
  * @return array ['subject', 'preheader', 'html', 'text', 'images']
@@ -23,7 +21,7 @@ function buildTournamentMail(array $stats): array
         }
     }
     $when = $t['finished_at'] ? mailDate(strtotime($t['finished_at'])) : mailDate(time());
-    $format = TOURNAMENT_MAIL_FORMAT[$t['format']] ?? $t['format'];
+    $format = TOURNAMENT_FORMAT_NAMES[$t['format']] ?? $t['format'];
     $subtitle = $when . ' · ' . $format . ' · ' . count($players) . ' players';
     $title = $winner ? $winner['name'] . ' wins' : $t['name'];
 

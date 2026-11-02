@@ -16,6 +16,11 @@
     String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const truncate = (text, max) => (text.length > max ? text.slice(0, max - 1) + "…" : text);
 
+  const FORMAT = { single_elim: "Single elimination", round_robin: "Round robin", double_elim: "Double elimination", groups_ko: "Groups + knock-out" };
+  const ordinal = (n) => (n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`);
+  // the bracket reset of a double elimination that was not needed (the winners bracket player won the grand final)
+  const skipped = (m) => m.stage === "F" && m.round === 2 && m.status === "bye";
+
   const STATUS = {
     pending: ["Waiting", "pending"],
     ready: ["Ready", "ready"],
@@ -38,7 +43,7 @@
     const byId = {};
     const number = {};
     [...data.matches]
-      .sort((a, b) => a.round - b.round || (a.stage === "3") - (b.stage === "3") || a.slot - b.slot)
+      .sort((a, b) => a.id - b.id)
       .forEach((m, i) => {
         byId[m.id] = m;
         number[m.id] = i + 1;
@@ -55,8 +60,18 @@
     }
     const from = m[`p${side}_from`];
     if (from !== null && from !== undefined && ix.byId[from]) {
-      const kind = m[`p${side}_kind`] === "L" ? "Loser" : "Winner";
+      const source = ix.byId[from];
+      const code = m[`p${side}_kind`];
+      // nobody will come: the loser of a bye does not exist
+      if (source.status === "bye" && (code === "L" || source.winner_id === null)) return { text: "Bye", seed: "", known: false, bye: true };
+      if (code === "A" || code === "B") return { text: "Finalist", seed: "", known: false };
+      const kind = code === "L" ? "Loser" : "Winner";
       return { text: `${kind} of M${ix.number[from]}`, seed: "", known: false };
+    }
+    const ref = m[`p${side}_ref`];
+    if (ref) {
+      const [group, rank] = ref.split(":");
+      return { text: `Group ${String.fromCharCode(64 + Number(group.slice(1)))} · ${ordinal(Number(rank))}`, seed: "", known: false };
     }
     return { text: m.status === "bye" ? "Bye" : "TBD", seed: "", known: false, bye: m.status === "bye" };
   }
@@ -67,41 +82,67 @@
   };
 
   /**
-   * Knock-out bracket as SVG.
+   * Bracket as SVG: knock-out (with third place match), double elimination (winners bracket, losers bracket and grand final below / at
+   * the right) and the knock-out stage of groups + knock-out.
    * options.onMatchClick(match) makes the matches clickable.
    */
   function renderBracket(container, data, options = {}) {
     const ix = index(data);
-    const rounds = (data.rounds || []).filter((r) => r.stage === "W");
+    const wRounds = (data.rounds || []).filter((r) => r.stage === "W");
+    const lRounds = (data.rounds || []).filter((r) => r.stage === "L");
+    const double = lRounds.length > 0;
     container.innerHTML = "";
-    if (rounds.length === 0) return;
+    if (wRounds.length === 0) return;
 
     const pos = {};
-    const columns = rounds.length;
-    const xOf = (round) => PAD + (round - 1) * (BOX_W + COL_GAP);
+    const columns = Math.max(wRounds.length, lRounds.length);
+    const xOf = (column) => PAD + (column - 1) * (BOX_W + COL_GAP);
+    const ofStage = (stage, round) => data.matches.filter((m) => m.stage === stage && m.round === round).sort((a, b) => a.slot - b.slot);
+    // a match stands in the middle of the matches of its own bracket that feed it
+    const middle = (m, stage) => {
+      const ys = [m.p1_from, m.p2_from]
+        .filter((id) => id !== null && id !== undefined && ix.byId[id] && ix.byId[id].stage === stage && pos[id])
+        .map((id) => pos[id].y);
+      return ys.reduce((a, b) => a + b, 0) / (ys.length || 1);
+    };
 
-    rounds.forEach((r) => {
-      data.matches
-        .filter((m) => m.stage === "W" && m.round === r.round)
-        .sort((a, b) => a.slot - b.slot)
-        .forEach((m) => {
-          let y;
-          if (r.round === 1) {
-            y = HEAD + PAD + (m.slot - 0.5) * UNIT;
-          } else {
-            const ys = [m.p1_from, m.p2_from].map((id) => pos[id] && pos[id].y).filter((v) => v !== undefined && v !== null);
-            y = ys.reduce((a, b) => a + b, 0) / (ys.length || 1);
-          }
-          pos[m.id] = { x: xOf(r.round), y };
-        });
-    });
+    wRounds.forEach((r) =>
+      ofStage("W", r.round).forEach((m) => {
+        pos[m.id] = { x: xOf(r.round), y: r.round === 1 ? HEAD + PAD + (m.slot - 0.5) * UNIT : middle(m, "W") };
+      })
+    );
     let bottom = Math.max(...Object.values(pos).map((p) => p.y)) + BOX_H / 2;
     const third = data.matches.find((m) => m.stage === "3");
     if (third) {
-      pos[third.id] = { x: xOf(columns), y: bottom + 60 + BOX_H / 2 };
+      pos[third.id] = { x: xOf(wRounds.length), y: bottom + 60 + BOX_H / 2 };
       bottom = pos[third.id].y + BOX_H / 2;
     }
-    const width = PAD * 2 + columns * BOX_W + (columns - 1) * COL_GAP;
+
+    let losersTop = 0;
+    let finalMatch = null;
+    let resetMatch = null;
+    if (double) {
+      losersTop = bottom + 78;
+      lRounds.forEach((r) =>
+        ofStage("L", r.round).forEach((m) => {
+          pos[m.id] = { x: xOf(r.round), y: r.round === 1 ? losersTop + (m.slot - 0.5) * UNIT * 2 : middle(m, "L") };
+        })
+      );
+      bottom = Math.max(...data.matches.filter((m) => m.stage === "L").map((m) => pos[m.id].y)) + BOX_H / 2;
+      finalMatch = data.matches.find((m) => m.stage === "F" && m.round === 1);
+      resetMatch = data.matches.find((m) => m.stage === "F" && m.round === 2 && !skipped(m));
+      if (finalMatch) {
+        const sources = [finalMatch.p1_from, finalMatch.p2_from].filter((id) => pos[id]).map((id) => pos[id].y);
+        const y = sources.reduce((a, b) => a + b, 0) / (sources.length || 1);
+        pos[finalMatch.id] = { x: xOf(columns + 1), y };
+        if (resetMatch) {
+          pos[resetMatch.id] = { x: xOf(columns + 1), y: y + BOX_H + 56 };
+          bottom = Math.max(bottom, pos[resetMatch.id].y + BOX_H / 2);
+        }
+      }
+    }
+    const totalColumns = columns + (double ? 1 : 0);
+    const width = PAD * 2 + totalColumns * BOX_W + (totalColumns - 1) * COL_GAP;
     const height = bottom + PAD;
 
     const root = svg("svg", {
@@ -114,23 +155,28 @@
     root.style.width = "100%";
     root.style.maxWidth = `${width * 1.35}px`;
 
-    rounds.forEach((r) => {
-      root.appendChild(svg("text", { x: xOf(r.round) + BOX_W / 2, y: HEAD / 2 + 4, class: "tb-round", "text-anchor": "middle" }, r.name));
-    });
-    if (third) {
-      root.appendChild(svg("text", { x: pos[third.id].x + BOX_W / 2, y: pos[third.id].y - BOX_H / 2 - 14, class: "tb-round", "text-anchor": "middle" }, "Third place"));
+    const title = (x, y, text, cls = "tb-round") => root.appendChild(svg("text", { x, y, class: cls, "text-anchor": "middle" }, text));
+    wRounds.forEach((r) => title(xOf(r.round) + BOX_W / 2, HEAD / 2 + 4, r.name));
+    if (third) title(pos[third.id].x + BOX_W / 2, pos[third.id].y - BOX_H / 2 - 14, "Third place");
+    if (double) {
+      root.appendChild(svg("text", { x: PAD, y: 12, class: "tb-section" }, "WINNERS BRACKET"));
+      root.appendChild(svg("text", { x: PAD, y: losersTop - 14, class: "tb-section" }, "LOSERS BRACKET"));
+      lRounds.forEach((r) => title(xOf(r.round) + BOX_W / 2, losersTop + 22, r.name));
+      if (finalMatch) title(pos[finalMatch.id].x + BOX_W / 2, pos[finalMatch.id].y - BOX_H / 2 - 22, "Grand final");
+      if (resetMatch) title(pos[resetMatch.id].x + BOX_W / 2, pos[resetMatch.id].y - BOX_H / 2 - 22, "Bracket reset");
     }
 
-    // connectors first, so the boxes are drawn on top
+    // connectors first, so the boxes are drawn on top; players that drop into the losers bracket have no line (their slot says "Loser of M5")
     data.matches.forEach((m) => {
-      if (m.stage !== "W" || !pos[m.id]) return;
-      [m.p1_from, m.p2_from].forEach((from) => {
-        if (from === null || from === undefined || !pos[from]) return;
-        const a = pos[from];
+      if (!pos[m.id]) return;
+      [[m.p1_from, m.p1_kind], [m.p2_from, m.p2_kind]].forEach(([from, kind]) => {
+        const source = from === null || from === undefined ? null : ix.byId[from];
+        if (!source || !pos[source.id] || kind === "A" || kind === "B" || (source.stage !== m.stage && m.stage !== "F")) return;
+        const a = pos[source.id];
         const b = pos[m.id];
         const x1 = a.x + BOX_W;
         const xm = x1 + COL_GAP / 2;
-        const done = ix.byId[from] && ["finished", "bye"].includes(ix.byId[from].status);
+        const done = ["finished", "bye"].includes(source.status);
         root.appendChild(svg("path", { d: `M${x1} ${a.y} H${xm} V${b.y} H${b.x}`, class: "tb-link" + (done ? " done" : "") }));
       });
     });
@@ -175,15 +221,18 @@
     container.appendChild(root);
   }
 
-  /** Round robin table */
-  function renderStandings(container, data) {
+  /**
+   * Table (round robin, or one group). options.advance: the first rows move on (highlighted); options.trophy: false = no trophy
+   * for the leader of a finished tournament.
+   */
+  function renderStandings(container, data, options = {}) {
     const ix = index(data);
     const rows = data.standings || [];
     if (rows.length === 0) {
       container.innerHTML = "";
       return;
     }
-    const finished = data.tournament && data.tournament.status === "finished";
+    const finished = options.trophy !== false && data.tournament && data.tournament.status === "finished";
     container.innerHTML = `
       <div class="tb-table-wrap"><table class="tb-table">
         <thead><tr><th class="rank">#</th><th>Player</th><th title="Played">P</th><th title="Won">W</th><th title="Lost">L</th>
@@ -192,7 +241,7 @@
           .map((r, i) => {
             const p = ix.players[r.player_id];
             const diff = r.leg_diff > 0 ? `+${r.leg_diff}` : r.leg_diff;
-            return `<tr class="${i === 0 && (r.played > 0) ? "lead" : ""}">
+            return `<tr class="${i === 0 && r.played > 0 ? "lead" : ""}${options.advance && i < options.advance ? " adv" : ""}">
               <td class="rank">${r.rank}</td>
               <td class="player">${esc(p ? p.name : r.player_id)}${finished && i === 0 ? ' <i class="fas fa-trophy tb-trophy"></i>' : ""}</td>
               <td>${r.played}</td><td>${r.wins}</td><td>${r.losses}</td>
@@ -200,6 +249,19 @@
           })
           .join("")}</tbody>
       </table></div>`;
+  }
+
+  /** The tables of the groups of a groups + knock-out tournament (data.groups); the players that move on are highlighted. */
+  function renderGroups(container, data, options = {}) {
+    const groups = data.groups || [];
+    const settings = (data.tournament && data.tournament.settings) || data.settings || {};
+    const advance = options.advance || settings.advance || 0;
+    container.innerHTML = `<div class="tb-groups">${groups
+      .map((g) => `<section class="tb-group-card"><h3 class="tb-group-title">${esc(g.name)}</h3><div data-group="${esc(g.stage)}"></div></section>`)
+      .join("")}</div>`;
+    groups.forEach((g) =>
+      renderStandings(container.querySelector(`[data-group="${g.stage}"]`), { players: data.players, matches: data.matches, standings: g.standings, tournament: { status: "running" } }, { advance, trophy: false })
+    );
   }
 
   /**
@@ -212,10 +274,10 @@
     const groups = [];
     (data.rounds || []).forEach((r) => {
       const matches = data.matches
-        .filter((m) => m.round === r.round && (r.stage === "RR" ? m.stage === "RR" : m.stage === "W" || m.stage === "3"))
+        .filter((m) => m.round === r.round && (m.stage === r.stage || (m.stage === "3" && r.stage === "W")) && !skipped(m))
         .sort((a, b) => (a.stage === "3") - (b.stage === "3") || a.slot - b.slot);
       const shown = options.filter ? matches.filter(options.filter) : matches;
-      if (shown.length) groups.push({ name: r.name, matches: shown });
+      if (shown.length && (!options.stages || options.stages.some((s) => (s === "G" ? /^G\d+$/.test(r.stage) : s === r.stage)))) groups.push({ name: r.name, matches: shown });
     });
 
     container.innerHTML = groups
@@ -264,5 +326,5 @@
       .join("")}</div>`;
   }
 
-  window.TournamentView = { renderBracket, renderStandings, renderMatchList, renderPodium, esc, STATUS };
+  window.TournamentView = { renderBracket, renderStandings, renderGroups, renderMatchList, renderPodium, esc, STATUS, FORMAT, skipped };
 })();
