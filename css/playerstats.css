@@ -686,3 +686,14 @@
     row-gap: 0.8rem;
   }
 }
+
+/* a record that links to a tournament */
+a.record {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.record:hover {
+  color: inherit;
+  background: rgba(76, 154, 255, 0.08);
+}

@@ -21,6 +21,8 @@
   let pinResolver = null;
   let boardsInfo = []; // devices and running match per board (php/tournament.php?action=boards)
   let boardsSignature = "";
+  let stats = null; // statistics of the tournament (php/tournament.php?action=stats)
+  let statsVersion = null;
 
   // ---------- admin token ----------
   function token() {
@@ -131,6 +133,7 @@
     if (t.status === "running") buttons.push(`<a class="btn btn-primary" href="board.html?t=${id}"><i class="fas fa-bullseye me-2"></i>Score a match</a>`);
     if (admin && t.status === "setup") buttons.push(`<button class="btn btn-success" data-action="start"><i class="fas fa-play me-2"></i>Start tournament</button>`);
     if (admin && t.status === "running") buttons.push(`<button class="btn btn-outline-danger" data-action="abort"><i class="fas fa-ban me-2"></i>Abort</button>`);
+    if (admin && t.status === "finished") buttons.push(`<button class="btn btn-outline-primary" data-action="email"><i class="fas fa-envelope me-2"></i>E-mail result</button>`);
     if (admin) buttons.push(`<button class="btn btn-outline-danger" data-action="delete"><i class="fas fa-trash me-2"></i>Delete</button>`);
     buttons.push(
       admin
@@ -232,19 +235,106 @@
     }
   }
 
+  // ---------- statistics ----------
+  const ICON = { star: "fa-star", bullseye: "fa-bullseye", fire: "fa-fire", clock: "fa-stopwatch", up: "fa-arrow-trend-up", target: "fa-crosshairs" };
+  const num = (value, digits = 1) => (value === null || value === undefined ? "-" : Number(value).toFixed(digits));
+  const openPaths = new Set();
+
+  async function loadStats() {
+    if (!data || data.tournament.status === "setup") return;
+    if (stats && statsVersion === data.tournament.version) return;
+    const version = data.tournament.version;
+    try {
+      const response = await fetch(`${API}?action=stats&id=${id}`, { cache: "no-store" });
+      if (!response.ok) return;
+      stats = await response.json();
+      statsVersion = version;
+      render();
+    } catch (error) {
+      // the statistics are a nice to have
+    }
+  }
+
+  const hasStats = () => stats && stats.players.some((p) => p.matches > 0);
+
+  function highlightsHtml() {
+    if (!hasStats() || !stats.highlights.length) return "";
+    return `<section class="panel"><div class="panel-head"><h2 class="panel-title">Highlights</h2></div>
+      <div class="ts-highlights">${stats.highlights
+        .map((h) => `<div class="ts-highlight"><i class="fas ${ICON[h.icon] || "fa-circle-info"}"></i><div><strong>${esc(h.title)}</strong><span>${esc(h.text)}</span></div></div>`)
+        .join("")}</div></section>`;
+  }
+
+  function statsTableHtml() {
+    if (!hasStats()) return "";
+    const best = (key, mode = "max") => {
+      const values = stats.players.map((p) => p[key]).filter((v) => v !== null && v !== undefined && v !== 0);
+      if (values.length < 2) return null;
+      return mode === "max" ? Math.max(...values) : Math.min(...values);
+    };
+    const top = { average: best("average"), best_avg: best("best_avg"), n180: best("n180"), highest: best("highest"), co_rate: best("co_rate") };
+    const cell = (p, key, text) => `<td class="num${top[key] !== null && top[key] === p[key] ? " best" : ""}">${text}</td>`;
+    const rows = stats.players
+      .map(
+        (p) => `<tr><td class="ts-name"><span class="tb-seed-badge">${p.seed}</span><span class="ts-player">${esc(p.name)}</span>${p.final_rank ? `<small>${p.final_rank}.</small>` : ""}</td>
+          <td class="num">${p.wins}-${p.losses}</td><td class="num">${p.legs_won}-${p.legs_lost}</td>
+          ${cell(p, "average", num(p.average))}${cell(p, "best_avg", num(p.best_avg))}${cell(p, "n180", p.n180)}${cell(p, "highest", p.highest || "-")}${cell(p, "co_rate", p.co_rate === null ? "-" : `${num(p.co_rate, 0)}%`)}</tr>`
+      )
+      .join("");
+    const withAverage = stats.players.filter((p) => p.average !== null).sort((a, b) => b.average - a.average);
+    const max = withAverage.length ? withAverage[0].average : 1;
+    const bars = withAverage
+      .map((p) => `<div class="ts-bar"><span class="ts-bar-name">${esc(p.name)}</span><span class="ts-bar-track"><i style="width:${Math.max(3, Math.round((p.average / max) * 100))}%"></i></span><b>${num(p.average)}</b></div>`)
+      .join("");
+    return `<section class="panel"><div class="panel-head"><h2 class="panel-title">Statistics</h2><span class="panel-hint-inline">Average = points per three darts over all games of the tournament</span></div>
+      <div class="tb-scroll"><table class="ts-table"><thead><tr><th>Player</th><th class="num">W-L</th><th class="num">Legs</th><th class="num">Avg</th><th class="num">Best</th><th class="num">180s</th><th class="num">High</th><th class="num">CO</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${bars ? `<h3 class="ts-sub">Tournament average</h3><div class="ts-bars">${bars}</div>` : ""}</section>`;
+  }
+
+  // Round robin: result of the row player against the column player (legs), in the order of the table
+  function matrixHtml() {
+    if (data.tournament.format !== "round_robin" || !data.standings || !data.matches.some((m) => m.status === "finished")) return "";
+    const order = data.standings.map((s) => s.player_id);
+    const name = {};
+    data.players.forEach((p) => (name[p.id] = p.name));
+    const cell = (a, b) => {
+      if (a === b) return `<td class="mx-self">-</td>`;
+      const games = data.matches.filter((m) => m.status === "finished" && ((m.p1_id === a && m.p2_id === b) || (m.p1_id === b && m.p2_id === a)));
+      if (!games.length) return `<td class="mx-open"></td>`;
+      const parts = games.map((m) => {
+        const mine = m.p1_id === a ? m.p1_legs : m.p2_legs;
+        const theirs = m.p1_id === a ? m.p2_legs : m.p1_legs;
+        const won = m.winner_id === a;
+        return `<span class="${won ? "mx-win" : "mx-loss"}">${mine === null ? (won ? "W" : "L") : `${mine}:${theirs}`}</span>`;
+      });
+      return `<td>${parts.join(" ")}</td>`;
+    };
+    const head = order.map((b) => `<th title="${esc(name[b])}">${esc(name[b].slice(0, 8))}</th>`).join("");
+    const body = order.map((a) => `<tr><th class="mx-row">${esc(name[a])}</th>${order.map((b) => cell(a, b)).join("")}</tr>`).join("");
+    return `<section class="panel"><div class="panel-head"><h2 class="panel-title">Head to head</h2><span class="panel-hint-inline">Legs of the row player against the column player</span></div>
+      <div class="tb-scroll"><table class="ts-matrix"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div></section>`;
+  }
   function playersHtml() {
+    const paths = stats ? stats.path : {};
     return `
       <section class="panel">
-        <div class="panel-head"><h2 class="panel-title">Players</h2></div>
+        <div class="panel-head"><h2 class="panel-title">Players</h2>${stats && hasStats() ? `<span class="panel-hint-inline">Tap a player for the way through the tournament</span>` : ""}</div>
         <div class="t-players">${data.players
-          .map(
-            (p) => `<div class="t-player"><span class="tb-seed-badge">${p.seed}</span><span>${esc(p.name)}${p.guest ? ' <small>guest</small>' : ""}</span>
-              ${p.final_rank ? `<small>${p.final_rank}. place</small>` : ""}</div>`
-          )
+          .map((p) => {
+            const head = `<span class="tb-seed-badge">${p.seed}</span><span>${esc(p.name)}${p.guest ? " <small>guest</small>" : ""}</span>${p.final_rank ? `<small>${p.final_rank}. place</small>` : ""}`;
+            const path = paths[p.id];
+            if (!path || !path.length) return `<div class="t-player">${head}</div>`;
+            const lines = path
+              .map(
+                (r) => `<li><span class="tp-round">${esc(r.round_name)}</span><span class="tp-opp">${r.opponent ? `vs ${esc(r.opponent)}` : "opponent not known yet"}</span>
+                  <span class="tp-res ${r.result}">${r.result === "-" ? "open" : `${r.result} ${esc(r.score)}`}</span></li>`
+              )
+              .join("");
+            return `<details class="t-player t-path" data-path="${p.id}"${openPaths.has(p.id) ? " open" : ""}><summary>${head}</summary><ul class="tp-list">${lines}</ul></details>`;
+          })
           .join("")}</div>
       </section>`;
   }
-
   function render() {
     if (!data) return;
     const t = data.tournament;
@@ -259,6 +349,9 @@
       ${t.status === "finished" ? `<div id="t-podium"></div>` : ""}
       ${drawPanelHtml()}
       ${t.format === "round_robin" ? `<section class="panel"><div class="panel-head"><h2 class="panel-title">Standings</h2></div><div id="t-standings"></div></section>` : ""}
+      ${highlightsHtml()}
+      ${statsTableHtml()}
+      ${matrixHtml()}
       ${playersHtml()}`;
     document.title = `${t.name} - Dart Scorator`;
 
@@ -393,6 +486,9 @@
       } else if (action === "result") {
         const match = data.matches.find((m) => m.id === Number(button.dataset.match));
         if (match) openResult(match);
+      } else if (action === "email") {
+        const result = await adminAction({ action: "email_result" });
+        if (result) notify(`Result sent to ${result.recipients} recipient${result.recipients === 1 ? "" : "s"}`);
       } else if (action === "reset") {
         if (await confirmAction("The game in progress of this match is discarded. The match can be played again from the start.", "Reset match")) {
           const result = await adminAction({ action: "reset_match", match_id: Number(button.dataset.match) });
@@ -432,6 +528,19 @@
     }
   });
 
+  // which way-through lists are open stays when the page is redrawn
+  root.addEventListener(
+    "toggle",
+    (event) => {
+      const details = event.target.closest && event.target.closest("[data-path]");
+      if (!details) return;
+      const playerId = Number(details.dataset.path);
+      if (details.open) openPaths.add(playerId);
+      else openPaths.delete(playerId);
+    },
+    true
+  );
+
   root.addEventListener("change", async (event) => {
     const select = event.target.closest("[data-assign]");
     if (!select) return;
@@ -464,10 +573,10 @@
     root.innerHTML = `<div class="t-empty">No tournament selected.<div class="mt-3"><a class="btn btn-outline-primary" href="index.html">Back</a></div></div>`;
     return;
   }
-  load().then(loadBoards).then(() => {
+  load().then(loadBoards).then(loadStats).then(() => {
     // every 3 seconds; the answer is tiny while nothing changes
     setInterval(() => {
-      if (!document.hidden) load().then(loadBoards);
+      if (!document.hidden) load().then(loadBoards).then(loadStats);
     }, 3000);
   });
 })();

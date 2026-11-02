@@ -544,7 +544,9 @@
         <div><h2 class="panel-title">Tournaments</h2><div class="panel-hint mb-0">Knock-out or round robin, up to 4 boards.</div></div>
         <button type="button" class="btn btn-success" id="tt-new"><i class="fas fa-plus me-2"></i>New tournament</button>
       </div>
-      <div id="tt-list" class="tt-list"><div class="text-muted">Loading...</div></div>`;
+      <div id="tt-list" class="tt-list"><div class="text-muted">Loading...</div></div>
+      <div id="tt-hall"></div>`;
+    loadHall();
     $("tt-new").addEventListener("click", open);
     try {
       const { tournaments } = await api();
@@ -563,6 +565,45 @@
     }
   }
 
+  // ---------- hall of fame ----------
+  async function loadHall() {
+    const box = $("tt-hall");
+    if (!box) return;
+    try {
+      const response = await fetch("./php/tournament.php?action=hall", { cache: "no-store" });
+      if (!response.ok) return;
+      const hall = await response.json();
+      if (!hall.tournaments.length) {
+        box.innerHTML = "";
+        return;
+      }
+      const date = (value) => (value ? new Date(value.replace(" ", "T")).toLocaleDateString([], { dateStyle: "medium" }) : "");
+      const table = hall.players
+        .filter((p) => p.played > 0)
+        .slice(0, 10)
+        .map(
+          (p, i) => `<tr><td class="num">${i + 1}</td><td>${esc(p.name)}</td><td class="num"><b>${p.titles}</b></td><td class="num">${p.finals}</td><td class="num">${p.podiums}</td><td class="num">${p.played}</td></tr>`
+        )
+        .join("");
+      const winners = hall.tournaments
+        .slice(0, 6)
+        .map((t) => {
+          const first = t.podium.find((p) => p.rank === 1);
+          const others = t.podium.filter((p) => p.rank > 1);
+          return `<a class="hf-item" href="tournament.html?id=${t.id}"><i class="fas fa-trophy" style="color:var(--gold)"></i>
+            <div class="hf-text"><strong>${esc(first ? first.name : "-")}</strong><small>${esc(t.name)} · ${esc(date(t.finished_at))}${others.length ? ` · ${others.map((p) => `${p.rank}. ${esc(p.name)}`).join(", ")}` : ""}</small></div></a>`;
+        })
+        .join("");
+      box.innerHTML = `
+        <div class="panel-head mt-4"><div><h2 class="panel-title"><i class="fas fa-medal me-2" style="color:var(--gold)"></i>Hall of fame</h2><div class="panel-hint mb-0">Winners of the finished tournaments.</div></div></div>
+        <div class="hf-grid">
+          <div class="hf-list">${winners}</div>
+          <div class="tb-scroll"><table class="hf-table"><thead><tr><th class="num">#</th><th>Player</th><th class="num" title="Titles">&#127942;</th><th class="num">Finals</th><th class="num">Podiums</th><th class="num">Played</th></tr></thead><tbody>${table}</tbody></table></div>
+        </div>`;
+    } catch (error) {
+      // the hall of fame is a nice to have
+    }
+  }
   function init() {
     if (!$("tournament-tab") || !$("tournamentModal")) return;
     modal = bootstrap.Modal.getOrCreateInstance($("tournamentModal"));

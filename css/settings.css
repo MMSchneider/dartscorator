@@ -405,6 +405,19 @@ body {
   justify-content: center;
 }
 
+/* phones: the buttons go below the name instead of pushing the page wider */
+@media (max-width: 575.98px) {
+  #selected-players-list .draggable > .d-flex {
+    flex-wrap: wrap;
+  }
+
+  #selected-players-list .draggable > .d-flex > div:last-child {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
 /* Players modal: everybody who is not in the game yet (rows are rendered by js/settings.js) */
 .players-count {
   margin-left: 0.4rem;

@@ -11,6 +11,9 @@
 // Playing a match needs no PIN; changing the tournament does:
 //   GET  ?action=match&id=N&match_id=M      players and settings of a match (for the scoring page)
 //   GET  ?action=boards&id=N                devices and running match per board
+//   GET  ?action=stats&id=N                 statistics of a tournament (players, highlights, paths)
+//   GET  ?action=hall                       finished tournaments (podium) and the table of titles per player
+//   POST {action: "email_result", id}       e-mail the result of a finished tournament (admin)
 //   POST {action: "claim" | "heartbeat" | "release", id, match_id, client_id, label?, board?, force?}
 //   POST {action: "finish_match", id, match_id, client_id, gameInfo, players}
 //   POST {action: "board_join", id, board, role: scorer|keypad, via: qr|chooser, client_id, label}   keypad: answer has a keypad token
@@ -55,6 +58,14 @@ try {
         if ($action === 'match') {
             jsonResponse(tournamentMatchPlay($pdo, (int) ($_GET['id'] ?? 0), (int) ($_GET['match_id'] ?? 0)));
         }
+        if ($action === 'stats') {
+            require_once __DIR__ . '/lib/tournament_stats.php';
+            jsonResponse(tournamentStats($pdo, (int) ($_GET['id'] ?? 0)));
+        }
+        if ($action === 'hall') {
+            require_once __DIR__ . '/lib/tournament_stats.php';
+            jsonResponse(tournamentHallOfFame($pdo));
+        }
         if ($action === 'boards') {
             jsonResponse(['boards' => tournamentBoards($pdo, (int) ($_GET['id'] ?? 0))]);
         }
@@ -93,6 +104,22 @@ try {
             $legs = fn($key) => isset($in[$key]) && $in[$key] !== '' ? max(0, (int) $in[$key]) : null;
             tournamentSetResult($pdo, $id, (int) ($in['match_id'] ?? 0), (int) ($in['winner_id'] ?? 0), $legs('p1_legs'), $legs('p2_legs'));
             tournamentAnswer($pdo, $id, ['token' => tournamentIssueToken($id)]);
+
+        case 'email_result':
+            tournamentRequireAdmin($id);
+            require_once __DIR__ . '/lib/tournament_mail.php';
+            require_once __DIR__ . '/mail_send.php';
+            $stats = tournamentStats($pdo, $id);
+            if ($stats['tournament']['status'] !== 'finished') {
+                throw new TournamentException('The tournament is not finished yet', 409);
+            }
+            try {
+                $config = loadSmtpConfig();
+                $count = sendReportMail(buildTournamentMail($stats), [$config['admin_email'] ?? ''], tournamentMailRecipients($pdo, $id));
+            } catch (RuntimeException $e) {
+                throw new TournamentException($e->getMessage(), 422);
+            }
+            jsonResponse(['success' => true, 'recipients' => $count, 'token' => tournamentIssueToken($id)]);
 
         case 'abort':
             tournamentRequireAdmin($id);

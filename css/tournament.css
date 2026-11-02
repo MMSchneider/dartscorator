@@ -477,6 +477,7 @@
 
 .t-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
   max-width: 1500px;
   margin: 0 auto;
@@ -1021,4 +1022,335 @@
 .tb-assign {
   width: auto;
   min-width: 6.5rem;
+}
+
+/* ---------- statistics of a tournament (tournament.html) ---------- */
+.ts-highlights {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.7rem;
+}
+
+.ts-highlight {
+  display: flex;
+  gap: 0.85rem;
+  align-items: flex-start;
+  padding: 0.85rem 1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.ts-highlight > i {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  color: var(--gold);
+  background: rgba(245, 197, 66, 0.12);
+  border-radius: 10px;
+}
+
+.ts-highlight strong {
+  display: block;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ts-highlight span {
+  overflow-wrap: anywhere;
+}
+
+.ts-table,
+.ts-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ts-table th,
+.ts-table td,
+.ts-matrix th,
+.ts-matrix td {
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.ts-table thead th,
+.ts-matrix thead th {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: left;
+}
+
+.ts-table .num {
+  text-align: right;
+}
+
+.ts-table td.best {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.ts-name {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 11rem;
+}
+
+.ts-name .tb-seed-badge {
+  margin: 0;
+}
+
+.ts-name small {
+  color: var(--muted);
+}
+
+/* the player stays visible while the numbers scroll */
+.ts-table td:first-child,
+.ts-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+
+.ts-sub {
+  margin: 1.25rem 0 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ts-bars {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.ts-bar {
+  display: grid;
+  grid-template-columns: minmax(5rem, 9rem) 1fr 3.6rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.ts-bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-bar-track {
+  height: 0.8rem;
+  background: var(--surface-2);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.ts-bar-track i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #2f7dea, #4c9aff);
+  border-radius: 999px;
+}
+
+.ts-bar b {
+  text-align: right;
+}
+
+.ts-matrix th.mx-row {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  text-align: left;
+  font-weight: 600;
+}
+
+.ts-matrix td {
+  text-align: center;
+  min-width: 3.6rem;
+}
+
+.mx-self {
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.mx-win {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.mx-loss {
+  color: #ff7b86;
+}
+
+/* way of a player through the tournament */
+.t-path {
+  display: block;
+  padding: 0;
+}
+
+.t-path > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.8rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.t-path > summary::-webkit-details-marker {
+  display: none;
+}
+
+.t-path > summary::after {
+  content: "\203A";
+  margin-left: auto;
+  font-size: 1.3rem;
+  line-height: 1;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.t-path[open] > summary::after {
+  transform: rotate(90deg);
+}
+
+.tp-list {
+  margin: 0;
+  padding: 0.2rem 0.8rem 0.7rem;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.tp-list li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 0.6rem;
+  padding: 0.4rem 0;
+  font-size: 0.92rem;
+}
+
+.tp-round {
+  grid-column: 1 / -1;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tp-opp {
+  overflow-wrap: anywhere;
+}
+
+.tp-res {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.tp-res.W {
+  color: var(--ok);
+}
+
+.tp-res.L {
+  color: #ff7b86;
+}
+
+@media (max-width: 575.98px) {
+  .ts-bar {
+    grid-template-columns: 5.5rem 1fr 3rem;
+    gap: 0.5rem;
+  }
+}
+
+/* ---------- hall of fame (start page, tab Tournament) ---------- */
+.hf-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (min-width: 992px) {
+  .hf-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.hf-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.hf-item {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.7rem 0.9rem;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.hf-item:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.hf-item > i {
+  font-size: 1.3rem;
+}
+
+.hf-text {
+  min-width: 0;
+}
+
+.hf-text strong {
+  display: block;
+  font-size: 1.1rem;
+}
+
+.hf-text small {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.hf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.hf-table th,
+.hf-table td {
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.hf-table th {
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: left;
+}
+
+.hf-table .num {
+  text-align: right;
 }

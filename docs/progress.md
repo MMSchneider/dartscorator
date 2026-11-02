@@ -11,7 +11,7 @@ Legend: **done** = implemented and tested, **in progress**, **todo**.
 | 0 Foundation | Atomic finish, server copy of the running game, channels for live state and keypad | **done** (to be reviewed/merged) |
 | 1 Engine + data | Tables, bracket/round robin engine, setup wizard, admin PIN, bracket page | **done** (results entered by the admin) |
 | 2 Multi-client play | Claim/lease, scoring page of a match, board page, keypad pairing, finish of a match | **done** (not tried on real devices yet) |
-| 3 Statistics | Tournament statistics, history, e-mail | todo |
+| 3 Statistics | Tournament statistics, hall of fame, player page, e-mail | **done** |
 | 4 Display | All-boards grid, one display per board, bracket rotation | todo |
 | 5 More formats | Double elimination, groups + knockout, Swiss | todo |
 
@@ -124,6 +124,19 @@ without horizontal scroll.
 - The legs of a match with several sets are the legs of the last set (`currentNumberOfLegsWon`); the tie-break "leg difference" is exact for legs-only matches.
 - iPad specifics (wake lock on the scoring page, sound unlock) are not done yet.
 - Display of the boards and statistics of tournaments: phases 3 and 4.
-## Phase 3 - Statistics (todo) / Phase 4 - Display (todo) / Phase 5 - More formats (todo)
+## Phase 3 - Statistics (done)
+
+| Item | Status | Details |
+| --- | --- | --- |
+| Tournament statistics | **done** | `php/lib/tournament_stats.php` (`GET php/tournament.php?action=stats&id=`): per player matches won/lost, legs, **tournament average** (points / darts over all games of the tournament), best game average, 180s, highest round, checkout rate, fastest win (darts); highlights (best average, highest round, most 180s, fastest win, biggest upset by seed, best checkout rate); path of every player through the draw; numbers per match. Calculated from `game_history.tournament_id` + `game_player_stats`; results entered by hand count for the match record but have no game numbers. |
+| Tournament page | **done** | Highlights, statistics table (best value of a column in green, player column stays visible when scrolling on phones), bars of the tournament average, round robin head-to-head matrix, "tap a player for the way through the tournament". |
+| Hall of fame | **done** | `GET ?action=hall`: winners/podium of finished tournaments and a table of titles, finals, podiums per player (guests left out). Shown in the Tournament tab of the start page. |
+| Player statistics page | **done** | `php/playerStatsData.php` returns the tournament record per shown player (titles, finals, podiums, match record, last tournaments); `playerStats.html` shows a card "Tournaments" (hidden when nobody took part in one). |
+| E-mail result | **done** | `POST {action: "email_result"}` (admin): `php/lib/tournament_mail.php` builds the mail in the look of the game report (final ranking, highlights, player table, average bars); to the administrator address of the mail settings, players with an address in blind copy. Button "E-mail result" on a finished tournament. |
+| Layout fix | **done** | `.t-stack` is a `minmax(0, 1fr)` grid (wide tables no longer widen the page); selected player rows on the start page wrap their buttons on phones. |
+| Tests | **done** | `tests/php/tournament_stats_test.php`; whole suite: 406 checks. |
+
+Notes: the game history (`gameStats.html`) lists tournament games like every other game; "fastest leg / longest leg" is not available because legs are not stored per game.
+## Phase 4 - Display (todo) / Phase 5 - More formats (todo)
 
 See [tournament.md](./tournament.md), sections 9, 11 and 6.
