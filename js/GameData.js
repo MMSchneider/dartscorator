@@ -1507,6 +1507,9 @@ class GameData {
       this.snapshots = this.snapshots.slice(0, this.currentSnapshotIndex + 1);
       this.snapshots.push(snapshot);
       this.currentSnapshotIndex++;
+      if (typeof window !== "undefined" && window.DartScoratorActiveGame) {
+        window.DartScoratorActiveGame.save(this);
+      }
     } catch (error) {
       console.error("Failed to create snapshot:", error);
     }
@@ -1584,6 +1587,9 @@ class GameData {
     // Ensure current player is properly set
     if (this.players.length > 0) {
       this.currentPlayer = this.players[this.currentPlayerIndex];
+    }
+    if (typeof window !== "undefined" && window.DartScoratorActiveGame) {
+      window.DartScoratorActiveGame.save(this);
     }
   }
 

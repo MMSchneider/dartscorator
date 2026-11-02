@@ -12,34 +12,59 @@ let isStatusMessageShowing = false;
 document.addEventListener("DOMContentLoaded", async () => {
   try {
     gameData = new GameData();
+    const query = new URLSearchParams(window.location.search);
+    const activeGame = window.DartScoratorActiveGame;
+    const startFresh = query.get("new") === "1";
+    const shouldResume =
+      !startFresh && (query.get("resume") === "1" || (activeGame && activeGame.has()));
+
+    if (startFresh && activeGame) activeGame.clear();
+
     // Read selected theme from localStorage and assign it
     const storedTheme = localStorage.getItem("selectedTheme");
     if (storedTheme) {
       gameData.playerCardsTemplate = parseInt(storedTheme, 10);
     }
     console.log("Player cards template:", gameData.playerCardsTemplate);
-    await loadSettings();
-    loadSoundSettings(); // event sounds, selected on the settings page
-    await loadPlayers();
-    gameData.gameInit();
+    const resumed = Boolean(
+      shouldResume && activeGame && activeGame.restore(gameData)
+    );
 
-    updateGameSettings(); // Add this line
-    // Set all players' startedLeg flag to false then mark the current player.
-    if (gameData.players && gameData.players.length > 0) {
-      gameData.players.forEach((player) => (player.startedLeg = false));
-      gameData.players[gameData.currentPlayerIndex || 0].startedLeg = true;
-      // The initial undo snapshot must contain who starts the first leg
-      gameData.snapshots = [];
-      gameData.currentSnapshotIndex = -1;
-      gameData.createSnapshot();
-    } else {
-      console.warn("No players loaded.");
+    if (!resumed) {
+      await loadSettings();
+      await loadPlayers();
+      gameData.gameInit();
+
+      // Set all players' startedLeg flag to false then mark the current player.
+      if (gameData.players && gameData.players.length > 0) {
+        gameData.players.forEach((player) => (player.startedLeg = false));
+        gameData.players[gameData.currentPlayerIndex || 0].startedLeg = true;
+        // The initial undo snapshot must contain who starts the first leg.
+        gameData.snapshots = [];
+        gameData.currentSnapshotIndex = -1;
+        gameData.createSnapshot();
+      } else {
+        console.warn("No players loaded.");
+      }
     }
-    updatePlayerCards(); // Add this line to show cards immediately
+
+    loadSoundSettings(); // event sounds, selected on the settings page
+    updateGameSettings();
+    updatePlayerCards();
     listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
-    showStatus("Game Started - Ready to Play"); // Initial status message
+    showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
     loadFinishes();
+
+    const saveBeforeLeaving = () => {
+      if (window.DartScoratorActiveGame && gameData) {
+        window.DartScoratorActiveGame.save(gameData);
+      }
+    };
+    window.addEventListener("pagehide", saveBeforeLeaving);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") saveBeforeLeaving();
+    });
 
     // Add toggle button functionality
     const toggleButton = document.getElementById("toggleButtons");
@@ -509,13 +534,16 @@ function announceAI(message) {
     .catch((error) => console.error("Error:", error));
 }
 
-// The logo leads home like the Back button; a game in progress is not thrown away by a mis-tap
+// Returning home keeps the active-game checkpoint available for Resume.
 document.addEventListener("DOMContentLoaded", () => {
   const logo = document.getElementById("titleLogoLink");
   if (!logo) return;
   logo.addEventListener("click", (event) => {
     const running = gameData && !gameData.gameFinished && gameData.currentSnapshotIndex > 0;
-    if (running && !confirm("Leave the running game and go to the start page?")) {
+    if (
+      running &&
+      !confirm("Return to the main screen? Your running game will be saved and can be resumed.")
+    ) {
       event.preventDefault();
     }
   });

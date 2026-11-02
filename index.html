@@ -227,11 +227,31 @@
           </div>
 
           <div id="settings-output" class="start-area">
+            <div id="active-game-panel" class="active-game-panel d-none" role="status">
+              <div class="active-game-copy">
+                <span class="active-game-kicker"><i class="fas fa-circle-play me-2"></i>Game in progress</span>
+                <strong id="active-game-title">Active game</strong>
+                <span id="active-game-details" class="active-game-details"></span>
+              </div>
+              <div class="active-game-actions">
+                <a href="game.html?resume=1" class="btn btn-success btn-start">
+                  <i class="fas fa-play me-2"></i>Resume Game
+                </a>
+                <button
+                  type="button"
+                  class="btn btn-outline-danger"
+                  data-bs-toggle="modal"
+                  data-bs-target="#newGameConfirmationModal"
+                >
+                  <i class="fas fa-rotate me-2"></i>Start New Game
+                </button>
+              </div>
+            </div>
             <button
               type="button"
               class="btn btn-success btn-start"
               id="start-game-button"
-              onclick="window.location.href='game.html';"
+              onclick="window.DartScoratorActiveGame.startNewGame();"
               disabled
             >
               <i class="fas fa-play me-2"></i>Start Game
@@ -244,6 +264,32 @@
     <footer class="app-footer">
       Dart Scorator &copy; 2026 - dubmajor.de - Mike Schneider
     </footer>
+
+    <div
+      class="modal fade"
+      id="newGameConfirmationModal"
+      tabindex="-1"
+      aria-labelledby="newGameConfirmationLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="newGameConfirmationLabel">Start a new game?</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            The running game will be discarded. This cannot be undone. Would you like to continue?
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Keep current game</button>
+            <button type="button" class="btn btn-danger" onclick="window.DartScoratorActiveGame.startNewGame()">
+              <i class="fas fa-rotate me-2"></i>Discard and start new
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Delete Confirmation Modal -->
     <div
@@ -508,6 +554,7 @@
     <script src="./js/lib/qrcode.js"></script>
     <script src="./js/keypadQr.js"></script>
     <script src="./js/statsMail.js"></script>
+    <script src="./js/activeGame.js"></script>
     <script type="module" src="./js/settings.js"></script>
     <script>
       document.addEventListener("DOMContentLoaded", function () {

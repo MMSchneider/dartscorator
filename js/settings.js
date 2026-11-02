@@ -228,6 +228,13 @@ document.addEventListener("DOMContentLoaded", async function () {
   }
 
   function updateSelectedPlayersUI() {
+    const hasActiveGame = Boolean(
+      window.DartScoratorActiveGame && window.DartScoratorActiveGame.has()
+    );
+    startGameButton.classList.toggle("d-none", hasActiveGame);
+    if (window.DartScoratorActiveGame) {
+      window.DartScoratorActiveGame.renderHome();
+    }
     if (selectedPlayers.length === 0) {
       emptySelectedMessage.style.display = "block";
       randomizeContainer.style.display = "none";
@@ -235,7 +242,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     } else {
       emptySelectedMessage.style.display = "none";
       randomizeContainer.style.display = "block";
-      startGameButton.disabled = false; // Enable Start Game button
+      startGameButton.disabled = hasActiveGame; // Resume/discard controls replace Start Game while active
     }
   }
 

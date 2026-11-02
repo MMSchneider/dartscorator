@@ -92,12 +92,16 @@ function pushLiveState() {
   }, 120);
 }
 
-// Keep the state fresh while nothing happens, and tell the display when the game page is closed
+// Keep the state fresh while nothing happens. Leaving game.html for the main
+// screen must not stop an unfinished match: it remains active until resumed,
+// replaced, or completed.
 setInterval(pushLiveState, 30000);
 window.addEventListener("pagehide", () => {
   if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
   navigator.sendBeacon(
     "./php/live_state.php",
-    new Blob([JSON.stringify(buildLiveState(false))], { type: "application/json" })
+    new Blob([JSON.stringify(buildLiveState(!gameData.gameFinished))], {
+      type: "application/json",
+    })
   );
 });
