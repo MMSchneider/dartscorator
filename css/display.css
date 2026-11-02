@@ -93,18 +93,6 @@ body {
 .top-logo {
   height: 8.5vh;
   width: auto;
-  mix-blend-mode: lighten;
-}
-
-/* Feather the logo edges so its dark square melts into the background */
-.top-logo,
-.idle-logo {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent),
-    linear-gradient(to bottom, transparent, #000 4%, #000 96%, transparent);
-  -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent),
-    linear-gradient(to bottom, transparent, #000 4%, #000 96%, transparent);
-  mask-composite: intersect;
 }
 
 .display-footer {
@@ -698,7 +686,6 @@ body.is-idle .idle {
 .idle-logo {
   height: 32vh;
   width: auto;
-  mix-blend-mode: lighten;
   animation: float 4s ease-in-out infinite;
 }
 
