@@ -11,6 +11,7 @@ A small native Android kiosk app that opens the existing DartScorator web applic
 - Includes remote-friendly loading, error, retry, and settings screens.
 - Keeps the screen awake and uses only the `INTERNET` permission.
 - Contains no analytics, ads, trackers, or external runtime services.
+- Uses the project's `public/dartscorator_icon.png` artwork as the launcher icon.
 
 ## Remote controls
 

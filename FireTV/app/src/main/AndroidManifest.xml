@@ -9,9 +9,10 @@
     <application
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/dartscorator_icon"
         android:label="DartScorator"
         android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@drawable/dartscorator_icon"
         android:supportsRtl="true"
         android:theme="@style/Theme.DartScorator"
         android:usesCleartextTraffic="true">
