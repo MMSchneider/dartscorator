@@ -1,0 +1,10 @@
+.gradle/
+.idea/
+.tooling/
+local.properties
+app/build/
+build/
+*.iml
+# Keep the requested distributable APK in dist/.
+dist/*
+!dist/DartScorator-FireTV.apk

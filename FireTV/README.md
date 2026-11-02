@@ -1,0 +1,78 @@
+# DartScorator for Android TV and Amazon Fire TV
+
+A small native Android kiosk app that opens the existing DartScorator web application in a fullscreen WebView. It targets Android SDK 35, supports Android 6.0+ (API 23), and is compatible with Amazon Fire TV Stick 4K 2nd Generation / Fire OS 8.
+
+## Features
+
+- Starts at `http://192.168.73.85` in immersive fullscreen.
+- Accepts HTTP/HTTPS IP addresses and hostnames such as `http://dartscorator.local`.
+- JavaScript, DOM storage, cookies, WebSockets, and HTML5 media are enabled.
+- Automatically retries a failed connection every five seconds.
+- Includes remote-friendly loading, error, retry, and settings screens.
+- Keeps the screen awake and uses only the `INTERNET` permission.
+- Contains no analytics, ads, trackers, or external runtime services.
+
+## Remote controls
+
+- **D-pad:** move focus in DartScorator and in app screens.
+- **OK:** select. Hold for about one second to open server settings.
+- **Menu:** open server settings directly.
+- **Back:** navigate WebView history; from the first page it opens server settings. In settings it returns to DartScorator.
+
+The server address is syntax-checked and contacted before it can be saved. Normal trusted HTTPS certificates are supported; invalid or self-signed certificates are rejected for safety.
+
+## Build on Windows
+
+Run from PowerShell, Command Prompt, or the VS Code terminal:
+
+```bat
+cd FireTV
+build.bat
+```
+
+The script looks for JDK 17 and Android SDK 35. When absent, it downloads a project-local Eclipse Temurin JDK 17, Android command-line tools, SDK Platform 35, Build Tools 35.0.0, and Gradle 8.7. Downloads are cached under `.tooling/` and are not committed.
+
+## Build on Linux or macOS
+
+Install JDK 17 and the Android SDK command-line tools, set `ANDROID_HOME` (or `ANDROID_SDK_ROOT`), then run:
+
+```sh
+cd FireTV
+./build.sh
+```
+
+The script installs SDK Platform 35 and Build Tools 35.0.0 through `sdkmanager` if the command-line tools are already present.
+
+## Output
+
+The installable debug APK is copied to:
+
+```text
+dist/DartScorator-FireTV.apk
+```
+
+## Install on Fire TV with ADB
+
+1. On Fire TV, open **Settings > My Fire TV > About**, select the device name seven times to enable Developer Options.
+2. Open **Settings > My Fire TV > Developer Options** and enable **ADB Debugging** and **Install unknown apps** as applicable.
+3. Find the Fire TV IP address under **Settings > My Fire TV > About > Network**.
+4. From a computer on the same network, run:
+
+```sh
+adb connect FIRE_TV_IP:5555
+adb install -r dist/DartScorator-FireTV.apk
+```
+
+Confirm the debugging authorization prompt on the television. Launch **DartScorator** from the Fire TV Apps list.
+
+To view logs during troubleshooting:
+
+```sh
+adb logcat | findstr /i dartscorator
+```
+
+On Linux/macOS, replace `findstr` with `grep -i`.
+
+## VS Code
+
+Open the `FireTV` folder or the repository root. The project uses the standard Gradle layout and works with Java/Gradle extensions, but Android Studio is not required for command-line builds. Use `build.bat` from the integrated terminal on Windows.
