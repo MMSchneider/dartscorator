@@ -10,6 +10,7 @@ if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
+ini_set('error_log', '/dev/null'); // the tests provoke logged errors (wrong PINs)
 
 require_once __DIR__ . '/../../php/lib/game_finish.php';
 
@@ -241,6 +242,9 @@ test('keys, client ids and the size are validated', function () use ($pdo) {
     }
     check($tooBig, 'too large state is refused');
 });
+
+require_once __DIR__ . '/engine_test.php';
+require_once __DIR__ . '/tournament_test.php';
 
 $root->exec('DROP DATABASE darts_test');
 

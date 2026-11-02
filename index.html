@@ -13,6 +13,7 @@
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
     />
     <link rel="stylesheet" href="./css/settings.css" />
+    <link rel="stylesheet" href="./css/tournament.css" />
     <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.min.js"></script>
   </head>
@@ -116,12 +117,23 @@
 
       <!-- Game Settings -->
       <section class="panel area-settings">
+        <ul class="nav nav-tabs settings-tabs" id="game-tabs" role="tablist">
+          <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="tab-match" data-bs-toggle="tab" data-bs-target="#pane-match" type="button" role="tab" aria-controls="pane-match" aria-selected="true">
+              <i class="fas fa-bullseye me-2"></i>Match
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-tournament" data-bs-toggle="tab" data-bs-target="#pane-tournament" type="button" role="tab" aria-controls="pane-tournament" aria-selected="false">
+              <i class="fas fa-trophy me-2"></i>Tournament
+            </button>
+          </li>
+        </ul>
+        <div class="tab-content">
+        <div class="tab-pane fade show active" id="pane-match" role="tabpanel" aria-labelledby="tab-match">
         <form id="settings-form">
-          <div class="panel-head">
-            <h2 class="panel-title">Game Settings</h2>
-          </div>
           <div class="settings-group">
-            <h3 class="settings-group-title">Match</h3>
+            <h3 class="settings-group-title">Game</h3>
             <div class="settings-grid">
               <div class="setting">
                 <div class="setting-label">
@@ -249,6 +261,13 @@
             </div>
           </div>
         </form>
+        </div>
+
+        <!-- Tournament -->
+        <div class="tab-pane fade" id="pane-tournament" role="tabpanel" aria-labelledby="tab-tournament">
+          <div id="tournament-tab"></div>
+        </div>
+        </div>
       </section>
     </main>
 
@@ -358,6 +377,27 @@
               <i class="fas fa-user-plus me-2"></i>New Player
             </button>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tournament setup wizard (js/tournamentSetup.js) -->
+    <div class="modal fade" id="tournamentModal" tabindex="-1" aria-labelledby="tournamentModalLabel" aria-hidden="true" data-bs-backdrop="static">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl modal-fullscreen-lg-down">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="tournamentModalLabel"><i class="fas fa-trophy me-2"></i>New tournament</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <ol class="tw-steps" id="tw-steps"></ol>
+            <div id="tw-body"></div>
+            <div id="tw-error" class="alert alert-danger tw-error d-none" role="alert"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary me-auto" id="tw-back" hidden><i class="fas fa-arrow-left me-2"></i>Back</button>
+            <button type="button" class="btn btn-success" id="tw-next">Next</button>
           </div>
         </div>
       </div>
@@ -583,6 +623,8 @@
 
     <script src="./js/lib/qrcode.js"></script>
     <script src="./js/infoPopovers.js"></script>
+    <script src="./js/tournamentView.js"></script>
+    <script src="./js/tournamentSetup.js"></script>
     <script src="./js/keypadQr.js"></script>
     <script src="./js/statsMail.js"></script>
     <script src="./js/activeGameSync.js"></script>

@@ -165,7 +165,8 @@ document.addEventListener("DOMContentLoaded", async function () {
           storedPlayers.splice(index, 1);
           renderPlayersList(storedPlayers, addToSelectedPlayers);
         } else {
-          console.error("Failed to delete player.");
+          console.error("Failed to delete player.", result.error);
+          if (result.error) alert(result.error);
         }
       } catch (err) {
         console.error("Error deleting player:", err);

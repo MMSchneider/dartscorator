@@ -7,8 +7,15 @@ try {
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        // Fetch all players
-        $stmt = $pdo->query("SELECT * FROM players ORDER BY id ASC");
+        // Fetch all players; guests (created in a tournament setup) are not part of the normal list
+        try {
+            $stmt = $pdo->query("SELECT * FROM players WHERE is_guest = 0 ORDER BY id ASC");
+        } catch (PDOException $e) {
+            // the column does not exist yet on this installation
+            require_once __DIR__ . '/lib/tournament_schema.php';
+            tournamentEnsureGuestColumn($pdo);
+            $stmt = $pdo->query("SELECT * FROM players WHERE is_guest = 0 ORDER BY id ASC");
+        }
         $players = $stmt->fetchAll(PDO::FETCH_ASSOC);
         echo json_encode($players);
     } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
