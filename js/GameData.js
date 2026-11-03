@@ -1538,6 +1538,7 @@ class GameData {
 
 // Add this function to handle starting new leg
 function startNewLeg() {
+  if (gameData.startNextLeg) return gameData.startNextLeg(); // Connect Four (js/connectFourGame.js)
   gameData.hideWinnerModals();
   gameData.pendingWin = null;
   gameData.pendingWinnerIndex = null;
@@ -1558,6 +1559,7 @@ function startNewLeg() {
 
 // Add this function to handle starting new leg
 function startNewSet() {
+  if (gameData.startNextSet) return gameData.startNextSet(); // Connect Four (js/connectFourGame.js)
   gameData.hideWinnerModals();
   gameData.pendingWin = null;
   gameData.pendingWinnerIndex = null;

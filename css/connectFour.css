@@ -1,0 +1,657 @@
+/* Connect Four Darts (game.html): players, matrix, prompt and the hidable keypad.
+   The colours are the ones of the scoreboard themes (css/game-modern.css: --surface, --border, --accent ...), with the same values as
+   fallback, so the view fits theme 1, 2 and 3. The players have their own colours; green marks the fields a dart can claim, gold the four. */
+.c4,
+.rv-board-card,
+#buttonContainer.c4-keys {
+  --c4-bg: var(--bg, #0e1116);
+  --c4-surface: var(--surface, #171b22);
+  --c4-surface-2: var(--surface-2, #1f242d);
+  --c4-border: var(--border, #2a303b);
+  --c4-text: var(--text, #e8eaed);
+  --c4-muted: var(--muted, #9aa4b2);
+  --c4-accent: var(--accent, #4c9aff);
+  --c4-green: #35c46a;
+  --c4-gold: var(--gold, #ffd24a);
+  --c4-radius: var(--radius, 16px);
+  --c4-p0: #4c9aff;
+  --c4-p1: #ff6b81;
+  --c4-p2: #a78bfa;
+  --c4-p3: #ffa94d;
+}
+
+.c4[hidden] {
+  display: none !important;
+}
+
+/* The view takes the room of the player cards */
+.c4 {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(8px, 1.6vh, 14px);
+  color: var(--c4-text);
+}
+
+body.c4-mode .container {
+  min-height: 0;
+}
+
+/* ---------------------------------------------------------------- players */
+.c4-players {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr));
+  gap: clamp(6px, 1.2vw, 12px);
+}
+
+.c4-player {
+  --pc: var(--c4-p0);
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  padding: clamp(8px, 1.4vh, 14px) clamp(10px, 1.6vw, 16px);
+  background: var(--c4-surface);
+  border: 1px solid var(--c4-border);
+  border-left: 5px solid var(--pc);
+  border-radius: var(--c4-radius);
+  opacity: 0.72;
+  transition: opacity 0.2s, background 0.2s, box-shadow 0.2s;
+}
+
+.c4-player[data-p="1"] { --pc: var(--c4-p1); }
+.c4-player[data-p="2"] { --pc: var(--c4-p2); }
+.c4-player[data-p="3"] { --pc: var(--c4-p3); }
+
+.c4-player.is-active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--pc) 16%, var(--c4-surface));
+  border-color: var(--pc);
+  box-shadow: 0 0 0 1px var(--pc), 0 6px 22px color-mix(in srgb, var(--pc) 28%, transparent);
+}
+
+.c4-pname {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: clamp(0.95rem, 2.4vh, 1.5rem);
+  font-weight: 700;
+}
+
+.c4-pname span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c4-pname small {
+  margin-left: auto;
+  padding: 1px 7px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--c4-muted);
+  border: 1px solid var(--c4-border);
+  border-radius: 999px;
+}
+
+.c4-chip {
+  flex: none;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 4px;
+  background: var(--pc);
+}
+
+.c4-pstats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: clamp(0.75rem, 1.8vh, 1rem);
+  color: var(--c4-muted);
+}
+
+.c4-pstats b {
+  color: var(--c4-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.c4-darts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.c4-dart {
+  min-height: 1.9em;
+  display: grid;
+  place-items: center;
+  font-size: clamp(0.75rem, 1.9vh, 1.05rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--c4-text);
+  background: var(--c4-surface-2);
+  border: 1px solid var(--c4-border);
+  border-radius: 8px;
+}
+
+.c4-dart.is-claim {
+  border-color: var(--pc);
+  background: color-mix(in srgb, var(--pc) 24%, var(--c4-surface-2));
+}
+
+.c4-dart.is-none {
+  color: var(--c4-muted);
+}
+
+.c4-dart.is-next {
+  border-style: dashed;
+  border-color: var(--pc);
+}
+
+/* ---------------------------------------------------------------- matrix */
+.c4-stage {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.c4-board {
+  --gap: clamp(4px, 1.1cqmin, 12px);
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 4), minmax(0, 1fr));
+  gap: var(--gap);
+  width: min(100cqw, calc(100cqh * var(--cols, 5) / var(--rows, 4)));
+  aspect-ratio: var(--cols, 5) / var(--rows, 4);
+  font-size: calc(min(100cqw / var(--cols, 5), 100cqh / var(--rows, 4)) * 0.34);
+}
+
+.c4-cell {
+  --pc: transparent;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  background: var(--c4-surface-2);
+  border: 2px solid var(--c4-border);
+  border-radius: clamp(6px, 1.4cqmin, 14px);
+  color: var(--c4-text);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.18s, border-color 0.18s, transform 0.18s;
+}
+
+.c4-cell[data-owner="0"] { --pc: var(--c4-p0); }
+.c4-cell[data-owner="1"] { --pc: var(--c4-p1); }
+.c4-cell[data-owner="2"] { --pc: var(--c4-p2); }
+.c4-cell[data-owner="3"] { --pc: var(--c4-p3); }
+
+.c4-cell.is-owned {
+  background: color-mix(in srgb, var(--pc) 62%, var(--c4-bg));
+  border-color: var(--pc);
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.c4-cell.just-claimed {
+  animation: c4-pop 0.35s ease;
+}
+
+.c4-cell.is-candidate {
+  background: color-mix(in srgb, var(--c4-green) 38%, var(--c4-bg));
+  border-color: var(--c4-green);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c4-green) 45%, transparent), 0 0 18px color-mix(in srgb, var(--c4-green) 40%, transparent);
+  animation: c4-pulse 1.1s ease-in-out infinite;
+}
+
+.c4-cell.is-win {
+  border-color: var(--c4-gold);
+  box-shadow: 0 0 0 3px var(--c4-gold), 0 0 24px color-mix(in srgb, var(--c4-gold) 55%, transparent);
+  z-index: 1;
+}
+
+.c4-badge {
+  position: absolute;
+  top: 6%;
+  right: 6%;
+  min-width: 1.5em;
+  height: 1.5em;
+  padding: 0 0.3em;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: #d4f8df;
+  color: #0d3b1d;
+  font-size: 0.62em;
+  font-weight: 800;
+  text-shadow: none;
+}
+
+/* ---------------------------------------------------------------- prompt */
+.c4-prompt {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  padding: clamp(8px, 1.4vh, 14px) 16px;
+  text-align: center;
+  background: var(--c4-surface);
+  border: 1px solid var(--c4-border);
+  border-radius: var(--c4-radius);
+}
+
+.c4-prompt strong {
+  font-size: clamp(1rem, 2.8vh, 1.7rem);
+  letter-spacing: 0.08em;
+  color: #9dbaf1;
+}
+
+.c4-prompt span {
+  font-size: clamp(0.78rem, 1.9vh, 1.05rem);
+  color: var(--c4-muted);
+}
+
+.c4-prompt[data-mode="FIELD_SELECTION"] {
+  background: color-mix(in srgb, var(--c4-green) 20%, var(--c4-surface));
+  border-color: var(--c4-green);
+}
+
+.c4-prompt[data-mode="FIELD_SELECTION"] strong {
+  color: #b9f3cd;
+}
+
+.c4-prompt[data-mode="LEG_COMPLETE"] strong {
+  color: var(--c4-gold);
+}
+
+.c4-cancel {
+  margin-top: 6px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--c4-text);
+  background: var(--c4-surface-2);
+  border: 1px solid var(--c4-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.c4-cancel[hidden] {
+  display: none;
+}
+
+.c4-shake {
+  animation: c4-shake 0.45s ease;
+}
+
+/* ---------------------------------------------------------------- keypad (the keyboard button of the title bar shows / hides it) */
+#buttonContainer.c4-keys:not(.hidden) {
+  display: block !important;
+  padding: clamp(8px, 1.4vh, 12px);
+  background: var(--c4-surface);
+  border: 1px solid var(--c4-border);
+  border-radius: var(--c4-radius);
+}
+
+.c4k {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: clamp(6px, 1vw, 10px);
+  align-items: stretch;
+}
+
+.c4k-side {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: clamp(4px, 0.8vw, 8px);
+}
+
+.c4k-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: clamp(4px, 0.8vw, 8px);
+}
+
+.c4k-key {
+  min-width: 0;
+  min-height: clamp(2.6rem, 6.4vh, 3.6rem);
+  display: grid;
+  place-content: center;
+  gap: 0;
+  padding: 0 clamp(8px, 1.2vw, 16px);
+  font: inherit;
+  font-size: clamp(1rem, 2.4vh, 1.35rem);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--c4-text);
+  background: var(--c4-surface-2);
+  border: 1px solid var(--c4-border);
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s, border-color 0.12s, transform 0.06s;
+}
+
+.c4k-key small {
+  font-size: 0.55em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--c4-muted);
+}
+
+.c4k-key b {
+  font-weight: 800;
+}
+
+.c4k-key:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.c4k-key:focus-visible {
+  outline: 3px solid var(--c4-accent);
+  outline-offset: 2px;
+}
+
+.c4k-key:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.c4k-mult.active {
+  color: #fff;
+  background: color-mix(in srgb, var(--c4-accent) 55%, var(--c4-surface-2));
+  border-color: var(--c4-accent);
+}
+
+.c4k-mult.active small {
+  color: #dbe8ff;
+}
+
+.c4k-undo {
+  color: #ffd9a1;
+  border-color: color-mix(in srgb, #ffa94d 45%, var(--c4-border));
+}
+
+.c4k-key.is-choice {
+  color: #0d3b1d;
+  background: #b9f3cd;
+  border: 2px solid var(--c4-green);
+  opacity: 1;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--c4-green) 45%, transparent);
+}
+
+/* ---------------------------------------------------------------- wide screens: the players beside the matrix, which gets the room */
+@media (min-width: 700px) and (min-aspect-ratio: 5/4) {
+  .c4 {
+    grid-template-columns: minmax(16rem, 30%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    column-gap: clamp(12px, 2vw, 28px);
+  }
+
+  .c4 > .c4-players {
+    grid-column: 1;
+    grid-row: 1;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    overflow: hidden;
+  }
+
+  .c4 > .c4-prompt {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  /* three or four players share the column: only the essentials */
+  .c4[data-players="3"] .c4-darts,
+  .c4[data-players="4"] .c4-darts,
+  .c4[data-players="4"] .c4-pstats {
+    display: none;
+  }
+
+  .c4 > .c4-stage {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* ---------------------------------------------------------------- small screens */
+@media (max-width: 900px) {
+  .c4k {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .c4k-side {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  }
+
+  .c4k-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    order: 2;
+  }
+
+  .c4k-side:last-child {
+    order: 3;
+  }
+}
+
+/* Small screens: the open keypad is a compact sheet over the lower edge (the matrix above stays visible) and the details of the players make room */
+@media (max-width: 560px), (max-height: 520px) {
+  body.c4-mode .game-settings-card {
+    display: none;
+  }
+
+  #buttonContainer.c4-keys:not(.hidden) {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 1040;
+    padding: 6px;
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.55);
+  }
+
+  .c4k-key {
+    min-height: 2.4rem;
+    font-size: 1rem;
+  }
+
+  .c4k {
+    gap: 4px;
+  }
+
+  body.c4-keypad-open .c4-darts,
+  body.c4-keypad-open .c4-pstats {
+    display: none;
+  }
+
+  body.c4-keypad-open .c4 {
+    padding-bottom: 14rem;
+  }
+
+  /* choosing a field: only the numbers of the fields and Cancel are needed */
+  body.c4-keypad-open #buttonContainer[data-mode="FIELD_SELECTION"] .c4k-key:disabled {
+    display: none;
+  }
+
+  body[data-c4-mode="FIELD_SELECTION"].c4-keypad-open .c4 {
+    padding-bottom: 5.5rem;
+  }
+
+  #buttonContainer[data-mode="FIELD_SELECTION"] .c4k,
+  #buttonContainer[data-mode="FIELD_SELECTION"] .c4k-side,
+  #buttonContainer[data-mode="FIELD_SELECTION"] .c4k-grid {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: center;
+  }
+
+  /* the sheet has its own Cancel */
+  body.c4-keypad-open .c4-cancel {
+    display: none;
+  }
+
+  #buttonContainer[data-mode="FIELD_SELECTION"] .c4k-key {
+    flex: 1 1 3.2rem;
+    max-width: 6rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .c4k-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .c4-player {
+    padding: 8px 10px;
+  }
+
+  .c4-darts {
+    gap: 4px;
+  }
+
+  .c4-pname small {
+    display: none;
+  }
+
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  body.c4-mode #status-card,
+  body.c4-mode .title-text {
+    display: none;
+  }
+
+  body.c4-keypad-open .c4 {
+    padding-bottom: 9.5rem;
+  }
+
+  .c4-player {
+    padding: 6px 10px;
+  }
+
+  .c4-prompt {
+    padding: 6px 10px;
+  }
+
+  .c4-darts,
+  .c4-pstats {
+    display: none;
+  }
+}
+
+@keyframes c4-pop {
+  0% { transform: scale(0.82); }
+  60% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+@keyframes c4-pulse {
+  50% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--c4-green) 70%, transparent), 0 0 26px color-mix(in srgb, var(--c4-green) 60%, transparent); }
+}
+
+@keyframes c4-shake {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .c4-cell,
+  .c4-cell.is-candidate,
+  .c4-cell.just-claimed,
+  .c4-shake {
+    animation: none;
+    transition: none;
+  }
+}
+/* ---------------------------------------------------------------- display (display.html, js/displayConnect.js): bigger, seen from a distance */
+body.d-connect #board,
+body.d-connect #ticker {
+  display: none !important;
+}
+
+.c4-display {
+  position: relative;
+  z-index: 1;
+  padding: 1.6vh 2.5vw;
+  --c4-surface: #111723;
+  --c4-surface-2: #1b2435;
+  --c4-border: #26324a;
+}
+
+.c4-display .c4-pname {
+  font-size: clamp(1.3rem, 3.6vh, 3.4rem);
+}
+
+.c4-display .c4-pstats {
+  font-size: clamp(1rem, 2.4vh, 2.2rem);
+}
+
+.c4-display .c4-dart {
+  font-size: clamp(1rem, 2.6vh, 2.4rem);
+}
+
+.c4-display .c4-prompt strong {
+  font-size: clamp(1.4rem, 4vh, 3.6rem);
+}
+
+.c4-display .c4-prompt span {
+  font-size: clamp(1rem, 2.6vh, 2.4rem);
+}
+/* ---------------------------------------------------------------- the matrix in the result view (js/resultView.js) */
+.rv-board-card {
+  grid-row: span 2;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  padding: clamp(6px, 1.2vh, 14px);
+  background: var(--rv-surface, var(--c4-surface));
+  border: 1px solid var(--rv-border, var(--c4-border));
+  border-radius: 16px;
+  animation: rv-rise 0.5s ease both;
+}
+
+.rv-board-card .c4-stage {
+  width: 100%;
+  height: 100%;
+}
+
+.rv-board-card .c4-board {
+  --gap: clamp(2px, 0.7cqmin, 6px);
+}
+/* highlights in a row (tablets, phones): the matrix is one of them */
+@media (max-width: 900px), (orientation: portrait) {
+  .rv-board-card {
+    grid-row: auto;
+    height: clamp(8rem, 24vh, 16rem);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .rv-board-card {
+    grid-row: span 2;
+    height: auto;
+  }
+}
+@media (max-width: 600px) {
+  .rv-board-card {
+    height: clamp(6rem, 17vh, 12rem);
+  }
+
+  /* more players need more rows in the table */
+  .rv[data-many="1"] .rv-board-card {
+    height: clamp(4.5rem, 12vh, 9rem);
+  }
+}

@@ -12,11 +12,13 @@ try {
     // Fetch the latest entry from the game_settings table
     require_once __DIR__ . '/game_settings_schema.php';
     $emailColumn = ensureEmailSummaryColumn($pdo) ? ', email_summary' : '';
-    $stmt = $pdo->query("SELECT game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type$emailColumn FROM game_settings ORDER BY created_at DESC LIMIT 1");
+    $connectColumn = ensureConnectConfigColumn($pdo) ? ', connect_config' : '';
+    $stmt = $pdo->query("SELECT game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type$emailColumn$connectColumn FROM game_settings ORDER BY created_at DESC LIMIT 1");
     $latestSettings = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($latestSettings) {
         $latestSettings['email_summary'] = (int) ($latestSettings['email_summary'] ?? 0);
+        $latestSettings['connect_config'] = connectConfigClean($latestSettings['connect_config'] ?? null);
         // Return the settings as JSON
         echo json_encode($latestSettings);
     } else {
@@ -30,7 +32,8 @@ try {
             'gameFormat' => 'First To',
             'speechLanguage' => 'English',
             'speechType' => 'WAV',
-            'email_summary' => 0
+            'email_summary' => 0,
+            'connect_config' => CONNECT_DEFAULT_CONFIG
         ]);
     }
 } catch (PDOException $e) {

@@ -1,0 +1,354 @@
+// Tests of js/connectFour.js (the rules of Connect Four Darts). No framework, no dependencies; run with node (the dev stack has none, use docker):
+//   docker run --rm -v "${PWD}:/app" -w /app node:20-alpine node tests/js/connect_four_test.js
+"use strict";
+
+const assert = require("assert");
+const C = require("../../js/connectFour.js");
+
+let checks = 0;
+const check = (condition, message) => {
+  checks++;
+  assert.ok(condition, message);
+};
+const equal = (actual, expected, message) => {
+  checks++;
+  assert.deepStrictEqual(actual, expected, message);
+};
+
+// A leg with fixed fields. rows x columns, `numbers` in row-major order, all singles unless a cell is given as "D20" / "T19"
+function legWith(rows, columns, labels, config = {}, players = 2, starter = 0) {
+  const cfg = C.normalizeConfig({ rows, columns, ...config });
+  const leg = C.newLeg(cfg, players, starter, C.mulberry32(1));
+  assert.strictEqual(labels.length, rows * columns);
+  leg.cells = labels.map((l) => {
+    const m = /^[DT]/.test(String(l)) ? String(l)[0] : "S";
+    return { n: Number(String(l).replace(/^[DT]/, "")), m };
+  });
+  return { leg, cfg };
+}
+// 20 different numbers for 4 x 5 (every dart claims exactly one field)
+const ONE_EACH = Array.from({ length: 20 }, (_, i) => i + 1);
+const throwN = (leg, cfg, n, m = "S", players = 2) => C.throwDart(leg, cfg, players, n, m);
+const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = player));
+
+// ---- configuration
+{
+  equal(C.normalizeConfig(), { rows: 4, columns: 5, singles: true, doubles: false, triples: false, multipliersCountAsSingles: true }, "defaults: 4 x 5, singles");
+  equal(C.normalizeConfig({ rows: 3, columns: 9 }).rows, 4, "rows are at least 4");
+  equal(C.normalizeConfig({ rows: 3, columns: 9 }).columns, 8, "columns are at most 8");
+  equal(C.normalizeConfig({ rows: "6", columns: "7" }).columns, 7, "numbers as text");
+  const none = C.normalizeConfig({ singles: false, doubles: false, triples: false });
+  check(none.singles, "at least one kind of target stays on");
+  equal(C.normalizeConfig({ singles: false, doubles: true }).singles, false, "doubles only is allowed");
+  equal(C.normalizeConfig({ multipliersCountAsSingles: "0" }).multipliersCountAsSingles, false, "text flags");
+  equal(C.normalizeConfig({ rows: "x", columns: null }).rows, 4, "garbage falls back to the default");
+}
+
+// ---- matrix generation, all sizes and kinds
+{
+  for (let rows = 4; rows <= 8; rows++) {
+    for (let columns = 4; columns <= 8; columns++) {
+      for (const kind of [{ singles: true }, { singles: false, doubles: true }, { singles: false, triples: true }, { singles: true, doubles: true, triples: true }]) {
+        const config = C.normalizeConfig({ rows, columns, ...kind });
+        const cells = C.generateCells(config, C.mulberry32(rows * 100 + columns));
+        equal(cells.length, rows * columns, `${rows}x${columns} has ${rows * columns} fields`);
+        check(cells.every((c) => c.n >= 1 && c.n <= 20 && ["S", "D", "T"].includes(c.m)), "valid fields");
+        check(cells.every((c) => (c.m === "S" ? config.singles : c.m === "D" ? config.doubles : config.triples)), "only the chosen kinds");
+        const counts = {};
+        cells.forEach((c) => (counts[c.m + c.n] = (counts[c.m + c.n] || 0) + 1));
+        const kindsOn = [config.singles, config.doubles, config.triples].filter(Boolean).length;
+        const cap = Math.ceil((rows * columns) / (20 * kindsOn)) + 1;
+        check(Math.max(...Object.values(counts)) <= cap, "no target is used too often");
+      }
+    }
+  }
+  // duplicates exist in the default matrix (otherwise the field selection would never happen) - over many matrices
+  let duplicates = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const cells = C.generateCells({}, C.mulberry32(seed));
+    if (new Set(cells.map((c) => c.n)).size < cells.length) duplicates++;
+  }
+  check(duplicates > 150, "the default matrix usually has duplicates");
+  equal(C.generateCells({}, C.mulberry32(5)), C.generateCells({}, C.mulberry32(5)), "the same seed gives the same matrix");
+  equal(C.fieldLabel({ n: 20, m: "S" }, {}), "20", "singles only: plain numbers");
+  equal(C.fieldLabel({ n: 20, m: "S" }, { doubles: true }), "S20", "mixed: S20");
+  equal(C.fieldLabel({ n: 19, m: "T" }, { singles: false, triples: true }), "T19", "triples: T19");
+  equal(C.dartText(20, "D"), "D20", "dart text");
+  equal(C.dartText(25, "S"), "25", "bull text");
+  equal(C.dartText(0, "S"), "0", "miss text");
+}
+
+// ---- winning lines
+{
+  // 5 x 5 so that every direction fits
+  const win = (indices, expectedDirection) => {
+    const { leg } = legWith(5, 5, Array.from({ length: 25 }, (_, i) => (i % 20) + 1));
+    own(leg, indices, 0);
+    const line = C.winningLine(leg, indices[indices.length - 1]);
+    equal(line, [...indices].sort((a, b) => a - b), `${expectedDirection}: the line`);
+    return leg;
+  };
+  win([5, 6, 7, 8], "horizontal");
+  win([1, 6, 11, 16], "vertical");
+  const down = win([0, 6, 12, 18], "diagonal down-right");
+  equal(C.describeLine({ ...down, winLine: [0, 6, 12, 18], columns: 5 }).direction, "diagonal down-right", "described");
+  win([3, 7, 11, 15], "diagonal down-left (top right to bottom left)");
+  win([20, 16, 12, 8], "diagonal up-right (bottom left to top right)");
+  {
+    const { leg } = legWith(5, 5, Array.from({ length: 25 }, (_, i) => (i % 20) + 1));
+    own(leg, [5, 6, 7], 0);
+    equal(C.winningLine(leg, 7), [], "three in a row are no win");
+    own(leg, [1, 6, 11], 0);
+    equal(C.winningLine(leg, 11), [], "three in a column are no win");
+    own(leg, [8], 1);
+    own(leg, [9], 0);
+    equal(C.winningLine(leg, 9), [], "an opponent field breaks the line");
+    own(leg, [5, 6, 7, 8, 9], 0);
+    equal(C.winningLine(leg, 9).length, 5, "a run of five shows all five");
+    equal(C.winningLine(leg, 12), [], "an empty field has no line");
+  }
+  {
+    // lines do not wrap around the edge: the last two of a row and the first two of the next row
+    const { leg } = legWith(4, 5, ONE_EACH);
+    own(leg, [3, 4, 5, 6], 0);
+    equal(C.winningLine(leg, 6), [], "no wrap around the edge");
+    own(leg, [4, 8, 12, 16], 1);
+    equal(C.winningLine(leg, 16), [4, 8, 12, 16], "a column of 4 rows (4 x 5 is possible)");
+  }
+}
+
+// ---- dart entry: claim, none, selection
+{
+  // one matching field is claimed at once, without further input
+  const { leg, cfg } = legWith(4, 5, ONE_EACH);
+  const r = throwN(leg, cfg, 7);
+  equal([r.ok, r.type, r.index], [true, "claimed", 6], "one match: claimed");
+  equal(leg.owners[6], 0, "owned by the player on turn");
+  equal([leg.mode, leg.dart, leg.current], ["THROW_ENTRY", 1, 0], "the dart is used up, the same player goes on");
+  equal(leg.darts, [1, 0], "dart counted");
+  // no free matching field: the dart is used up, the matrix does not change
+  const owners = [...leg.owners];
+  const none = throwN(leg, cfg, 7);
+  equal([none.ok, none.type], [true, "none"], "the field is taken: no match");
+  equal(leg.owners, owners, "nothing changes");
+  equal([leg.dart, leg.darts[0]], [2, 2], "but the dart is used up");
+  const miss = throwN(leg, cfg, 0);
+  equal(miss.type, "none", "a miss");
+  equal([leg.current, leg.dart, leg.visit.length], [1, 0, 0], "three darts: the next player");
+  equal(leg.lastVisit.player, 0, "the last visit is remembered");
+  equal(leg.lastVisit.darts.map((d) => d.text), ["7", "7", "0"], "texts of the darts");
+  // the bull has no field
+  equal(throwN(leg, cfg, 25).type, "none", "bull: no field");
+  equal(throwN(leg, cfg, 25, "D").type, "none", "double bull: no field");
+  check(!throwN(leg, cfg, 25, "T").ok, "triple bull does not exist");
+  check(!throwN(leg, cfg, 21).ok && !throwN(leg, cfg, -1).ok && !throwN(leg, cfg, 1.5).ok, "invalid numbers are refused");
+  check(!throwN(leg, cfg, 5, "X").ok, "invalid multiplier is refused");
+}
+{
+  // several matching fields: field selection with the numbers in row-major order
+  const labels = [20, 5, 18, 20, 12, 19, 7, 16, 3, 20, 14, 10, 8, 13, 6, 20, 9, 4, 11, 17];
+  const { leg, cfg } = legWith(4, 5, labels);
+  const r = throwN(leg, cfg, 20);
+  equal([r.ok, r.type, r.candidates], [true, "select", [0, 3, 9, 15]], "four 20s: field selection, row-major");
+  equal(leg.mode, "FIELD_SELECTION", "the mode");
+  equal([leg.dart, leg.darts[0]], [0, 0], "no dart is used up yet");
+  equal(leg.pending.text, "20", "the pending dart");
+  equal(C.selectionKeys(leg), [1, 2, 3, 4], "keys that are valid");
+  check(!throwN(leg, cfg, 5).ok && throwN(leg, cfg, 5).reason === "selecting", "a dart is not accepted while a field is chosen");
+  // invalid selections change nothing
+  for (const bad of [0, 5, -1, 1.5, NaN, "2", undefined]) {
+    const x = C.selectField(leg, cfg, 2, bad);
+    check(!x.ok && x.reason === "invalid-number", `selection ${String(bad)} is refused`);
+  }
+  equal(leg.mode, "FIELD_SELECTION", "still selecting");
+  equal(C.selectField(leg, cfg, 2, 2, leg.pending.seq + 1).reason, "stale", "an answer to another selection is refused");
+  // the answer is the field number, it uses up exactly one dart
+  const s = C.selectField(leg, cfg, 2, 2);
+  equal([s.ok, s.type, s.index], [true, "claimed", 3], "field 2 = the second 20");
+  equal(leg.owners[3], 0, "claimed");
+  equal([leg.owners[0], leg.owners[9], leg.owners[15]], [null, null, null], "the other fields stay free");
+  equal([leg.mode, leg.pending, leg.dart, leg.darts[0], leg.claims[0]], ["THROW_ENTRY", null, 1, 1, 1], "back to the dart entry, one dart used up");
+  equal(leg.visit.map((d) => d.text), ["20"], "the selection is no second dart");
+  // the same answer again is a normal dart now: the selection is over
+  const again = C.selectField(leg, cfg, 2, 2);
+  check(!again.ok && again.reason === "not-selecting", "a second selection command is refused");
+  // cancel: no dart used up, nothing claimed
+  throwN(leg, cfg, 20);
+  equal(leg.mode, "FIELD_SELECTION", "selecting again");
+  const cancelled = C.cancelSelection(leg);
+  equal([cancelled.ok, leg.mode, leg.pending, leg.dart, leg.darts[0]], [true, "THROW_ENTRY", null, 1, 1], "cancel: no dart used up");
+  check(!C.cancelSelection(leg).ok, "nothing to cancel");
+  // more than nine fields: selection numbers beyond 9 (the keypad has 10 = 0 and 11-20 = A-J)
+  const many = legWith(5, 5, Array(25).fill(20));
+  const m = throwN(many.leg, many.cfg, 20);
+  equal(m.candidates.length, 25, "25 fields with 20");
+  equal(C.selectField(many.leg, many.cfg, 2, 12).index, 11, "selection number 12");
+}
+
+// ---- singles, doubles, triples and "multipliers count as singles"
+{
+  // singles only, option on: D20 and T20 hit the single 20
+  let t = legWith(4, 5, ONE_EACH, { singles: true, multipliersCountAsSingles: true });
+  equal(throwN(t.leg, t.cfg, 20, "D").index, 19, "option on: D20 claims the single 20");
+  t = legWith(4, 5, ONE_EACH, { singles: true, multipliersCountAsSingles: true });
+  equal(throwN(t.leg, t.cfg, 20, "T").index, 19, "option on: T20 claims the single 20");
+  t = legWith(4, 5, ONE_EACH, { singles: true, multipliersCountAsSingles: true });
+  equal(throwN(t.leg, t.cfg, 20, "S").index, 19, "option on: S20");
+  // option off: only the single counts
+  t = legWith(4, 5, ONE_EACH, { singles: true, multipliersCountAsSingles: false });
+  equal(throwN(t.leg, t.cfg, 20, "D").type, "none", "option off: D20 does not claim the single 20");
+  equal(throwN(t.leg, t.cfg, 20, "T").type, "none", "option off: T20 neither");
+  equal(throwN(t.leg, t.cfg, 20, "S").index, 19, "option off: S20 does");
+  // doubles only: a single does not claim a double field, a double does
+  const dLabels = ONE_EACH.map((n) => `D${n}`);
+  t = legWith(4, 5, dLabels, { singles: false, doubles: true });
+  equal(throwN(t.leg, t.cfg, 20, "S").type, "none", "doubles only: S20 does not claim D20");
+  equal(throwN(t.leg, t.cfg, 20, "T").type, "none", "doubles only: T20 does not claim D20");
+  equal(throwN(t.leg, t.cfg, 20, "D").index, 19, "doubles only: D20 claims D20");
+  // triples only
+  t = legWith(4, 5, ONE_EACH.map((n) => `T${n}`), { singles: false, triples: true });
+  equal(throwN(t.leg, t.cfg, 19, "D").type, "none", "triples only: D19 does not claim T19");
+  equal(throwN(t.leg, t.cfg, 19, "T").index, 18, "triples only: T19 claims T19");
+  // the option has no effect without single fields (doubles only, option on)
+  t = legWith(4, 5, dLabels, { singles: false, doubles: true, multipliersCountAsSingles: true });
+  equal(throwN(t.leg, t.cfg, 7, "T").type, "none", "no single fields: T7 hits nothing");
+  // S20 and D20 both in the matrix: the exact field has precedence
+  const labels = [...ONE_EACH];
+  labels[0] = "D20";
+  t = legWith(4, 5, labels, { singles: true, doubles: true, multipliersCountAsSingles: true });
+  equal(throwN(t.leg, t.cfg, 20, "D").index, 0, "D20 claims the D20 field, not the S20 field");
+  equal(throwN(t.leg, t.cfg, 20, "D").index, 19, "the D20 field is taken: the D20 dart now counts as single (option on)");
+  t = legWith(4, 5, labels, { singles: true, doubles: true, multipliersCountAsSingles: false });
+  equal(throwN(t.leg, t.cfg, 20, "D").index, 0, "option off: D20 claims the D20 field");
+  equal(throwN(t.leg, t.cfg, 20, "D").type, "none", "option off, D20 taken: the second D20 hits nothing");
+  equal(throwN(t.leg, t.cfg, 20, "S").index, 19, "the single is claimed by a single");
+  // mixed: a double dart with a single and a double field of the same number free -> exactly one (the exact one)
+  const same = Array.from({ length: 20 }, (_, i) => (i === 0 ? "D3" : i === 1 ? 3 : i === 2 ? 3 : i + 10));
+  t = legWith(4, 5, same, { singles: true, doubles: true, multipliersCountAsSingles: true });
+  const x = throwN(t.leg, t.cfg, 3, "D");
+  equal([x.type, x.index], ["claimed", 0], "an exact field wins even if two single fields exist");
+  const y = throwN(t.leg, t.cfg, 3, "D");
+  equal([y.type, y.candidates], ["select", [1, 2]], "then the singles are the candidates (selection)");
+}
+
+// ---- turns, wins, draws
+{
+  // three darts, then the next player; both players, three players
+  let t = legWith(4, 5, ONE_EACH, {}, 3);
+  const order = [];
+  for (let n = 1; n <= 9; n++) {
+    order.push(t.leg.current);
+    throwN(t.leg, t.cfg, n, "S", 3);
+  }
+  equal(order, [0, 0, 0, 1, 1, 1, 2, 2, 2], "three darts each");
+  equal(t.leg.current, 0, "and round again");
+  equal(t.leg.darts, [3, 3, 3], "darts per player");
+
+  // a win in the middle of a visit: the visit stops, nobody advances
+  t = legWith(4, 5, ONE_EACH);
+  own(t.leg, [0, 1, 2], 0);
+  const win = throwN(t.leg, t.cfg, 4);
+  equal([win.type, win.complete], ["claimed", "win"], "the fourth field wins");
+  equal([t.leg.winner, t.leg.mode, t.leg.dart, t.leg.current], [0, "LEG_COMPLETE", 0, 0], "the leg is over, the turn is not advanced");
+  equal(t.leg.winLine, [0, 1, 2, 3], "the winning fields");
+  check(!throwN(t.leg, t.cfg, 5).ok, "no dart after the end");
+  equal(C.describeLine(t.leg).direction, "horizontal", "described");
+
+  // a win through a field selection
+  t = legWith(4, 5, [20, 20, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  own(t.leg, [2, 3, 4], 1);
+  t.leg.current = 1;
+  const sel = throwN(t.leg, t.cfg, 20);
+  equal(sel.type, "select", "selection");
+  const done = C.selectField(t.leg, t.cfg, 2, 3, undefined);
+  equal([done.complete, t.leg.winner], [null, null], "field 3 does not connect");
+  // (field 3 = index 19, no connection) - now the connecting one
+  t = legWith(4, 5, [20, 20, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  own(t.leg, [2, 3, 4], 1);
+  t.leg.current = 1;
+  throwN(t.leg, t.cfg, 20);
+  equal(C.selectField(t.leg, t.cfg, 2, 2).complete, "win", "the chosen field connects four: the leg is won");
+  equal(t.leg.winner, 1, "by the player on turn");
+
+  // all fields taken without four in a row: a draw. Checkerboard pattern pairs avoid four in a row.
+  t = legWith(4, 5, ONE_EACH);
+  const pattern = [0, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 0, 1];
+  pattern.forEach((p, i) => i < 19 && (t.leg.owners[i] = p));
+  for (let i = 0; i < 19; i++) check(C.winningLine(t.leg, i).length === 0, "the pattern has no four in a row");
+  t.leg.current = pattern[19];
+  const last = throwN(t.leg, t.cfg, 20, "S");
+  equal([last.complete, t.leg.draw, t.leg.winner, t.leg.mode], ["draw", true, null, "LEG_COMPLETE"], "the last field without a line: a draw");
+}
+
+// ---- match rules
+{
+  equal([C.winsNeeded("First to", 1), C.winsNeeded("First to", 3)], [1, 3], "first to N");
+  equal([1, 3, 5, 7, 9].map((n) => C.winsNeeded("Best of", n)), [1, 2, 3, 4, 5], "best of N: more than half (legs)");
+  equal([3, 5, 7].map((n) => C.winsNeeded("Best of", n)), [2, 3, 4], "best of N: more than half (sets)");
+  equal([0, 1, 2, 3].map((s) => C.nextStarter(s, 2)), [1, 0, 1, 0], "the starter alternates (2 players)");
+  equal([0, 1, 2, 3].map((s) => C.nextStarter(s, 4)), [1, 2, 3, 0], "and rotates (4 players)");
+  const leg = C.newLeg({}, 2, 1, C.mulberry32(3));
+  equal([leg.current, leg.starter], [1, 1], "a leg starts with the given starter");
+  equal(C.newLeg({}, 3, 5, C.mulberry32(3)).current, 2, "a starter beyond the players wraps");
+}
+
+// ---- state is plain data: it survives a save and a reconnect, and undo works with copies of it
+{
+  const labels = [20, 5, 18, 20, 12, 19, 7, 16, 3, 20, 14, 10, 8, 13, 6, 20, 9, 4, 11, 17];
+  const { leg, cfg } = legWith(4, 5, labels);
+  throwN(leg, cfg, 7);
+  throwN(leg, cfg, 20);
+  const saved = JSON.stringify(leg);
+  const restored = JSON.parse(saved);
+  equal(restored, leg, "the state survives JSON");
+  equal(restored.mode, "FIELD_SELECTION", "even a pending selection");
+  const r = C.selectField(restored, cfg, 2, 3);
+  equal([r.ok, restored.owners[9]], [true, 0], "the restored state is playable");
+  equal(leg.owners[9], null, "the saved copy is not changed (snapshots are copies)");
+  // undo = going back to a snapshot: the field, the dart and the player are all back
+  const before = JSON.stringify(legWith(4, 5, labels).leg);
+  const t = legWith(4, 5, labels);
+  const snapshot = JSON.stringify(t.leg);
+  throwN(t.leg, t.cfg, 7);
+  throwN(t.leg, t.cfg, 5);
+  throwN(t.leg, t.cfg, 3);
+  equal(t.leg.current, 1, "the next player");
+  const undone = JSON.parse(snapshot);
+  equal(undone.owners.every((o) => o === null) && undone.current === 0 && undone.dart === 0, true, "the snapshot has no fields and the first player");
+  equal(before, JSON.stringify(legWith(4, 5, labels).leg), "deterministic setup");
+}
+
+// ---- random games never break the invariants
+{
+  const rng = C.mulberry32(99);
+  for (let game = 0; game < 300; game++) {
+    const players = 2 + Math.floor(rng() * 3);
+    const config = C.normalizeConfig({
+      rows: 4 + Math.floor(rng() * 5), columns: 4 + Math.floor(rng() * 5),
+      singles: rng() < 0.6, doubles: rng() < 0.5, triples: rng() < 0.4, multipliersCountAsSingles: rng() < 0.5,
+    });
+    const leg = C.newLeg(config, players, Math.floor(rng() * players), rng);
+    let guard = 0;
+    while (leg.mode !== "LEG_COMPLETE" && guard++ < 2000) {
+      if (leg.mode === "FIELD_SELECTION") {
+        if (rng() < 0.1) C.cancelSelection(leg);
+        else C.selectField(leg, config, players, 1 + Math.floor(rng() * leg.pending.candidates.length));
+        continue;
+      }
+      const n = rng() < 0.15 ? 0 : rng() < 0.1 ? 25 : 1 + Math.floor(rng() * 20);
+      C.throwDart(leg, config, players, n, ["S", "D", "T"][Math.floor(rng() * 3)] === "T" && n === 25 ? "S" : ["S", "D", "T"][Math.floor(rng() * 3)]);
+      check(leg.dart >= 0 && leg.dart < 3, "dart is 0-2");
+      check(leg.current >= 0 && leg.current < players, "a valid player");
+      check(leg.owners.filter((o) => o !== null).length === leg.claims.reduce((a, b) => a + b, 0), "claims add up to the owned fields");
+    }
+    check(leg.mode === "LEG_COMPLETE", "the leg ended");
+    check(leg.winner !== null || leg.draw, "a winner or a draw");
+    if (leg.winner !== null) {
+      check(leg.winLine.length >= 4 && leg.winLine.every((i) => leg.owners[i] === leg.winner), "the winning line is the winner's");
+    } else {
+      check(leg.owners.every((o) => o !== null), "a draw only with all fields taken");
+    }
+  }
+}
+
+console.log(`connect four: ${checks} checks, 0 failures`);

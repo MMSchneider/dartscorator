@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="css/tournament.css" />
     <link rel="stylesheet" href="css/displayTournament.css" />
     <link rel="stylesheet" href="css/displayMenu.css" />
+    <link rel="stylesheet" href="css/connectFour.css" />
   </head>
   <body>
     <div id="bg"></div>
@@ -26,6 +27,8 @@
     <div id="banner" class="banner"></div>
 
     <main id="board" data-count="0"></main>
+    <!-- Connect Four: the matrix instead of the player cards (js/displayConnect.js) -->
+    <main id="c4-display" class="c4 c4-display" hidden></main>
 
     <!-- Tournament: all boards, bracket, table, highlights, statistics, podium (js/displayTournament.js) -->
     <div id="tview" class="tview">
@@ -66,6 +69,8 @@
     <script src="js/tournamentView.js"></script>
     <script src="js/displaySlides.js"></script>
     <script src="js/displayTournament.js"></script>
+    <script src="js/connectFour.js"></script>
+    <script src="js/displayConnect.js"></script>
     <script src="js/displayGame.js"></script>
     <script src="js/displayNav.js"></script>
   </body>

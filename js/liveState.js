@@ -60,7 +60,7 @@ function buildLiveState(active = true) {
       ? { id: matchMode.data.tournament.id, name: matchMode.data.tournament.name, round_name: matchMode.data.round_name, board: window.DartScoratorMatch.board }
       : null;
 
-  return {
+  const state = {
     active,
     tournament,
     game_id: gameData.gameId || "",
@@ -81,6 +81,8 @@ function buildLiveState(active = true) {
     players,
     events: liveEvents,
   };
+  // Connect Four adds the matrix and the mode of the keypad (js/connectFourGame.js)
+  return typeof gameData.decorateLiveState === "function" ? gameData.decorateLiveState(state) : state;
 }
 
 function pushLiveState() {

@@ -8,8 +8,8 @@
   "use strict";
 
   const esc = (text) => String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const KIND = { leg: "Leg won", set: "Set won", game: "Game won" };
-  const NEXT = { leg: "Next leg", set: "Next set", game: "New game" };
+  const KIND = { leg: "Leg won", set: "Set won", game: "Game won", draw: "Leg drawn" };
+  const NEXT = { leg: "Next leg", set: "Next set", game: "New game", draw: "Play again" };
   const fixed = (value, digits = 1) => (Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : "–");
 
   let current = null;
@@ -23,7 +23,74 @@
     return { points: card.roundSum || 0, darts: darts.map(String) };
   }
 
+  // Connect Four: the same view with other columns and highlights (no averages, but fields and darts)
+  function buildConnect(g, type) {
+    const C = window.ConnectFour;
+    const leg = g.connect;
+    const draw = type === "draw";
+    const winnerIndex = draw ? -1 : g.currentPlayerIndex;
+    const winner = draw ? null : g.players[winnerIndex];
+    const legLevel = type === "leg" || draw;
+    const percent = (hits, darts) => (darts > 0 ? `${Math.round((hits / darts) * 100)}%` : "–");
+    const fieldsOf = (p, i) => (legLevel ? leg.claims[i] : type === "set" ? p.c4SetClaims || 0 : p.c4Claims || 0);
+    const dartsOf = (p, i) => (legLevel ? leg.darts[i] : type === "set" ? p.setThrows || 0 : p.gameThrows || 0);
+    const rows = g.players.map((p, i) => ({
+      name: p.name,
+      winner: i === winnerIndex,
+      score: legLevel ? p.numberOfLegsWon || 0 : p.numberOfSetsWon || 0,
+      fields: fieldsOf(p, i),
+      darts: dartsOf(p, i),
+      rate: percent(fieldsOf(p, i), dartsOf(p, i)),
+    }));
+    const line = draw ? null : C.describeLine(leg);
+    const highlights = [];
+    if (draw) {
+      highlights.push({ icon: "fa-handshake", title: "Draw", text: `All ${leg.cells.length} fields are taken without four in a row` });
+      highlights.push({ icon: "fa-rotate", title: "Replay", text: "New matrix, the other player starts" });
+    } else if (type === "game") {
+      highlights.push({ icon: "fa-bullseye", title: "Game", text: `${winner.gameThrows || 0} darts · ${winner.c4Claims || 0} fields` });
+    } else {
+      if (line) highlights.push({ icon: "fa-border-all", title: "Four in a row", text: line.text });
+      if (type === "leg") highlights.push({ icon: "fa-bullseye", title: "Darts", text: `${leg.darts[winnerIndex]} darts · ${leg.claims[winnerIndex]} fields` });
+      else highlights.push({ icon: "fa-bullseye", title: "Set", text: `${winner.setThrows || 0} darts · ${winner.c4SetClaims || 0} fields` });
+    }
+    if (type === "set") highlights.push({ icon: "fa-flag-checkered", title: "Legs in the set", text: g.players.map((p) => `${p.name} ${p.numberOfLegsWon || 0}`).join(" · ") });
+    else if (type === "game") {
+      const best = [...rows].sort((a, b) => parseInt(b.rate) - parseInt(a.rate))[0];
+      if (best && best.rate !== "–") highlights.push({ icon: "fa-crosshairs", title: "Best hit rate", text: `${best.name} · ${best.rate}` });
+    } else highlights.push({ icon: "fa-table-cells", title: "Fields", text: g.players.map((p, i) => `${p.name} ${leg.claims[i]}`).join(" · ") });
+    const c = g.connectConfig;
+    const matrix = `Connect Four ${c.rows}×${c.columns}`;
+    const sets = g.numSets > 1;
+    const context = legLevel
+      ? [draw ? `Leg ${g.currentLeg} · replay` : `Leg ${g.currentLeg}`, sets ? `Set ${g.currentSet}` : "", matrix].filter(Boolean).join(" · ")
+      : type === "set"
+      ? [`Set ${g.currentSet}`, matrix].join(" · ")
+      : [matrix, `${g.gameFormat} ${g.numSets > 1 ? `${g.numSets} sets` : `${g.numLegs} legs`}`].join(" · ");
+    return {
+      type,
+      kicker: KIND[type],
+      winner: draw ? "No winner" : winner.name,
+      context,
+      scoreLabel: legLevel ? "Legs" : "Sets",
+      score: g.players.map((p, i) => ({ name: p.name, value: legLevel ? p.numberOfLegsWon || 0 : p.numberOfSetsWon || 0, winner: i === winnerIndex })),
+      highlights: highlights.slice(0, 2),
+      // the matrix as it ended (the winning four in gold): the playing field is covered by this view
+      board: { rows: leg.rows, columns: leg.columns, labels: leg.cells.map((cell) => C.fieldLabel(cell, g.connectConfig)), owners: leg.owners, winLine: leg.winLine || [] },
+      rows,
+      sets,
+      columns: [
+        { label: "Player" },
+        { label: legLevel ? "Legs" : "Sets", key: "score", cls: "c-sets" },
+        { label: "Fields", key: "fields" },
+        { label: "Darts", key: "darts", cls: "c-opt2" },
+        { label: "Hit rate", key: "rate", cls: "c-opt1" },
+      ],
+    };
+  }
+
   function build(g, type) {
+    if (g.gameType === "connect4") return buildConnect(g, type);
     const winner = g.currentPlayer;
     const visit = lastVisit(winner);
     const sets = g.numSets > 1;
@@ -109,6 +176,30 @@
     el.style.setProperty("--rv-top", `${top}px`);
   }
 
+  // The columns of the table: the games with a score use the default, Connect Four brings its own (data.columns)
+  function tableHead(data) {
+    if (data.columns) return data.columns.map((c) => `<th${c.cls ? ` class="${c.cls}"` : ""}>${esc(c.label)}</th>`).join("");
+    return `<th>Player</th><th class="c-sets">${data.type === "leg" ? "Legs" : "Sets"}</th><th>Leg Ø</th>${data.sets ? '<th class="c-opt1">Set Ø</th>' : ""}<th>Game Ø</th><th class="c-opt2">Darts</th><th class="c-opt1">Highest</th><th class="c-opt1">180s</th><th class="c-opt2">Checkout</th>`;
+  }
+
+  function tableRow(data, r) {
+    const name = `<td class="rv-name">${r.winner ? '<i class="fas fa-crown"></i>' : ""}${esc(r.name)}</td>`;
+    const cells = data.columns
+      ? data.columns.slice(1).map((c) => `<td${c.cls ? ` class="${c.cls}"` : ""}>${esc(r[c.key])}</td>`).join("")
+      : `<td class="c-sets">${data.type === "leg" ? r.legs : r.sets}</td><td>${r.legAvg}</td>${data.sets ? `<td class="c-opt1">${r.setAvg}</td>` : ""}<td>${r.gameAvg}</td><td class="c-opt2">${data.type === "game" ? r.gameDarts : r.darts}</td><td class="c-opt1">${r.high}</td><td class="c-opt1">${r.n180}</td><td class="c-opt2">${r.checkout}</td>`;
+    return `<tr class="${r.winner ? "win" : ""}">${name}${cells}</tr>`;
+  }
+
+  // Connect Four: the final matrix (the same classes as the playing field, css/connectFour.css)
+  function boardCard(board) {
+    if (!board) return "";
+    const win = new Set(board.winLine);
+    const cells = board.labels
+      .map((label, i) => `<div class="c4-cell${board.owners[i] !== null ? " is-owned" : ""}${win.has(i) ? " is-win" : ""}"${board.owners[i] !== null ? ` data-owner="${board.owners[i]}"` : ""}><span class="c4-label">${esc(label)}</span></div>`)
+      .join("");
+    return `<article class="rv-board-card" aria-label="The matrix"><div class="c4-stage"><div class="c4-board" style="--cols:${board.columns};--rows:${board.rows}">${cells}</div></div></article>`;
+  }
+
   function render(data) {
     const el = root();
     if (!el || !data) return;
@@ -122,7 +213,7 @@
     el.style.setProperty("--rv-rows", data.rows.length);
     el.innerHTML = `<div class="rv-card">
       <header class="rv-hero">
-        <div class="rv-trophy"><i class="fas ${data.type === "game" ? "fa-trophy" : data.type === "set" ? "fa-medal" : "fa-flag-checkered"}"></i></div>
+        <div class="rv-trophy"><i class="fas ${data.type === "game" ? "fa-trophy" : data.type === "set" ? "fa-medal" : data.type === "draw" ? "fa-handshake" : "fa-flag-checkered"}"></i></div>
         <div class="rv-hero-text">
           <div class="rv-kicker">${esc(data.kicker)}</div>
           <h2 class="rv-winner">${esc(data.winner)}</h2>
@@ -134,16 +225,10 @@
         </div>
       </header>
       <div class="rv-body">
-        <div class="rv-highlights">${data.highlights
+        <div class="rv-highlights">${boardCard(data.board)}${data.highlights
           .map((h, i) => `<article class="rv-card-h" style="--i:${i}"><div class="rv-h-icon"><i class="fas ${h.icon}"></i></div><div><strong>${esc(h.title)}</strong><span>${esc(h.text)}</span></div></article>`)
           .join("")}</div>
-        <div class="rv-table-wrap"><table class="rv-table"><thead><tr>
-          <th>Player</th><th class="c-sets">${data.type === "leg" ? "Legs" : "Sets"}</th><th>Leg Ø</th>${data.sets ? '<th class="c-opt1">Set Ø</th>' : ""}<th>Game Ø</th><th class="c-opt2">Darts</th><th class="c-opt1">Highest</th><th class="c-opt1">180s</th><th class="c-opt2">Checkout</th>
-        </tr></thead><tbody>${data.rows
-          .map(
-            (r) => `<tr class="${r.winner ? "win" : ""}"><td class="rv-name">${r.winner ? '<i class="fas fa-crown"></i>' : ""}${esc(r.name)}</td><td class="c-sets">${data.type === "leg" ? r.legs : r.sets}</td><td>${r.legAvg}</td>${data.sets ? `<td class="c-opt1">${r.setAvg}</td>` : ""}<td>${r.gameAvg}</td><td class="c-opt2">${data.type === "game" ? r.gameDarts : r.darts}</td><td class="c-opt1">${r.high}</td><td class="c-opt1">${r.n180}</td><td class="c-opt2">${r.checkout}</td></tr>`
-          )
-          .join("")}</tbody></table></div>
+        <div class="rv-table-wrap"><table class="rv-table"><thead><tr>${tableHead(data)}</tr></thead><tbody>${data.rows.map((r) => tableRow(data, r)).join("")}</tbody></table></div>
       </div>
       <footer class="rv-actions">
         <span class="rv-save" id="rv-save" role="status"></span>
@@ -186,7 +271,7 @@
   // OK = the next leg / set / a new game; Undo = back to before the winning dart
   function ok() {
     const type = typeof gameData !== "undefined" && gameData ? gameData.pendingWin : null;
-    if (type === "leg") startNewLeg();
+    if (type === "leg" || type === "draw") startNewLeg();
     else if (type === "set") startNewSet();
     else if (type === "game") startNewGame();
   }

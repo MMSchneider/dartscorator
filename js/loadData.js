@@ -11,6 +11,7 @@ async function loadSettings(rules = null) {
   let speechLanguage = "English";
   let speechType = "WAV";
   let emailSummary = false;
+  let connectConfig = null; // Connect Four: matrix size and targets (js/connectFour.js)
 
   try {
     const response = await fetch("./php/load_settings.php");
@@ -25,6 +26,7 @@ async function loadSettings(rules = null) {
     speechLanguage = data.speech_language || speechLanguage;
     speechType = data.speech_type || speechType;
     emailSummary = Number(data.email_summary) === 1;
+    connectConfig = data.connect_config || null;
   } catch (err) {
     console.error("Error loading settings:", err);
   }
@@ -49,6 +51,7 @@ async function loadSettings(rules = null) {
   }
 
   gameData.gameType = gameType;
+  if (window.ConnectFour) gameData.connectConfig = ConnectFour.normalizeConfig(connectConfig);
   console.log("Game Type: ", gameData.gameType);
   gameData.gameFormat = gameFormat;
   console.log("Game Format: ", gameData.gameFormat);
