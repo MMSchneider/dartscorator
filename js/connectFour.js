@@ -7,7 +7,7 @@
 //
 // What a dart claims (matching, in this order - the first rule that finds a free field wins):
 //   1. a free field with exactly the same number and multiplier (D20 hits a D20 field),
-//   2. a free single field (S20) when "multipliers count as singles" is on and the dart was a double or a triple.
+//   2. a free single field (20) when "multipliers count as singles" is on and the dart was a double or a triple.
 // A single never claims a double or a triple field. Fields that are already owned never match.
 (function (root) {
   "use strict";
@@ -76,10 +76,9 @@
     return cells;
   }
 
-  // "20" when the matrix has only singles, otherwise S20 / D20 / T20
-  function fieldLabel(cell, config) {
-    const c = normalizeConfig(config);
-    return cell.m === "S" && kinds(c).length === 1 ? String(cell.n) : `${cell.m}${cell.n}`;
+  // Singles are plain numbers (20), doubles and triples keep their letter (D20 / T20)
+  function fieldLabel(cell) {
+    return cell.m === "S" ? String(cell.n) : `${cell.m}${cell.n}`;
   }
 
   // The text of a dart as the other games show it: 20, D20, T20, 25, D25, 0

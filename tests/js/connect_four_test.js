@@ -70,9 +70,9 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   }
   check(duplicates > 150, "the default matrix usually has duplicates");
   equal(C.generateCells({}, C.mulberry32(5)), C.generateCells({}, C.mulberry32(5)), "the same seed gives the same matrix");
-  equal(C.fieldLabel({ n: 20, m: "S" }, {}), "20", "singles only: plain numbers");
-  equal(C.fieldLabel({ n: 20, m: "S" }, { doubles: true }), "S20", "mixed: S20");
-  equal(C.fieldLabel({ n: 19, m: "T" }, { singles: false, triples: true }), "T19", "triples: T19");
+  equal(C.fieldLabel({ n: 20, m: "S" }), "20", "singles are plain numbers");
+  equal(C.fieldLabel({ n: 20, m: "D" }), "D20", "doubles keep the D");
+  equal(C.fieldLabel({ n: 19, m: "T" }), "T19", "triples keep the T");
   equal(C.dartText(20, "D"), "D20", "dart text");
   equal(C.dartText(25, "S"), "25", "bull text");
   equal(C.dartText(0, "S"), "0", "miss text");
