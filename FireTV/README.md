@@ -17,11 +17,19 @@ A small native Android kiosk app that opens the existing DartScorator web applic
 ## Remote controls
 
 - **D-pad:** move focus in DartScorator and in app screens.
-- **OK:** select. Hold for about one second to open server settings.
+- **OK:** on the Live Display, open the display selector (normal board, running tournament, or tournament board). Within the selector, select the focused action. Hold for about one second to open server settings.
 - **Menu:** open server settings directly.
 - **Back:** navigate WebView history; from the first page it opens server settings. In settings it returns to DartScorator.
 
 The server address is syntax-checked and contacted before it can be saved. Normal trusted HTTPS certificates are supported; invalid or self-signed certificates are rejected for safety.
+
+The display selection is remembered on this Fire TV. If the selected tournament stops running, the display returns to the normal board. Failed tournament-list requests leave the current view unchanged. Deploy the updated `display.html`, `js/displayRemoteMenu.js`, `js/displayAudio.js`, `js/display.js`, `js/displayTournament.js`, and `css/displayMenu.css` to the web server along with the APK update.
+
+## TV audio
+
+In the web application's **Settings > Sounds**, enable **Also play on the display** and choose a nonzero volume. Use **Recorded** score announcements and select the event WAV sounds you want. Every new sound event is fetched from the server and played through the TV's audio output. Tournament overview sounds from multiple boards are queued to avoid overlapping announcements; individual-board views play only that board.
+
+Press OK on the TV and select **Test TV audio** to play a local test tone. If the tone works but game sounds do not, check **Also play on the display**, the score announcement selection, and whether the sound files exist on the server. Existing events are intentionally not replayed when opening a display. This plays recorded announcements/event sounds; it does not capture or stream arbitrary Raspberry Pi system audio or AI voice output.
 
 ## Build on Windows
 

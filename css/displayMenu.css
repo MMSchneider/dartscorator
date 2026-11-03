@@ -1,0 +1,8 @@
+.display-menu { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; background: #000b; color: #f5fafa; }
+.display-menu section { width: min(760px, 84vw); max-height: 80vh; overflow: auto; padding: 24px; border: 2px solid #18d1b2; border-radius: 14px; background: #071821; font: 18px sans-serif; }
+.display-menu h2 { margin: 0 0 12px; }
+.display-menu p { color: #c7d7dd; }
+.display-menu-actions { display: flex; flex-direction: column; gap: 10px; }
+.display-menu button, .display-menu-trigger { color: #f5fafa; background: #142d38; border: 2px solid #526975; border-radius: 8px; padding: 12px 16px; font: inherit; cursor: pointer; }
+.display-menu button:focus, .display-menu-trigger:focus { outline: 4px solid #18d1b2; outline-offset: 1px; background: #214a59; }
+.display-menu-trigger { font: 14px sans-serif; white-space: nowrap; }

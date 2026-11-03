@@ -664,6 +664,17 @@ body {
   word-break: break-all;
 }
 
+:is(button, a, input, select, textarea, .btn):focus-visible {
+  outline: 3px solid #18d1b2 !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px #071821 !important;
+}
+
+.btn-check:focus-visible + .btn {
+  outline: 3px solid #18d1b2;
+  outline-offset: 3px;
+}
+
 /* Active match on the start page: resume card */
 .active-game-panel {
   display: flex;

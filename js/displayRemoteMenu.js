@@ -1,0 +1,122 @@
+// Display source selection for browsers and the Fire TV remote.
+(function () {
+  "use strict";
+  const key = "dartscorator.displaySource";
+  const tv = /DartScoratorTV\//.test(navigator.userAgent);
+  const params = new URLSearchParams(location.search);
+  let dialog = null;
+  let request = 0;
+
+  function sourceUrl(tournament, board) {
+    const url = new URL("display.html", location.href);
+    if (tournament) url.searchParams.set("t", tournament);
+    if (tournament && board) url.searchParams.set("board", board);
+    return url;
+  }
+  function select(tournament, board) {
+    try { localStorage.setItem(key, JSON.stringify({ tournament, board })); } catch (_) {}
+    location.replace(sourceUrl(tournament, board).href);
+  }
+  function close() {
+    if (!dialog) return false;
+    request++;
+    dialog.remove();
+    dialog = null;
+    return true;
+  }
+  function action(text, callback) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.onclick = callback;
+    dialog.querySelector(".display-menu-actions").appendChild(button);
+    return button;
+  }
+  async function running() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch("php/tournament.php?action=list", { cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw new Error("Tournament list unavailable");
+      const data = await response.json();
+      if (!Array.isArray(data.tournaments)) throw new Error("Invalid tournament list");
+      return data.tournaments.filter(t => t.status === "running" && Number.isInteger(t.id) && t.id > 0);
+    } finally { clearTimeout(timeout); }
+  }
+  async function open() {
+    if (dialog) return;
+    dialog = document.createElement("div");
+    dialog.className = "display-menu";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-label", "Choose display");
+    dialog.innerHTML = '<section><h2>Choose display</h2><p class="display-menu-status">Loading running tournaments…</p><div class="display-menu-actions"></div><p>Use ↑ ↓ and OK to select. Back closes this menu.</p></section>';
+    document.body.appendChild(dialog);
+    action("Normal board · Live Display", () => select(null, null)).focus();
+    action("Test TV audio", () => window.DartScoratorDisplayAudio.test());
+    action("Close", close);
+    const token = ++request;
+    try {
+      const tournaments = await running();
+      if (!dialog || token !== request) return;
+      dialog.querySelector(".display-menu-status").textContent = tournaments.length
+        ? "Select a tournament overview or an individual board."
+        : "No tournaments are running. The normal board is available.";
+      tournaments.forEach(t => {
+        action(`${t.name} · All boards`, () => select(t.id, null));
+        for (let board = 1; board <= Math.min(Number(t.boards) || 1, 4); board++) {
+          action(`${t.name} · Board ${board}`, () => select(t.id, board));
+        }
+      });
+    } catch (_) {
+      if (dialog && token === request) dialog.querySelector(".display-menu-status").textContent =
+        "Could not load tournaments. Check the server connection or close and retry.";
+    }
+  }
+  function ok() {
+    if (window.DartScoratorDisplayAudio) window.DartScoratorDisplayAudio.unlock();
+    if (dialog) {
+      if (dialog.contains(document.activeElement)) document.activeElement.click();
+    } else open();
+  }
+  document.addEventListener("keydown", event => {
+    if (!dialog) return;
+    const buttons = [...dialog.querySelectorAll("button")];
+    const index = buttons.indexOf(document.activeElement);
+    if (["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key)) {
+      event.preventDefault();
+      const delta = ["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : -1;
+      buttons[(index + delta + buttons.length) % buttons.length].focus();
+    } else if (event.key === "Escape" || event.key === "BrowserBack") {
+      event.preventDefault(); close();
+    }
+  }, true);
+  window.DartScoratorDisplayMenu = { open, close, ok };
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "display-menu-trigger";
+  trigger.textContent = "Choose display";
+  trigger.onclick = open;
+  document.getElementById("topbar").appendChild(trigger);
+
+  // Restore the TV choice after app restart; explicit display URLs take priority.
+  async function refreshSelection(initial) {
+    try {
+      const tournaments = await running();
+      const selected = Number(params.get("t"));
+      if (selected && !tournaments.some(t => t.id === selected)) {
+        select(null, null);
+      } else if (initial && !params.has("t") && !params.has("channel")) {
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(key)); } catch (_) {}
+        const tournament = saved && tournaments.find(t => t.id === saved.tournament);
+        if (tournament) select(tournament.id, saved.board > 0 && saved.board <= tournament.boards ? saved.board : null);
+      }
+    } catch (_) { /* A connection failure is not evidence that a tournament ended. */ }
+  }
+  if (tv) {
+    refreshSelection(true);
+    setInterval(() => refreshSelection(false), 15000);
+  }
+})();

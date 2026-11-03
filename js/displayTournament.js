@@ -489,6 +489,7 @@
         .filter((e) => e.id > eventSeen[n])
         .forEach((e) => {
           eventSeen[n] = Math.max(eventSeen[n], e.id);
+          if (e.type === "sound" && window.DartScoratorDisplayAudio) window.DartScoratorDisplayAudio.play(e);
           if (EVENT_TEXT[e.type] && e.player) banner(`Board ${n} · ${e.player} ${EVENT_TEXT[e.type]}`, 5000);
         });
     });

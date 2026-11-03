@@ -122,6 +122,9 @@ public final class SettingsActivity extends Activity {
         choices.addView(httpsSwitch, httpsParams);
 
         hostInput = new EditText(this);
+        hostInput.setTextColor(Color.WHITE);
+        hostInput.setHintTextColor(Color.LTGRAY);
+        hostInput.setBackgroundResource(R.drawable.tv_focus);
         hostInput.setSingleLine(true);
         hostInput.setText(preferences.getString(KEY_IP_ADDRESS, legacyIpAddress(preferences)));
         hostInput.setTextSize(19);
@@ -355,6 +358,7 @@ public final class SettingsActivity extends Activity {
         option.setTextColor(Color.WHITE);
         option.setChecked(checked);
         option.setFocusable(true);
+        option.setBackgroundResource(R.drawable.tv_focus);
         option.setPadding(dp(12), dp(6), dp(12), dp(6));
         return option;
     }
@@ -373,6 +377,8 @@ public final class SettingsActivity extends Activity {
         button.setTextSize(16);
         button.setAllCaps(false);
         button.setFocusable(true);
+        button.setTextColor(Color.WHITE);
+        button.setBackgroundResource(R.drawable.tv_focus);
         button.setMinWidth(dp(160));
         return button;
     }

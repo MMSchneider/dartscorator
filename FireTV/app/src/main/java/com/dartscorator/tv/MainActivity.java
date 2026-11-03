@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private View errorView;
     private TextView errorMessage;
     private String loadedUrl;
+    private String configuredUrl;
     private boolean pageFailed;
     private boolean okLongPressed;
     private Runnable reconnectRunnable;
@@ -131,6 +132,7 @@ public final class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setUserAgentString(settings.getUserAgentString() + " DartScoratorTV/1.2");
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setLoadWithOverviewMode(false);
         settings.setUseWideViewPort(true);
@@ -145,6 +147,7 @@ public final class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                loadedUrl = url;
                 pageFailed = false;
                 showLoading();
             }
@@ -185,6 +188,7 @@ public final class MainActivity extends Activity {
 
     private void loadConfiguredUrl() {
         loadedUrl = SettingsActivity.getConfiguredUrl(this);
+        configuredUrl = loadedUrl;
         webView.loadUrl(loadedUrl);
     }
 
@@ -229,7 +233,8 @@ public final class MainActivity extends Activity {
         enterImmersiveMode();
         if (webView != null) {
             String configured = SettingsActivity.getConfiguredUrl(this);
-            if (!configured.equals(loadedUrl)) {
+            if (!configured.equals(configuredUrl)) {
+                configuredUrl = configured;
                 loadedUrl = configured;
                 retryNow();
             } else if (pageFailed) {
@@ -266,6 +271,9 @@ public final class MainActivity extends Activity {
         }
         if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
                 || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            boolean display = webView.hasFocus() && errorView.getVisibility() != View.VISIBLE
+                    && webView.getUrl() != null
+                    && "/display.html".equals(android.net.Uri.parse(webView.getUrl()).getPath());
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 okLongPressed = false;
                 okLongPressRunnable = () -> {
@@ -276,15 +284,24 @@ public final class MainActivity extends Activity {
             } else if (event.getAction() == KeyEvent.ACTION_UP) {
                 if (okLongPressRunnable != null) handler.removeCallbacks(okLongPressRunnable);
                 if (okLongPressed) return true;
+                if (display) {
+                    webView.evaluateJavascript("window.DartScoratorDisplayMenu && window.DartScoratorDisplayMenu.ok()", null);
+                    return true;
+                }
             }
+            if (display) return true;
         }
         return super.dispatchKeyEvent(event);
     }
 
     @Override
     public void onBackPressed() {
-        if (webView.canGoBack()) webView.goBack();
-        else openSettings();
+        webView.evaluateJavascript("Boolean(window.DartScoratorDisplayMenu && window.DartScoratorDisplayMenu.close())",
+                result -> {
+                    if ("true".equals(result)) return;
+                    if (webView.canGoBack()) webView.goBack();
+                    else openSettings();
+                });
     }
 
     @Override
@@ -326,6 +343,8 @@ public final class MainActivity extends Activity {
         button.setTextSize(17);
         button.setAllCaps(false);
         button.setFocusable(true);
+        button.setTextColor(Color.WHITE);
+        button.setBackgroundResource(R.drawable.tv_focus);
         button.setMinWidth(dp(180));
         button.setMinHeight(dp(56));
         return button;

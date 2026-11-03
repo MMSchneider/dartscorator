@@ -270,7 +270,7 @@
 
   function onEvent(event, data) {
     if (event.type === "sound") {
-      playSound(event);
+      window.DartScoratorDisplayAudio.play(event);
     } else if (event.type === "message") {
       showBanner(event.text);
     } else if (event.type === "bust") {
@@ -280,40 +280,6 @@
     }
   }
 
-  /* ---------- sound: announcements and event sounds played by this display (enabled in the settings) ---------- */
-  const SOUND_PATH = /^audio\/[A-Za-z0-9._ ()\/-]+\.wav$/;
-  let soundBlocked = false;
-
-  function playSound(event) {
-    const path = String(event.text || "");
-    if (!SOUND_PATH.test(path) || path.includes("..")) return;
-    const audio = new Audio(path.split("/").map(encodeURIComponent).join("/"));
-    const volume = Number(event.volume);
-    audio.volume = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
-    audio.play().then(
-      () => {
-        soundBlocked = false;
-      },
-      (error) => {
-        if (error.name === "NotAllowedError") waitForSoundUnlock();
-      }
-    );
-  }
-
-  // The browser needs one click/key press before it plays sound (not needed in the Fire TV app or with
-  // --autoplay-policy=no-user-gesture-required)
-  function waitForSoundUnlock() {
-    if (soundBlocked) return;
-    soundBlocked = true;
-    showBanner("Sound is blocked by the browser. Press any key or click once to enable it.");
-    const unlock = () => {
-      document.removeEventListener("pointerdown", unlock);
-      document.removeEventListener("keydown", unlock);
-      soundBlocked = false;
-    };
-    document.addEventListener("pointerdown", unlock);
-    document.addEventListener("keydown", unlock);
-  }
 
   let bannerTimer = null;
   function showBanner(text) {
