@@ -12,14 +12,6 @@ class GameData {
     this.gameFormat = "First to"; // First to, Best of
     this.numSets = 1; // Initialize numSets
     this.numLegs = 1; // Initialize numLegs
-    this.finishes = {
-      170: { default: "T20 T20 Bull", variants: "T20 T20 D25" },
-      167: { default: "T20 T19 Bull", variants: "" },
-      164: { default: "T20 T18 Bull", variants: "" },
-      161: { default: "T20 T17 Bull", variants: "" },
-      160: { default: "T20 T20 D20", variants: "" },
-      // Add more finishes as needed
-    }; // Initialize finishes
     this.speechLanguage = "English";
     this.emailSummary = false; // send the statistics e-mail after the game (game setting, off by default)
     this.speechType = "WAV";
@@ -1300,6 +1292,7 @@ class GameData {
 
     this.currentPlayer.successfulCheckouts++;
     this.currentPlayer.playerStats.currentSuccessfulCheckouts++;
+    this.updateCheckoutQuote();
     //this.addPlayerCard();
     this.updatePlayerCardAfterThrow();
     console.log("Legs required", this.numLegs);
@@ -1652,6 +1645,8 @@ class GameData {
     }
   }
 
+  // A dart is thrown from this score: counts as an attempt to check out when this dart can finish the leg (PDC: checkout % =
+  // checkouts / darts thrown at a double; for straight out: any dart that can bring the score to zero)
   calculateCheckout(score) {
     // Validate player first
     if (!this.currentPlayer) {
@@ -1659,8 +1654,7 @@ class GameData {
       return [];
     }
 
-    const finishData = this.finishes[score];
-    if (score <= 170 && finishData) {
+    if (window.DartFinishes.isDartAtFinish(score, this.checkoutRule)) {
       // Initialize properties if undefined
       if (typeof this.currentPlayer.checkoutOpportunities === "undefined") {
         this.currentPlayer.checkoutOpportunities = 0;
@@ -1683,22 +1677,21 @@ class GameData {
         this.currentPlayer.checkoutOpportunities;
       this.currentPlayer.playerStats.currentCheckoutQuote =
         this.currentPlayer.checkoutQuote;
-
-      return [finishData.default].filter(Boolean);
-    } else {
-      //console.log("No checkout possible for score:", score);
     }
-    return [];
+    return this.possibleFinishes(score, 3 - (this.currentPlayer.throws || 0));
   }
 
-  possibleFinishes(score) {
-    //console.log("Possible Finishes:", score);
-    const finishData = this.finishes[score];
-    if (score <= 170 && finishData) {
-      // Only return default finishes, split by comma
-      return [finishData.default].filter(Boolean);
-    }
-    return [];
+  // The route to finish the leg from this score with the darts that are left, as ["T20,T20,Bull"]; [] when there is none
+  // (the score is too high or too low for the darts that are left, or no finish exists)
+  possibleFinishes(score, dartsLeft = 3) {
+    const route = window.DartFinishes.route(score, dartsLeft, this.checkoutRule);
+    return route.length > 0 ? [route.join(",")] : [];
+  }
+
+  // The proposal for a player: the current player has fewer darts left in his turn, everybody else three
+  finishesFor(player, score = player.score) {
+    const dartsLeft = player === this.currentPlayer ? 3 - (player.throws || 0) : 3;
+    return this.possibleFinishes(score || 0, dartsLeft);
   }
 
   resetGame() {

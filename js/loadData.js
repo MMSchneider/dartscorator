@@ -176,12 +176,3 @@ async function loadPlayers(playersUrl = "./php/load_players.php", preloaded = nu
   }
 }
 
-async function loadFinishes() {
-  fetch("data/limited_dart_finishes_modified.json")
-    .then((response) => response.json())
-    .then((data) => {
-      gameData.finishes = data;
-      //console.log("Finishes loaded:", this.finishes); // Log finishes after loading
-    })
-    .catch((error) => console.error("Error loading finishes:", error));
-}

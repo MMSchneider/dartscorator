@@ -29,6 +29,17 @@ never touched. Add new tests there (plain `test('name', function () {...})` with
 table in `sql/schema.sql` **and** create it lazily in PHP (`ensure...` pattern, see `php/lib/active_game_store.php`) so existing
 databases upgrade without a manual migration.
 
+## JavaScript tests
+
+Pure logic without the browser (`js/finishes.js`) is tested with node; the host has none, so use a container:
+
+```powershell
+docker run --rm -v "${PWD}:/app" -w /app node:20-alpine node tests/js/finishes_test.js
+```
+
+Test data hygiene for browser checks that play games: a finished game is recorded for real (game history and the all-time statistics
+of the players). Play with `ZZ ...` players or stop before the end of the game.
+
 ## Browser checks (end to end)
 
 - Open pages with the integrated browser on `http://127.0.0.1:8081/...`. Drive the game without the hardware keypad by calling

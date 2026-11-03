@@ -67,7 +67,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (window.DartScoratorChannel.hardwareKeypad) listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
-    loadFinishes();
 
     const saveBeforeLeaving = () => {
       if (window.DartScoratorActiveGame && gameData) {

@@ -80,7 +80,7 @@ function updatePlayerCards1() {
               ? `
             <div class="finish-boxes">
               ${gameData
-                .possibleFinishes(latestCard.score)
+                .finishesFor(player, latestCard.score)
                 .map((finish) => {
                   const throws = finish.split(",");
                   return `<div class="finish-box-container">
@@ -229,7 +229,7 @@ function buildPlayerCardInner(player) {
     player.playerCard[player.playerCard.length - 1] ||
     emptyCardState(player.score);
 
-  const finishes = gameData.possibleFinishes(player.score || 0);
+  const finishes = gameData.finishesFor(player);
   const finishBoxes =
     finishes && finishes.length > 0
       ? finishes[0]
