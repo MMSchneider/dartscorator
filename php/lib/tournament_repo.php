@@ -249,22 +249,7 @@ function tournamentCreate(PDO $pdo, array $input, string $pin): int
 
     $pdo->beginTransaction();
     try {
-        $ids = [];
-        $findPlayer = $pdo->prepare('SELECT id FROM players WHERE id = ?');
-        $newGuest = $pdo->prepare("INSERT INTO players (name, email, is_guest) VALUES (?, ?, 1)");
-        foreach ($clean['players'] as $ref) {
-            if (isset($ref['id'])) {
-                $findPlayer->execute([$ref['id']]);
-                if (!$findPlayer->fetchColumn()) {
-                    throw new TournamentException('Unknown player', 404);
-                }
-                $ids[] = $ref['id'];
-            } else {
-                $newGuest->execute([$ref['guest'], $ref['email']]);
-                $ids[] = (int) $pdo->lastInsertId();
-            }
-        }
-        $matches = tournamentBuildDraw($clean, $ids);
+        $ids = tournamentResolvePlayers($pdo, $clean);
 
         $pdo->prepare(
             'INSERT INTO tournaments (name, format, boards, admin_pin_hash, keypad_pairing, settings) VALUES (?, ?, ?, ?, ?, ?)'
@@ -273,29 +258,7 @@ function tournamentCreate(PDO $pdo, array $input, string $pin): int
             $clean['keypad_pairing'], json_encode($clean['settings']),
         ]);
         $tournamentId = (int) $pdo->lastInsertId();
-
-        $addPlayer = $pdo->prepare('INSERT INTO tournament_players (tournament_id, player_id, seed) VALUES (?, ?, ?)');
-        foreach ($ids as $seed => $playerId) {
-            $addPlayer->execute([$tournamentId, $playerId, $seed + 1]);
-        }
-
-        // the matches are generated so that the matches they depend on come first and already have their database id
-        $dbId = [];
-        $addMatch = $pdo->prepare(
-            'INSERT INTO tournament_matches
-                (tournament_id, stage, round, slot, p1_id, p2_id, p1_from, p2_from, p1_kind, p2_kind, p1_ref, p2_ref, status, settings, winner_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        );
-        foreach ($matches as $m) {
-            $addMatch->execute([
-                $tournamentId, $m['stage'], $m['round'], $m['slot'], $m['p1_id'], $m['p2_id'],
-                $m['p1_from'] !== null ? $dbId[$m['p1_from']] : null,
-                $m['p2_from'] !== null ? $dbId[$m['p2_from']] : null,
-                $m['p1_kind'], $m['p2_kind'], $m['p1_ref'], $m['p2_ref'], $m['status'],
-                json_encode(tournamentMatchSettings($clean['settings'], $m)), $m['winner_id'],
-            ]);
-            $dbId[$m['id']] = (int) $pdo->lastInsertId();
-        }
+        tournamentStoreDraw($pdo, $tournamentId, $clean, $ids);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -304,6 +267,105 @@ function tournamentCreate(PDO $pdo, array $input, string $pin): int
         throw $e;
     }
     return $tournamentId;
+}
+
+// Player ids for the (clean) players of the input, in seed order; guests that are new get a player row. Inside a transaction.
+function tournamentResolvePlayers(PDO $pdo, array $clean): array
+{
+    $ids = [];
+    $findPlayer = $pdo->prepare('SELECT id FROM players WHERE id = ?');
+    $newGuest = $pdo->prepare("INSERT INTO players (name, email, is_guest) VALUES (?, ?, 1)");
+    foreach ($clean['players'] as $ref) {
+        if (isset($ref['id'])) {
+            $findPlayer->execute([$ref['id']]);
+            if (!$findPlayer->fetchColumn()) {
+                throw new TournamentException('Unknown player', 404);
+            }
+            $ids[] = $ref['id'];
+        } else {
+            $newGuest->execute([$ref['guest'], $ref['email']]);
+            $ids[] = (int) $pdo->lastInsertId();
+        }
+    }
+    return $ids;
+}
+
+// Writes the players and the matches of the draw of a tournament. Inside a transaction.
+function tournamentStoreDraw(PDO $pdo, int $tournamentId, array $clean, array $ids): void
+{
+    $matches = tournamentBuildDraw($clean, $ids);
+    $addPlayer = $pdo->prepare('INSERT INTO tournament_players (tournament_id, player_id, seed) VALUES (?, ?, ?)');
+    foreach ($ids as $seed => $playerId) {
+        $addPlayer->execute([$tournamentId, $playerId, $seed + 1]);
+    }
+
+    // the matches are generated so that the matches they depend on come first and already have their database id
+    $dbId = [];
+    $addMatch = $pdo->prepare(
+        'INSERT INTO tournament_matches
+            (tournament_id, stage, round, slot, p1_id, p2_id, p1_from, p2_from, p1_kind, p2_kind, p1_ref, p2_ref, status, settings, winner_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    foreach ($matches as $m) {
+        $addMatch->execute([
+            $tournamentId, $m['stage'], $m['round'], $m['slot'], $m['p1_id'], $m['p2_id'],
+            $m['p1_from'] !== null ? $dbId[$m['p1_from']] : null,
+            $m['p2_from'] !== null ? $dbId[$m['p2_from']] : null,
+            $m['p1_kind'], $m['p2_kind'], $m['p1_ref'], $m['p2_ref'], $m['status'],
+            json_encode(tournamentMatchSettings($clean['settings'], $m)), $m['winner_id'],
+        ]);
+        $dbId[$m['id']] = (int) $pdo->lastInsertId();
+    }
+}
+
+/**
+ * Changes a tournament that is not started yet (admin): same input as "create" (name, format, boards, players, settings ...),
+ * the draw is made again. A new PIN is optional. Guests that are no longer in the tournament are removed.
+ */
+function tournamentUpdate(PDO $pdo, int $id, array $input, ?string $newPin = null): void
+{
+    tournamentEnsureSchema($pdo);
+    if ($newPin !== null && $newPin !== '' && !preg_match('/^\d{4,8}$/', $newPin)) {
+        throw new TournamentException('The PIN needs 4 to 8 digits');
+    }
+    $clean = tournamentCleanInput($input);
+
+    $pdo->beginTransaction();
+    try {
+        $row = tournamentLockRow($pdo, $id);
+        if ($row['status'] !== 'setup') {
+            throw new TournamentException('Only a tournament that is not started yet can be changed', 409);
+        }
+        $old = $pdo->prepare('SELECT tp.player_id FROM tournament_players tp JOIN players p ON p.id = tp.player_id WHERE tp.tournament_id = ? AND p.is_guest = 1');
+        $old->execute([$id]);
+        $oldGuests = array_map('intval', $old->fetchAll(PDO::FETCH_COLUMN));
+
+        $pdo->prepare('DELETE FROM tournament_matches WHERE tournament_id = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM tournament_players WHERE tournament_id = ?')->execute([$id]);
+        $ids = tournamentResolvePlayers($pdo, $clean);
+        tournamentStoreDraw($pdo, $id, $clean, $ids);
+
+        $pdo->prepare('UPDATE tournaments SET name = ?, format = ?, boards = ?, keypad_pairing = ?, settings = ? WHERE id = ?')->execute([
+            $clean['name'], $clean['format'], $clean['boards'], $clean['keypad_pairing'], json_encode($clean['settings']), $id,
+        ]);
+        if ($newPin !== null && $newPin !== '') {
+            $pdo->prepare('UPDATE tournaments SET admin_pin_hash = ?, pin_failures = 0, pin_locked_until = NULL WHERE id = ?')
+                ->execute([password_hash($newPin, PASSWORD_DEFAULT), $id]);
+        }
+        // fewer boards: the devices of the boards that are gone are removed
+        $pdo->prepare('DELETE FROM tournament_board_clients WHERE tournament_id = ? AND board_no > ?')->execute([$id, $clean['boards']]);
+        foreach (array_diff($oldGuests, $ids) as $guestId) {
+            $pdo->prepare('DELETE FROM players WHERE id = ? AND is_guest = 1 AND NOT EXISTS (SELECT 1 FROM tournament_players WHERE player_id = ?)')
+                ->execute([$guestId, $guestId]);
+        }
+        tournamentBump($pdo, $id);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 }
 
 // ---------------------------------------------------------------- load

@@ -103,6 +103,52 @@ test('the preview does not store anything and uses temporary ids for guests', fu
     checkEquals($guestsBefore, count_rows($pdo, 'players', 'is_guest = 1'), 'no guest');
 });
 
+test('a tournament that is not started can be changed, a started one cannot', function () use ($pdo, $tPlayers) {
+    $id = tournamentCreate($pdo, tournamentTestInput([
+        'name' => 'Edit me', 'players' => [['id' => $tPlayers[0]], ['id' => $tPlayers[1]], ['guest' => 'Edit Eve'], ['guest' => 'Edit Eric']],
+    ]), '2468');
+    $before = tournamentLoad($pdo, $id);
+    $eve = $before['players'][2]['id'];
+    $guests = count_rows($pdo, 'players', 'is_guest = 1');
+
+    // other format, other players (Eve stays, Eric goes, a new guest comes), other boards, a new PIN
+    tournamentUpdate($pdo, $id, tournamentTestInput([
+        'name' => 'Edited', 'format' => 'round_robin', 'boards' => 1, 'third_place' => false,
+        'players' => [['id' => $tPlayers[2]], ['id' => $eve], ['id' => $tPlayers[0]], ['guest' => 'Edit Nora']],
+        'match_settings' => ['default' => ['gameType' => '301', 'numLegs' => 1], 'rounds' => []],
+    ]), '9753');
+    $t = tournamentLoad($pdo, $id);
+    checkEquals('Edited', $t['tournament']['name'], 'name');
+    checkEquals('round_robin', $t['tournament']['format'], 'format');
+    checkEquals(1, $t['tournament']['boards'], 'boards');
+    checkEquals('setup', $t['tournament']['status'], 'still not started');
+    checkEquals(4, count($t['players']), 'players');
+    checkEquals([$tPlayers[2], $eve, $tPlayers[0]], array_slice(array_column($t['players'], 'id'), 0, 3), 'seed order follows the input');
+    checkEquals(6, count($t['matches']), 'the draw is made again: round robin of four');
+    checkEquals('301', $t['matches'][0]['settings']['gameType'], 'match settings');
+    check($t['tournament']['version'] > $before['tournament']['version'], 'version is raised');
+    checkEquals(0, count_rows($pdo, 'players', "name = 'Edit Eric'"), 'the guest that was removed is deleted');
+    checkEquals($guests, count_rows($pdo, 'players', 'is_guest = 1'), 'one guest out, one in');
+    $hash = $pdo->query("SELECT admin_pin_hash FROM tournaments WHERE id = $id")->fetchColumn();
+    check(password_verify('9753', $hash) && !password_verify('2468', $hash), 'the PIN was changed');
+
+    // without a new PIN the old one stays; invalid input changes nothing
+    tournamentUpdate($pdo, $id, tournamentTestInput(['name' => 'Edited again']));
+    $hash = $pdo->query("SELECT admin_pin_hash FROM tournaments WHERE id = $id")->fetchColumn();
+    check(password_verify('9753', $hash), 'the PIN stays without a new one');
+    $e = tournamentThrows(fn() => tournamentUpdate($pdo, $id, tournamentTestInput(['name' => ' '])));
+    checkEquals(400, $e ? $e->status : 0, 'invalid input is refused');
+    $e = tournamentThrows(fn() => tournamentUpdate($pdo, $id, tournamentTestInput(), '12'));
+    checkEquals(400, $e ? $e->status : 0, 'a bad new PIN is refused');
+    checkEquals('Edited again', tournamentLoad($pdo, $id)['tournament']['name'], 'refused updates changed nothing');
+
+    tournamentStart($pdo, $id);
+    $e = tournamentThrows(fn() => tournamentUpdate($pdo, $id, tournamentTestInput(['name' => 'Too late'])));
+    checkEquals(409, $e ? $e->status : 0, 'a started tournament cannot be changed');
+    tournamentDelete($pdo, $id);
+    $pdo->exec("DELETE FROM players WHERE name IN ('Edit Eve', 'Edit Nora')");
+});
+
 test('admin PIN: token, wrong PIN and lock', function () use ($pdo) {
     $id = (int) $pdo->query('SELECT id FROM tournaments ORDER BY id LIMIT 1')->fetchColumn();
     $token = tournamentUnlock($pdo, $id, '4711');

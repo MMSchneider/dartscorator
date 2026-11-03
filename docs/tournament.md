@@ -360,6 +360,7 @@ later; leave out.
 | `board_join`, `board_heartbeat` | scorer, keypad | register a device as scorer/keypad of a board, presence for the admin overview (section 4.5) |
 | `boards&id=` | all | per board: current/next match, scoring page and keypad presence, QR/links |
 | `abort` | admin | status `aborted` (matches and statistics are kept) |
+| `update` | admin | only in status `setup`: same fields as `create` (+ optional `new_pin`); the draw is made again, guests that were removed are deleted. The tournament page has an **Edit** button that opens the setup wizard (`index.html?edit=ID`) filled with the tournament |
 
 Implement against a small library (`php/lib/tournament_engine.php` pure logic, `php/lib/tournament_repo.php` DB) so the entry
 point stays thin. Use prepared statements and transactions everywhere.

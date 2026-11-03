@@ -6,6 +6,7 @@
 //   POST {action: "preview", ...}           draw for the setup wizard, nothing is stored
 //   POST {action: "create", pin, ...}       create (the creator knows the PIN: the answer contains an admin token)
 //   POST {action: "unlock", id, pin}        admin token (30 minutes) for the correct PIN
+//   POST {action: "update", id, new_pin?, ...}   change a tournament that is not started (same fields as "create"), admin only
 //   POST {action: "start" | "set_result" | "abort" | "delete" | "reset_match" | "assign_board" | "board_remove", id, ...}   admin only (header X-Admin-Token)
 //
 // Playing a match needs no PIN; changing the tournament does:
@@ -93,6 +94,11 @@ try {
         case 'unlock':
             $token = tournamentUnlock($pdo, $id, (string) ($in['pin'] ?? ''));
             jsonResponse(['token' => $token, 'expires_in' => TOURNAMENT_TOKEN_SECONDS]);
+
+        case 'update':
+            tournamentRequireAdmin($id);
+            tournamentUpdate($pdo, $id, $in, isset($in['new_pin']) ? (string) $in['new_pin'] : null);
+            tournamentAnswer($pdo, $id, ['token' => tournamentIssueToken($id)]);
 
         case 'start':
             tournamentRequireAdmin($id);
