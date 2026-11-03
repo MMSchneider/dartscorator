@@ -20,7 +20,8 @@
     finish: document.getElementById("finish"),
     others: document.getElementById("others"),
     notice: document.getElementById("notice"),
-    board: document.getElementById("board"),
+    context: document.getElementById("context"),
+    contextText: document.getElementById("context-text"),
   };
 
   // Dartkeypad characters: 1-9, 10 = 0, 11-20 = A-J (see js/keyserverConnect.js)
@@ -218,6 +219,7 @@
   function pairingLost(text) {
     forgetPairing();
     pairing = null;
+    showContext();
     showGate({
       kind: "error",
       title: "Keypad not paired",
@@ -277,8 +279,7 @@
   function startPaired(p) {
     pairing = p;
     hideGate();
-    els.board.textContent = `Board ${p.board}`;
-    els.board.hidden = false;
+    showContext();
     setInterval(async () => {
       try {
         await api({ action: "board_ping", id: p.t, board: p.board, role: "keypad", client_id: device.id });
@@ -290,7 +291,155 @@
     pollState();
   }
 
+  // Game / board selection --------------------------------------------------
+  // The button in the header opens a sheet with every place this keypad can send its keys to: the single game and the boards of
+  // the running tournaments. A keypad that is paired with a board leaves it first (the server allows one board per keypad).
+  const sheet = {
+    root: document.getElementById("switcher"),
+    body: document.getElementById("sw-body"),
+    close: document.getElementById("sw-close"),
+  };
+  const FORMAT_NAME = { single_elim: "Single elimination", double_elim: "Double elimination", round_robin: "Round robin", groups_ko: "Groups + knock-out", swiss: "Swiss system" };
+  const ICON = {
+    game: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+    check: "M5 12.5l4.5 4.5L19 7.5",
+    chevron: "M9 6l6 6-6 6",
+    lock: "M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z",
+  };
+  const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}" /></svg>`;
+  let sheetRun = 0;
+  let sheetActions = [];
+
+  function showContext() {
+    els.contextText.textContent = pairing ? `Board ${pairing.board}` : channel.isMain ? "Single game" : channel.channel;
+    els.context.dataset.kind = pairing ? "board" : "game";
+  }
+
+  async function getJson(url) {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) throw new Error(`Server error ${response.status}`);
+    return response.json();
+  }
+
+  async function loadOptions() {
+    const [main, list] = await Promise.all([getJson(LIVE_URL).catch(() => null), api(null, "action=list").catch(() => ({ tournaments: [] }))]);
+    const running = (list.tournaments || []).filter((t) => t.status === "running");
+    const tournaments = await Promise.all(
+      running.map(async (t) => {
+        const [data, boards] = await Promise.all([api(null, `action=get&id=${t.id}`), api(null, `action=boards&id=${t.id}`)]);
+        return { t, data, boards: boards.boards || [] };
+      })
+    );
+    return { main, tournaments };
+  }
+
+  function describeMain(state) {
+    const players = state && state.active !== false ? state.players || [] : [];
+    const stale = state && state.server_time && state.updated_at && state.server_time - state.updated_at > STALE_SECONDS;
+    if (!players.length || stale) return "No game running";
+    const game = state.game || {};
+    return [players.map((p) => p.name).join(" · "), game.type].filter(Boolean).join(" · ");
+  }
+
+  function describeBoard(data, board) {
+    const name = (id) => (data.players.find((p) => p.id === id) || {}).name || "?";
+    const match = data.matches.find((m) => m.status === "running" && m.board === board);
+    return match ? `${name(match.p1_id)} vs ${name(match.p2_id)}${match.round_name ? ` · ${match.round_name}` : ""}` : "Free - waiting for the next match";
+  }
+
+  function optionHtml(action) {
+    const index = sheetActions.push(action) - 1;
+    const state = action.current ? "current" : action.disabled ? "disabled" : "";
+    const end = action.current ? `<span class="sw-badge">${icon("check")}This keypad</span>` : action.disabled ? `<span class="sw-lock">${icon("lock")}</span>` : `<span class="sw-go">${icon("chevron")}</span>`;
+    return `<button type="button" class="sw-option ${state}" data-i="${index}" ${action.disabled ? "disabled" : ""}>
+      <span class="sw-mark" data-kind="${action.kind}">${action.kind === "board" ? escapeHtml(action.board) : icon("game")}</span>
+      <span class="sw-text"><b>${escapeHtml(action.title)}</b><small>${escapeHtml(action.sub)}</small></span>${end}</button>`;
+  }
+
+  function renderOptions({ main, tournaments }) {
+    sheetActions = [];
+    const onMain = !pairing && channel.isMain;
+    const parts = [
+      `<h3 class="sw-group">Single game</h3>`,
+      optionHtml({ kind: "game", title: "Single game", sub: describeMain(main), current: onMain, url: "keypad.html?alone=1" }),
+    ];
+    tournaments.forEach(({ t, data, boards }) => {
+      const mode = data.tournament.keypad_pairing;
+      parts.push(`<h3 class="sw-group">${escapeHtml(t.name)}<span>${escapeHtml(FORMAT_NAME[t.format] || t.format)}</span></h3>`);
+      for (let board = 1; board <= t.boards; board++) {
+        const info = boards.find((b) => b.board === board) || { keypads: [] };
+        const current = Boolean(pairing) && pairing.t === t.id && pairing.board === board;
+        const keypads = info.keypads.length ? ` · ${info.keypads.length} keypad${info.keypads.length > 1 ? "s" : ""}` : "";
+        const qrOnly = mode === "qr" && !current;
+        parts.push(
+          optionHtml({
+            kind: "board",
+            board: String(board),
+            title: `Board ${board}`,
+            sub: qrOnly ? "Pair with the QR code of this board" : describeBoard(data, board) + keypads,
+            current,
+            disabled: qrOnly,
+            url: `keypad.html?t=${t.id}&board=${board}&via=chooser`,
+            tournament: t.id,
+          })
+        );
+      }
+    });
+    if (!tournaments.length) parts.push('<p class="sw-hint">No tournament is running. When one starts, its boards are listed here.</p>');
+    sheet.body.innerHTML = parts.join("");
+  }
+
+  async function openSwitcher() {
+    sheet.root.hidden = false;
+    document.body.classList.add("sheet-open");
+    sheet.body.innerHTML = '<div class="sw-loading"><i class="spin"></i>Looking for games...</div>';
+    sheet.close.focus();
+    const run = ++sheetRun;
+    try {
+      const options = await loadOptions();
+      if (run === sheetRun) renderOptions(options);
+    } catch (error) {
+      if (run !== sheetRun) return;
+      sheet.body.innerHTML = `<p class="sw-hint">${escapeHtml(error.message)}</p><button type="button" class="sw-retry" id="sw-retry">Try again</button>`;
+    }
+  }
+
+  function closeSwitcher() {
+    sheetRun++;
+    sheet.root.hidden = true;
+    document.body.classList.remove("sheet-open");
+    els.context.focus();
+  }
+
+  async function choose(action) {
+    if (action.current) return closeSwitcher();
+    sheet.body.classList.add("busy");
+    try {
+      if (pairing) await api({ action: "board_leave", id: pairing.t, client_id: device.id, role: "keypad" });
+    } catch (error) {
+      sheet.body.classList.remove("busy");
+      showNotice("Could not leave the board - check the connection", "bad", 4000);
+      closeSwitcher();
+      return;
+    }
+    forgetPairing();
+    location.href = action.url;
+  }
+
+  els.context.addEventListener("click", openSwitcher);
+  sheet.close.addEventListener("click", closeSwitcher);
+  sheet.root.addEventListener("click", (event) => {
+    if (event.target === sheet.root) return closeSwitcher();
+    if (event.target.closest("#sw-retry")) return openSwitcher();
+    const option = event.target.closest(".sw-option");
+    if (option && !option.disabled) choose(sheetActions[Number(option.dataset.i)]);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !sheet.root.hidden) closeSwitcher();
+  });
+
   async function start() {
+    showContext();
     const stored = storedPairing();
     if (!tournamentId) {
       // the plain address on a keypad that belongs to a board of a tournament opens that board

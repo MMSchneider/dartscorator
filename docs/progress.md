@@ -76,6 +76,17 @@ Full games (legs, sets, busts, several games in a row) were simulated in the bro
 Tested: 3 games each of 3 players (1 set / 3 legs, 3 sets / 2 legs), 4 players (best of 2 sets / 3 legs, double out), 2 players (3 sets / 2 legs):
 0 deviations in who is on after every visit, after every leg / set, the set / leg / round counters, and the first thrower of the next game.
 Random undo / redo with 3 players around set wins: 0 deviations.
+
+## Phone / tablet keypad (`keypad.html`)
+
+| Topic | Details |
+| --- | --- |
+| Keys | the four special keys have two lines like the rest of the pad: **0** / Miss, **25** / Bull, **2x** / Double, **3x** / Triple (2x and 3x light up while active, as before) |
+| Game or board | the chip at the top of the keypad ("Single game" or "Board 2") opens a sheet (a dialog from the bottom on phones, centred on tablets and landscape): the single game and every board of the running tournaments, with the match that is played there and the number of keypads. The current choice is marked "This keypad". A keypad that is paired with a board leaves it first and joins the new one (the server allows one board per keypad); tournaments that pair keypads only with the QR code of the board are shown but cannot be chosen here. |
+| During a game | the scoring page has a **Keypad** button (QR code and address in a dialog, `js/gameKeypad.js`). A match of a tournament shows the QR code of its board (the keypad is paired with that board), every other game the plain keypad address. The header of the scoring page wraps on narrow screens (five controls now). |
+
+Checked in the browser at 390x844, 844x390 and 820x1180: pad, sheet, pairing with a board, switching board -> board -> single game (the
+server list of keypads of the boards follows), no horizontal overflow, themes 1-3 of the scoring page.
 ## Phase 0 - Foundation (done)
 
 Goal: remove the weaknesses of the single game that tournaments would amplify. All of it also improves normal games.
