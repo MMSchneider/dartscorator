@@ -1,6 +1,6 @@
-// Slides tab part of the Display settings: which slides the tournament displays show (live boards, bracket, standings, highlights,
-// statistics), in which order and for how many seconds. The settings are stored by php/display_slides.php and used by
-// js/displayTournament.js (display.html?t=<id>[&board=<n>]).
+// Slides tab part of the Display settings: which slides the displays show, in which order and for how many seconds - for the
+// display of a single game and for the displays of a tournament. Stored by php/display_slides.php, used by js/displayGame.js and
+// js/displayTournament.js.
 (function () {
   "use strict";
 
@@ -8,21 +8,75 @@
   const root = document.getElementById("slide-settings");
   if (!root) return;
 
-  const SLIDES = {
-    live: { name: "Live boards", hint: "A tile with the live score of every board. A display of one board shows the scoreboard of its board." },
-    bracket: { name: "Bracket", hint: "The tournament tree (not for round robin and Swiss)." },
-    table: { name: "Standings", hint: "The table of round robin, groups and Swiss, with the next matches and the latest results." },
-    highlights: { name: "Highlights", hint: "Best average, highest round, most 180s, fastest win, biggest upset, best checkout rate." },
-    stats: { name: "Statistics", hint: "The players ranked by their average, with 180s, highest round, checkout rate and legs." },
+  // what is described for each profile; "part" gives the part of the settings that belongs to it
+  const PROFILES = {
+    game: {
+      label: "Single game",
+      icon: "fa-bullseye",
+      title: "Slides of the display of a single game",
+      intro: "What the display (<code>display.html</code>) shows in turn while a normal game is played, and on its waiting screen.",
+      slides: {
+        live: { name: "Scoreboard", hint: "The live scoreboard of the game. Without a game: the waiting screen." },
+        highlights: { name: "Highlights", hint: "Best average, highest round, 180s, best checkout rate, who leads, who is closest to the finish." },
+        stats: { name: "Statistics", hint: "The players of the game with score, average, leg average, 180s, highest round, checkout rate, sets and legs." },
+        versus: { name: "Head to head", hint: "Past games of the players: rank in the club, wins, average, form and the score against each other." },
+        records: { name: "Records", hint: "Records of the club: best average, highest round, most 180s, best checkout rate, most wins." },
+      },
+      final: null,
+      modeTitle: "When do the slides run?",
+      modeHint: "The scoreboard is one of the slides. Slides without data (no round played yet) are skipped.",
+      modes: [
+        ["always", "During the game and on the waiting screen", "The display switches between the scoreboard and the other slides while the game is played."],
+        ["idle", "Only on the waiting screen", "A running game always shows its scoreboard; head to head and records show up between the games."],
+        ["off", "Never", "Only the scoreboard and the waiting screen, as before."],
+      ],
+      part: (c) => ({
+        order: c.game.order,
+        slides: c.game.slides,
+        get mode() {
+          return c.game.mode;
+        },
+        set mode(value) {
+          c.game.mode = value;
+        },
+      }),
+    },
+    tournament: {
+      label: "Tournament",
+      icon: "fa-sitemap",
+      title: "Slides of the displays of a tournament",
+      intro: "What the displays of a tournament show in turn (the all-boards display <code>display.html?t=…</code> and, between the games, the display of a board).",
+      slides: {
+        live: { name: "Live boards", hint: "A tile with the live score of every board. A display of one board shows the scoreboard of its board." },
+        bracket: { name: "Bracket", hint: "The tournament tree (not for round robin and Swiss)." },
+        table: { name: "Standings", hint: "The table of round robin, groups and Swiss, with the next matches and the latest results." },
+        highlights: { name: "Highlights", hint: "Best average, highest round, most 180s, fastest win, biggest upset, best checkout rate." },
+        stats: { name: "Statistics", hint: "The players ranked by their average, with 180s, highest round, checkout rate and legs." },
+      },
+      final: { name: "Result", hint: "The podium. It opens the rotation as soon as the tournament is finished." },
+      modeTitle: "Displays of a single board",
+      modeHint: "Should a display that belongs to one board (<code>display.html?t=…&amp;board=…</code>) also show the slides?",
+      modes: [
+        ["idle", "Between the games", "The slides take over while nothing is played on the board. The scoreboard comes back when a game starts."],
+        ["always", "Also during the games", "The scoreboard is one of the slides: the display switches to the others from time to time, even in a running game."],
+        ["off", "Never", "A board display shows only its scoreboard and the waiting screen."],
+      ],
+      part: (c) => ({
+        order: c.order,
+        slides: c.slides,
+        get mode() {
+          return c.board_mode;
+        },
+        set mode(value) {
+          c.board_mode = value;
+        },
+      }),
+    },
   };
-  const MODES = [
-    ["idle", "Between the games", "The slides take over while nothing is played on the board. The scoreboard comes back when a game starts."],
-    ["always", "Also during the games", "The scoreboard is one of the slides: the display switches to the others from time to time, even in a running game."],
-    ["off", "Never", "A board display shows only its scoreboard and the waiting screen."],
-  ];
   const LIMITS = { min: 3, max: 300 };
 
   let config = null;
+  let active = "game";
   let saveTimer = null;
   let messageTimer = null;
 
@@ -33,9 +87,12 @@
     return json;
   }
 
+  const profile = () => PROFILES[active];
+  const part = () => profile().part(config);
+
   function row(key, index, last) {
-    const slide = SLIDES[key];
-    const s = config.slides[key];
+    const slide = profile().slides[key];
+    const s = part().slides[key];
     return `<div class="slide-row${s.on ? "" : " is-off"}" data-key="${key}">
       <div class="slide-move">
         <button type="button" class="btn btn-sm btn-light" data-move="-1" title="Earlier" aria-label="Move ${slide.name} up" ${index === 0 ? "disabled" : ""}><i class="fas fa-chevron-up"></i></button>
@@ -47,31 +104,42 @@
   }
 
   function render() {
-    const s = config.slides.final;
-    const total = config.order.filter((key) => config.slides[key].on).reduce((sum, key) => sum + config.slides[key].seconds, 0);
+    const p = profile();
+    const data = part();
+    const finalSlide = config.slides.final;
+    const total = data.order.filter((key) => data.slides[key].on).reduce((sum, key) => sum + data.slides[key].seconds, 0);
     root.innerHTML = `
+      <div class="slide-tabs" role="tablist" aria-label="Which display">
+        ${Object.entries(PROFILES)
+          .map(([key, value]) => `<button type="button" class="slide-tab${key === active ? " active" : ""}" role="tab" aria-selected="${key === active}" data-profile="${key}"><i class="fas ${value.icon}"></i>${value.label}</button>`)
+          .join("")}
+      </div>
       <section class="panel">
-        <div class="panel-head"><h2 class="panel-title">Tournament slides</h2></div>
-        <p class="panel-hint">What the displays of a tournament show in turn (the all-boards display <code>display.html?t=…</code> and, between the games, the display of a board).
-          Switch slides off, set how long each one stays and put them in the order you like.</p>
-        <div class="slide-list">${config.order.map((key, i) => row(key, i, i === config.order.length - 1)).join("")}</div>
-        <div class="slide-row slide-final${s.on ? "" : " is-off"}" data-key="final">
+        <div class="panel-head"><h2 class="panel-title">${p.title}</h2></div>
+        <p class="panel-hint">${p.intro} Switch slides off, set how long each one stays and put them in the order you like.</p>
+        <div class="slide-list">${data.order.map((key, i) => row(key, i, i === data.order.length - 1)).join("")}</div>
+        ${
+          p.final
+            ? `<div class="slide-row slide-final${finalSlide.on ? "" : " is-off"}" data-key="final">
           <div class="slide-move"></div>
-          <label class="slide-name"><input type="checkbox" data-on ${s.on ? "checked" : ""} /><span><strong>Result</strong><small>The podium. It opens the rotation as soon as the tournament is finished.</small></span></label>
-          <label class="slide-seconds"><input type="number" class="form-control" data-seconds min="${LIMITS.min}" max="${LIMITS.max}" step="1" value="${s.seconds}" ${s.on ? "" : "disabled"} aria-label="Seconds for the result" /><span>s</span></label>
-        </div>
-        <p class="panel-hint mb-0 mt-3">A slide without data (for example the statistics before the first game is finished) is skipped. One round takes
-          <strong>${total} seconds</strong> without the result.</p>
+          <label class="slide-name"><input type="checkbox" data-on ${finalSlide.on ? "checked" : ""} /><span><strong>${p.final.name}</strong><small>${p.final.hint}</small></span></label>
+          <label class="slide-seconds"><input type="number" class="form-control" data-seconds min="${LIMITS.min}" max="${LIMITS.max}" step="1" value="${finalSlide.seconds}" ${finalSlide.on ? "" : "disabled"} aria-label="Seconds for the result" /><span>s</span></label>
+        </div>`
+            : ""
+        }
+        <p class="panel-hint mb-0 mt-3">A slide without data is skipped. One round takes <strong>${total} seconds</strong>${p.final ? " without the result" : ""}.</p>
       </section>
 
       <section class="panel">
-        <div class="panel-head"><h2 class="panel-title">Displays of a single board</h2></div>
-        <p class="panel-hint">Should a display that belongs to one board (<code>display.html?t=…&amp;board=…</code>) also show the slides?</p>
-        <div class="sound-options">${MODES.map(
-          ([value, label, hint]) => `<label class="sound-option ${config.board_mode === value ? "selected" : ""}">
-            <input type="radio" name="slide-board-mode" value="${value}" ${config.board_mode === value ? "checked" : ""} />
+        <div class="panel-head"><h2 class="panel-title">${p.modeTitle}</h2></div>
+        <p class="panel-hint">${p.modeHint}</p>
+        <div class="sound-options">${p.modes
+          .map(
+            ([value, label, hint]) => `<label class="sound-option ${data.mode === value ? "selected" : ""}">
+            <input type="radio" name="slide-mode" value="${value}" ${data.mode === value ? "checked" : ""} />
             <span class="sound-option-label">${label} <small class="text-muted">${hint}</small></span></label>`
-        ).join("")}</div>
+          )
+          .join("")}</div>
       </section>
 
       <div class="slide-footer">
@@ -101,24 +169,39 @@
     }, 400);
   }
 
-  root.addEventListener("click", async (event) => {
+  // "Back to the defaults" only resets the display that is shown
+  async function reset() {
+    try {
+      const defaults = await request({ reset: true });
+      if (active === "game") config.game = defaults.game;
+      else Object.assign(config, { order: defaults.order, slides: defaults.slides, board_mode: defaults.board_mode });
+      config = await request(config);
+      render();
+      status("Back to the defaults.");
+    } catch (error) {
+      status(error.message, "error");
+    }
+  }
+
+  root.addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-profile]");
+    if (tab) {
+      active = tab.dataset.profile;
+      render();
+      return;
+    }
     const move = event.target.closest("[data-move]");
     if (move) {
+      const order = part().order;
       const key = move.closest(".slide-row").dataset.key;
-      const from = config.order.indexOf(key);
+      const from = order.indexOf(key);
       const to = from + Number(move.dataset.move);
-      if (to < 0 || to >= config.order.length) return;
-      config.order.splice(to, 0, config.order.splice(from, 1)[0]);
+      if (to < 0 || to >= order.length) return;
+      order.splice(to, 0, order.splice(from, 1)[0]);
       render();
       save();
     } else if (event.target.closest("#slide-reset")) {
-      try {
-        config = await request({ reset: true });
-        render();
-        status("Back to the defaults.");
-      } catch (error) {
-        status(error.message, "error");
-      }
+      reset();
     }
   });
 
@@ -126,7 +209,7 @@
     const target = event.target;
     const rowEl = target.closest(".slide-row");
     if (rowEl) {
-      const slide = config.slides[rowEl.dataset.key];
+      const slide = rowEl.dataset.key === "final" ? config.slides.final : part().slides[rowEl.dataset.key];
       if (target.matches("[data-on]")) {
         slide.on = target.checked;
         rowEl.classList.toggle("is-off", !target.checked);
@@ -136,9 +219,9 @@
         slide.seconds = Math.max(LIMITS.min, Math.min(LIMITS.max, Number.isFinite(value) ? value : slide.seconds));
         target.value = slide.seconds;
       }
-    } else if (target.name === "slide-board-mode") {
-      config.board_mode = target.value;
-      root.querySelectorAll('input[name="slide-board-mode"]').forEach((input) => input.closest(".sound-option").classList.toggle("selected", input.checked));
+    } else if (target.name === "slide-mode") {
+      part().mode = target.value;
+      root.querySelectorAll('input[name="slide-mode"]').forEach((input) => input.closest(".sound-option").classList.toggle("selected", input.checked));
     } else {
       return;
     }

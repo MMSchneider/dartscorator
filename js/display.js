@@ -16,6 +16,8 @@
   const linkDot = document.getElementById("link-dot");
 
   let state = null;
+  // the slides of the display (js/displayGame.js) read the running game from here
+  window.DartScoratorLiveState = () => state;
   let version = -1;
   let lastEventId = null;
   let gameId = null;
@@ -65,6 +67,7 @@
     if (!data.active || !data.players || data.players.length === 0 || stale) {
       state = null;
       setIdle(true);
+      window.dispatchEvent(new CustomEvent("dart-state"));
       return;
     }
     if (document.body.classList.contains("is-idle")) {
@@ -83,6 +86,7 @@
     fitBoard();
     handleEvents(data);
     handleFinished(data);
+    window.dispatchEvent(new CustomEvent("dart-state"));
   }
 
   /* ---------- top bar ---------- */

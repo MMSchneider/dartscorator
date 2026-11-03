@@ -1,8 +1,10 @@
 <?php
-// Which slides the displays of a tournament show, in which order and for how long (Settings > Display > Slides).
-// Stored in data/display_slides.json; js/displayTournament.js reads it, js/slideSettings.js edits it.
+// Which slides the displays show, in which order and for how long (Settings > Display > Slides).
+// Two profiles: the displays of a tournament (top level of the settings) and the display of a single game (key "game").
+// Stored in data/display_slides.json; js/displayTournament.js and js/displayGame.js read it, js/slideSettings.js edits it.
 
 const DISPLAY_SLIDE_KEYS = ['live', 'bracket', 'table', 'highlights', 'stats'];
+const DISPLAY_GAME_SLIDE_KEYS = ['live', 'highlights', 'stats', 'versus', 'records'];
 const DISPLAY_SLIDE_MIN_SECONDS = 3;
 const DISPLAY_SLIDE_MAX_SECONDS = 300;
 const DISPLAY_BOARD_MODES = ['off', 'idle', 'always'];
@@ -20,7 +22,47 @@ function displaySlidesDefaults(): array
             'final' => ['on' => true, 'seconds' => 15],
         ],
         'board_mode' => 'idle',
+        'game' => [
+            'order' => DISPLAY_GAME_SLIDE_KEYS,
+            'slides' => [
+                'live' => ['on' => true, 'seconds' => 60],
+                'highlights' => ['on' => true, 'seconds' => 10],
+                'stats' => ['on' => true, 'seconds' => 12],
+                'versus' => ['on' => true, 'seconds' => 10],
+                'records' => ['on' => true, 'seconds' => 10],
+            ],
+            'mode' => 'always',
+        ],
     ];
+}
+
+/** Order (all known keys once, unknown ones dropped) and slides (on / seconds, limited) of one profile. */
+function displaySlidesNormalizeProfile($input, array $keys, array $defaultSlides): array
+{
+    $input = is_array($input) ? $input : [];
+
+    $order = [];
+    foreach ((array) ($input['order'] ?? []) as $key) {
+        if (in_array($key, $keys, true) && !in_array($key, $order, true)) {
+            $order[] = $key;
+        }
+    }
+    foreach ($keys as $key) {
+        if (!in_array($key, $order, true)) {
+            $order[] = $key;
+        }
+    }
+
+    $slides = [];
+    foreach ($defaultSlides as $key => $default) {
+        $given = is_array($input['slides'][$key] ?? null) ? $input['slides'][$key] : [];
+        $seconds = isset($given['seconds']) && is_numeric($given['seconds']) ? (int) round((float) $given['seconds']) : $default['seconds'];
+        $slides[$key] = [
+            'on' => isset($given['on']) ? (bool) $given['on'] : $default['on'],
+            'seconds' => max(DISPLAY_SLIDE_MIN_SECONDS, min(DISPLAY_SLIDE_MAX_SECONDS, $seconds)),
+        ];
+    }
+    return ['order' => $order, 'slides' => $slides];
 }
 
 /** Valid settings from any input: unknown or missing values are replaced by the defaults, seconds are limited. */
@@ -29,33 +71,16 @@ function displaySlidesNormalize($input): array
     $defaults = displaySlidesDefaults();
     $input = is_array($input) ? $input : [];
 
-    $order = [];
-    foreach ((array) ($input['order'] ?? []) as $key) {
-        if (in_array($key, DISPLAY_SLIDE_KEYS, true) && !in_array($key, $order, true)) {
-            $order[] = $key;
-        }
-    }
-    foreach (DISPLAY_SLIDE_KEYS as $key) {
-        if (!in_array($key, $order, true)) {
-            $order[] = $key;
-        }
-    }
-
-    $slides = [];
-    foreach ($defaults['slides'] as $key => $default) {
-        $given = is_array($input['slides'][$key] ?? null) ? $input['slides'][$key] : [];
-        $seconds = isset($given['seconds']) && is_numeric($given['seconds']) ? (int) round((float) $given['seconds']) : $default['seconds'];
-        $slides[$key] = [
-            'on' => isset($given['on']) ? (bool) $given['on'] : $default['on'],
-            'seconds' => max(DISPLAY_SLIDE_MIN_SECONDS, min(DISPLAY_SLIDE_MAX_SECONDS, $seconds)),
-        ];
-    }
-
+    $tournament = displaySlidesNormalizeProfile($input, DISPLAY_SLIDE_KEYS, $defaults['slides']);
     $mode = $input['board_mode'] ?? $defaults['board_mode'];
-    return [
-        'order' => $order,
-        'slides' => $slides,
+
+    $gameInput = is_array($input['game'] ?? null) ? $input['game'] : [];
+    $game = displaySlidesNormalizeProfile($gameInput, DISPLAY_GAME_SLIDE_KEYS, $defaults['game']['slides']);
+    $gameMode = $gameInput['mode'] ?? $defaults['game']['mode'];
+
+    return $tournament + [
         'board_mode' => in_array($mode, DISPLAY_BOARD_MODES, true) ? $mode : $defaults['board_mode'],
+        'game' => $game + ['mode' => in_array($gameMode, DISPLAY_BOARD_MODES, true) ? $gameMode : $defaults['game']['mode']],
     ];
 }
 

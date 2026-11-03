@@ -32,7 +32,8 @@
 
 /* all boards: the slides are the whole screen. One board: a slide replaces the scoreboard of the board (body.t-slide) */
 body.t-all .tview,
-body.t-board.t-slide .tview {
+body.t-board.t-slide .tview,
+body.g-slide .tview {
   display: flex;
 }
 
@@ -41,23 +42,29 @@ body.t-all #ticker,
 body.t-all #idle,
 body.t-slide #board,
 body.t-slide #ticker,
-body.t-slide #idle {
+body.t-slide #idle,
+body.g-slide #board,
+body.g-slide #ticker,
+body.g-slide #idle {
   display: none;
 }
 
 #t-info,
 body.t-all #game-info,
-body.t-slide #game-info {
+body.t-slide #game-info,
+body.g-slide #game-info {
   display: none;
 }
 
 body.t-all #t-info,
-body.t-slide #t-info {
+body.t-slide #t-info,
+body.g-slide #t-info {
   display: flex;
 }
 
 /* the top bar stays while a slide is shown on the waiting screen */
-body.is-idle.t-slide #topbar {
+body.is-idle.t-slide #topbar,
+body.is-idle.g-slide #topbar {
   visibility: visible;
 }
 
@@ -720,6 +727,190 @@ body.is-idle.t-slide #topbar {
 .tv-stat-table tr.r1 td:first-child {
   color: var(--gold);
   font-weight: 800;
+}
+
+/* ---------- head to head (single game display) ---------- */
+#tv-versus,
+#tv-records {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3vh;
+  padding: 2vh 4vw;
+}
+
+.tv-players {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(var(--pc, 2), minmax(0, 1fr));
+  gap: 2.4vh 2vw;
+}
+
+.tv-players[data-count="1"] {
+  --pc: 1;
+}
+
+.tv-players[data-count="2"],
+.tv-players[data-count="4"] {
+  --pc: 2;
+}
+
+.tv-players[data-count="3"],
+.tv-players[data-count="5"],
+.tv-players[data-count="6"] {
+  --pc: 3;
+}
+
+.tv-player {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2vh;
+  min-width: 0;
+  padding: 2.6vh 2vw;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 2vh;
+  animation: tv-card 0.7s ease both;
+}
+
+.tv-player h3 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 4.6vh;
+  color: var(--text);
+}
+
+.tv-rank {
+  font-size: 2.4vh;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.tv-player dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1vh 1vw;
+  margin: 1vh 0 0;
+}
+
+.tv-player dt {
+  font-size: 1.9vh;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tv-player dd {
+  margin: 0;
+  font-size: 4vh;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.tv-player dd small {
+  font-size: 0.5em;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tv-form {
+  display: flex;
+  gap: 0.6vh;
+}
+
+.tv-form i {
+  display: grid;
+  place-items: center;
+  width: 3.4vh;
+  height: 3.4vh;
+  border-radius: 50%;
+  font-size: 1.9vh;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.tv-form i.w {
+  color: #04140d;
+  background: var(--ok);
+}
+
+.tv-form i.l {
+  color: #fff;
+  background: rgba(255, 93, 108, 0.55);
+}
+
+.tv-streak {
+  min-height: 2.6vh;
+  font-size: 2.2vh;
+  color: var(--muted);
+}
+
+.tv-h2h {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.4vh 2vw;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tv-h2h li {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  gap: 1.4vw;
+  min-width: 34vw;
+  padding: 1.4vh 2vw;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 1.6vh;
+  font-size: 3vh;
+}
+
+.tv-h2h li span:last-of-type {
+  text-align: left;
+}
+
+.tv-h2h li span:first-child {
+  text-align: right;
+}
+
+.tv-h2h li b {
+  font-size: 1.25em;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-h2h li .lead {
+  font-weight: 800;
+  color: var(--text);
+}
+
+.tv-h2h li span {
+  color: var(--muted);
+}
+
+.tv-h2h li small {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 0.6em;
+  color: var(--muted);
+}
+
+@media (orientation: portrait) {
+  .tv-players {
+    grid-template-columns: 1fr !important;
+  }
+
+  .tv-h2h li {
+    min-width: 0;
+    width: 100%;
+  }
 }
 
 .tv-table-grid .tb-table td {

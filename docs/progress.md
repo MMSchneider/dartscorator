@@ -232,6 +232,18 @@ Notes: the layout was checked at 1280x720, 1920x1080, portrait 600x900 and 375x7
 | Bug fixed | **done** | The bracket was drawn over the tiles of the boards ("overlay"): `#tv-boards` set `display: grid` by its id, which won against the rule that hides inactive views. |
 
 URL parameters still override the settings: `&boards=&bracket=&standings=&highlights=&stats=&final=` (seconds, 0 = skip), `&view=boards|bracket|table|highlights|stats|final` (one slide).
+
+### Slides for the display of a single game (`display.html`)
+
+| Item | Status | Details |
+| --- | --- | --- |
+| Slides | **done** | **Scoreboard** (the live display as before; without a game the waiting screen), **Highlights** of the running game (best average, highest round, 180s / 140+, best checkout rate, who leads, who is closest to the finish with the route), **Statistics** (score, average, leg average, 180s, highest round, checkout %, sets, legs), **Head to head** (club rank, games, wins, average, best, last five results and streak of every player, and the score of the players against each other) and **Records** of the club (best average, highest round, most 180s, best checkout rate, most wins, shortest game). Highlights and statistics come from the live state, head to head and records from `php/display_records.php` (the players of the running game by name, or the selected players on the waiting screen). |
+| Settings | **done** | Settings > Display > Slides has a switch **Single game / Tournament**: on / off, seconds (3-300) and order of every slide, "back to the defaults" resets only the profile that is shown. Single game: **during the game and on the waiting screen** (default), only on the waiting screen, or never. Stored in the same file, key `game` (`php/lib/display_slides.php`). |
+| Behaviour | **done** | Slides without data are skipped (no round played yet = no highlights). While the winner is celebrated the scoreboard stays. Same dots at the bottom as the tournament display. URL parameters: `&live=&highlights=&stats=&versus=&records=` (seconds, 0 = skip), `&view=highlights\|stats\|versus\|records`, `&slides=off\|idle\|always`. |
+| Code | **done** | `js/displaySlides.js` (cards, table and the rotation, shared with the tournament display), `js/displayGame.js`, `js/display.js` publishes the state to it (`dart-state` event). The tournament display was moved to the shared parts and re-checked (all boards, board displays idle / always / off). |
+
+The default for a single game is to rotate during the game as well (scoreboard 60 s, the others 10-12 s); choose "Only on the waiting screen" in
+the settings to keep the scoreboard on screen during a game.
 ## Phase 5 - More formats (done: double elimination, groups + knock-out, Swiss system)
 
 | Item | Status | Details |
