@@ -875,13 +875,15 @@ class GameData {
     return this.currentPlayer.score + throwSum;
   }
 
-  nextPlayerLegSet() {
-    // The starter of the next leg is the player after the one who started this leg. This is derived
-    // from the startedLeg flags (which are part of the undo/redo snapshots) instead of a separate counter,
-    // so undo/redo and new games cannot shift the rotation.
+  // Who throws first in the next leg or set. Legs: the player after the one who started this leg. A new set: the player after
+  // the one who started the previous set (PDC rule: the first thrower of a set alternates), then the legs of the set rotate
+  // again. Both come from the startedLeg / startedSet flags (part of the undo/redo snapshots and of a resumed game) instead of a
+  // separate counter, so undo/redo and new games cannot shift the rotation.
+  nextPlayerLegSet(forNewSet = false) {
     const playerCount = this.players.length;
-    const starterIndex = this.players.findIndex((player) => player.startedLeg);
-    const lastStarter = starterIndex >= 0 ? starterIndex : 0;
+    const flag = forNewSet ? "startedSet" : "startedLeg";
+    let lastStarter = this.players.findIndex((player) => player[flag]);
+    if (lastStarter < 0) lastStarter = Math.max(0, this.players.findIndex((player) => player.startedLeg));
 
     this.startingPlayer = (lastStarter + 1) % playerCount;
     console.log("---> Next starting player:", this.startingPlayer);
@@ -902,8 +904,9 @@ class GameData {
 
     this.currentPlayerIndex =
       (this.currentPlayerIndex + 1) % this.players.length;
-    if (this.currentPlayerIndex === 0) {
-      this.checkRound();
+    // a round is over when the turn is back at the player who started the leg
+    if (this.players[this.currentPlayerIndex].startedLeg) {
+      this.currentRound++;
     }
 
     this.currentPlayer = this.players[this.currentPlayerIndex];
@@ -988,23 +991,6 @@ class GameData {
         .map(() => Array(3).fill(0));
     });
     clearLastDisplayedCards(); // Add this line
-  }
-
-  checkRound() {
-    // Check if all players have completed their throws
-    const allPlayersFinished = this.players.every(
-      (player) => player.throws === 0
-    );
-
-    if (allPlayersFinished) {
-      this.currentRound++;
-      console.log(`Starting round ${this.currentRound}`);
-
-      // Reset round-specific data for all players
-      this.players.forEach((player) => {
-        player.roundPoints = 0;
-      });
-    }
   }
 
   checkLegWin() {
@@ -1368,7 +1354,7 @@ class GameData {
     playEventSound("set_win");
 
     this.createSnapshot();
-    this.nextPlayerLegSet();
+    this.nextPlayerLegSet(true);
     updatePlayerCards();
   }
 
@@ -1708,6 +1694,7 @@ class GameData {
     this.currentPlayer = this.players[0];
     this.players.forEach((player, index) => {
       player.startedLeg = index === 0;
+      player.startedSet = index === 0;
     });
     this.throwList = [];
     this.throwListText = [];
@@ -1830,15 +1817,19 @@ function startNewSet() {
   gameData.hideWinnerModals();
   gameData.pendingWin = null;
   gameData.pendingWinnerIndex = null;
-  gameData.nextPlayerLegSet();
+  // the first thrower of a set alternates (PDC): the player after the one who started the previous set
+  gameData.nextPlayerLegSet(true);
   gameData.resetPlayersForNewLeg();
-  // Update startingPlayer flag for new set
-  gameData.players.forEach((player) => (player.startedLeg = false));
+  gameData.players.forEach((player) => {
+    player.startedLeg = false;
+    player.startedSet = false;
+  });
   gameData.players[gameData.currentPlayerIndex].startedLeg = true;
+  gameData.players[gameData.currentPlayerIndex].startedSet = true;
 
   gameData.currentLeg = 1;
   gameData.currentRound = 1;
-  gameData.currentSet++;
+  // currentSet was raised when the set was won (handleSetWin)
   gameData.throwList = [];
   gameData.throwListText = [];
   gameData.createSnapshot(); // Undo goes back to the popup of the won set

@@ -47,8 +47,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       // Set all players' startedLeg flag to false then mark the current player.
       if (gameData.players && gameData.players.length > 0) {
-        gameData.players.forEach((player) => (player.startedLeg = false));
+        gameData.players.forEach((player) => {
+          player.startedLeg = false;
+          player.startedSet = false;
+        });
         gameData.players[gameData.currentPlayerIndex || 0].startedLeg = true;
+        gameData.players[gameData.currentPlayerIndex || 0].startedSet = true;
         // The initial undo snapshot must contain who starts the first leg.
         gameData.snapshots = [];
         gameData.currentSnapshotIndex = -1;

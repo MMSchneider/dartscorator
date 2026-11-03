@@ -61,6 +61,21 @@ popup races, resume after a reload, and a tournament match with a bust, undo / r
 `tests/js/finishes_test.js` checks every score for every rule against a brute-force search (valid route, fewest darts, nothing when the darts
 do not suffice, the darts at a double): `docker run --rm -v "${PWD}:/app" -w /app node:20-alpine node tests/js/finishes_test.js`.
 Games that were saved before keep their old checkout numbers.
+
+## Player rotation over a full game (checked with 2, 3 and 4 players, found and fixed)
+
+Full games (legs, sets, busts, several games in a row) were simulated in the browser and compared with a model of the rules:
+
+| Topic | Before | Now |
+| --- | --- | --- |
+| Who starts a leg | the player after the starter of the previous leg (correct, also with more than 2 players) | unchanged |
+| Who starts a **set** | continued the leg rotation, so with 2 players the same player could start two sets in a row (set of 2 legs: A, B - then A again) | PDC rule: the first thrower of a set alternates - the player after the starter of the previous set; the legs of the set rotate from there (`startedSet` flag next to `startedLeg`, part of undo and resume) |
+| Set number | went 1, 3, 5 ... (raised twice: when the set was won and when OK was pressed) | 1, 2, 3 ... |
+| Round counter ("Round" on the display) | stuck at 1 | counts up when the turn is back at the starter of the leg |
+
+Tested: 3 games each of 3 players (1 set / 3 legs, 3 sets / 2 legs), 4 players (best of 2 sets / 3 legs, double out), 2 players (3 sets / 2 legs):
+0 deviations in who is on after every visit, after every leg / set, the set / leg / round counters, and the first thrower of the next game.
+Random undo / redo with 3 players around set wins: 0 deviations.
 ## Phase 0 - Foundation (done)
 
 Goal: remove the weaknesses of the single game that tournaments would amplify. All of it also improves normal games.
