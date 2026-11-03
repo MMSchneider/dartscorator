@@ -69,7 +69,7 @@ case "$action" in
     do_check
     ;;
   install)
-    write_status updating "Installing the update. The app restarts; this takes 10-20 minutes on a Pi 3. Do not switch the Pi off."
+    write_status updating "Installing the update. The app restarts; this takes up to 20 minutes depending on your Pi. Do not switch the Pi off."
     if bash "$REPO/scripts/pi/update-pi.sh" > "$LOG" 2>&1; then
       do_check "Update installed."
     else
