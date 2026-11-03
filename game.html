@@ -12,6 +12,7 @@
 
     <link href="css/modal.css" rel="stylesheet" />
     <link href="css/match.css" rel="stylesheet" />
+<link href="css/gameKeypad.css" rel="stylesheet" />
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
@@ -81,6 +82,15 @@
               title="Open the beamer display"
             >
               <i class="fas fa-tower-broadcast"></i> Live Display
+            </button>
+            <button
+              id="keypadButton"
+              class="btn btn-secondary back-button"
+              data-bs-toggle="modal"
+              data-bs-target="#gameKeypadModal"
+              title="Pair a phone or tablet as keypad"
+            >
+              <i class="fas fa-mobile-screen-button"></i> Keypad
             </button>
             <button
               id="toggleButton"
@@ -380,6 +390,32 @@
       </div>
     </div>
 
+    <!-- Phone keypad: QR code and address, also while a game is running (js/gameKeypad.js) -->
+    <div class="modal fade" id="gameKeypadModal" tabindex="-1" aria-labelledby="gameKeypadLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="gameKeypadLabel"><i class="fas fa-mobile-screen-button me-2"></i><span id="gk-title">Keypad</span></h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body text-center">
+            <p class="gk-hint" id="gk-text"></p>
+            <div id="gk-qr" class="gk-qr" aria-label="QR code of the keypad address"></div>
+            <div class="gk-url">
+              <code id="gk-url"></code>
+              <button type="button" class="btn btn-sm btn-outline-primary" id="gk-copy"><i class="fas fa-copy me-1"></i>Copy</button>
+            </div>
+            <div id="gk-alt" class="gk-hint mt-2 mb-0"></div>
+            <div id="gk-note" class="alert alert-warning mt-3 mb-0 d-none text-start"></div>
+          </div>
+          <div class="modal-footer">
+            <a id="gk-open" href="keypad.html" target="_blank" class="btn btn-outline-primary"><i class="fas fa-up-right-from-square me-2"></i>Open keypad here</a>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Load dependencies first -->
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
@@ -395,6 +431,9 @@
     <script src="/js/liveState.js"></script>
 
     <script src="/js/device.js"></script>
+    <script src="/js/lib/qrcode.js"></script>
+    <script src="/js/hostAddress.js"></script>
+    <script src="/js/gameKeypad.js"></script>
     <script src="/js/wakeLock.js"></script>
     <script src="/js/activeGameSync.js"></script>
     <script src="/js/activeGame.js"></script>

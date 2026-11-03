@@ -1,0 +1,87 @@
+/* "Keypad" dialog of the scoring page (js/gameKeypad.js): QR code and address of the keypad */
+
+#gameKeypadModal .modal-content {
+  background: #171b22;
+  color: #e8eaed;
+  border: 1px solid #2a303b;
+  border-radius: 18px;
+}
+
+#gameKeypadModal .modal-header,
+#gameKeypadModal .modal-footer {
+  border-color: #2a303b;
+}
+
+#gameKeypadModal .btn-close {
+  filter: invert(1) grayscale(1) brightness(1.4);
+}
+
+#gameKeypadModal .gk-hint {
+  color: #9aa4b2;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.gk-qr {
+  width: min(100%, 260px);
+  aspect-ratio: 1;
+  margin: 0.5rem auto 1rem;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gk-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gk-url {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.gk-url code {
+  font-size: 1rem;
+  word-break: break-all;
+  color: #8cc0ff;
+}
+
+@media (max-height: 560px) and (orientation: landscape) {
+  .gk-qr {
+    width: min(100%, 170px);
+  }
+}
+
+/* The header of the scoring page has five controls now: let them wrap on narrow screens */
+@media (max-width: 760px) {
+  .title-content {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .title-content .title-text {
+    flex: 1 1 9rem;
+    min-width: 0;
+    font-size: 1.3rem;
+  }
+
+  .title-content .title-buttons {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .title-content .title-buttons .btn,
+  .title-content .title-buttons .theme-select {
+    padding: 0.4rem 0.75rem;
+    font-size: 0.95rem;
+  }
+}
