@@ -37,6 +37,8 @@
     "throwList",
     "throwListText",
     "gameFinished",
+    "pendingWin",
+    "pendingWinnerIndex",
     "multiplier",
     "currentMultiplier",
     "undoActive",

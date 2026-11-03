@@ -61,6 +61,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadSoundSettings(); // event sounds, selected on the settings page
     updateGameSettings();
     updatePlayerCards();
+    // a game that was left while the popup of a won leg / set was open shows the popup again
+    if (resumed) gameData.syncWinnerModal();
     // The hardware Dartkeypad of the Pi belongs to the main game (or the board marked with &hw=1), not to every scoring page
     if (window.DartScoratorChannel.hardwareKeypad) listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
