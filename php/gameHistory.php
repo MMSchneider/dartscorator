@@ -7,12 +7,28 @@ header('Cache-Control: no-store');
 ini_set('display_errors', 0);
 
 require_once __DIR__ . '/stats_lib.php';
+require_once __DIR__ . '/lib/tournament_repo.php';
+
+// Games that were played in a tournament (game id => tournament id) and the tournaments themselves
+function historyTournaments(): array
+{
+    try {
+        $pdo = dartsPdo();
+        tournamentEnsureSchema($pdo);
+        $links = $pdo->query('SELECT game_id, tournament_id FROM game_history WHERE tournament_id IS NOT NULL')->fetchAll(PDO::FETCH_KEY_PAIR);
+        return [$links, tournamentList($pdo)];
+    } catch (Throwable $e) {
+        error_log('gameHistory.php: tournaments are not available: ' . $e->getMessage());
+        return [[], []];
+    }
+}
 
 try {
     $db = statsConnect();
     $rows = statsLoadRows($db);
     $totals = statsTotals($rows);
     $records = statsRecords($rows);
+    [$tournamentOfGame, $tournaments] = historyTournaments();
 
     $games = [];
     foreach (array_reverse(statsGroupByGame($rows), true) as $game) {
@@ -35,6 +51,7 @@ try {
             'sets' => $g['num_sets'], 'legs' => $g['num_legs'], 'checkin' => $g['checkin'], 'checkout' => $g['checkout'],
             'start_ts' => $g['start_ts'], 'end_ts' => $g['end_ts'], 'duration' => $g['duration'],
             'winner_id' => $g['winner_id'], 'players' => $players,
+            'tournament_id' => isset($tournamentOfGame[$g['game_id']]) ? (int) $tournamentOfGame[$g['game_id']] : null,
         ];
     }
 
@@ -49,6 +66,7 @@ try {
 
     echo json_encode([
         'games' => $games,
+        'tournaments' => $tournaments,
         'standings' => $standings,
         'totals' => [
             'games' => $totals['games'], 'players' => $totals['players'], 'seconds' => $totals['seconds'], 'darts' => $totals['darts'],

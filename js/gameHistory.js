@@ -1,14 +1,18 @@
-// Game History page (gameStats.html): totals, standings and the list of all games with filters and per-game details.
-// Data: php/gameHistory.php. A game can be e-mailed from its details (php/emailGameStats.php).
+// Game History page (gameStats.html): totals, standings, tournaments and the list of all games with filters and per-game details.
+// Data: php/gameHistory.php. A game can be e-mailed from its details (php/emailGameStats.php) and deleted (php/deleteGame.php);
+// a game of a tournament can only be deleted together with its tournament.
 (function () {
   const PAGE_SIZE = 15;
   const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
   const $ = (id) => document.getElementById(id);
   const els = {
-    error: $("history-error"), kpis: $("kpis"), standingsPanel: $("standings-panel"), standings: $("standings"),
+    error: $("history-error"), notice: $("history-notice"), kpis: $("kpis"), standingsPanel: $("standings-panel"), standings: $("standings"),
+    tournamentsPanel: $("tournaments-panel"), tournamentList: $("tournament-list"), tournamentCount: $("tournament-count"),
     search: $("filter-search"), player: $("filter-player"), type: $("filter-type"), period: $("filter-period"),
     sort: $("filter-sort"), date: $("filter-date"), count: $("result-count"), loading: $("loading"), list: $("game-list"),
     empty: $("empty"), emptyTitle: $("empty-title"), emptyText: $("empty-text"), more: $("show-more"),
+    modal: $("delete-modal"), deleteTitle: $("delete-title"), deleteText: $("delete-text"), deleteWarn: $("delete-warn"),
+    deleteError: $("delete-error"), deleteConfirm: $("delete-confirm"),
   };
 
   let data = null;
@@ -68,8 +72,11 @@
   }
 
   function renderStandings() {
-    if (!data.standings.length) return;
-    els.standingsPanel.hidden = false;
+    els.standingsPanel.hidden = !data.standings.length;
+    if (!data.standings.length) {
+      els.standings.innerHTML = "";
+      return;
+    }
     const rows = data.standings
       .map((p, i) => {
         const form = p.form.map((r) => `<span class="form-box ${r === "W" ? "w" : ""}">${r}</span>`).join("");
@@ -86,9 +93,13 @@
 
   // Filters -------------------------------------------------------------------
   function fillFilters() {
+    const keep = { player: els.player.value, type: els.type.value };
     els.player.innerHTML = '<option value="">All players</option>' + data.standings.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("");
     const types = [...new Set(data.games.map((g) => g.type))].sort((a, b) => Number(a) - Number(b));
     els.type.innerHTML = '<option value="">All games</option>' + types.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+    // a reload after a deletion keeps the filters that still exist
+    els.player.value = keep.player;
+    els.type.value = keep.type;
     els.date.value = dateMode;
   }
 
@@ -123,18 +134,30 @@
   }
 
   // Game list -----------------------------------------------------------------
-  function gameHtml(game) {
-    const d = dateParts(game.end_ts);
-    const chips = game.players
+  const tournamentById = (id) => (data.tournaments || []).find((t) => t.id === id);
+  const gamesOfTournament = (id) => data.games.filter((g) => g.tournament_id === id);
+
+  function tournamentTag(game) {
+    const t = game.tournament_id ? tournamentById(game.tournament_id) : null;
+    return t ? `<small class="g-tournament"><i class="fas fa-trophy"></i><span>${escapeHtml(t.name)}</span></small>` : "";
+  }
+
+  function chipsHtml(game) {
+    return game.players
       .map((p) => `<span class="chip ${p.id === game.winner_id ? "winner" : ""}">${p.id === game.winner_id ? '<i class="fas fa-trophy"></i>' : ""}<span class="chip-name">${escapeHtml(p.name)}</span><span class="chip-score">${score(game, p)}</span></span>`)
       .join("");
+  }
+
+  function gameHtml(game) {
+    const d = dateParts(game.end_ts);
+    const chips = chipsHtml(game);
     const winner = game.players.find((p) => p.id === game.winner_id) || game.players[0];
     const format = game.sets > 1 ? `${game.format} ${game.sets} sets, ${game.legs} legs` : `${game.format} ${game.legs} leg${game.legs === 1 ? "" : "s"}`;
     return `<article class="game" data-id="${escapeHtml(game.id)}">
       <button type="button" class="game-row" aria-expanded="false">
         <div class="g-date"><b>${escapeHtml(d.day)}</b><small>${escapeHtml(d.time)} &middot; ${fmtDuration(game.duration)} min</small></div>
         <div class="g-players">${chips}</div>
-        <div class="g-meta"><span class="type-badge">${escapeHtml(game.type)}</span><small>${escapeHtml(format)}</small></div>
+        <div class="g-meta"><span class="type-badge">${escapeHtml(game.type)}</span><small>${escapeHtml(format)}</small>${tournamentTag(game)}</div>
         <div class="g-avg"><b>${winner ? num(winner.average, 1) : "-"}</b><small>${game.winner_id ? "winner avg" : "avg"}</small></div>
         <i class="fas fa-chevron-down chev"></i>
       </button>
@@ -170,6 +193,7 @@
         <a class="btn btn-sm btn-outline-primary" href="gameCompletionStats.html?gameId=${encodeURIComponent(game.id)}"><i class="fas fa-chart-column me-2"></i>Full details</a>
         <button type="button" class="btn btn-sm btn-outline-primary send-mail"><i class="fas fa-envelope me-2"></i>E-mail report</button>
         <span class="send-result"></span>
+        <button type="button" class="btn btn-sm btn-outline-danger delete-game ms-auto"><i class="fas fa-trash me-2"></i>Delete</button>
       </div>`;
   }
 
@@ -190,12 +214,158 @@
     els.more.textContent = `Show ${Math.min(left, PAGE_SIZE)} more (${left} left)`;
   }
 
+  // Tournaments ---------------------------------------------------------------
+  const STATUS = { setup: "Setup", running: "Running", finished: "Finished", aborted: "Aborted" };
+  const formatName = (format) => String(format || "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+  function tournamentTs(t) {
+    const ts = Date.parse(String(t.created_at).replace(" ", "T"));
+    return Number.isNaN(ts) ? 0 : Math.floor(ts / 1000);
+  }
+
+  function tournamentHtml(t) {
+    const games = gamesOfTournament(t.id);
+    const d = dateParts(tournamentTs(t));
+    const winner = t.winner ? `<span class="chip winner"><i class="fas fa-trophy"></i><span class="chip-name">${escapeHtml(t.winner)}</span></span>` : "";
+    return `<article class="game tournament" data-tid="${t.id}">
+      <button type="button" class="game-row" aria-expanded="false">
+        <div class="g-date"><b>${escapeHtml(t.name)}</b><small>${escapeHtml(d.day)} &middot; ${escapeHtml(formatName(t.format))}</small></div>
+        <div class="g-players">${winner}<span class="chip"><span class="chip-name">${t.players} players</span></span></div>
+        <div class="g-meta"><span class="type-badge t-status t-${escapeHtml(t.status)}">${escapeHtml(STATUS[t.status] || t.status)}</span><small>${t.done} of ${t.total} matches</small></div>
+        <div class="g-avg"><b>${games.length}</b><small>games</small></div>
+        <i class="fas fa-chevron-down chev"></i>
+      </button>
+      <div class="game-details" hidden></div>
+    </article>`;
+  }
+
+  function tournamentDetailsHtml(t) {
+    const games = gamesOfTournament(t.id).sort((a, b) => a.end_ts - b.end_ts);
+    const rows = games
+      .map((g) => {
+        const d = dateParts(g.end_ts);
+        const winner = g.players.find((p) => p.id === g.winner_id) || g.players[0];
+        return `<li class="t-game"><span class="t-when">${escapeHtml(d.day)} <small>${escapeHtml(d.time)}</small></span><span class="g-players">${chipsHtml(g)}</span><span class="t-avg">${winner ? num(winner.average, 1) : "-"}<small>avg</small></span></li>`;
+      })
+      .join("");
+    return `<ul class="t-games">${rows || '<li class="t-empty">No games played yet.</li>'}</ul>
+      <div class="game-actions">
+        <a class="btn btn-sm btn-outline-primary" href="tournament.html?id=${t.id}"><i class="fas fa-sitemap me-2"></i>Open tournament</a>
+        <button type="button" class="btn btn-sm btn-outline-danger delete-tournament ms-auto"><i class="fas fa-trash me-2"></i>Delete tournament</button>
+      </div>`;
+  }
+
+  function renderTournaments() {
+    const list = data.tournaments || [];
+    els.tournamentsPanel.hidden = list.length === 0;
+    els.tournamentCount.textContent = list.length ? `${list.length} tournament${list.length === 1 ? "" : "s"}` : "";
+    els.tournamentList.innerHTML = list.map(tournamentHtml).join("");
+  }
+
+  // Deleting ------------------------------------------------------------------
+  let pendingDelete = null;
+
+  function askDelete(request) {
+    pendingDelete = request;
+    els.deleteTitle.textContent = request.title;
+    els.deleteText.textContent = request.text;
+    els.deleteWarn.textContent = request.warn || "";
+    els.deleteWarn.classList.toggle("d-none", !request.warn);
+    els.deleteError.classList.add("d-none");
+    els.deleteConfirm.disabled = false;
+    els.deleteConfirm.lastChild.textContent = request.button;
+    bootstrap.Modal.getOrCreateInstance(els.modal).show();
+  }
+
+  function askDeleteGame(game) {
+    const names = game.players.map((p) => p.name).join(" vs ");
+    const d = dateParts(game.end_ts);
+    const t = game.tournament_id ? tournamentById(game.tournament_id) : null;
+    if (t) {
+      const count = gamesOfTournament(t.id).length;
+      askDelete({
+        title: "Delete tournament?",
+        text: `${names} (${d.day} ${d.time}) is a game of the tournament "${t.name}". The tournament cannot continue without it.`,
+        warn: `The whole tournament and its ${count} game${count === 1 ? "" : "s"} will be deleted and taken out of the statistics.`,
+        button: "Delete tournament",
+        body: { game_id: game.id },
+        done: `Tournament "${t.name}" deleted.`,
+      });
+      return;
+    }
+    askDelete({
+      title: "Delete game?",
+      text: `${names} (${d.day} ${d.time}).`,
+      warn: "The game is taken out of the statistics of its players (standings, averages, records, all-time values).",
+      button: "Delete game",
+      body: { game_id: game.id },
+      done: "Game deleted.",
+    });
+  }
+
+  function askDeleteTournament(t) {
+    const count = gamesOfTournament(t.id).length;
+    askDelete({
+      title: "Delete tournament?",
+      text: `"${t.name}" with ${count} game${count === 1 ? "" : "s"}${t.status === "running" ? ". It is still running" : ""}.`,
+      warn: "The tournament and its games are taken out of the statistics of the players.",
+      button: "Delete tournament",
+      body: { tournament_id: t.id },
+      done: `Tournament "${t.name}" deleted.`,
+    });
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    const request = pendingDelete;
+    els.deleteConfirm.disabled = true;
+    try {
+      const response = await fetch("./php/deleteGame.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request.body),
+      });
+      const json = await response.json();
+      if (!response.ok || json.error) throw new Error(json.error || `Server error ${response.status}`);
+      bootstrap.Modal.getOrCreateInstance(els.modal).hide();
+      pendingDelete = null;
+      showNotice(request.done);
+      await load();
+    } catch (error) {
+      els.deleteError.textContent = `Not deleted: ${error.message}`;
+      els.deleteError.classList.remove("d-none");
+      els.deleteConfirm.disabled = false;
+    }
+  }
+
+  let noticeTimer = null;
+  function showNotice(text) {
+    els.notice.textContent = text;
+    els.notice.classList.remove("d-none");
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => els.notice.classList.add("d-none"), 6000);
+  }
+
+  function toggleDetails(article, build) {
+    const details = article.querySelector(".game-details");
+    const open = details.hidden;
+    if (open && !details.innerHTML) details.innerHTML = build();
+    details.hidden = !open;
+    article.classList.toggle("open", open);
+    article.querySelector(".game-row").setAttribute("aria-expanded", String(open));
+  }
+
   // Events --------------------------------------------------------------------
   els.list.addEventListener("click", async (event) => {
     const send = event.target.closest(".send-mail");
     const article = event.target.closest(".game");
     if (!article) return;
     const game = data.games.find((g) => g.id === article.dataset.id);
+
+    if (event.target.closest(".delete-game")) {
+      askDeleteGame(game);
+      return;
+    }
 
     if (send) {
       const result = article.querySelector(".send-result");
@@ -220,14 +390,20 @@
       return;
     }
 
-    if (event.target.closest(".game-row")) {
-      const details = article.querySelector(".game-details");
-      const open = details.hidden;
-      if (open && !details.innerHTML) details.innerHTML = detailsHtml(game);
-      details.hidden = !open;
-      article.classList.toggle("open", open);
-      article.querySelector(".game-row").setAttribute("aria-expanded", String(open));
-    }
+    if (event.target.closest(".game-row")) toggleDetails(article, () => detailsHtml(game));
+  });
+
+  els.tournamentList.addEventListener("click", (event) => {
+    const article = event.target.closest(".game");
+    if (!article) return;
+    const t = tournamentById(Number(article.dataset.tid));
+    if (event.target.closest(".delete-tournament")) askDeleteTournament(t);
+    else if (event.target.closest(".game-row")) toggleDetails(article, () => tournamentDetailsHtml(t));
+  });
+
+  els.deleteConfirm.addEventListener("click", confirmDelete);
+  els.modal.addEventListener("hidden.bs.modal", () => {
+    pendingDelete = null;
   });
 
   els.more.addEventListener("click", () => {
@@ -244,6 +420,7 @@
     dateMode = els.date.value;
     localStorage.setItem("dateFormat", dateMode);
     renderKpis();
+    renderTournaments();
     renderList();
   });
 
@@ -256,6 +433,7 @@
       data = json;
       renderKpis();
       renderStandings();
+      renderTournaments();
       fillFilters();
       applyFilters();
     } catch (error) {
