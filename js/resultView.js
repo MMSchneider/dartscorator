@@ -224,8 +224,8 @@
           <div class="rv-score-label">${esc(data.scoreLabel)}</div>
         </div>
       </header>
-      <div class="rv-body">
-        <div class="rv-highlights">${boardCard(data.board)}${data.highlights
+      <div class="rv-body${data.board ? " has-board" : ""}">
+        <div class="rv-highlights${data.board ? " has-board" : ""}">${boardCard(data.board)}${data.highlights
           .map((h, i) => `<article class="rv-card-h" style="--i:${i}"><div class="rv-h-icon"><i class="fas ${h.icon}"></i></div><div><strong>${esc(h.title)}</strong><span>${esc(h.text)}</span></div></article>`)
           .join("")}</div>
         <div class="rv-table-wrap"><table class="rv-table"><thead><tr>${tableHead(data)}</tr></thead><tbody>${data.rows.map((r) => tableRow(data, r)).join("")}</tbody></table></div>

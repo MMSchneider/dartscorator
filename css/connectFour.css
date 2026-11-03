@@ -49,8 +49,8 @@ body.c4-mode .container {
   --pc: var(--c4-p0);
   min-width: 0;
   display: grid;
-  gap: 6px;
-  padding: clamp(8px, 1.4vh, 14px) clamp(10px, 1.6vw, 16px);
+  gap: clamp(6px, 1.1vh, 12px);
+  padding: clamp(10px, 1.9vh, 22px) clamp(12px, 2vw, 22px);
   background: var(--c4-surface);
   border: 1px solid var(--c4-border);
   border-left: 5px solid var(--pc);
@@ -75,7 +75,7 @@ body.c4-mode .container {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: clamp(0.95rem, 2.4vh, 1.5rem);
+  font-size: clamp(1.15rem, 3.4vh, 2.2rem);
   font-weight: 700;
 }
 
@@ -89,7 +89,7 @@ body.c4-mode .container {
 .c4-pname small {
   margin-left: auto;
   padding: 1px 7px;
-  font-size: 0.62rem;
+  font-size: clamp(0.7rem, 1.6vh, 0.95rem);
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -110,7 +110,7 @@ body.c4-mode .container {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
-  font-size: clamp(0.75rem, 1.8vh, 1rem);
+  font-size: clamp(1rem, 2.6vh, 1.5rem);
   color: var(--c4-muted);
 }
 
@@ -122,14 +122,14 @@ body.c4-mode .container {
 .c4-darts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: clamp(6px, 1vh, 10px);
 }
 
 .c4-dart {
-  min-height: 1.9em;
+  min-height: 2.2em;
   display: grid;
   place-items: center;
-  font-size: clamp(0.75rem, 1.9vh, 1.05rem);
+  font-size: clamp(1rem, 2.8vh, 1.6rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--c4-text);
@@ -412,7 +412,23 @@ body.c4-mode .container {
     grid-row: 2;
   }
 
-  /* three or four players share the column: only the essentials */
+  /* three or four players share the column: compact cards, only the essentials */
+  #connectView[data-players="3"] .c4-player,
+  #connectView[data-players="4"] .c4-player {
+    gap: 6px;
+    padding: clamp(8px, 1.4vh, 14px) clamp(10px, 1.6vw, 16px);
+  }
+
+  #connectView[data-players="3"] .c4-pname,
+  #connectView[data-players="4"] .c4-pname {
+    font-size: clamp(1rem, 2.6vh, 1.6rem);
+  }
+
+  #connectView[data-players="3"] .c4-pstats,
+  #connectView[data-players="4"] .c4-pstats {
+    font-size: clamp(0.85rem, 2vh, 1.15rem);
+  }
+
   .c4[data-players="3"] .c4-darts,
   .c4[data-players="4"] .c4-darts,
   .c4[data-players="4"] .c4-pstats {
@@ -612,7 +628,7 @@ body.d-connect #ticker {
 }
 /* ---------------------------------------------------------------- the matrix in the result view (js/resultView.js) */
 .rv-board-card {
-  grid-row: span 2;
+  grid-row: auto;
   min-width: 0;
   min-height: 0;
   display: grid;
@@ -631,27 +647,81 @@ body.d-connect #ticker {
 .rv-board-card .c4-board {
   --gap: clamp(2px, 0.7cqmin, 6px);
 }
-/* highlights in a row (tablets, phones): the matrix is one of them */
+/* wide screens: the matrix takes the height the two highlights leave, the table needs less room */
+.rv-body.has-board {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr);
+}
+
+.rv-highlights.has-board {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: auto;
+}
+
+.rv-highlights.has-board .rv-board-card {
+  grid-column: 1 / -1;
+}
+
+.rv-highlights.has-board .rv-card-h {
+  padding-block: clamp(8px, 1.6vh, 16px);
+}
+
+/* tablets, phones: the matrix gets its own wide row above the other highlights, the table has a height of its own */
 @media (max-width: 900px), (orientation: portrait) {
+  .rv-body.has-board {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .rv-body.has-board .rv-table-wrap {
+    height: clamp(6.5rem, calc(var(--rv-rows, 2) * 2.6rem + 2.8rem), 34vh);
+  }
+
+  .rv-highlights.has-board {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-auto-rows: auto;
+  }
+
   .rv-board-card {
+    grid-column: 1 / -1;
     grid-row: auto;
-    height: clamp(8rem, 24vh, 16rem);
+    height: auto;
+    min-height: 9rem;
   }
 }
 
 @media (orientation: landscape) and (max-height: 520px) {
-  .rv-board-card {
-    grid-row: span 2;
-    height: auto;
-  }
-}
-@media (max-width: 600px) {
-  .rv-board-card {
-    height: clamp(6rem, 17vh, 12rem);
+  .rv-body.has-board {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr);
+    grid-template-rows: none;
   }
 
-  /* more players need more rows in the table */
-  .rv[data-many="1"] .rv-board-card {
-    height: clamp(4.5rem, 12vh, 9rem);
+  .rv-body.has-board .rv-table-wrap {
+    height: auto;
+  }
+
+  .rv-highlights.has-board {
+    grid-template-columns: none;
+    grid-template-rows: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+
+  .rv-board-card {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+
+/* phones: the matrix and the table; the highlights repeat what the table shows */
+@media (max-width: 600px) {
+  .rv-highlights.has-board {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .rv-highlights.has-board .rv-card-h {
+    display: none;
   }
 }
