@@ -1,0 +1,555 @@
+/* Result of a won leg / set / game (js/resultView.js): a view over the game area below the header, nothing scrolls.
+   Self-contained colours, so it looks the same in all three themes. Sizes follow the height of the screen (vh / vmin);
+   less important columns and highlights drop out on small screens. */
+
+.rv {
+  --rv-bg: #0e1116;
+  --rv-surface: #171b22;
+  --rv-surface-2: #1f242d;
+  --rv-border: #2a303b;
+  --rv-text: #e8eaed;
+  --rv-muted: #9aa4b2;
+  --rv-gold: #ffd24a;
+  --rv-green: #34c98b;
+  --rv-accent: #4c9aff;
+  --rv-purple: #a78bfa;
+  --rv-tone: var(--rv-accent);
+  --rv-top: 0px;
+  --rv-gap: clamp(8px, 1.8vh, 18px);
+  position: fixed;
+  top: var(--rv-top);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1030;
+  display: flex;
+  justify-content: center;
+  padding: 0 max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  color: var(--rv-text);
+  background: var(--rv-bg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  animation: rv-in 0.25s ease-out;
+}
+
+.rv[hidden] {
+  display: none;
+}
+
+.rv[data-type="set"] {
+  --rv-tone: var(--rv-purple);
+}
+
+.rv[data-type="game"] {
+  --rv-tone: var(--rv-gold);
+}
+
+body.rv-open {
+  overflow: hidden;
+}
+
+.rv-card {
+  width: min(1180px, 100%);
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--rv-gap);
+  min-height: 0;
+}
+
+/* Winner ------------------------------------------------------------------- */
+.rv-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(12px, 2.4vw, 28px);
+  padding: clamp(10px, 2.4vh, 24px) clamp(14px, 2.4vw, 28px);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--rv-tone) 20%, var(--rv-surface)), var(--rv-surface) 60%);
+  border: 1px solid color-mix(in srgb, var(--rv-tone) 45%, var(--rv-border));
+  border-radius: 18px;
+}
+
+.rv-trophy {
+  width: clamp(2.6rem, 9vh, 5rem);
+  height: clamp(2.6rem, 9vh, 5rem);
+  display: grid;
+  place-items: center;
+  font-size: clamp(1.3rem, 4.6vh, 2.5rem);
+  color: var(--rv-tone);
+  background: color-mix(in srgb, var(--rv-tone) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rv-tone) 50%, transparent);
+  border-radius: 50%;
+  animation: rv-pop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.rv-hero-text {
+  min-width: 0;
+}
+
+.rv-kicker {
+  font-size: clamp(0.72rem, 1.9vh, 1rem);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--rv-tone);
+}
+
+.rv-winner {
+  margin: 0.05em 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(1.7rem, 7.2vh, 4rem);
+  font-weight: 800;
+  line-height: 1.1;
+  color: #fff;
+}
+
+.rv-context {
+  margin-top: 0.15em;
+  font-size: clamp(0.8rem, 2.2vh, 1.15rem);
+  color: var(--rv-muted);
+}
+
+.rv-score {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: stretch;
+  gap: 8px;
+  max-width: 46vw;
+}
+
+.rv-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: clamp(3.4rem, 9vh, 6rem);
+  max-width: 9rem;
+  padding: 0.35em 0.8em;
+  background: var(--rv-surface-2);
+  border: 1px solid var(--rv-border);
+  border-radius: 12px;
+}
+
+.rv-pill span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(0.65rem, 1.7vh, 0.95rem);
+  color: var(--rv-muted);
+}
+
+.rv-pill b {
+  font-size: clamp(1.4rem, 5.2vh, 3rem);
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-pill.win {
+  background: color-mix(in srgb, var(--rv-tone) 20%, var(--rv-surface-2));
+  border-color: var(--rv-tone);
+}
+
+.rv-pill.win b {
+  color: var(--rv-tone);
+}
+
+.rv-score-label {
+  align-self: center;
+  font-size: clamp(0.65rem, 1.7vh, 0.9rem);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rv-muted);
+}
+
+/* Highlights and table -------------------------------------------------------- */
+.rv-body {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.5fr);
+  gap: var(--rv-gap);
+  min-height: 0;
+}
+
+.rv-highlights {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--rv-gap);
+  min-height: 0;
+}
+
+.rv-card-h {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.6vw, 18px);
+  min-width: 0;
+  min-height: 0;
+  padding: 0 clamp(12px, 1.8vw, 22px);
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 16px;
+  animation: rv-rise 0.5s ease both;
+  animation-delay: calc(var(--i, 0) * 0.1s + 0.1s);
+}
+
+.rv-h-icon {
+  flex: none;
+  width: clamp(2.2rem, 6vh, 3.4rem);
+  height: clamp(2.2rem, 6vh, 3.4rem);
+  display: grid;
+  place-items: center;
+  font-size: clamp(1rem, 2.8vh, 1.5rem);
+  color: var(--rv-gold);
+  background: rgba(255, 210, 74, 0.12);
+  border-radius: 50%;
+}
+
+.rv-card-h div:last-child {
+  min-width: 0;
+}
+
+.rv-card-h strong {
+  display: block;
+  font-size: clamp(0.65rem, 1.7vh, 0.9rem);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rv-muted);
+}
+
+.rv-card-h span {
+  display: block;
+  font-size: clamp(0.95rem, 2.8vh, 1.6rem);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--rv-text);
+  overflow-wrap: anywhere;
+}
+
+.rv-table-wrap {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  overflow: hidden;
+  padding: clamp(6px, 1.2vh, 14px) clamp(8px, 1.2vw, 16px);
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 16px;
+  container-type: size;
+  container-name: rvt;
+}
+
+/* The font follows the room the table really has (height and width), so rows never get cut off */
+.rv-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 0.2em;
+  --rv-fw: 1.9cqw;
+  font-size: clamp(var(--rv-fmin, 0.7rem), min(calc(100cqh / (var(--rv-rows, 2) * 2.2 + 1.5)), var(--rv-fw)), 1.6rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-table th {
+  padding: 0 0.5em 0.3em;
+  font-size: 0.7em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: right;
+  color: var(--rv-muted);
+  white-space: nowrap;
+}
+
+.rv-table th:first-child,
+.rv-table td:first-child {
+  text-align: left;
+}
+
+.rv-table td {
+  padding: 0.45em 0.5em;
+  text-align: right;
+  white-space: nowrap;
+  background: var(--rv-surface-2);
+}
+
+.rv-table td:first-child {
+  border-radius: 10px 0 0 10px;
+}
+
+.rv-table td:last-child {
+  border-radius: 0 10px 10px 0;
+}
+
+.rv-table .rv-name {
+  max-width: 11em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+
+.rv-table .rv-name i {
+  margin-right: 0.45em;
+  font-size: 0.85em;
+  color: var(--rv-tone);
+}
+
+.rv-table tr.win td {
+  background: color-mix(in srgb, var(--rv-tone) 14%, var(--rv-surface-2));
+}
+
+.rv-table .c-sets {
+  font-weight: 800;
+  color: var(--rv-tone);
+}
+
+/* Undo / OK ------------------------------------------------------------------- */
+.rv-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: clamp(8px, 1.4vw, 16px);
+}
+
+.rv-save {
+  margin-right: auto;
+  font-size: clamp(0.78rem, 1.9vh, 1rem);
+  color: var(--rv-muted);
+}
+
+.rv-save[data-state="saved"] {
+  color: var(--rv-green);
+}
+
+.rv-save[data-state="retry"] {
+  color: #f5a623;
+}
+
+.rv-save[data-state="saving"]::before {
+  content: "";
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.5em;
+  vertical-align: -0.12em;
+  border: 2px solid var(--rv-border);
+  border-top-color: var(--rv-accent);
+  border-radius: 50%;
+  animation: rv-spin 0.8s linear infinite;
+}
+
+.rv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em;
+  white-space: nowrap;
+  min-height: clamp(3rem, 8vh, 4.6rem);
+  padding: 0 clamp(1.2rem, 3vw, 2.4rem);
+  font: inherit;
+  font-size: clamp(1rem, 2.8vh, 1.5rem);
+  font-weight: 700;
+  color: var(--rv-text);
+  background: var(--rv-surface-2);
+  border: 1px solid var(--rv-border);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: transform 0.06s ease-out, background 0.12s;
+}
+
+.rv-btn:active {
+  transform: scale(0.97);
+}
+
+.rv-btn:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.rv-btn small {
+  margin-left: 0.3em;
+  padding: 0.1em 0.5em;
+  font-size: 0.55em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(4, 20, 13, 0.7);
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+}
+
+.rv-undo {
+  color: #f5a623;
+  background: rgba(245, 166, 35, 0.12);
+  border-color: rgba(245, 166, 35, 0.5);
+}
+
+.rv-ok {
+  flex: 0 1 22rem;
+  min-width: 11rem;
+  color: #04140d;
+  background: linear-gradient(180deg, #2fbf86, #1f9a69);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.rv[data-type="game"] .rv-ok {
+  color: #1c1400;
+  background: linear-gradient(180deg, #ffd24a, #e6b422);
+}
+
+.rv[data-type="game"] .rv-ok small {
+  color: rgba(28, 20, 0, 0.7);
+}
+
+@keyframes rv-in {
+  from {
+    opacity: 0;
+    transform: translateY(1.2vh);
+  }
+}
+
+@keyframes rv-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes rv-rise {
+  from {
+    transform: translateY(2vh);
+    opacity: 0;
+  }
+}
+
+@keyframes rv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Columns drop out depending on the width the table really has */
+@container rvt (max-width: 900px) {
+  .c-opt1 {
+    display: none;
+  }
+
+  .rv-table {
+    --rv-fw: 2.8cqw;
+  }
+}
+
+@container rvt (max-width: 440px) {
+  .c-opt2 {
+    display: none;
+  }
+
+  .rv-table {
+    --rv-fw: 3.8cqw;
+  }
+}
+
+/* Tablets in portrait and small laptops: highlights in a row above the table, fewer columns */
+@media (max-width: 900px), (orientation: portrait) {
+  .rv-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .rv-highlights {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+
+  .rv-card-h {
+    padding: clamp(8px, 1.4vh, 14px) 12px;
+  }
+
+  .rv-score {
+    max-width: none;
+  }
+}
+
+/* Phones: the winner on top, the score below, two highlights, the essentials of the table */
+@media (max-width: 600px) {
+  .rv-hero {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .rv-score {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .rv-highlights {
+    grid-auto-flow: row;
+    grid-auto-rows: auto;
+  }
+
+  .rv-highlights .rv-card-h:nth-child(n + 3),
+  .rv[data-many="1"] .rv-highlights .rv-card-h:nth-child(n + 2) {
+    display: none;
+  }
+
+  .rv-card-h span {
+    font-size: 0.95rem;
+  }
+
+  .rv-save {
+    display: none;
+  }
+
+  .rv-ok {
+    flex: 1 1 auto;
+  }
+}
+
+/* Landscape phones: the highlights next to the table stay, but everything gets smaller */
+@media (orientation: landscape) and (max-height: 520px) {
+  .rv {
+    --rv-gap: 6px;
+  }
+
+  .rv-hero {
+    padding: 6px 12px;
+  }
+
+  .rv-context,
+  .rv-score-label {
+    display: none;
+  }
+
+  .rv-body {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+    grid-template-rows: none;
+  }
+
+  .rv-highlights {
+    grid-auto-flow: row;
+    grid-auto-rows: minmax(0, 1fr);
+  }
+
+  .rv-highlights .rv-card-h:nth-child(n + 3) {
+    display: none;
+  }
+
+  .rv-btn {
+    min-height: 2.6rem;
+  }
+
+  .rv-table {
+    --rv-fmin: 0.5rem;
+  }
+
+  .rv-table td {
+    padding-block: 0.3em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv,
+  .rv-trophy,
+  .rv-card-h {
+    animation: none;
+  }
+}

@@ -112,22 +112,9 @@ function processKeypadData(value) {
     gameData.undo();
   } else if (dataString === "R") {
     console.log("Received R, OK");
-    const legModal = document.getElementById("legWinnerModal");
-    const setModal = document.getElementById("setWinnerModal");
-    const gameModal = document.getElementById("gameWinnerModal");
-
-    const pending = gameData.pendingWin;
-
-    // pendingWin is set at once when a leg / set / game is won, the popup only after its fade-in
-    if (pending === "leg" || (!pending && legModal.classList.contains("show"))) {
-      startNewLeg();
-    } else if (pending === "set" || (!pending && setModal.classList.contains("show"))) {
-      startNewSet();
-    } else if (pending === "game" || (!pending && gameModal.classList.contains("show"))) {
-      startNewGame();
-    } else {
-      gameData.redo();
-    }
+    // OK of the result of a leg / set / game, otherwise redo
+    if (gameData.pendingWin) DartScoratorResult.ok();
+    else gameData.redo();
   }
 }
 
