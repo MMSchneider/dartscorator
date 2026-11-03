@@ -99,6 +99,23 @@ test('deleting a game of a tournament deletes the tournament with all its games'
     }
 });
 
+test('a game whose tournament was deleted before is an ordinary game', function () use ($pdo) {
+    [$id, $ready] = playTournament($pdo);
+    $m = $ready[0];
+    $before = allTimeOf($pdo, $m['p1_id']);
+    tournamentClaim($pdo, $id, $m['id'], 'device-orph-aaaa', 'Del', null, false);
+    tournamentFinishMatch($pdo, $id, $m['id'], 'device-orph-aaaa', gameInfo('ignored', $m['p1_id']), matchPlayers($m, $m['p1_id']));
+    $gameId = "T{$id}M{$m['id']}";
+    tournamentDelete($pdo, $id); // what the tournament page does: the games stay in the history
+    checkEquals(1, count_rows($pdo, 'game_history', 'game_id = ?', [$gameId]), 'the game is left behind');
+
+    $result = deleteGame($pdo, $gameId);
+    checkEquals(1, $result['games'], 'deleted');
+    check($result['tournament_id'] === null, 'without a tournament');
+    checkEquals(0, count_rows($pdo, 'game_history', 'game_id = ?', [$gameId]), 'game gone');
+    checkEquals($before, allTimeOf($pdo, $m['p1_id']), 'statistics restored');
+});
+
 test('a tournament without games (or not started) can be deleted from the history too', function () use ($pdo) {
     $id = tournamentCreate($pdo, tournamentTestInput(['name' => 'Del empty ' . uniqid()]), '2468');
     $result = deleteTournamentWithGames($pdo, $id);

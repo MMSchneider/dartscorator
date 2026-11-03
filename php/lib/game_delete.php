@@ -138,14 +138,18 @@ function gdTransaction(PDO $pdo, callable $work)
 function deleteGame(PDO $pdo, string $gameId): array
 {
     tournamentEnsureSchema($pdo);
-    $find = $pdo->prepare('SELECT tournament_id FROM game_history WHERE game_id = ?');
+    $find = $pdo->prepare(
+        'SELECT g.tournament_id, EXISTS(SELECT 1 FROM tournaments t WHERE t.id = g.tournament_id) AS tournament_exists
+         FROM game_history g WHERE g.game_id = ?'
+    );
     $find->execute([$gameId]);
-    $tournamentId = $find->fetchColumn();
-    if ($tournamentId === false) {
+    $link = $find->fetch();
+    if (!$link) {
         throw new TournamentException('Game not found', 404);
     }
-    if ($tournamentId !== null) {
-        return deleteTournamentWithGames($pdo, (int) $tournamentId);
+    // a tournament that was deleted on its own page leaves its games behind: they are ordinary games now
+    if ($link['tournament_id'] !== null && (int) $link['tournament_exists'] === 1) {
+        return deleteTournamentWithGames($pdo, (int) $link['tournament_id']);
     }
     $deleted = gdTransaction($pdo, fn() => gdDeleteGameRows($pdo, $gameId));
     if (!$deleted) {
