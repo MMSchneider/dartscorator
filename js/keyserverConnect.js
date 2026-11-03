@@ -116,11 +116,14 @@ function processKeypadData(value) {
     const setModal = document.getElementById("setWinnerModal");
     const gameModal = document.getElementById("gameWinnerModal");
 
-    if (legModal.classList.contains("show")) {
+    const pending = gameData.pendingWin;
+
+    // pendingWin is set at once when a leg / set / game is won, the popup only after its fade-in
+    if (pending === "leg" || (!pending && legModal.classList.contains("show"))) {
       startNewLeg();
-    } else if (setModal.classList.contains("show")) {
+    } else if (pending === "set" || (!pending && setModal.classList.contains("show"))) {
       startNewSet();
-    } else if (gameModal.classList.contains("show")) {
+    } else if (pending === "game" || (!pending && gameModal.classList.contains("show"))) {
       startNewGame();
     } else {
       gameData.redo();
@@ -219,8 +222,10 @@ function displayGameDataOnKeyserver() {
   const currentPlayer = gameData.players[gameData.currentPlayerIndex];
   if (!currentPlayer) return;
 
+  // a player who has not thrown in this leg yet (start of a leg, undo to the start) has no card: show an empty round
+  const emptyCard = { roundSum: 0, throws: {} };
   const currentCard =
-    currentPlayer.playerCard[currentPlayer.playerCard.length - 1];
+    currentPlayer.playerCard[currentPlayer.playerCard.length - 1] || emptyCard;
 
   // console.log("Current Card: ", currentCard);
   // console.log("Current Player: ", currentPlayer.name);
@@ -230,7 +235,7 @@ function displayGameDataOnKeyserver() {
     gameData.players.length;
   const previousPlayer = gameData.players[previousPlayerIndex];
   const previousCard =
-    previousPlayer.playerCard[previousPlayer.playerCard.length - 1];
+    previousPlayer.playerCard[previousPlayer.playerCard.length - 1] || emptyCard;
 
   let jsonString = "";
 

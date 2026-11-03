@@ -31,6 +31,24 @@ Left for the people with the devices (cannot be checked on the dev stack):
 7. Then: merge `feature/tournaments` into `main`; the Pi updates from `main`. The new tables are created on first use, no manual migration.
 
 Known limits: the legs of a match with several sets are those of the last set; the Swiss and group tables have no head-to-head tie-break; sounds are played by the Pi (the scoring devices do not play sound, so no sound unlock is needed on iPad); a result cannot be corrected after it was entered (only a match in progress can be reset).
+
+## Scoring fixes: darts thrown, undo / redo (found by testing, fixed)
+
+A wrong number of darts that could not be reproduced was traced with about 20,000 random throw / undo / redo steps in the browser (the
+scoring page driven with `processKeypadData`). Plain throws with undo / redo were always right; these cases were not:
+
+| Problem | Fix (`js/GameData.js` unless noted) |
+| --- | --- |
+| After the winning dart of a game the page waited for the server before it blocked the keypad. Darts and Undo in that moment changed the game that was already saved (extra darts, a "winner" popup on an undone state). | `handleGameWin` sets `gameFinished` / `pendingWin = "game"` at once. A finished game cannot be undone (it is saved and final): the status bar says so. |
+| For about 0.2 s after a won leg the popup was not "shown" yet, so a dart was still accepted (a dart too many for the next starter). | `pendingWin` ("leg" / "set" / "game") is set at the moment of the win and blocks darts until OK; the OK key (`R`, `js/keyserverConnect.js`) uses it too. |
+| Undo after OK of a leg went back into the finished leg without a popup (winner at 0, leg already counted); redo of a winning dart did the same. The next dart corrupted the state. | `pendingWin` is part of the undo snapshots. Undo / redo into such a state shows the popup again (`syncWinnerModal`), the next leg starter is derived again at OK. |
+| A busted turn counted only the darts before the bust (0 for a bust with the first dart) and left the points of the turn in the averages and in the highest round. | `handleBust`: the turn counts as 3 darts without points; the busting dart is in the throw statistics. |
+| Undo did not take back the throw statistics (single / double / triple per number): every undone dart stayed in the chart, a redo counted it again. | `throwStats` / `setThrowStats` are part of the snapshots. |
+| The display of the hardware keypad threw an error at the start of a leg (no round of the previous player yet). | `displayGameDataOnKeyserver` shows an empty round. |
+
+Tested after the fix: 100 x 70 random throws with undo / redo (counters, scores, turn order), 100 x 90 random throws with busts, leg wins,
+undo / redo and OK (state after undo = state before the dart, after redo = after it, popup shown, correct starter), the slow-server and
+popup races, resume after a reload, and a tournament match with a bust, undo / redo and the checkout.
 ## Phase 0 - Foundation (done)
 
 Goal: remove the weaknesses of the single game that tournaments would amplify. All of it also improves normal games.

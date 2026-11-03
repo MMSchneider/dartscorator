@@ -69,6 +69,9 @@ class GameData {
     this.currentSnapshotIndex = -1; // Initialize currentSnapshotIndex to track the current snapshot
 
     this.gameFinished = false; // Initialize gameFinished
+    // "leg" | "set" | "game" while the popup of a won leg / set / game is waiting for OK: no dart is accepted before
+    this.pendingWin = null;
+    this.pendingWinnerIndex = null;
     this.currentMultiplier = 1; // Initialize currentMultiplier
 
     this.undoActive = false; // Initialize undoActive
@@ -360,6 +363,7 @@ class GameData {
     this.undoActive = false;
 
     if (
+      this.pendingWin ||
       legModal.classList.contains("show") ||
       setModal.classList.contains("show") ||
       gameModal.classList.contains("show")
@@ -394,24 +398,18 @@ class GameData {
     // Calculate potential new score
     const potentialNewScore = this.currentPlayer.score - multipliedValue;
 
-    // Check for bust conditions
-    if (this.checkBust(potentialNewScore)) {
-      // The checkBust method will handle restoring the score to the start of the turn
-      return;
-    }
-
-    // If we get here, it's a valid throw, so track it in statistics
+    // Every dart that is thrown counts for the throw statistics, a busting dart too
     if (value >= 0 && value <= 25) {
       const multiplierIndex =
         this.currentMultiplier === 1 ? 0 : this.currentMultiplier === 2 ? 1 : 2;
       this.throwStats[this.currentPlayerIndex][value][multiplierIndex] += 1;
-      // this.currentPlayer.playerStats.throwStats[this.currentPlayerIndex][value][
-      //   multiplierIndex
-      // ] += 1;
       this.setThrowStats[this.currentPlayerIndex][value][multiplierIndex] += 1;
-      // this.currentPlayer.playerStats.setThrowStats[this.currentPlayerIndex][
-      //   value
-      // ][multiplierIndex] += 1;
+    }
+
+    // Check for bust conditions
+    if (this.checkBust(potentialNewScore)) {
+      // The checkBust method will handle restoring the score to the start of the turn
+      return;
     }
 
     // Now apply the score change since we know it's valid
@@ -458,6 +456,12 @@ class GameData {
     }
 
     // Update highest total if current round points exceed it
+    if (this.currentPlayer.throws === 1) {
+      // a busted turn must not leave its points in the highest round
+      this.currentPlayer.highestBeforeTurn = this.currentPlayer.highestTotal;
+      this.currentPlayer.currentHighestBeforeTurn =
+        this.currentPlayer.playerStats.currentHighestTotal;
+    }
     if (this.currentPlayer.roundPoints > this.currentPlayer.highestTotal) {
       this.currentPlayer.highestTotal = this.currentPlayer.roundPoints;
       this.currentPlayer.playerStats.currentHighestTotal =
@@ -815,6 +819,25 @@ class GameData {
   handleBust() {
     // Find the score at the start of the turn
     const scoreAtStartOfTurn = this.findScoreAtStartOfTurn();
+    const player = this.currentPlayer;
+
+    // A busted turn counts as three darts without points: take the points of the darts before the bust out of the
+    // totals again and add the busting dart and the darts that are not thrown any more
+    const turnPoints = player.roundPoints;
+    const missingDarts = Math.max(0, 3 - player.throws);
+    player.totalLegPoints = (player.totalLegPoints || 0) - turnPoints;
+    player.totalSetPoints = (player.totalSetPoints || 0) - turnPoints;
+    player.totalGamePoints = (player.totalGamePoints || 0) - turnPoints;
+    player.playerStats.currentTotalGamePoints -= turnPoints;
+    player.legThrows += missingDarts;
+    player.setThrows += missingDarts;
+    player.gameThrows += missingDarts;
+    player.playerStats.currentGameThrows += missingDarts;
+    if (player.throws > 0 && player.highestBeforeTurn !== undefined) {
+      player.highestTotal = player.highestBeforeTurn;
+      player.playerStats.currentHighestTotal = player.currentHighestBeforeTurn;
+    }
+    this.calculateAverages(player);
 
     // Reset the player's state
     this.currentPlayer.busted = true;
@@ -1260,6 +1283,9 @@ class GameData {
   }
 
   handleLegWin() {
+    // from here on no dart is accepted until the popup is closed (js/GameData.js handleThrow)
+    this.pendingWin = "leg";
+    this.pendingWinnerIndex = this.currentPlayerIndex;
     this.currentPlayer.numberOfLegsWon++;
     this.currentPlayer.playerStats.currentNumberOfLegsWon++;
     this.currentPlayer.playerStats.currentNumberOfLegsPlayed++;
@@ -1306,6 +1332,8 @@ class GameData {
   }
 
   handleSetWin() {
+    this.pendingWin = "set";
+    this.pendingWinnerIndex = this.currentPlayerIndex;
     this.currentPlayer.numberOfSetsWon++;
     this.currentPlayer.playerStats.currentNumberOfSetsWon++;
     this.currentPlayer.playerStats.currentNumberOfSetsPlayed++;
@@ -1352,6 +1380,11 @@ class GameData {
   }
 
   async handleGameWin() {
+    // The game is over from this moment, not only after it was saved on the server: no more darts, no undo (the saved
+    // game is final)
+    this.pendingWin = "game";
+    this.pendingWinnerIndex = this.currentPlayerIndex;
+    this.gameFinished = true;
     const format = this.gameFormat === "First to" ? "First to" : "Best of";
     let message = `Game Over! ${this.currentPlayer.name} wins ${format} ${this.numSets} sets!`;
     showStatus(message);
@@ -1499,11 +1532,21 @@ class GameData {
       checkinRule: this.checkinRule,
       checkoutRule: this.checkoutRule,
       gameFinished: this.gameFinished,
+      pendingWin: this.pendingWin,
+      pendingWinnerIndex: this.pendingWinnerIndex,
+      // the throw statistics belong to the state: an undone dart must not stay in them
+      throwStats: this.throwStats,
+      setThrowStats: this.setThrowStats,
       // Removed throwHistory and throwHistoryIndex as they are unused
     };
   }
 
   undo() {
+    // A finished game is saved on the server and final: undoing its last dart would only change what is shown here
+    if (this.gameFinished) {
+      showStatus("The game is over and saved - start a new game");
+      return;
+    }
     console.log("Undo:", this.currentSnapshotIndex);
     this.undoActive = true;
     console.log(gameData);
@@ -1512,23 +1555,7 @@ class GameData {
       this.currentSnapshotIndex--;
       this.restoreState(this.snapshots[this.currentSnapshotIndex]);
       updatePlayerCards();
-
-      // Undoing the winning throw must close the winner popup, otherwise "OK" would start the next leg anyway
-      ["legWinnerModal", "setWinnerModal", "gameWinnerModal"].forEach((id) => {
-        const modalElement = document.getElementById(id);
-        const modalInstance =
-          modalElement && bootstrap.Modal.getInstance(modalElement);
-        if (!modalInstance) return;
-        modalInstance.hide();
-        // Bootstrap ignores hide() while the popup is still fading in: close it as soon as it is shown
-        if (modalElement.classList.contains("show")) {
-          modalElement.addEventListener(
-            "shown.bs.modal",
-            () => modalInstance.hide(),
-            { once: true }
-          );
-        }
-      });
+      this.syncWinnerModal();
     }
     blinkButton(27, 500, 255, 255, 255, true);
     blinkButton(28, 500, 255, 255, 255, true);
@@ -1536,10 +1563,47 @@ class GameData {
   }
 
   redo() {
+    if (this.gameFinished) return;
     if (this.currentSnapshotIndex < this.snapshots.length - 1) {
       this.currentSnapshotIndex++;
       this.restoreState(this.snapshots[this.currentSnapshotIndex]);
       updatePlayerCards(); // Update the view after state restoration
+      this.syncWinnerModal();
+    }
+  }
+
+  // Closes the popups of a won leg / set / game. Bootstrap ignores hide() while a popup is still fading in: it is closed as
+  // soon as it is shown.
+  hideWinnerModals(keepId = null) {
+    ["legWinnerModal", "setWinnerModal", "gameWinnerModal"].forEach((id) => {
+      if (id === keepId) return;
+      const modalElement = document.getElementById(id);
+      const modalInstance = modalElement && bootstrap.Modal.getInstance(modalElement);
+      if (!modalInstance) return;
+      modalInstance.hide();
+      if (modalElement.classList.contains("show")) {
+        modalElement.addEventListener("shown.bs.modal", () => modalInstance.hide(), { once: true });
+      }
+    });
+  }
+
+  // After undo / redo or a resume: a state in which a leg or set was just won shows its popup again (the next dart is
+  // only accepted after OK), every other state has no popup
+  syncWinnerModal() {
+    const type = this.pendingWin === "leg" || this.pendingWin === "set" ? this.pendingWin : null;
+    const keepId = type ? `${type}WinnerModal` : null;
+    this.hideWinnerModals(keepId);
+    if (!type) return;
+    const winner = this.players[this.pendingWinnerIndex];
+    const element = document.getElementById(keepId);
+    if (!winner || !element) return;
+    const modal = bootstrap.Modal.getOrCreateInstance(element);
+    if (!element.classList.contains("show")) {
+      const keep = this.currentPlayer;
+      this.currentPlayer = winner; // the popup is written for the current player
+      this.createModal(modal, type);
+      this.currentPlayer = keep;
+      modal.show();
     }
   }
 
@@ -1555,6 +1619,10 @@ class GameData {
     this.checkinRule = state.checkinRule;
     this.checkoutRule = state.checkoutRule;
     this.gameFinished = state.gameFinished || false;
+    this.pendingWin = state.pendingWin || null;
+    this.pendingWinnerIndex = state.pendingWinnerIndex ?? null;
+    if (state.throwStats) this.throwStats = state.throwStats;
+    if (state.setThrowStats) this.setThrowStats = state.setThrowStats;
 
     // Ensure current player is properly set
     if (this.players.length > 0) {
@@ -1640,6 +1708,8 @@ class GameData {
     this.currentLeg = 1;
     this.currentSet = 1;
     this.gameFinished = false;
+    this.pendingWin = null;
+    this.pendingWinnerIndex = null;
     this.currentPlayerIndex = 0;
     this.startingPlayer = 0;
     this.currentPlayer = this.players[0];
@@ -1745,9 +1815,11 @@ class GameData {
 
 // Add this function to handle starting new leg
 function startNewLeg() {
-  const modal = bootstrap.Modal.getInstance(
-    document.getElementById("legWinnerModal")
-  );
+  gameData.hideWinnerModals();
+  gameData.pendingWin = null;
+  gameData.pendingWinnerIndex = null;
+  // after undo / redo the state still has the winner as current player: the starter is derived from the flags again
+  gameData.nextPlayerLegSet();
   gameData.resetPlayersForNewLeg();
   // Set all players' startedLeg flag to false then mark the current player.
   gameData.players.forEach((player) => (player.startedLeg = false));
@@ -1756,16 +1828,16 @@ function startNewLeg() {
   gameData.currentRound = 1;
   gameData.throwList = [];
   gameData.throwListText = [];
-  gameData.createSnapshot(); // Undo must not go back into the finished leg
+  gameData.createSnapshot(); // Undo goes back to the popup of the won leg, not into the leg
   updatePlayerCards();
-  modal.hide();
 }
 
 // Add this function to handle starting new leg
 function startNewSet() {
-  const modal = bootstrap.Modal.getInstance(
-    document.getElementById("setWinnerModal")
-  );
+  gameData.hideWinnerModals();
+  gameData.pendingWin = null;
+  gameData.pendingWinnerIndex = null;
+  gameData.nextPlayerLegSet();
   gameData.resetPlayersForNewLeg();
   // Update startingPlayer flag for new set
   gameData.players.forEach((player) => (player.startedLeg = false));
@@ -1776,9 +1848,8 @@ function startNewSet() {
   gameData.currentSet++;
   gameData.throwList = [];
   gameData.throwListText = [];
-  gameData.createSnapshot(); // Undo must not go back into the finished set
+  gameData.createSnapshot(); // Undo goes back to the popup of the won set
   updatePlayerCards();
-  modal.hide();
 }
 
 function startNewGame() {
@@ -1787,13 +1858,10 @@ function startNewGame() {
     window.DartScoratorMatchMode.leave();
     return;
   }
-  const modal = bootstrap.Modal.getInstance(
-    document.getElementById("gameWinnerModal")
-  );
+  gameData.hideWinnerModals();
   gameData.resetGame();
   gameData.createSnapshot(); // Create initial snapshot for new game
   updatePlayerCards();
-  modal.hide();
   showStatus("New game started!"); // Show status message for new game
   welcomeKeyserver();
 }
