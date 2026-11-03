@@ -30,3 +30,4 @@ Thumbs.db
 
 sql/backup/
 data/tournament_secret
+data/display_slides.json

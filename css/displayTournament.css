@@ -21,35 +21,44 @@
   z-index: 1;
   flex: 1 1 0;
   min-height: 0;
+  flex-direction: column;
 }
 
-body.t-all .tview {
-  display: block;
+.tv-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* all boards: the slides are the whole screen. One board: a slide replaces the scoreboard of the board (body.t-slide) */
+body.t-all .tview,
+body.t-board.t-slide .tview {
+  display: flex;
 }
 
 body.t-all #board,
 body.t-all #ticker,
-body.t-all #idle {
+body.t-all #idle,
+body.t-slide #board,
+body.t-slide #ticker,
+body.t-slide #idle {
   display: none;
 }
 
-/* one board: the bracket comes over the game for a few seconds (&bracket=1) */
-body.t-board .tview {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 45;
-  background: var(--bg);
-}
-
-body.t-board:not(.t-overlay) .tview {
+#t-info,
+body.t-all #game-info,
+body.t-slide #game-info {
   display: none;
 }
 
-body.t-board.t-overlay .tview {
-  display: block;
+body.t-all #t-info,
+body.t-slide #t-info {
+  display: flex;
+}
+
+/* the top bar stays while a slide is shown on the waiting screen */
+body.is-idle.t-slide #topbar {
+  visibility: visible;
 }
 
 .tv-view {
@@ -68,6 +77,10 @@ body.t-board.t-overlay .tview {
   animation: tv-in 0.6s ease both;
 }
 
+#tv-boards.show {
+  display: grid;
+}
+
 @keyframes tv-in {
   from {
     opacity: 0;
@@ -75,9 +88,54 @@ body.t-board.t-overlay .tview {
   }
 }
 
+/* which slide is shown and how long it stays */
+.tv-dots {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  gap: 1vh;
+  height: 2.6vh;
+  padding-bottom: 0.8vh;
+}
+
+.tv-dots:empty {
+  display: none;
+}
+
+.tv-dot {
+  position: relative;
+  width: 2vh;
+  height: 0.9vh;
+  align-self: center;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(147, 160, 186, 0.35);
+}
+
+.tv-dot.on {
+  width: 7vh;
+  background: rgba(110, 168, 255, 0.3);
+}
+
+.tv-dot.on i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  animation: tv-dot var(--dur, 10s) linear both;
+}
+
+@keyframes tv-dot {
+  from {
+    transform: scaleX(0);
+  }
+}
+
 /* ---------- tiles of the boards ---------- */
 #tv-boards {
-  display: grid;
   align-items: stretch;
   gap: var(--gap);
   padding: var(--gap);
@@ -485,6 +543,183 @@ body.t-board.t-overlay .tview {
   .tv-champion {
     font-size: 8vh;
   }
+
+  .tv-cards {
+    grid-template-columns: 1fr !important;
+  }
+
+  .tv-stat-table .opt {
+    display: none;
+  }
+
+  .tv-stat-table td:nth-last-child(2) {
+    border-radius: 0 0.6em 0.6em 0;
+  }
+
+  #tv-highlights,
+  #tv-stats {
+    padding: 2vh 3vw;
+  }
+}
+
+/* ---------- highlights and statistics ---------- */
+#tv-highlights,
+#tv-stats {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3vh;
+  padding: 2vh 4vw;
+}
+
+.tv-head {
+  align-self: stretch;
+  display: flex;
+  align-items: baseline;
+  gap: 2vw;
+}
+
+.tv-head h2 {
+  margin: 0;
+  font-size: 4.4vh;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.tv-head span {
+  font-size: 2.6vh;
+  color: var(--muted);
+}
+
+.tv-cards {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  gap: 2.4vh 2vw;
+}
+
+.tv-card {
+  display: flex;
+  align-items: center;
+  gap: 1.8vw;
+  min-width: 0;
+  padding: 3vh 1.8vw;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 2vh;
+  animation: tv-card 0.7s ease both;
+  animation-delay: calc(var(--i, 0) * 0.12s);
+}
+
+@keyframes tv-card {
+  from {
+    opacity: 0;
+    transform: translateY(2vh);
+  }
+}
+
+.tv-card-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 9vh;
+  height: 9vh;
+  border-radius: 50%;
+  background: rgba(255, 210, 74, 0.12);
+  color: var(--gold);
+}
+
+.tv-card-icon svg {
+  width: 5vh;
+  height: 5vh;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tv-card div {
+  min-width: 0;
+}
+
+.tv-card strong {
+  display: block;
+  margin-bottom: 0.6vh;
+  font-size: 2.2vh;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tv-card span {
+  display: block;
+  font-size: 3.2vh;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.tv-stat-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 0.25em;
+  font-size: var(--fs, 3vh);
+}
+
+.tv-stat-table th {
+  padding: 0 0.8vw 0.3em;
+  font-size: 0.62em;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: right;
+  color: var(--muted);
+}
+
+.tv-stat-table td {
+  padding: 0.35em 0.8vw;
+  text-align: right;
+  white-space: nowrap;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.tv-stat-table th:nth-child(2),
+.tv-stat-table td.player {
+  text-align: left;
+}
+
+.tv-stat-table td:first-child {
+  width: 3.4vw;
+  text-align: center;
+  color: var(--muted);
+  border-radius: 0.6em 0 0 0.6em;
+}
+
+.tv-stat-table td:last-child {
+  border-radius: 0 0.6em 0.6em 0;
+}
+
+.tv-stat-table td.player {
+  width: 30%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+
+.tv-stat-table td.avg {
+  font-weight: 800;
+  color: var(--gold);
+  background: linear-gradient(90deg, rgba(110, 168, 255, 0.3) var(--w, 0%), var(--surface) var(--w, 0%));
+}
+
+.tv-stat-table tr.r1 td:first-child {
+  color: var(--gold);
+  font-weight: 800;
 }
 
 .tv-table-grid .tb-table td {

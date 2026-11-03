@@ -836,3 +836,118 @@ body {
     min-width: 0;
   }
 }
+
+/* Settings > Display > Slides of the tournament displays */
+.slide-list,
+.slide-final {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.slide-final {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border);
+}
+
+.slide-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.slide-final {
+  display: grid;
+  background: var(--surface-2);
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--border);
+}
+
+.slide-row.is-off .slide-name {
+  opacity: 0.55;
+}
+
+.slide-move {
+  display: flex;
+  gap: 0.35rem;
+  min-width: 6rem;
+}
+
+.slide-name {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.slide-name input {
+  width: 1.3rem;
+  height: 1.3rem;
+  margin-top: 0.2rem;
+  flex: none;
+}
+
+.slide-name strong {
+  display: block;
+  font-size: 1.1rem;
+}
+
+.slide-name small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.slide-seconds {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.slide-seconds .form-control {
+  width: 5.5rem;
+  text-align: right;
+}
+
+.slide-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.slide-status-ok {
+  color: var(--ok, #35c46a);
+}
+
+.slide-status-error {
+  color: #ff7b7b;
+}
+
+@media (max-width: 575.98px) {
+  .slide-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .slide-seconds {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+
+  .slide-move {
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  .slide-final .slide-move {
+    display: none;
+  }
+}

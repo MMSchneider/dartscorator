@@ -1,12 +1,16 @@
 // Display of a tournament (display.html?t=<id>[&board=<n>]):
 //
-//   ?t=1            all boards: a tile per board with the live score, rotating with the bracket (or the table of a round robin)
-//                   and, at the end, the podium. &boards=40&bracket=12&standings=8&final=15 set the seconds of every view (0 = skip it),
-//                   &view=boards|bracket|table|final shows one view only.
-//   ?t=1&board=2    one board: js/display.js draws the live game of this board; this script adds what is shown between the games
-//                   (the next match) and, with &bracket=1, the bracket every now and then.
+//   ?t=1            all boards: slides in turn - the live scores of every board (a tile per board), bracket, standings (round robin, groups,
+//                   Swiss), highlights and statistics; when the tournament is over first the podium.
+//   ?t=1&board=2    one board: js/display.js draws the live game of this board. While the board has nothing to do, the same slides
+//                   (without the boards) take over the screen between the games.
 //
-// Data: php/tournament.php (draw, matches) every 3 seconds and, for all boards, php/live_state.php?tournament=<id> (long polling).
+// Which slides, in which order and for how long: Settings > Display > Slides (php/display_slides.php). The address can override it:
+//   &boards=40&bracket=12&standings=8&highlights=10&stats=12&final=15   seconds per slide (0 = skip it)
+//   &view=boards|bracket|table|highlights|stats|final                   one slide only, no rotation (all boards)
+//   &slides=off|idle|always                                             one board: slides never / between the games / always
+//
+// Data: php/tournament.php (draw, matches, statistics) every 3 seconds and, for all boards, php/live_state.php?tournament=<id> (long polling).
 (function () {
   "use strict";
 
@@ -30,8 +34,19 @@
   let data = null; // answer of php/tournament.php?action=get
   let live = { boards: {} }; // answer of php/live_state.php?tournament=
   let statuses = null; // match id -> status, to find what changed
-  let view = null;
+  let view = null; // the view that is on screen (null: the scoreboard of the board itself)
+  let slideKey = null;
   let rotation = null;
+  let rotationRun = 0;
+  let stats = null; // answer of php/tournament.php?action=stats
+  let statsVersion = null;
+  let statsRequest = null;
+  // the same defaults as php/lib/display_slides.php, used until the settings are loaded
+  let config = {
+    order: ["live", "bracket", "table", "highlights", "stats"],
+    slides: { live: { on: true, seconds: 40 }, bracket: { on: true, seconds: 12 }, table: { on: true, seconds: 8 }, highlights: { on: true, seconds: 10 }, stats: { on: true, seconds: 12 }, final: { on: true, seconds: 15 } },
+    board_mode: "idle",
+  };
   const eventSeen = {};
 
   // ---------------------------------------------------------------- helpers
@@ -85,15 +100,23 @@
   }
 
   // ---------------------------------------------------------------- top bar
+  const SLIDE_LABEL = { live: "Live", bracket: "Bracket", table: "Standings", highlights: "Highlights", stats: "Statistics", final: "Result" };
+
   function renderTop() {
     const t = data.tournament;
     const chips = [
       ["", t.name],
+      ...(boardNo ? [["Board", boardNo]] : []),
       ["", FORMAT[t.format] || t.format],
       ["Matches", `${t.progress.done}/${t.progress.total}`],
-      ["Boards", t.boards],
+      ...(boardNo ? [] : [["Boards", t.boards]]),
     ];
-    $("game-info").innerHTML = chips.map(([label, value]) => `<span class="chip">${label ? esc(label) + " " : ""}<b>${esc(value)}</b></span>`).join("");
+    $("t-info").innerHTML = chips.map(([label, value]) => `<span class="chip">${label ? esc(label) + " " : ""}<b>${esc(value)}</b></span>`).join("");
+  }
+
+  function setInfo(html) {
+    $("game-info").innerHTML = html;
+    $("t-info").innerHTML = html;
   }
 
   // ---------------------------------------------------------------- tiles of the boards
@@ -247,53 +270,188 @@
       <div class="tv-sub">${first ? "Winner" : ""}</div><div class="tv-places">${places}</div></div>`;
   }
 
-  // ---------------------------------------------------------------- views and rotation
-  // The views of a format besides the boards: a bracket (single / double elimination, knock-out stage), a table (round robin, groups)
+  // ---------------------------------------------------------------- highlights and statistics
+  const ICONS = {
+    star: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6.1L12 16.6l-5.4 3 1.2-6.1-4.5-4.2 6.1-.7z"/>',
+    bullseye: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+    fire: '<path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.5 1 2 2 2-1-3 0-5 1-8z"/>',
+    clock: '<circle cx="12" cy="13" r="8"/><path d="M12 8.5V13l3 2M9.5 3h5"/>',
+    up: '<path d="M3.5 17l6-6 4 4 7-8"/><path d="M15 7h5.5v5.5"/>',
+    target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+  };
+  const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.star}</svg>`;
+
+  // The statistics change when a match is finished (the tournament version): fetch them again only then
+  function ensureStats() {
+    if (stats && statsVersion === data.tournament.version) return Promise.resolve(stats);
+    if (!statsRequest) {
+      const version = data.tournament.version;
+      statsRequest = fetch(`php/tournament.php?action=stats&id=${tid}`, { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : Promise.reject(new Error("stats"))))
+        .then((json) => {
+          stats = json;
+          statsVersion = version;
+          return stats;
+        })
+        .catch(() => stats)
+        .finally(() => (statsRequest = null));
+    }
+    return statsRequest;
+  }
+
+  function renderHighlightsView() {
+    const el = $("tv-highlights");
+    const list = stats && stats.highlights ? stats.highlights.slice(0, 6) : [];
+    const cols = list.length <= 1 ? 1 : list.length <= 2 || list.length === 4 ? 2 : 3;
+    el.innerHTML = `<div class="tv-head"><h2>Highlights</h2><span>${esc(data.tournament.name)}</span></div>
+      <div class="tv-cards" style="--cols:${cols}">${list
+        .map((h, i) => `<article class="tv-card" style="--i:${i}"><div class="tv-card-icon">${icon(h.icon)}</div><div><strong>${esc(h.title)}</strong><span>${esc(h.text)}</span></div></article>`)
+        .join("")}</div>`;
+  }
+
+  function renderStatsView() {
+    const el = $("tv-stats");
+    const rows = (stats ? stats.players : [])
+      .filter((p) => p.games > 0)
+      .sort((a, b) => (b.average ?? 0) - (a.average ?? 0))
+      .slice(0, 12);
+    const top = Math.max(1, ...rows.map((p) => p.average || 0));
+    const fs = Math.min(3.6, 70 / (2.15 * rows.length + 1.8));
+    const num = (value, digits = 0) => (value === null || value === undefined ? "–" : Number(value).toFixed(digits));
+    el.innerHTML = `<div class="tv-head"><h2>Statistics</h2><span>${esc(data.tournament.name)}</span></div>
+      <table class="tv-stat-table" style="--fs:${fs.toFixed(2)}vh"><thead><tr><th></th><th>Player</th><th>Average</th><th class="opt">Best</th><th>180s</th><th>High</th><th class="opt">Checkout</th><th>Legs</th><th class="opt">W–L</th></tr></thead><tbody>${rows
+        .map(
+          (p, i) => `<tr class="r${i + 1}"><td>${i + 1}</td><td class="player">${esc(p.name)}</td><td class="avg" style="--w:${Math.round(((p.average || 0) / top) * 100)}%">${num(p.average, 1)}</td><td class="opt">${num(p.best_avg, 1)}</td><td>${p.n180}</td><td>${p.highest || "–"}</td><td class="opt">${p.co_rate === null ? "–" : num(p.co_rate, 0) + "%"}</td><td>${p.legs_won}–${p.legs_lost}</td><td class="opt">${p.wins}–${p.losses}</td></tr>`
+        )
+        .join("")}</tbody></table>`;
+  }
+
+  // ---------------------------------------------------------------- slides and rotation
+  // Settings: which slides, order and seconds (php/display_slides.php). A slide that makes no sense for the format or has no data is skipped.
+  const VIEWS = ["boards", "bracket", "table", "highlights", "stats", "final"];
   const hasBracket = (format) => format !== "round_robin" && format !== "swiss";
   const hasTable = (format) => format === "round_robin" || format === "groups_ko" || format === "swiss";
-  const otherViews = (format) => [...(hasTable(format) ? ["table"] : []), ...(hasBracket(format) ? ["bracket"] : [])];
+  const SECONDS_PARAM = { live: "boards", bracket: "bracket", table: "standings", highlights: "highlights", stats: "stats", final: "final" };
 
+  function secondsOf(key) {
+    const fallback = config.slides[key] && config.slides[key].on ? config.slides[key].seconds : 0;
+    return seconds(SECONDS_PARAM[key], fallback);
+  }
+
+  function slidesMode() {
+    const given = params.get("slides");
+    return ["off", "idle", "always"].includes(given) ? given : config.board_mode;
+  }
+
+  // [key, seconds] of the slides in turn; empty: nothing to rotate
   function sequence() {
     const t = data.tournament;
-    const pinned = params.get("view");
-    const others = otherViews(t.format);
-    const secondsOf = (view) => (view === "bracket" ? seconds("bracket", 12) : seconds("standings", t.format === "groups_ko" ? 10 : 8));
-    if (pinned && ["boards", "bracket", "table", "final"].includes(pinned)) {
-      return [[(pinned === "bracket" || pinned === "table") && !others.includes(pinned) ? others[0] : pinned, 0]];
+    const applies = { live: true, bracket: hasBracket(t.format), table: hasTable(t.format), highlights: true, stats: true };
+    const first = hasTable(t.format) ? "table" : "bracket";
+    if (boardNo) {
+      const idle = document.body.classList.contains("is-idle");
+      const mode = slidesMode();
+      if (t.status === "setup" || t.status === "aborted" || mode === "off" || (mode === "idle" && !idle)) return [];
+    } else {
+      const pinned = params.get("view");
+      if (pinned && VIEWS.includes(pinned)) {
+        const key = pinned === "boards" ? "live" : pinned;
+        return [[(key === "bracket" || key === "table") && !applies[key] ? first : key, 0]];
+      }
+      if (t.status === "setup" || t.status === "aborted") return [[first, 0]];
     }
-    if (t.status === "setup" || t.status === "aborted") return [[others[0], 0]];
-    const rest = others.map((v) => [v, secondsOf(v)]);
-    if (t.status === "finished") return [["final", seconds("final", 15)], ...rest];
-    return [["boards", seconds("boards", 40)], ...rest];
+    const ordered = config.order.filter((key) => applies[key] && secondsOf(key) > 0 && (t.status !== "finished" || key !== "live"));
+    const list = ordered.map((key) => [key, secondsOf(key)]);
+    if (t.status === "finished" && secondsOf("final") > 0) list.unshift(["final", secondsOf("final")]);
+    if (!list.length) return boardNo ? [] : [[t.status === "finished" ? "final" : "live", 0]];
+    return list;
+  }
+
+  async function available(key) {
+    if (key !== "highlights" && key !== "stats") return true;
+    await ensureStats();
+    if (!stats) return false;
+    return key === "highlights" ? stats.highlights.length > 0 : stats.players.some((p) => p.games > 0);
   }
 
   function renderView(name) {
     if (name === "boards") renderBoards();
     else if (name === "bracket") renderBracketView();
     else if (name === "table") renderTableView();
+    else if (name === "highlights") renderHighlightsView();
+    else if (name === "stats") renderStatsView();
     else if (name === "final") renderFinalView();
   }
 
-  function show(name) {
-    view = name;
-    ["boards", "bracket", "table", "final"].forEach((v) => $(`tv-${v}`).classList.toggle("show", v === name));
-    renderView(name);
+  function renderDots(list, activeKey, secs) {
+    $("tv-dots").innerHTML =
+      list.length < 2
+        ? ""
+        : list
+            .map(([key]) => `<span class="tv-dot${key === activeKey ? " on" : ""}" title="${SLIDE_LABEL[key]}"${key === activeKey ? ` style="--dur:${secs}s"` : ""}>${key === activeKey ? "<i></i>" : ""}</span>`)
+            .join("");
+  }
+
+  // The scoreboard of the board itself (view null) or a slide
+  function show(key) {
+    slideKey = key;
+    view = key === "live" ? (boardNo ? null : "boards") : key;
+    document.body.classList.toggle("t-slide", Boolean(boardNo && view));
+    VIEWS.forEach((v) => $(`tv-${v}`).classList.toggle("show", v === view));
+    if (view) renderView(view);
+  }
+
+  function stopRotation() {
+    clearTimeout(rotation);
+    rotationRun++;
+    startRotation.signature = "[]";
+    show("live");
+    renderDots([], null, 0);
   }
 
   function startRotation(forceFirst = false) {
-    clearTimeout(rotation);
-    const list = sequence().filter(([, secs], i, all) => all.length === 1 || secs > 0);
+    const list = sequence();
     const signature = JSON.stringify(list);
-    if (!forceFirst && startRotation.signature === signature && view) return;
+    if (!list.length) {
+      if (startRotation.signature !== "[]" || forceFirst) stopRotation();
+      return;
+    }
+    if (!forceFirst && startRotation.signature === signature && slideKey) return;
+    clearTimeout(rotation);
     startRotation.signature = signature;
-    let index = 0;
-    const step = () => {
-      const [name, secs] = list[index % list.length];
-      show(name);
-      index++;
-      if (list.length > 1 && secs > 0) rotation = setTimeout(step, secs * 1000);
+    const run = ++rotationRun;
+    let index = forceFirst ? Math.max(0, list.findIndex(([key]) => key === "live")) : 0;
+    const step = async () => {
+      for (let tries = 0; tries < list.length; tries++) {
+        const [key, secs] = list[index % list.length];
+        index++;
+        const ok = await available(key);
+        if (run !== rotationRun) return;
+        if (!ok) continue;
+        show(key);
+        renderDots(list, key, secs);
+        if (list.length > 1 && secs > 0) rotation = setTimeout(step, secs * 1000);
+        return;
+      }
+      // nothing to show yet (no games played): try again in a moment
+      show("live");
+      rotation = setTimeout(step, 5000);
     };
     step();
+  }
+
+  async function loadConfig() {
+    try {
+      const response = await fetch("php/display_slides.php", { cache: "no-store" });
+      if (!response.ok) return;
+      const json = await response.json();
+      if (JSON.stringify(json) !== JSON.stringify(config)) {
+        config = json;
+        if (data) startRotation();
+      }
+    } catch (error) {
+      // the defaults stay
+    }
   }
 
   // ---------------------------------------------------------------- what changed
@@ -336,8 +494,7 @@
     });
   }
 
-  // ---------------------------------------------------------------- one board: between the games
-  let overlayTimer = null;
+  // ---------------------------------------------------------------- one board: the waiting screen between the games
   function boardMode() {
     const t = data.tournament;
     const sub = document.querySelector("#idle .idle-sub");
@@ -353,38 +510,16 @@
       else if (upcoming) sub.textContent = `Next on board ${boardNo}: ${nameOf(upcoming.p1_id)} vs ${nameOf(upcoming.p2_id)} · ${roundName(upcoming)}`;
       else sub.textContent = `Board ${boardNo} is free`;
     }
-    if (params.get("bracket") === "1" && !overlayTimer) {
-      // the bracket for a few seconds: more often while nothing is played on this board
-      const cycle = () => {
-        const idle = document.body.classList.contains("is-idle");
-        const every = idle ? 30 : 90;
-        overlayTimer = setTimeout(() => {
-          const overlayView = otherViews(data.tournament.format).slice(-1)[0];
-          $(`tv-${overlayView}`).classList.add("show");
-          document.body.classList.add("t-overlay");
-          renderView(overlayView);
-          setTimeout(() => {
-            document.body.classList.remove("t-overlay");
-            ["bracket", "table"].forEach((v) => $(`tv-${v}`).classList.remove("show"));
-            cycle();
-          }, 12000);
-        }, every * 1000);
-      };
-      cycle();
-    }
   }
 
   // ---------------------------------------------------------------- loading
   function onData() {
     announceChanges();
-    if (boardNo) {
-      boardMode();
-      if (document.body.classList.contains("t-overlay")) renderView(view || otherViews(data.tournament.format).slice(-1)[0]);
-      return;
-    }
+    if (boardNo) boardMode();
     renderTop();
     startRotation();
-    if (view) renderView(view);
+    if (view === "highlights" || view === "stats") ensureStats().then(() => view && renderView(view));
+    else if (view) renderView(view);
   }
 
   async function pollTournament() {
@@ -399,7 +534,7 @@
           }
           $("link-dot").classList.add("ok");
         } else if (response.status === 404) {
-          $("game-info").innerHTML = '<span class="chip"><b>This tournament does not exist (any more)</b></span>';
+          setInfo('<span class="chip"><b>This tournament does not exist (any more)</b></span>');
         }
       } catch (error) {
         $("link-dot").classList.remove("ok");
@@ -440,9 +575,14 @@
     new ResizeObserver(() => {
       if (view === "boards") layoutBoards();
       if (view === "bracket") fitSvg($("tv-bracket"));
-    }).observe($("tview"));
+    }).observe($("tv-stage"));
   }
 
+  // On a board display the waiting screen (is-idle, set by js/display.js) decides whether slides may take over
+  new MutationObserver(() => data && boardNo && startRotation()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
+  loadConfig();
+  setInterval(loadConfig, 30000);
   pollTournament();
   if (!boardNo) pollLive();
 })();
