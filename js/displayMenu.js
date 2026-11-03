@@ -49,7 +49,7 @@
   const options = () => {
     const rows = [{ group: "Game", label: "Single game", sub: "The game that is played on the start page", url: "display.html" }];
     running.forEach((t) => {
-      rows.push({ group: t.name, label: "All boards", sub: "Live scores of every board, bracket and table in turn", url: `display.html?t=${t.id}` });
+      rows.push({ group: t.name, label: "All boards", sub: "Live scores of every board, bracket, standings, highlights and statistics in turn (set in Settings > Display)", url: `display.html?t=${t.id}` });
       for (let n = 1; n <= t.boards; n++) {
         rows.push({ group: t.name, label: `Board ${n}`, sub: "Full screen scoreboard of this board", url: `display.html?t=${t.id}&board=${n}` });
       }

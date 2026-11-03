@@ -159,12 +159,23 @@ Notes: the game history (`gameStats.html`) lists tournament games like every oth
 | --- | --- | --- |
 | All boards | **done** | `display.html?t=<id>` (`js/displayTournament.js`, `css/displayTournament.css`): a tile per board (1-4) with the live score of the match (player names, remaining score, current thrower, last darts, checkout suggestion, legs/sets, average); idle boards show the next match or "Free"; the tiles use the biggest possible size (columns chosen like `fitBoard` in `js/display.js`). |
 | Rotation | **done** | boards (40 s), bracket (12 s) or the table of a round robin (8 s); after the end the podium (15 s) and the bracket / table. URL parameters set the seconds (`&boards=40&bracket=12&standings=8&final=15`, 0 skips a view) or pin one view (`&view=boards\|bracket\|table\|final`). A match that starts or ends brings the boards back, with a banner ("A beats B 3:1"); 180s and won legs/sets of the boards are announced in the banner. |
-| One display per board | **done** | `display.html?t=<id>&board=<n>`: the familiar scoreboard (`js/display.js`) of this board's channel; the top bar shows tournament and round; the waiting screen shows the next match of the board (or the winner when the tournament is over). `&bracket=1` shows the bracket for 12 s every 90 s (every 30 s while the board is idle). Sounds are only those of this board (the channel); the all boards display plays none. |
+| One display per board | **done** | `display.html?t=<id>&board=<n>`: the familiar scoreboard (`js/display.js`) of this board's channel; the top bar shows tournament and round; the waiting screen shows the next match of the board (or the winner when the tournament is over). The slides of the board display are described below (display slides). Sounds are only those of this board (the channel); the all boards display plays none. |
 | Live state of all boards | **done** | `php/live_state.php?tournament=<id>` returns the states of boards 1-4 in one answer (long polling, version = sum of the board versions, last 5 events per board). The scoring page adds `tournament` (name, round, board) to its live state. A state counts only for the match with its game id (`T<id>M<match>`), old files do not show up. |
 | Menu on the start page | **done** | "Live Display" opens a menu while a tournament runs (single game, all boards, board 1-4, each with open + copy link); without a running tournament it opens the display as before (`js/displayMenu.js`). The tournament page has a "Display" button, the board page a link to the display of its board. |
 | Podium and table | **done** | Big winner screen, table with the latest results and the next matches, bracket scaled to the screen (`TournamentView.renderBracket`). |
 
 Notes: the layout was checked at 1280x720, 1920x1080, portrait 600x900 and 375x700 (no overflow). Portrait screens show the tiles below each other with smaller type.
+
+### Display slides (settings)
+
+| Item | Status | Details |
+| --- | --- | --- |
+| Slides | **done** | live boards, bracket, standings, **highlights** (best average, highest round, most 180s, fastest win, upset, checkout rate) and **statistics** (players ranked by average with 180s, highest round, checkout %, legs, W-L), plus the podium when the tournament is over. Each slide is a full view with its own progress dots; slides without data (no game finished yet) or without meaning for the format (bracket for Swiss) are skipped. |
+| Settings | **done** | Settings > Display > Tournament slides (`js/slideSettings.js`, `php/display_slides.php`, `php/lib/display_slides.php`, stored in `data/display_slides.json`): switch every slide on/off, seconds per slide (3-300), order with the arrows, "back to the defaults". Saved at once; the displays read it every 30 s. |
+| One board | **done** | Replaces the old bracket overlay: the slides take over the whole screen (top bar stays) while the board is idle (default), also during the games, or never (Settings > Displays of a single board, or `&slides=idle\|always\|off`). |
+| Bug fixed | **done** | The bracket was drawn over the tiles of the boards ("overlay"): `#tv-boards` set `display: grid` by its id, which won against the rule that hides inactive views. |
+
+URL parameters still override the settings: `&boards=&bracket=&standings=&highlights=&stats=&final=` (seconds, 0 = skip), `&view=boards|bracket|table|highlights|stats|final` (one slide).
 ## Phase 5 - More formats (done: double elimination, groups + knock-out, Swiss system)
 
 | Item | Status | Details |

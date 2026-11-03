@@ -17,6 +17,7 @@
     <header id="topbar">
       <a href="index.html" id="logo-home" class="logo-link" title="Back to the game or home"><img src="images/dartscorator_logo.png" alt="Back" class="top-logo" /></a>
       <div id="game-info" class="chips"></div>
+      <div id="t-info" class="chips"></div>
       <div id="clock" class="clock"></div>
       <span id="link-dot" class="link-dot" title="Connection to the game"></span>
     </header>
@@ -25,12 +26,17 @@
 
     <main id="board" data-count="0"></main>
 
-    <!-- Tournament: all boards, bracket, table, podium (js/displayTournament.js) -->
+    <!-- Tournament: all boards, bracket, table, highlights, statistics, podium (js/displayTournament.js) -->
     <div id="tview" class="tview">
-      <section id="tv-boards" class="tv-view"></section>
-      <section id="tv-bracket" class="tv-view"></section>
-      <section id="tv-table" class="tv-view"></section>
-      <section id="tv-final" class="tv-view"></section>
+      <div id="tv-stage" class="tv-stage">
+        <section id="tv-boards" class="tv-view"></section>
+        <section id="tv-bracket" class="tv-view"></section>
+        <section id="tv-table" class="tv-view"></section>
+        <section id="tv-highlights" class="tv-view"></section>
+        <section id="tv-stats" class="tv-view"></section>
+        <section id="tv-final" class="tv-view"></section>
+      </div>
+      <nav id="tv-dots" class="tv-dots" aria-hidden="true"></nav>
     </div>
 
     <div id="ticker" class="ticker">
