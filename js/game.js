@@ -35,12 +35,20 @@ document.addEventListener("DOMContentLoaded", async () => {
       gameData.playerCardsTemplate = parseInt(storedTheme, 10);
     }
     console.log("Player cards template:", gameData.playerCardsTemplate);
+    // a saved Connect Four game continues as such (the saved state has the matrix)
+    if (shouldResume && activeGame) {
+      const saved = activeGame.read();
+      if (saved && saved.state.gameType === "connect4") gameData = ConnectFourGame.from(gameData);
+    }
     const resumed = Boolean(
       shouldResume && activeGame && activeGame.restore(gameData)
     );
 
     if (!resumed) {
       await loadSettings(matchData ? matchData.settings : null);
+      // Connect Four is chosen on the start page like a game type; every other type is a game of X01
+      if (gameData.gameType === "connect4" && !gameData.isConnectFour) gameData = ConnectFourGame.from(gameData);
+      else if (gameData.gameType !== "connect4" && gameData.isConnectFour) gameData = Object.assign(new GameData(), gameData);
       await loadPlayers(undefined, matchData ? matchData.players : null);
       gameData.gameInit();
       if (matchData) gameData.gameId = matchData.game_id; // the finished game is linked to the match with this id
@@ -132,6 +140,22 @@ function updateGameSettings() {
   document.getElementById("legsDisplay").textContent = gameData.numLegs;
   document.getElementById("setsDisplay").textContent = gameData.numSets;
 
+  // Connect Four has no check-in / check-out: the card shows its own settings
+  if (gameData.isConnectFour) {
+    const c = gameData.connectConfig;
+    const relabel = (id, label, value) => {
+      const element = document.getElementById(id);
+      element.textContent = value;
+      const caption = element.closest(".settings-group").querySelector(".settings-label");
+      if (caption) caption.textContent = label;
+    };
+    const targets = [c.singles && "Singles", c.doubles && "Doubles", c.triples && "Triples"].filter(Boolean).join(" + ");
+    relabel("gameTypeDisplay", "Game Type:", `Connect Four ${c.rows} × ${c.columns}`);
+    relabel("checkinDisplay", "Targets:", `${targets}${c.multipliersCountAsSingles && c.singles ? " · D / T count as singles" : ""}`);
+    // legs and sets are part of the format, there is no check-out
+    ["checkoutDisplay", "legsDisplay", "setsDisplay"].forEach((id) => (document.getElementById(id).closest(".settings-group").style.display = "none"));
+  }
+
   // Hide settings after 20 seconds
   setTimeout(() => {
     settingsCard.classList.add("hide");
@@ -182,6 +206,8 @@ function showStatus(message) {
 function startStatsCycle() {
   // Don't start cycle if status message is showing
   if (isStatusMessageShowing) return;
+  // the statistics of the cycle are about darts scores
+  if (gameData && gameData.isConnectFour) return;
 
   const statsElement = document.getElementById("status-stats");
   if (!statsElement || !gameData || !gameData.players) return;
@@ -276,6 +302,11 @@ function startStatsCycle() {
 // Replace the old interval with the new stats cycle initialization
 
 function updatePlayerCards() {
+  if (gameData.isConnectFour) {
+    gameData.renderConnect();
+    pushLiveState();
+    return;
+  }
   if (gameData.playerCardsTemplate === 1) updatePlayerCards1();
   else if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
   else updatePlayerCards2();

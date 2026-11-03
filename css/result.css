@@ -43,6 +43,10 @@
   --rv-tone: var(--rv-gold);
 }
 
+.rv[data-type="draw"] {
+  --rv-tone: var(--rv-muted);
+}
+
 body.rv-open {
   overflow: hidden;
 }

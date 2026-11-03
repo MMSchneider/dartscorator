@@ -61,6 +61,38 @@
     app.dataset.mult = String(value);
   }
 
+  // Connect Four: while a field is chosen only its numbers and Undo (= cancel) are keys; the others are dimmed and ignored
+  let selecting = 0; // number of fields to choose from, 0 = a dart is expected
+  function pressable(key) {
+    if (!selecting) return true;
+    if (key === "Q") return true;
+    const n = key >= "1" && key <= "9" ? Number(key) : key === "0" ? 10 : key >= "A" && key <= "J" ? key.charCodeAt(0) - 54 : 0;
+    return n >= 1 && n <= selecting;
+  }
+
+  function renderConnect(state, current) {
+    const connect = state.connect;
+    app.dataset.game = connect ? "connect" : "x01";
+    selecting = connect && connect.mode === "FIELD_SELECTION" && connect.pending ? connect.pending.candidates.length : 0;
+    app.dataset.mode = connect ? connect.mode : "";
+    document.querySelectorAll(".pad .k[data-key], .actions .undo").forEach((button) => {
+      const key = button.dataset.key;
+      const allowed = !connect || pressable(key);
+      button.classList.toggle("off", !allowed);
+      const n = key >= "1" && key <= "9" ? Number(key) : key === "0" ? 10 : key >= "A" && key <= "J" ? key.charCodeAt(0) - 54 : 0;
+      button.classList.toggle("choice", Boolean(selecting) && button.classList.contains("num") && n >= 1 && n <= selecting);
+    });
+    document.querySelector(".actions .undo").textContent = selecting ? "Cancel" : "Undo";
+    if (!connect) return;
+    els.score.textContent = connect.prompt;
+    els.roundSum.innerHTML = `<b>${current.score ?? 0}</b>fields`;
+    els.finish.innerHTML = selecting
+      ? `<span>Press ${selecting === 2 ? "1 or 2" : `1-${selecting}`}</span>`
+      : connect.mode === "LEG_COMPLETE"
+      ? "<span>Press OK</span>"
+      : `<span>Fields ${current.score ?? 0}</span>`;
+  }
+
   function setConnection(state, text) {
     els.conn.dataset.state = state;
     els.connText.textContent = text;
@@ -95,6 +127,7 @@
   }
 
   function press(key) {
+    if (!pressable(key)) return;
     if (navigator.vibrate) navigator.vibrate(12);
     lastPressAt = Date.now();
     if (key === "N" || key === "O") {
@@ -476,6 +509,7 @@
       els.roundSum.innerHTML = "<b>0</b>round";
       els.finish.innerHTML = "";
       els.others.innerHTML = "";
+      renderConnect({}, {});
       return;
     }
 
@@ -515,6 +549,8 @@
           `<span class="chip${p === current ? " active" : ""}">${escapeHtml(p.name)} <b>${p.score ?? "-"}</b></span>`
       )
       .join("");
+
+    renderConnect(state, current);
 
     // Trust the game for x2 / x3, except right after a key press whose effect is not published yet
     if (state.multiplier && Date.now() - lastPressAt > 1500) setMultiplier(state.multiplier);

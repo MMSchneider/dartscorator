@@ -206,6 +206,12 @@ function displayThrow(throwText) {
 }
 
 function displayGameDataOnKeyserver() {
+  // Connect Four shows the fields and the field selection on the keypad display (js/connectFourGame.js)
+  if (gameData && typeof gameData.keyserverPayload === "function") {
+    const payload = gameData.keyserverPayload();
+    if (payload) sendToKeyserver(payload);
+    return;
+  }
   const currentPlayer = gameData.players[gameData.currentPlayerIndex];
   if (!currentPlayer) return;
 

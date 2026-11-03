@@ -21,7 +21,51 @@ export function populateDropdown(id) {
   }
 }
 
+// ---- Connect Four: the settings of the game type (js/connectFour.js has the same limits, php/game_settings_schema.php checks them)
+const CONNECT_DEFAULTS = { rows: 4, columns: 5, singles: true, doubles: false, triples: false, multipliersCountAsSingles: true };
+
+function fillConnectSelects() {
+  ["c4-rows", "c4-columns"].forEach((id) => {
+    const select = document.getElementById(id);
+    if (!select || select.options.length) return;
+    for (let n = 4; n <= 8; n++) select.add(new Option(String(n), String(n)));
+  });
+}
+
+// The settings of the form (at least one kind of target stays on)
+export function readConnectConfig() {
+  const checked = (id) => Boolean(document.getElementById(id) && document.getElementById(id).checked);
+  const config = {
+    rows: Number(document.getElementById("c4-rows").value) || CONNECT_DEFAULTS.rows,
+    columns: Number(document.getElementById("c4-columns").value) || CONNECT_DEFAULTS.columns,
+    singles: checked("c4-singles"),
+    doubles: checked("c4-doubles"),
+    triples: checked("c4-triples"),
+    multipliersCountAsSingles: document.getElementById("c4-multipliers").value === "1",
+  };
+  if (!config.singles && !config.doubles && !config.triples) config.singles = true;
+  return config;
+}
+
+function showConnectConfig(config) {
+  const c = { ...CONNECT_DEFAULTS, ...(config || {}) };
+  document.getElementById("c4-rows").value = String(c.rows);
+  document.getElementById("c4-columns").value = String(c.columns);
+  document.getElementById("c4-singles").checked = Boolean(c.singles);
+  document.getElementById("c4-doubles").checked = Boolean(c.doubles);
+  document.getElementById("c4-triples").checked = Boolean(c.triples);
+  document.getElementById("c4-multipliers").value = c.multipliersCountAsSingles ? "1" : "0";
+}
+
+// Connect Four has its own settings instead of the check-in / check-out rules
+export function applyGameTypeUI() {
+  const connect = document.getElementById("game-type").value === "connect4";
+  document.getElementById("connect-group").classList.toggle("d-none", !connect);
+  document.getElementById("rules-group").classList.toggle("d-none", connect);
+}
+
 export function populateFormFields(gameSettings) {
+  fillConnectSelects();
   // The server answers with snake_case keys, or camelCase defaults on a new installation
   const pick = (snake, camel) => gameSettings[snake] ?? gameSettings[camel];
   const set = (id, value) => {
@@ -33,6 +77,8 @@ export function populateFormFields(gameSettings) {
   set("sets", gameSettings.sets);
   set("legs", gameSettings.legs);
   set("game-format", pick("game_format", "gameFormat"));
+  showConnectConfig(pick("connect_config", "connectConfig"));
+  applyGameTypeUI();
   document.getElementById("email-summary").value =
     Number(gameSettings.email_summary ?? gameSettings.emailSummary ?? 0) === 1 ? "1" : "0";
 }
@@ -51,6 +97,8 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
     gameSettings.legs = parseInt(document.getElementById("legs").value, 10);
     gameSettings.game_format = document.getElementById("game-format").value;
     gameSettings.email_summary = document.getElementById("email-summary").value === "1" ? 1 : 0;
+    gameSettings.connect_config = readConnectConfig();
+    applyGameTypeUI();
     console.log("GAME SETTINGS AFTER CHANGE", gameSettings);
     await saveSettings(gameSettings);
     isUpdating = false;
@@ -89,6 +137,15 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
       isUpdating = false;
     });
   document.getElementById("email-summary").addEventListener("change", updateGameSettings);
+
+  // Connect Four: at least one kind of target stays on
+  ["c4-rows", "c4-columns", "c4-multipliers"].forEach((id) => document.getElementById(id).addEventListener("change", updateGameSettings));
+  ["c4-singles", "c4-doubles", "c4-triples"].forEach((id) =>
+    document.getElementById(id).addEventListener("change", (event) => {
+      if (!["c4-singles", "c4-doubles", "c4-triples"].some((other) => document.getElementById(other).checked)) event.target.checked = true;
+      updateGameSettings();
+    })
+  );
 }
 
 export function renderPlayersList(storedPlayers, addToSelectedPlayers) {

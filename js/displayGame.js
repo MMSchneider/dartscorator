@@ -193,8 +193,8 @@
     if (pinned && VIEWS.includes(pinned)) return [[pinned, 0]];
     const state = live();
     const idle = document.body.classList.contains("is-idle");
-    // the winner of a game is celebrated on the scoreboard
-    if (state && state.finished) return [];
+    // the winner of a game is celebrated on the scoreboard; the slides are about darts scores, Connect Four stays on its matrix
+    if (state && (state.finished || state.connect)) return [];
     const m = mode();
     if (m === "off" || (m === "idle" && !idle)) return [];
     const list = config.order.filter((key) => secondsOf(key) > 0).map((key) => [key, secondsOf(key)]);

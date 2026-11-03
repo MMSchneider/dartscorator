@@ -12,6 +12,9 @@
 
 require_once __DIR__ . '/db.php';
 
+// Connect Four Darts (js/connectFourGame.js): game_type is a varchar(10)
+const GAME_TYPE_CONNECT_FOUR = 'connect4';
+
 class GameFinishException extends RuntimeException
 {
 }
@@ -135,6 +138,7 @@ function finishGameRecord(PDO $pdo, array $gameInfo, array $players): array
         : max(0, strtotime($end) - strtotime($start));
 
     $recorded = 0;
+    $countsForAverages = (string) $gameInfo['gameType'] !== GAME_TYPE_CONNECT_FOUR;
     // inside a transaction of the caller (tournament match) the caller decides about commit and rollback
     $owner = !$pdo->inTransaction();
     if ($owner) {
@@ -186,6 +190,11 @@ function finishGameRecord(PDO $pdo, array $gameInfo, array $players): array
             }
 
             gfInsert($pdo, 'game_player_stats', gfPlayerStatsRow($gameId, $playerId, $stats));
+            // Connect Four is recorded, but it is no darts score: the all-time averages and the average history stay as they are
+            if (!$countsForAverages) {
+                $recorded++;
+                continue;
+            }
 
             $new = gfAllTime($old, $stats);
             $set = implode(', ', array_map(fn($column) => "$column = ?", array_keys($new)));

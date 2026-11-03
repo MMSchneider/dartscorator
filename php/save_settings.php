@@ -27,6 +27,7 @@ try {
 
     require_once __DIR__ . '/game_settings_schema.php';
     $emailColumn = ensureEmailSummaryColumn($pdo);
+    $connectColumn = ensureConnectConfigColumn($pdo);
 
     // Every setting is optional in the request (the start page and the sound settings each save their own part):
     // a missing one keeps its current value, a new installation uses the defaults
@@ -77,6 +78,21 @@ try {
         $emailSummary = $emailColumn ? (int) ($current['email_summary'] ?? 0) : 0;
     }
 
+    // Connect Four (matrix size and targets) is optional like the others: a missing value keeps the current one
+    $connectConfig = null;
+    if ($connectColumn) {
+        if (array_key_exists('connectConfig', $data)) {
+            $connectConfig = connectConfigClean($data['connectConfig'], true);
+            if ($connectConfig === null) {
+                http_response_code(400); // Bad Request
+                echo json_encode(['error' => 'Invalid input data']);
+                exit;
+            }
+        } else {
+            $connectConfig = connectConfigClean($current['connect_config'] ?? null);
+        }
+    }
+
     // Truncate the game_settings table
     $pdo->exec("TRUNCATE TABLE game_settings");
 
@@ -97,6 +113,11 @@ try {
         $columns .= ', email_summary';
         $placeholders .= ', :email_summary';
         $params[':email_summary'] = $emailSummary;
+    }
+    if ($connectColumn) {
+        $columns .= ', connect_config';
+        $placeholders .= ', :connect_config';
+        $params[':connect_config'] = json_encode($connectConfig);
     }
     $stmt = $pdo->prepare("INSERT INTO game_settings ($columns) VALUES ($placeholders)");
     $stmt->execute($params);

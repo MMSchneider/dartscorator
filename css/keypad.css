@@ -424,6 +424,30 @@ body {
   color: inherit;
 }
 
+/* Connect Four -------------------------------------------------------- */
+.app[data-game="connect"] .score {
+  font-size: clamp(1.15rem, 5.2vmin, 2.1rem);
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+}
+
+.app[data-mode="FIELD_SELECTION"] .score {
+  color: #b9f3cd;
+}
+
+.k.off {
+  opacity: 0.28;
+}
+
+/* the numbers of the fields that can be chosen */
+.k.choice {
+  background: #b9f3cd;
+  border: 2px solid var(--green);
+  color: #0d3b1d;
+  opacity: 1;
+  box-shadow: 0 0 1.1em rgba(52, 201, 139, 0.55);
+}
+
 /* Undo / OK ------------------------------------------------------------- */
 .actions {
   grid-area: actions;

@@ -24,3 +24,73 @@ function ensureEmailSummaryColumn(PDO $pdo): bool
         return $available = false;
     }
 }
+
+// game_settings.connect_config: the settings of Connect Four Darts as JSON (rows, columns, singles, doubles, triples,
+// multipliersCountAsSingles). Added like email_summary: new installations from sql/schema.sql, older databases here on first use.
+function ensureConnectConfigColumn(PDO $pdo): bool
+{
+    static $available = null;
+    if ($available !== null) {
+        return $available;
+    }
+    try {
+        $exists = (int) $pdo->query(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'game_settings' AND COLUMN_NAME = 'connect_config'"
+        )->fetchColumn();
+        if ($exists === 0) {
+            $pdo->exec("ALTER TABLE game_settings ADD COLUMN connect_config TEXT NULL");
+        }
+        return $available = true;
+    } catch (PDOException $e) {
+        error_log('game_settings.connect_config is not available: ' . $e->getMessage());
+        return $available = false;
+    }
+}
+
+const CONNECT_DEFAULT_CONFIG = ['rows' => 4, 'columns' => 5, 'singles' => true, 'doubles' => false, 'triples' => false, 'multipliersCountAsSingles' => true];
+
+// A Connect Four configuration from a request or the database: the same rules as ConnectFour.normalizeConfig (js/connectFour.js).
+// $strict (request): a wrong value is refused (null); otherwise (stored value) it is replaced by the default.
+function connectConfigClean($input, bool $strict = false): ?array
+{
+    if (is_string($input)) {
+        $input = json_decode($input, true);
+    }
+    if (!is_array($input)) {
+        return $strict ? null : CONNECT_DEFAULT_CONFIG;
+    }
+    $config = CONNECT_DEFAULT_CONFIG;
+    foreach (['rows', 'columns'] as $key) {
+        if (!array_key_exists($key, $input)) {
+            continue;
+        }
+        $value = filter_var($input[$key], FILTER_VALIDATE_INT);
+        if ($value === false || $value < 4 || $value > 8) {
+            if ($strict) {
+                return null;
+            }
+            continue;
+        }
+        $config[$key] = $value;
+    }
+    foreach (['singles', 'doubles', 'triples', 'multipliersCountAsSingles'] as $key) {
+        if (array_key_exists($key, $input)) {
+            $value = filter_var($input[$key], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($value === null) {
+                if ($strict) {
+                    return null;
+                }
+                continue;
+            }
+            $config[$key] = $value;
+        }
+    }
+    if (!$config['singles'] && !$config['doubles'] && !$config['triples']) {
+        if ($strict) {
+            return null;
+        }
+        $config['singles'] = true;
+    }
+    return $config;
+}

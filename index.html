@@ -139,7 +139,7 @@
                 <div class="setting-label">
                   <label for="game-type" class="form-label">Game type</label>
                   <button type="button" class="info-btn" aria-label="About game type" data-info-title="Game type"
-                    data-info="The score every player starts each leg with and has to bring down to exactly zero. 501 is the standard in professional darts, 301 makes a shorter game, 701 a long one.">
+                    data-info="The score every player starts each leg with and has to bring down to exactly zero. 501 is the standard in professional darts, 301 makes a shorter game, 701 a long one. Connect Four is a different game: the players claim the fields of a matrix and need four in a row.">
                     <i class="fas fa-circle-info"></i>
                   </button>
                 </div>
@@ -147,6 +147,7 @@
                   <option value="301">301</option>
                   <option value="501" selected>501</option>
                   <option value="701">701</option>
+                  <option value="connect4">Connect Four</option>
                 </select>
               </div>
 
@@ -188,7 +189,67 @@
             </div>
           </div>
 
-          <div class="settings-group">
+          <!-- Connect Four: shown instead of the rules of the other games (js/settings_tools.js applyGameTypeUI) -->
+          <div class="settings-group d-none" id="connect-group">
+            <h3 class="settings-group-title">Connect Four</h3>
+            <div class="settings-grid">
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="c4-rows" class="form-label">Rows</label>
+                  <button type="button" class="info-btn" aria-label="About rows" data-info-title="Rows"
+                    data-info="The number of rows of the matrix, 4 to 8. The fields are drawn again at the start of every leg.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="c4-rows" class="form-select"></select>
+              </div>
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="c4-columns" class="form-label">Columns</label>
+                  <button type="button" class="info-btn" aria-label="About columns" data-info-title="Columns"
+                    data-info="The number of columns of the matrix, 4 to 8. A bigger matrix has more fields and takes longer.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="c4-columns" class="form-select"></select>
+              </div>
+
+              <div class="setting settings-wide">
+                <div class="setting-label">
+                  <span class="form-label">Targets</span>
+                  <button type="button" class="info-btn" aria-label="About targets" data-info-title="Targets"
+                    data-info="Which fields are on the matrix: singles (20), doubles (D20), triples (T20), in any combination. At least one has to stay on. A number can appear several times - then the keypad asks which field you mean.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <div class="segmented" id="c4-targets" role="group" aria-label="Targets">
+                  <input class="btn-check" type="checkbox" id="c4-singles" autocomplete="off" />
+                  <label class="btn btn-outline-primary" for="c4-singles">Singles</label>
+                  <input class="btn-check" type="checkbox" id="c4-doubles" autocomplete="off" />
+                  <label class="btn btn-outline-primary" for="c4-doubles">Doubles</label>
+                  <input class="btn-check" type="checkbox" id="c4-triples" autocomplete="off" />
+                  <label class="btn btn-outline-primary" for="c4-triples">Triples</label>
+                </div>
+              </div>
+
+              <div class="setting settings-wide">
+                <div class="setting-label">
+                  <label for="c4-multipliers" class="form-label">Doubles and triples count as singles</label>
+                  <button type="button" class="info-btn" aria-label="About doubles and triples as singles" data-info-title="Doubles and triples count as singles"
+                    data-info="On: a double or a triple of 20 also claims a field 20 (D20 and T20 are a hit on the number 20). A field with exactly the same target (D20 for a D20 field) always comes first. Off: only the exact target claims a field.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="c4-multipliers" class="form-select">
+                  <option value="1">Yes - D20 and T20 also claim a 20</option>
+                  <option value="0">No - only the exact target counts</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group" id="rules-group">
             <h3 class="settings-group-title">Rules</h3>
             <div class="settings-grid">
               <div class="setting">

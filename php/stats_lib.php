@@ -40,7 +40,8 @@ function statsPeriodSince(string $period): ?int
     return null;
 }
 
-// All player results of all games, oldest game first. Each row = one player in one game.
+// All player results of all games, oldest game first. Each row = one player in one game. The statistics are about darts scores:
+// Connect Four games (game_type connect4) are recorded in game_history but not counted here.
 function statsLoadRows(mysqli $db, ?int $sinceTs = null): array
 {
     $sql = "SELECT g.game_id, g.game_type, g.game_format, g.checkin_rule, g.checkout_rule, g.num_sets, g.num_legs,
@@ -52,6 +53,7 @@ function statsLoadRows(mysqli $db, ?int $sinceTs = null): array
             FROM game_history g
             JOIN game_player_stats s ON s.game_id = g.game_id
             JOIN players p ON p.id = s.player_id
+            WHERE g.game_type <> 'connect4'
             ORDER BY g.game_end_datetime ASC, g.game_id ASC, s.id ASC";
     $result = $db->query($sql);
     if (!$result) {

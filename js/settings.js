@@ -6,6 +6,7 @@ import {
   populateFormFields,
   attachSettingsListeners,
   renderPlayersList,
+  readConnectConfig,
 } from "./settings_tools.js";
 
 let gameSettings = {
@@ -76,6 +77,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       legs,
       gameFormat,
       emailSummary,
+      connectConfig: readConnectConfig(),
     };
     console.log("Settings", settings);
     isSavingSettings = true; // Disable checkForUpdates
