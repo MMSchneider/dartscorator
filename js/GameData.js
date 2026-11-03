@@ -64,6 +64,7 @@ class GameData {
     // "leg" | "set" | "game" while the popup of a won leg / set / game is waiting for OK: no dart is accepted before
     this.pendingWin = null;
     this.pendingWinnerIndex = null;
+    this.pendingResult = null; // the data of the result view of a won leg / set / game (js/resultView.js)
     this.currentMultiplier = 1; // Initialize currentMultiplier
 
     this.undoActive = false; // Initialize undoActive
@@ -341,11 +342,6 @@ class GameData {
 
   // Throw Handling
   handleThrow(value) {
-    // Check if any winner modal is visible
-    const legModal = document.getElementById("legWinnerModal");
-    const setModal = document.getElementById("setWinnerModal");
-    const gameModal = document.getElementById("gameWinnerModal");
-
     // Example usage:
     const stats = gameData.getThrowStats(0, 10); // Get player 0's stats for number 20
     //console.log("Stats: ", stats); // { single: 5, double: 2, triple: 1 }
@@ -354,13 +350,9 @@ class GameData {
     if (this.undoActive) blinkingOff();
     this.undoActive = false;
 
-    if (
-      this.pendingWin ||
-      legModal.classList.contains("show") ||
-      setModal.classList.contains("show") ||
-      gameModal.classList.contains("show")
-    ) {
-      console.log("Cannot throw while winner modal is visible");
+    // The result of a leg / set / game is on screen until OK (or undo)
+    if (this.pendingWin) {
+      console.log("Cannot throw while the result is shown");
       return;
     }
 
@@ -1044,222 +1036,6 @@ class GameData {
     return false;
   }
 
-  createModal(modal, type) {
-    console.log("Creating modal for", type);
-    const winner = this.currentPlayer;
-
-    const modalWinnerTitle = document.getElementById(
-      type + "-modal-winner-title"
-    );
-    let winnerText =
-      winner.name +
-      " is the " +
-      (type === "leg"
-        ? "Leg Winner!"
-        : type === "set"
-        ? "Set Winner!"
-        : "Game Winner!");
-    modalWinnerTitle.textContent = winnerText;
-
-    // Build table rows: winner first (using the winner-row class) then others.
-    let tableRows = "";
-    tableRows += `<tr class="winner-row">
-        <td class="modal-table modal-player-name">${winner.name}</td>
-<td>${
-      winner.playerCard.length
-        ? winner.playerCard[winner.playerCard.length - 1].setsWon
-        : 0
-    }</td>
-<td>${
-      winner.playerCard.length
-        ? winner.playerCard[winner.playerCard.length - 1].legsWon
-        : 0
-    }</td>
-        <td>${winner.legAverage.toFixed(2)}</td>
-        <td>${winner.setAverage.toFixed(2)}</td>
-        <td>${winner.gameAverage.toFixed(2)}</td>
-        <td>${winner.highestTotal}</td>
-        <td>${winner.legThrows}</td>
-        <td>${
-          winner.checkoutOpportunities > 0
-            ? (
-                (winner.successfulCheckouts / winner.checkoutOpportunities) *
-                100
-              ).toFixed(1) + "%"
-            : "N/A"
-        }</td>
-      </tr>`;
-    this.players
-      .filter((p) => p !== winner)
-      .forEach((player) => {
-        tableRows += `<tr>
-          <td class="modal-table modal-player-name">${player.name}</td>
-<td>${
-          player.playerCard.length
-            ? player.playerCard[player.playerCard.length - 1].setsWon
-            : 0
-        }</td>
-<td>${
-          player.playerCard.length
-            ? player.playerCard[player.playerCard.length - 1].legsWon
-            : 0
-        }</td>
-          <td>${player.legAverage.toFixed(2)}</td>
-          <td>${player.setAverage.toFixed(2)}</td>
-          <td>${player.gameAverage.toFixed(2)}</td>
-          <td>${player.highestTotal}</td>
-          <td>${player.legThrows}</td>
-          <td>${
-            player.checkoutOpportunities > 0
-              ? (
-                  (player.successfulCheckouts / player.checkoutOpportunities) *
-                  100
-                ).toFixed(1) + "%"
-              : "N/A"
-          }</td>
-        </tr>`;
-      });
-    const tableContent = `
-      <div class="modal-table-card">
-        <table class="modal-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Sets</th>
-              <th>Legs</th>
-              <th>Leg &Oslash;</th>
-              <th>Set &Oslash;</th>
-              <th>Game &Oslash;</th>
-              <th>Highest Score</th>
-              <th>Darts Thrown</th>
-              <th>Checkout</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${tableRows}
-          </tbody>
-        </table>
-      </div>
-    `;
-
-    // Update modal content with new table styling.
-    const modalStatsContent = document.getElementById(
-      type + "-modal-stats-content"
-    );
-    if (modalStatsContent) {
-      modalStatsContent.innerHTML = tableContent;
-    }
-
-    // === Chart Code (added back) ===
-    const chartCanvasId = type + "-throwStatsChart";
-    const ctx = document.getElementById(chartCanvasId);
-    if (ctx) {
-      if (window.throwStatsChart instanceof Chart) {
-        window.throwStatsChart.destroy();
-      }
-      const numbers = Array.from({ length: 21 }, (_, i) => i.toString());
-      numbers.push("25");
-      const allLabels = [
-        ...numbers.map((num) => `${num}`),
-        ...numbers.map((num) => `D${num}`),
-        ...numbers.slice(0, -1).map((num) => `T${num}`),
-      ];
-      const activeLabels = allLabels.filter((label) => {
-        const [multType, num] = label.match(/^(D|T)?(\d+)$/).slice(1, 3);
-        const multiplierIndex = !multType ? 0 : multType === "D" ? 1 : 2;
-        return this.players.some((player) => {
-          const value =
-            this.throwStats[this.players.indexOf(player)][parseInt(num)][
-              multiplierIndex
-            ];
-          return value > 0;
-        });
-      });
-      const datasets = this.players.map((player, index) => {
-        const colors = this.getPlayerChartColors(index);
-        const data = activeLabels.map((label) => {
-          const [multType, num] = label.match(/^(D|T)?(\d+)$/).slice(1, 3);
-          const multiplierIndex = !multType ? 0 : multType === "D" ? 1 : 2;
-          return this.throwStats[this.players.indexOf(player)][parseInt(num)][
-            multiplierIndex
-          ];
-        });
-        return {
-          label: player.name,
-          data,
-          backgroundColor: colors.backgroundColor,
-          borderColor: colors.borderColor,
-          borderWidth: 1,
-          barPercentage: 0.8,
-          categoryPercentage: 0.9,
-        };
-      });
-      window.throwStatsChart = new Chart(ctx, {
-        type: "bar",
-        data: {
-          labels: activeLabels,
-          datasets,
-        },
-        options: {
-          indexAxis: "x",
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: {
-            x: {
-              grid: { color: "rgba(255, 255, 255, 0.1)" },
-              ticks: {
-                color: "#fff",
-                font: { size: 16, weight: "bold" },
-                autoSkip: false,
-                maxRotation: 45,
-                minRotation: 45,
-              },
-            },
-            y: {
-              grid: { color: "rgba(255, 255, 255, 0.1)" },
-              ticks: {
-                color: "#fff",
-                font: { size: 16 },
-                callback: function (value) {
-                  return value.toFixed(0);
-                },
-              },
-              beginAtZero: true,
-            },
-          },
-          plugins: {
-            legend: {
-              display: true,
-              position: "top",
-              labels: {
-                color: "#fff",
-                font: { size: 18, weight: "bold" },
-                padding: 20,
-              },
-            },
-            title: {
-              display: true,
-              text: "Throws Per Number",
-              color: "#fff",
-              font: { size: 24, weight: "bold" },
-              padding: 20,
-            },
-            tooltip: {
-              titleFont: { size: 16 },
-              bodyFont: { size: 14 },
-              callbacks: {
-                label: function (context) {
-                  return `${context.dataset.label}: ${context.raw || 0} throws`;
-                },
-              },
-            },
-          },
-        },
-      });
-    }
-    /* ...existing code... */
-  }
-
   handleLegWin() {
     // from here on no dart is accepted until the popup is closed (js/GameData.js handleThrow)
     this.pendingWin = "leg";
@@ -1283,20 +1059,15 @@ class GameData {
     this.updatePlayerCardAfterThrow();
     console.log("Legs required", this.numLegs);
 
-    // Show winner modal with statistics
-    const modal = new bootstrap.Modal(
-      document.getElementById("legWinnerModal")
-    );
-
-    // Check for set win before showing modal
+    // Show the result of the leg (js/resultView.js); a won set is handled by handleSetWin
     if (this.checkSetWin()) {
       console.log("Set win detected!");
       this.handleSetWin();
       return;
     }
 
-    this.createModal(modal, "leg");
-    modal.show();
+    this.pendingResult = DartScoratorResult.build(this, "leg");
+    DartScoratorResult.render(this.pendingResult);
 
     let message = `${this.currentPlayer.name} won the leg!`;
     showStatus(message);
@@ -1332,14 +1103,9 @@ class GameData {
       return;
     }
 
-    // Show set winner modal
-    const modal = new bootstrap.Modal(
-      document.getElementById("setWinnerModal")
-    );
-
-    this.createModal(modal, "set");
-
-    modal.show();
+    // Show the result of the set (js/resultView.js), taken before the players are reset for the next set
+    this.pendingResult = DartScoratorResult.build(this, "set");
+    DartScoratorResult.render(this.pendingResult);
 
     let message = `${this.currentPlayer.name} won the set!`;
     showStatus(message);
@@ -1404,12 +1170,10 @@ class GameData {
       }
     });
 
-    // Show winner modal with statistics
-    const modal = new bootstrap.Modal(
-      document.getElementById("gameWinnerModal")
-    );
-
-    this.createModal(modal, "game");
+    // Show the result of the game at once; the game is sent to the server meanwhile (js/resultView.js)
+    this.pendingResult = DartScoratorResult.build(this, "game");
+    DartScoratorResult.setSave("saving");
+    DartScoratorResult.render(this.pendingResult);
     updatePlayersAllTimeStats();
 
     // One call records the game and all statistics on the server; it is kept and re-sent until the server has it
@@ -1417,9 +1181,7 @@ class GameData {
     if (!gameSaved) {
       showStatus("Game not saved yet - it will be sent again automatically");
     }
-
-    modal.show();
-
+    DartScoratorResult.setSave(gameSaved ? "saved" : "retry");
     message = `${this.currentPlayer.name} won the game!`;
     showStatus(message);
     console.log(message);
@@ -1513,6 +1275,7 @@ class GameData {
       gameFinished: this.gameFinished,
       pendingWin: this.pendingWin,
       pendingWinnerIndex: this.pendingWinnerIndex,
+      pendingResult: this.pendingResult,
       // the throw statistics belong to the state: an undone dart must not stay in them
       throwStats: this.throwStats,
       setThrowStats: this.setThrowStats,
@@ -1551,39 +1314,17 @@ class GameData {
     }
   }
 
-  // Closes the popups of a won leg / set / game. Bootstrap ignores hide() while a popup is still fading in: it is closed as
-  // soon as it is shown.
-  hideWinnerModals(keepId = null) {
-    ["legWinnerModal", "setWinnerModal", "gameWinnerModal"].forEach((id) => {
-      if (id === keepId) return;
-      const modalElement = document.getElementById(id);
-      const modalInstance = modalElement && bootstrap.Modal.getInstance(modalElement);
-      if (!modalInstance) return;
-      modalInstance.hide();
-      if (modalElement.classList.contains("show")) {
-        modalElement.addEventListener("shown.bs.modal", () => modalInstance.hide(), { once: true });
-      }
-    });
+  // Closes the result view of a won leg / set / game
+  hideWinnerModals() {
+    DartScoratorResult.hide();
   }
 
-  // After undo / redo or a resume: a state in which a leg or set was just won shows its popup again (the next dart is
-  // only accepted after OK), every other state has no popup
+  // After undo / redo or a resume: a state in which a leg or set was just won shows its result again (the next dart is only
+  // accepted after OK), every other state has none. The data of the result is part of the state, so it looks as it did.
   syncWinnerModal() {
-    const type = this.pendingWin === "leg" || this.pendingWin === "set" ? this.pendingWin : null;
-    const keepId = type ? `${type}WinnerModal` : null;
-    this.hideWinnerModals(keepId);
-    if (!type) return;
-    const winner = this.players[this.pendingWinnerIndex];
-    const element = document.getElementById(keepId);
-    if (!winner || !element) return;
-    const modal = bootstrap.Modal.getOrCreateInstance(element);
-    if (!element.classList.contains("show")) {
-      const keep = this.currentPlayer;
-      this.currentPlayer = winner; // the popup is written for the current player
-      this.createModal(modal, type);
-      this.currentPlayer = keep;
-      modal.show();
-    }
+    const showing = (this.pendingWin === "leg" || this.pendingWin === "set") && this.pendingResult;
+    if (showing) DartScoratorResult.render(this.pendingResult);
+    else DartScoratorResult.hide();
   }
 
   restoreState(snapshot) {
@@ -1600,6 +1341,7 @@ class GameData {
     this.gameFinished = state.gameFinished || false;
     this.pendingWin = state.pendingWin || null;
     this.pendingWinnerIndex = state.pendingWinnerIndex ?? null;
+    this.pendingResult = state.pendingResult || null;
     if (state.throwStats) this.throwStats = state.throwStats;
     if (state.setThrowStats) this.setThrowStats = state.setThrowStats;
 
@@ -1689,6 +1431,7 @@ class GameData {
     this.gameFinished = false;
     this.pendingWin = null;
     this.pendingWinnerIndex = null;
+    this.pendingResult = null;
     this.currentPlayerIndex = 0;
     this.startingPlayer = 0;
     this.currentPlayer = this.players[0];
@@ -1798,6 +1541,7 @@ function startNewLeg() {
   gameData.hideWinnerModals();
   gameData.pendingWin = null;
   gameData.pendingWinnerIndex = null;
+  gameData.pendingResult = null;
   // after undo / redo the state still has the winner as current player: the starter is derived from the flags again
   gameData.nextPlayerLegSet();
   gameData.resetPlayersForNewLeg();
@@ -1817,6 +1561,7 @@ function startNewSet() {
   gameData.hideWinnerModals();
   gameData.pendingWin = null;
   gameData.pendingWinnerIndex = null;
+  gameData.pendingResult = null;
   // the first thrower of a set alternates (PDC): the player after the one who started the previous set
   gameData.nextPlayerLegSet(true);
   gameData.resetPlayersForNewLeg();

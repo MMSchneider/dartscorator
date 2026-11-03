@@ -234,11 +234,8 @@
         window.open(`display.html?t=${match.tournament}&board=${match.board}`, `dartscorator-display-${match.board}`)
       );
     }
-    const ok = document.querySelector("#gameWinnerModal .btn-primary");
-    if (ok) ok.innerHTML = '<i class="fas fa-trophy me-2"></i>Back to the board (OK)';
-    // the result is stored on the server and moves the winner on: it cannot be undone here
-    const undo = document.querySelector("#gameWinnerModal .btn-warning");
-    if (undo) undo.classList.add("d-none");
+    // the result is stored on the server and moves the winner on: it cannot be undone here (js/resultView.js shows no Undo and
+    // labels OK "Back to the board" for the game of a match)
   }
 
   Object.assign(mode, { start, finishRequest, markFinished, leave, hubUrl });

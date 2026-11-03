@@ -13,6 +13,7 @@
     <link href="css/modal.css" rel="stylesheet" />
     <link href="css/match.css" rel="stylesheet" />
 <link href="css/gameKeypad.css" rel="stylesheet" />
+<link href="css/result.css" rel="stylesheet" />
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
@@ -246,149 +247,8 @@
       </div>
     </div>
 
-    <!-- Add modal before closing body tag -->
-    <div
-      class="modal fade"
-      id="legWinnerModal"
-      tabindex="-1"
-      aria-labelledby="winnerModalLabel"
-      aria-hidden="true"
-    >
-      <div class="modal-dialog modal-lg">
-        <div class="modal-content bg-dark text-light">
-          <!-- <div class="modal-header">
-            <h5 class="modal-title" id="winnerModalLabel">Leg Winner!</h5>
-            <button
-              type="button"
-              class="btn-close btn-close-white"
-              data-bs-dismiss="modal"
-              aria-label="Close"
-            ></button>
-          </div> -->
-          <div class="modal-body">
-            <div class="modal-winner" id="leg-modal-winner-title"></div>
-            <div id="leg-modal-stats-content">
-              <!-- Stats content will be dynamically inserted here -->
-            </div>
-            <div class="chart-container">
-              <canvas id="leg-throwStatsChart"></canvas>
-            </div>
-          </div>
-          <div class="modal-footer">
-            <button
-              type="button"
-              class="btn btn-warning"
-              onclick="gameData.undo()"
-            >
-              Undo
-            </button>
-            <button
-              type="button"
-              class="btn btn-primary"
-              onclick="startNewLeg()"
-            >
-              Next Leg (OK)
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Set Winner Modal -->
-    <div
-      class="modal fade"
-      id="setWinnerModal"
-      tabindex="-1"
-      aria-labelledby="setWinnerModalLabel"
-      aria-hidden="true"
-    >
-      <div class="modal-dialog modal-lg">
-        <div class="modal-content bg-dark text-light">
-          <div class="modal-header">
-            <h5 class="modal-title" id="setWinnerModalLabel">Set Winner!</h5>
-            <button
-              type="button"
-              class="btn-close btn-close-white"
-              data-bs-dismiss="modal"
-              aria-label="Close"
-            ></button>
-          </div>
-          <div class="modal-body">
-            <div class="modal-winner" id="set-modal-winner-title"></div>
-            <div id="set-modal-stats-content">
-              <!-- Set stats content will be dynamically inserted here -->
-            </div>
-            <div class="chart-container">
-              <canvas id="set-throwStatsChart"></canvas>
-            </div>
-          </div>
-          <div class="modal-footer">
-            <button
-              type="button"
-              class="btn btn-warning"
-              onclick="gameData.undo()"
-            >
-              Undo
-            </button>
-            <button
-              type="button"
-              class="btn btn-primary"
-              onclick="startNewSet()"
-            >
-              Next Set (OK)
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Game Winner Modal -->
-    <div
-      class="modal fade"
-      id="gameWinnerModal"
-      tabindex="-1"
-      aria-labelledby="gameWinnerModalLabel"
-      aria-hidden="true"
-    >
-      <div class="modal-dialog modal-lg">
-        <div class="modal-content bg-dark text-light">
-          <div class="modal-header">
-            <h5 class="modal-title" id="gameWinnerModalLabel">Game Winner!</h5>
-            <button
-              type="button"
-              class="btn-close btn-close-white"
-              data-bs-dismiss="modal"
-              aria-label="Close"
-            ></button>
-          </div>
-          <div class="modal-body">
-            <div class="modal-winner" id="game-modal-winner-title"></div>
-            <div id="game-modal-stats-content">
-              <!-- Game stats content will be dynamically inserted here -->
-            </div>
-            <div class="chart-container">
-              <canvas id="game-throwStatsChart"></canvas>
-            </div>
-          </div>
-          <div class="modal-footer">
-            <button
-              type="button"
-              class="btn btn-warning"
-              onclick="gameData.undo()"
-            >
-              Undo
-            </button>
-            <button
-              type="button"
-              class="btn btn-primary"
-              onclick="startNewGame()"
-            >
-              New Game (OK)
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- Result of a won leg / set / game: replaces the winner pop-ups (js/resultView.js) -->
+    <section id="resultView" class="rv" role="dialog" aria-modal="true" aria-label="Result" hidden></section>
 
     <!-- Phone keypad: QR code and address, also while a game is running (js/gameKeypad.js) -->
     <div class="modal fade" id="gameKeypadModal" tabindex="-1" aria-labelledby="gameKeypadLabel" aria-hidden="true">
@@ -424,6 +284,7 @@
 
     <!-- Load application scripts in correct order -->
     <script src="/js/channel.js"></script>
+    <script src="/js/resultView.js"></script>
     <script src="/js/keyserverConnect.js"></script>
     <script src="/js/audio.js"></script>
     <script src="/js/playerCards.js"></script>

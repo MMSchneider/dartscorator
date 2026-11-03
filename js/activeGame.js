@@ -39,6 +39,7 @@
     "gameFinished",
     "pendingWin",
     "pendingWinnerIndex",
+    "pendingResult",
     "multiplier",
     "currentMultiplier",
     "undoActive",

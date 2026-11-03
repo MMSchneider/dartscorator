@@ -244,6 +244,16 @@ URL parameters still override the settings: `&boards=&bracket=&standings=&highli
 
 The default for a single game is to rotate during the game as well (scoreboard 60 s, the others 10-12 s); choose "Only on the waiting screen" in
 the settings to keep the scoreboard on screen during a game.
+
+### Result view (leg / set / game won, `game.html`)
+
+| Item | Status | Details |
+| --- | --- | --- |
+| Layout | **done** | The three winner pop-ups were replaced by one **result view** that fills the area below the header (`js/resultView.js`, `css/result.css`): winner and score of the leg / set / game on top (blue / purple / gold), up to three highlights (checkout route, average and darts, highest round, legs in the set), and a table of all players. No scrolling: the font follows the free height, columns and highlights drop out on narrower screens (tablet portrait: fewer columns, phone: one or two highlights and Player / Sets / Leg Ø / Game Ø, landscape phone: compact). |
+| Buttons | **done** | **OK** (next leg / next set / new game, key `R` on the keypad) and **Undo** (back to before the winning dart). The finished **game** has no Undo (it is already saved); in a tournament match OK is "Back to board". The game shows "saving / saved / retry" for the server save. |
+| Data | **done** | The result is calculated when the leg / set / game is won and stored in the undo snapshot (`pendingResult`), so undo, redo and a reload show exactly the same result (before, a restored set win showed reset values). The throw chart was dropped to avoid scrolling. |
+| Checked | done | Fuzz runs with undo / redo / leg / set wins, rotation over full games, reload while a leg or set result is shown, tournament match game; 1280x800, 820x1180, 390x844 and 844x390 with 2-4 players. **Not tested on real iPad / iPhone / Pi.** |
+
 ## Phase 5 - More formats (done: double elimination, groups + knock-out, Swiss system)
 
 | Item | Status | Details |
