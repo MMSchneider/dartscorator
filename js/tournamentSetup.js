@@ -25,13 +25,26 @@
   let allPlayers = null;
   let modal = null;
   let busy = false;
+  let saved = false;
 
   // ---------- helpers ----------
-  async function api(body) {
-    const response = await fetch(API + (body ? "" : "?action=list"), body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+  async function api(body, admin) {
+    const headers = { "Content-Type": "application/json" };
+    if (admin) headers["X-Admin-Token"] = adminToken(admin);
+    const response = await fetch(API + (body ? "" : "?action=list"), body ? { method: "POST", headers, body: JSON.stringify(body) } : { cache: "no-store" });
     const json = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(json.error || `Server error ${response.status}`);
+    if (!response.ok) throw new Error(response.status === 401 ? "The admin session ran out. Open the tournament, unlock the admin functions and press Edit again." : json.error || `Server error ${response.status}`);
     return json;
+  }
+
+  // the admin token of the tournament page (session storage), see js/tournament.js
+  function adminToken(id) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(`dartscorator.tournament.${id}.token`) || "null");
+      return saved && saved.expires > Date.now() ? saved.token : "";
+    } catch (error) {
+      return "";
+    }
   }
 
   const options = (values, current) =>
@@ -67,6 +80,7 @@
 
   function freshState() {
     return {
+      editId: null,
       step: 0,
       name: "",
       format: "single_elim",
@@ -88,6 +102,33 @@
       preview: null,
       search: "",
     };
+  }
+
+  // The wizard filled with a tournament that is not started yet (everything that is needed is in its settings)
+  function stateFrom(data) {
+    const t = data.tournament;
+    const s = t.settings || {};
+    const ms = s.match_settings || {};
+    const state = freshState();
+    const players = [...data.players].sort((a, b) => a.seed - b.seed).map((p) => ({ id: p.id, name: p.name, average: p.average || 0, games: 0, guest: p.guest }));
+    return Object.assign(state, {
+      editId: t.id,
+      name: t.name,
+      format: t.format,
+      boards: t.boards,
+      pairing: t.keypad_pairing,
+      thirdPlace: s.third_place ? "1" : "0",
+      pointsWin: s.points_win || 2,
+      doubleRound: s.double_round ? "1" : "0",
+      groups: String(s.groups || 0),
+      advance: String(s.advance || 2),
+      reset: s.grand_final_reset === false ? "0" : "1",
+      swissRounds: String(s.swiss_rounds || 0),
+      seeding: s.seeding || "manual",
+      selected: players,
+      order: [...players],
+      ms: { default: { ...matchTabDefaults(), ...(ms.default || {}) }, rounds: JSON.parse(JSON.stringify(ms.rounds || {})) },
+    });
   }
 
   function showError(text) {
@@ -204,8 +245,8 @@
           <select id="tw-pairing" class="form-select" data-bind="pairing">${options(Object.entries(PAIRING), s.pairing)}</select>
         </div>
         <div class="setting">
-          ${label("tw-pin", "Admin PIN", "Admin PIN", "Only with this PIN the tournament can be changed (start, abort, delete, enter or correct results). 4 to 8 digits. Playing and watching need no PIN.")}
-          <input id="tw-pin" class="form-control" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" data-bind="pin" value="${esc(s.pin)}" placeholder="4 to 8 digits" />
+          ${label("tw-pin", s.editId ? "New admin PIN (optional)" : "Admin PIN", "Admin PIN", "Only with this PIN the tournament can be changed (start, abort, delete, enter or correct results). 4 to 8 digits. Playing and watching need no PIN.")}
+          <input id="tw-pin" class="form-control" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" data-bind="pin" value="${esc(s.pin)}" placeholder="${s.editId ? "empty = keep the PIN" : "4 to 8 digits"}" />
         </div>
         <div class="setting">
           ${label("tw-pin2", "Repeat PIN")}
@@ -218,17 +259,17 @@
     const [min, max] = LIMITS[state.format];
     const n = state.selected.length;
     const q = state.search.trim().toLowerCase();
-    const guests = state.selected.filter((s) => !s.id);
+    const guests = state.selected.filter((s) => !s.id || s.guest);
     const list = (allPlayers || []).filter((p) => p.name.toLowerCase().includes(q));
     const full = n >= max;
     const item = (ref, on, extra = "") =>
       `<button type="button" class="tw-pick-item${on ? " on" : ""}" data-toggle="${esc(refKey(ref))}" ${!on && full ? "disabled" : ""}>
-         <span><strong>${esc(ref.name)}</strong><small>${ref.id ? (ref.games ? `Ø ${ref.average.toFixed(1)} · ${ref.games} games` : "No games yet") : "Guest"}</small></span>
+         <span><strong>${esc(ref.name)}</strong><small>${ref.id && !ref.guest ? (ref.games ? `Ø ${ref.average.toFixed(1)} · ${ref.games} games` : "No games yet") : "Guest"}</small></span>
          <span class="tick"><i class="fas fa-check"></i></span></button>`;
     const seeds = state.order
       .map(
         (r, i) => `<li class="tw-seed" data-index="${i}" ${state.seeding === "manual" ? 'draggable="true"' : ""}>
-          <span class="no">${i + 1}</span><span class="name">${esc(r.name)} ${r.id ? "" : '<span class="guest">guest</span>'}</span>
+          <span class="no">${i + 1}</span><span class="name">${esc(r.name)} ${r.id && !r.guest ? "" : '<span class="guest">guest</span>'}</span>
           ${
             state.seeding === "manual"
               ? `<button type="button" class="btn btn-light btn-sm" data-move="-1" data-index="${i}" aria-label="Move up" ${i === 0 ? "disabled" : ""}><i class="fas fa-arrow-up"></i></button>
@@ -338,7 +379,7 @@
           ${tile("Players", `${state.order.length} · seeding ${SEEDING[state.seeding].toLowerCase()}`)}
           ${tile("Boards", state.boards)}
           ${tile("Keypad pairing", PAIRING[state.pairing])}
-          ${tile("Admin PIN", "•".repeat(state.pin.length))}
+          ${tile("Admin PIN", state.editId && !state.pin ? "unchanged" : "•".repeat(state.pin.length))}
         </div>
         <div id="tw-preview"></div>
       </div>`;
@@ -351,7 +392,7 @@
     body.innerHTML = [basicsHtml, playersHtml, matchesHtml, reviewHtml][state.step]();
     $("tw-back").hidden = state.step === 0;
     const last = state.step === STEPS.length - 1;
-    $("tw-next").innerHTML = last ? '<i class="fas fa-flag-checkered me-2"></i>Create tournament' : 'Next<i class="fas fa-arrow-right ms-2"></i>';
+    $("tw-next").innerHTML = last ? (state.editId ? '<i class="fas fa-floppy-disk me-2"></i>Save changes' : '<i class="fas fa-flag-checkered me-2"></i>Create tournament') : 'Next<i class="fas fa-arrow-right ms-2"></i>';
     $("tw-next").disabled = busy;
     if (window.initInfoButtons) window.initInfoButtons(body);
     if (state.step === 3 && state.preview) {
@@ -421,7 +462,7 @@
     const s = state;
     if (s.step === 0) {
       if (!s.name.trim()) return "Please enter a name.";
-      if (!/^\d{4,8}$/.test(s.pin)) return "The admin PIN needs 4 to 8 digits.";
+      if (!(s.editId && !s.pin) && !/^\d{4,8}$/.test(s.pin)) return "The admin PIN needs 4 to 8 digits.";
       if (s.pin !== s.pin2) return "The two PINs are not the same.";
     }
     if (s.step === 1) {
@@ -442,7 +483,7 @@
     const problem = validate();
     if (problem) return showError(problem);
     showError("");
-    if (state.step === STEPS.length - 1) return create();
+    if (state.step === STEPS.length - 1) return save();
     state.step++;
     if (state.step === 1) {
       await loadPlayers();
@@ -465,11 +506,15 @@
     render();
   }
 
-  async function create() {
+  async function save() {
     busy = true;
     render();
     try {
-      const result = await api({ action: "create", pin: state.pin, ...requestBody() });
+      const editing = state.editId;
+      const result = editing
+        ? await api({ action: "update", id: editing, new_pin: state.pin, ...requestBody() }, editing)
+        : await api({ action: "create", pin: state.pin, ...requestBody() });
+      saved = true;
       // the creator is the admin: no PIN prompt on the tournament page
       sessionStorage.setItem(`dartscorator.tournament.${result.tournament.id}.token`, JSON.stringify({ token: result.token, expires: Date.now() + 29 * 60 * 1000 }));
       location.href = `tournament.html?id=${result.tournament.id}`;
@@ -597,12 +642,31 @@
     }
   }
 
-  function open() {
-    state = freshState();
+  function open(data) {
+    state = data && data.tournament ? stateFrom(data) : freshState();
+    $("tournamentModalLabel").innerHTML = `<i class="fas fa-trophy me-2"></i>${state.editId ? "Edit tournament" : "New tournament"}`;
     showError("");
     busy = false;
+    saved = false;
     render();
     modal.show();
+  }
+
+  // ?edit=ID (from the tournament page): the wizard with this tournament, if it is not started yet
+  async function openEdit(id) {
+    const back = () => (location.href = `tournament.html?id=${id}`);
+    try {
+      const response = await fetch(`${API}?action=get&id=${id}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Tournament not found");
+      if (data.tournament.status !== "setup") throw new Error("Only a tournament that is not started yet can be changed.");
+      if (!adminToken(id)) throw new Error("Unlock the admin functions on the tournament page first.");
+      history.replaceState(null, "", `index.html?edit=${id}#tournament`);
+      open(data);
+    } catch (error) {
+      alert(error.message);
+      back();
+    }
   }
 
   // ---------- list in the tab ----------
@@ -617,7 +681,7 @@
       <div id="tt-list" class="tt-list"><div class="text-muted">Loading...</div></div>
       <div id="tt-hall"></div>`;
     loadHall();
-    $("tt-new").addEventListener("click", open);
+    $("tt-new").addEventListener("click", () => open());
     try {
       const { tournaments } = await api();
       $("tt-list").innerHTML = tournaments.length
@@ -702,6 +766,10 @@
       }
     });
     ["dragstart", "dragover", "drop", "dragend"].forEach((type) => body.addEventListener(type, onDrag));
+    // cancelling a change goes back to the tournament
+    $("tournamentModal").addEventListener("hidden.bs.modal", () => {
+      if (state && state.editId && !saved) location.href = `tournament.html?id=${state.editId}`;
+    });
     $("tw-next").addEventListener("click", next);
     $("tw-back").addEventListener("click", back);
 
@@ -709,6 +777,8 @@
     // the list is refreshed whenever the tab is shown
     $("tab-tournament").addEventListener("shown.bs.tab", loadList);
     if (location.hash === "#tournament") bootstrap.Tab.getOrCreateInstance($("tab-tournament")).show();
+    const editId = Number(new URLSearchParams(location.search).get("edit"));
+    if (editId > 0) openEdit(editId);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

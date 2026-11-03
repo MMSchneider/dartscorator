@@ -132,6 +132,7 @@
     const buttons = [];
     if (t.status === "running") buttons.push(`<a class="btn btn-primary" href="board.html?t=${id}"><i class="fas fa-bullseye me-2"></i>Score a match</a>`);
     if (t.status !== "setup" && t.status !== "aborted") buttons.push(`<a class="btn btn-outline-secondary" target="_blank" rel="noopener" href="display.html?t=${id}" title="Display of all boards, bracket and table"><i class="fas fa-tower-broadcast me-2"></i>Display</a>`);
+    if (admin && t.status === "setup") buttons.push(`<a class="btn btn-outline-primary" href="index.html?edit=${id}#tournament" title="Change name, players, seeding, format and match settings"><i class="fas fa-pen me-2"></i>Edit</a>`);
     if (admin && t.status === "setup") buttons.push(`<button class="btn btn-success" data-action="start"><i class="fas fa-play me-2"></i>Start tournament</button>`);
     if (admin && t.status === "running") buttons.push(`<button class="btn btn-outline-danger" data-action="abort"><i class="fas fa-ban me-2"></i>Abort</button>`);
     if (admin && t.status === "finished") buttons.push(`<button class="btn btn-outline-primary" data-action="email"><i class="fas fa-envelope me-2"></i>E-mail result</button>`);
@@ -161,7 +162,7 @@
           <div class="t-progress-text"><span>${t.progress.done} of ${t.progress.total} matches played</span><span>${pct}%</span></div>
         </div>
         <div class="t-actions">${buttons.join("")}</div>
-        ${t.status === "setup" ? `<div class="text-muted small">The draw is made. Start the tournament to enter results.</div>` : ""}
+        ${t.status === "setup" ? `<div class="text-muted small">The draw is made. Start the tournament to enter results, or edit it first (admin).</div>` : ""}
       </section>`;
   }
 
