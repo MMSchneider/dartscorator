@@ -25,7 +25,7 @@ function buildLiveState(active = true) {
   const players = (gameData.players || []).map((player, index) => {
     const card = player.playerCard[player.playerCard.length - 1];
     const score = card ? card.score : player.score;
-    const finishes = gameData.possibleFinishes(score || 0);
+    const finishes = gameData.finishesFor(player, score);
     return {
       name: player.name,
       score,

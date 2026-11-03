@@ -49,6 +49,18 @@ scoring page driven with `processKeypadData`). Plain throws with undo / redo wer
 Tested after the fix: 100 x 70 random throws with undo / redo (counters, scores, turn order), 100 x 90 random throws with busts, leg wins,
 undo / redo and OK (state after undo = state before the dart, after redo = after it, popup shown, correct starter), the slow-server and
 popup races, resume after a reload, and a tournament match with a bust, undo / redo and the checkout.
+
+## Checkout statistics and finish proposals (`js/finishes.js`)
+
+| Topic | Before | Now |
+| --- | --- | --- |
+| Checkout % | every dart from a score of 170 or less counted as a chance (checkouts / darts below 171) | like the PDC: checkouts / **darts thrown at a double** (double out: the dart is thrown from 2, 4 ... 40 or 50). Busts after such a dart count as attempts. Straight out: a dart that can bring the score to zero; bulls out: from 25 or 50. The quote is updated at the checkout too (it was one dart behind in the saved game). |
+| Proposals | one fixed table for double out, shown for every rule; "Kein Finish" shown as two boxes; 25 was wrong (S25 D20), 50 and 110 used more darts than needed | every route is calculated for the rule of the game (double / straight / bulls out) and for the **darts that are left in the turn**: after one dart a 130 no longer shows a 3-dart route, nothing is shown without a finish (bogey numbers 159, 162, 163, 165, 166, 168, 169) |
+| Data | `data/limited_dart_finishes_modified.json` (not part of the repository, so missing on the Pi) | the usual routes are part of the code; the file is not needed any more |
+
+`tests/js/finishes_test.js` checks every score for every rule against a brute-force search (valid route, fewest darts, nothing when the darts
+do not suffice, the darts at a double): `docker run --rm -v "${PWD}:/app" -w /app node:20-alpine node tests/js/finishes_test.js`.
+Games that were saved before keep their old checkout numbers.
 ## Phase 0 - Foundation (done)
 
 Goal: remove the weaknesses of the single game that tournaments would amplify. All of it also improves normal games.
