@@ -216,7 +216,7 @@ async function finishGameOnServer() {
   return saved;
 }
 
-async function sendGameStatEmail() {
+async function sendGameStatEmail(gameId = null) {
   try {
     // Show loading indicator or disable button
     const emailButton = document.querySelector(".email-button button");
@@ -226,9 +226,11 @@ async function sendGameStatEmail() {
         '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Sending...';
     }
 
-    // Get the current game ID
-    const gameId =
-      currentGameId || (window.gameData ? window.gameData.gameId : null);
+    // gameData is a top-level "let" of game.js, so it is not a property of window
+    gameId =
+      gameId ||
+      currentGameId ||
+      (typeof gameData !== "undefined" && gameData ? gameData.gameId : null);
 
     if (!gameId) {
       console.error("No game ID available");

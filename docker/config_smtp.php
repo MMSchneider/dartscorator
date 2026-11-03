@@ -8,8 +8,8 @@ return [
     'smtp_username' => '',
     'smtp_password' => '',
 
-    'from_email' => 'dartscorator@localhost',
+    'from_email' => 'dartscorator@dartscorator.test',
     'from_name' => 'Dart Scorator (local)',
-    'admin_email' => 'dev@localhost',
+    'admin_email' => 'dev@dartscorator.test',
 ];
 ?>

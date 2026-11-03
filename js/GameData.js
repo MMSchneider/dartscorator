@@ -1212,7 +1212,7 @@ class GameData {
     this.gameFinished = true;
     if (this.emailSummary && gameSaved) {
       console.log("---------------------> Sending GameStat Email:", this.gameFinished);
-      sendGameStatEmail();
+      sendGameStatEmail(this.gameId);
     } else {
       console.log("E-mail summary is switched off in the game settings");
     }
