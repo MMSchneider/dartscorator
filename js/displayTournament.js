@@ -35,9 +35,6 @@
   let live = { boards: {} }; // answer of php/live_state.php?tournament=
   let statuses = null; // match id -> status, to find what changed
   let view = null; // the view that is on screen (null: the scoreboard of the board itself)
-  let slideKey = null;
-  let rotation = null;
-  let rotationRun = 0;
   let stats = null; // answer of php/tournament.php?action=stats
   let statsVersion = null;
   let statsRequest = null;
@@ -270,16 +267,8 @@
       <div class="tv-sub">${first ? "Winner" : ""}</div><div class="tv-places">${places}</div></div>`;
   }
 
-  // ---------------------------------------------------------------- highlights and statistics
-  const ICONS = {
-    star: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6.1L12 16.6l-5.4 3 1.2-6.1-4.5-4.2 6.1-.7z"/>',
-    bullseye: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
-    fire: '<path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.5 1 2 2 2-1-3 0-5 1-8z"/>',
-    clock: '<circle cx="12" cy="13" r="8"/><path d="M12 8.5V13l3 2M9.5 3h5"/>',
-    up: '<path d="M3.5 17l6-6 4 4 7-8"/><path d="M15 7h5.5v5.5"/>',
-    target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
-  };
-  const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.star}</svg>`;
+  // ---------------------------------------------------------------- highlights and statistics (cards and table: js/displaySlides.js)
+  const Slides = window.DartScoratorSlides;
 
   // The statistics change when a match is finished (the tournament version): fetch them again only then
   function ensureStats() {
@@ -300,30 +289,27 @@
   }
 
   function renderHighlightsView() {
-    const el = $("tv-highlights");
-    const list = stats && stats.highlights ? stats.highlights.slice(0, 6) : [];
-    const cols = list.length <= 1 ? 1 : list.length <= 2 || list.length === 4 ? 2 : 3;
-    el.innerHTML = `<div class="tv-head"><h2>Highlights</h2><span>${esc(data.tournament.name)}</span></div>
-      <div class="tv-cards" style="--cols:${cols}">${list
-        .map((h, i) => `<article class="tv-card" style="--i:${i}"><div class="tv-card-icon">${icon(h.icon)}</div><div><strong>${esc(h.title)}</strong><span>${esc(h.text)}</span></div></article>`)
-        .join("")}</div>`;
+    Slides.cardsView($("tv-highlights"), { title: "Highlights", subtitle: data.tournament.name, cards: stats && stats.highlights ? stats.highlights : [] });
   }
 
   function renderStatsView() {
-    const el = $("tv-stats");
     const rows = (stats ? stats.players : [])
       .filter((p) => p.games > 0)
       .sort((a, b) => (b.average ?? 0) - (a.average ?? 0))
       .slice(0, 12);
     const top = Math.max(1, ...rows.map((p) => p.average || 0));
-    const fs = Math.min(3.6, 70 / (2.15 * rows.length + 1.8));
     const num = (value, digits = 0) => (value === null || value === undefined ? "–" : Number(value).toFixed(digits));
-    el.innerHTML = `<div class="tv-head"><h2>Statistics</h2><span>${esc(data.tournament.name)}</span></div>
-      <table class="tv-stat-table" style="--fs:${fs.toFixed(2)}vh"><thead><tr><th></th><th>Player</th><th>Average</th><th class="opt">Best</th><th>180s</th><th>High</th><th class="opt">Checkout</th><th>Legs</th><th class="opt">W–L</th></tr></thead><tbody>${rows
-        .map(
-          (p, i) => `<tr class="r${i + 1}"><td>${i + 1}</td><td class="player">${esc(p.name)}</td><td class="avg" style="--w:${Math.round(((p.average || 0) / top) * 100)}%">${num(p.average, 1)}</td><td class="opt">${num(p.best_avg, 1)}</td><td>${p.n180}</td><td>${p.highest || "–"}</td><td class="opt">${p.co_rate === null ? "–" : num(p.co_rate, 0) + "%"}</td><td>${p.legs_won}–${p.legs_lost}</td><td class="opt">${p.wins}–${p.losses}</td></tr>`
-        )
-        .join("")}</tbody></table>`;
+    Slides.tableView($("tv-stats"), {
+      title: "Statistics",
+      subtitle: data.tournament.name,
+      columns: [{ label: "Average" }, { label: "Best", opt: true }, { label: "180s" }, { label: "High" }, { label: "Checkout", opt: true }, { label: "Legs" }, { label: "W–L", opt: true }],
+      barColumn: 0,
+      rows: rows.map((p) => ({
+        name: p.name,
+        bar: ((p.average || 0) / top) * 100,
+        cells: [num(p.average, 1), num(p.best_avg, 1), p.n180, p.highest || "–", p.co_rate === null ? "–" : num(p.co_rate, 0) + "%", `${p.legs_won}–${p.legs_lost}`, `${p.wins}–${p.losses}`],
+      })),
+    });
   }
 
   // ---------------------------------------------------------------- slides and rotation
@@ -383,62 +369,16 @@
     else if (name === "final") renderFinalView();
   }
 
-  function renderDots(list, activeKey, secs) {
-    $("tv-dots").innerHTML =
-      list.length < 2
-        ? ""
-        : list
-            .map(([key]) => `<span class="tv-dot${key === activeKey ? " on" : ""}" title="${SLIDE_LABEL[key]}"${key === activeKey ? ` style="--dur:${secs}s"` : ""}>${key === activeKey ? "<i></i>" : ""}</span>`)
-            .join("");
-  }
-
   // The scoreboard of the board itself (view null) or a slide
   function show(key) {
-    slideKey = key;
     view = key === "live" ? (boardNo ? null : "boards") : key;
     document.body.classList.toggle("t-slide", Boolean(boardNo && view));
     VIEWS.forEach((v) => $(`tv-${v}`).classList.toggle("show", v === view));
     if (view) renderView(view);
   }
 
-  function stopRotation() {
-    clearTimeout(rotation);
-    rotationRun++;
-    startRotation.signature = "[]";
-    show("live");
-    renderDots([], null, 0);
-  }
-
-  function startRotation(forceFirst = false) {
-    const list = sequence();
-    const signature = JSON.stringify(list);
-    if (!list.length) {
-      if (startRotation.signature !== "[]" || forceFirst) stopRotation();
-      return;
-    }
-    if (!forceFirst && startRotation.signature === signature && slideKey) return;
-    clearTimeout(rotation);
-    startRotation.signature = signature;
-    const run = ++rotationRun;
-    let index = forceFirst ? Math.max(0, list.findIndex(([key]) => key === "live")) : 0;
-    const step = async () => {
-      for (let tries = 0; tries < list.length; tries++) {
-        const [key, secs] = list[index % list.length];
-        index++;
-        const ok = await available(key);
-        if (run !== rotationRun) return;
-        if (!ok) continue;
-        show(key);
-        renderDots(list, key, secs);
-        if (list.length > 1 && secs > 0) rotation = setTimeout(step, secs * 1000);
-        return;
-      }
-      // nothing to show yet (no games played): try again in a moment
-      show("live");
-      rotation = setTimeout(step, 5000);
-    };
-    step();
-  }
+  const rotation = Slides.createRotation({ sequence, available, show, labels: SLIDE_LABEL, dots: $("tv-dots") });
+  const startRotation = (forceFirst = false) => rotation.start(forceFirst);
 
   async function loadConfig() {
     try {

@@ -25,6 +25,25 @@ test('display slides: defaults and normalizing', function () {
     checkEquals('always', displaySlidesNormalize(['board_mode' => 'always'])['board_mode'], 'valid board mode is kept');
 });
 
+test('display slides: single game profile', function () {
+    $d = displaySlidesNormalize(null)['game'];
+    checkEquals(['live', 'highlights', 'stats', 'versus', 'records'], $d['order'], 'default order of the single game');
+    checkEquals(60, $d['slides']['live']['seconds'], 'the scoreboard stays longest');
+    checkEquals('always', $d['mode'], 'default mode of the single game display');
+
+    $n = displaySlidesNormalize([
+        'game' => ['order' => ['records', 'bracket', 'live'], 'slides' => ['versus' => ['on' => false], 'stats' => ['seconds' => 1000]], 'mode' => 'idle'],
+        'order' => ['table'],
+    ]);
+    checkEquals(['records', 'live', 'highlights', 'stats', 'versus'], $n['game']['order'], 'unknown keys of the other profile are dropped');
+    check($n['game']['slides']['versus']['on'] === false, 'a game slide can be switched off');
+    checkEquals(300, $n['game']['slides']['stats']['seconds'], 'seconds are limited');
+    checkEquals('idle', $n['game']['mode'], 'mode is kept');
+    checkEquals('table', $n['order'][0], 'the tournament profile is independent');
+    checkEquals('always', displaySlidesNormalize(['game' => ['mode' => 'sometimes']])['game']['mode'], 'invalid game mode falls back');
+    checkEquals(displaySlidesDefaults()['game'], displaySlidesNormalize(['game' => 'junk'])['game'], 'junk falls back to the defaults');
+});
+
 test('display slides: save and load', function () {
     $dir = sys_get_temp_dir() . '/darts-slides-' . bin2hex(random_bytes(4));
     mkdir($dir);
