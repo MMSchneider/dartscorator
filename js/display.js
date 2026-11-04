@@ -66,6 +66,7 @@
     const stale = data.updated_at && data.server_time - data.updated_at > STALE_SECONDS;
     if (!data.active || !data.players || data.players.length === 0 || stale) {
       state = null;
+      closeWinner(); // the game page was left: the winner must not cover the waiting screen
       setIdle(true);
       window.dispatchEvent(new CustomEvent("dart-state"));
       return;
@@ -374,13 +375,18 @@
       });
       confetti(4);
       winnerTimer = setInterval(() => confetti(2), 4500);
-    } else if (winnerOpen) {
-      winnerOpen = false;
-      clearInterval(winnerTimer);
-      overlay.className = "overlay";
-      overlay.innerHTML = "";
-      runOverlay();
+    } else {
+      closeWinner();
     }
+  }
+
+  function closeWinner() {
+    if (!winnerOpen) return;
+    winnerOpen = false;
+    clearInterval(winnerTimer);
+    overlay.className = "overlay";
+    overlay.innerHTML = "";
+    runOverlay();
   }
   let winnerTimer = null;
 
