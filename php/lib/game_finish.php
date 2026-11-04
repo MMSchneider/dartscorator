@@ -14,6 +14,14 @@ require_once __DIR__ . '/db.php';
 
 // Connect Four Darts (js/connectFourGame.js): game_type is a varchar(10)
 const GAME_TYPE_CONNECT_FOUR = 'connect4';
+// Cricket (js/cricketGame.js): recorded like Connect Four, but no 3-dart average and no darts statistics
+const GAME_TYPE_CRICKET = 'cricket';
+
+// Only games of X01 are darts scores: the all-time values, the averages and the statistics are about them
+function gfCountsForAverages(string $gameType): bool
+{
+    return !in_array($gameType, [GAME_TYPE_CONNECT_FOUR, GAME_TYPE_CRICKET], true);
+}
 
 class GameFinishException extends RuntimeException
 {
@@ -138,7 +146,7 @@ function finishGameRecord(PDO $pdo, array $gameInfo, array $players): array
         : max(0, strtotime($end) - strtotime($start));
 
     $recorded = 0;
-    $countsForAverages = (string) $gameInfo['gameType'] !== GAME_TYPE_CONNECT_FOUR;
+    $countsForAverages = gfCountsForAverages((string) $gameInfo['gameType']);
     // inside a transaction of the caller (tournament match) the caller decides about commit and rollback
     $owner = !$pdo->inTransaction();
     if ($owner) {

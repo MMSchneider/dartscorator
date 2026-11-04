@@ -9,6 +9,13 @@ let gameData;
 // Add global variable to track if status message is showing
 let isStatusMessageShowing = false;
 
+// The game class of a game type: Connect Four and Cricket have their own, every other type is a game of X01
+function gameFor(type, base) {
+  if (type === "connect4") return base.isConnectFour ? base : ConnectFourGame.from(base);
+  if (type === "cricket") return base.isCricket ? base : CricketGame.from(base);
+  return base.isConnectFour || base.isCricket ? Object.assign(new GameData(), base) : base;
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   try {
     gameData = new GameData();
@@ -35,10 +42,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       gameData.playerCardsTemplate = parseInt(storedTheme, 10);
     }
     console.log("Player cards template:", gameData.playerCardsTemplate);
-    // a saved Connect Four game continues as such (the saved state has the matrix)
+    // a saved Connect Four / Cricket game continues as such (the saved state has the matrix / the marks)
     if (shouldResume && activeGame) {
       const saved = activeGame.read();
-      if (saved && saved.state.gameType === "connect4") gameData = ConnectFourGame.from(gameData);
+      if (saved) gameData = gameFor(saved.state.gameType, gameData);
     }
     const resumed = Boolean(
       shouldResume && activeGame && activeGame.restore(gameData)
@@ -46,9 +53,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (!resumed) {
       await loadSettings(matchData ? matchData.settings : null);
-      // Connect Four is chosen on the start page like a game type; every other type is a game of X01
-      if (gameData.gameType === "connect4" && !gameData.isConnectFour) gameData = ConnectFourGame.from(gameData);
-      else if (gameData.gameType !== "connect4" && gameData.isConnectFour) gameData = Object.assign(new GameData(), gameData);
+      // Connect Four and Cricket are chosen on the start page like a game type; every other type is a game of X01
+      gameData = gameFor(gameData.gameType, gameData);
       await loadPlayers(undefined, matchData ? matchData.players : null);
       gameData.gameInit();
       if (matchData) gameData.gameId = matchData.game_id; // the finished game is linked to the match with this id
@@ -155,6 +161,17 @@ function updateGameSettings() {
     relabel("checkinDisplay", "Targets:", `${targets}${counting}`);
     // legs and sets are part of the format, there is no check-out
     ["checkoutDisplay", "legsDisplay", "setsDisplay"].forEach((id) => (document.getElementById(id).closest(".settings-group").style.display = "none"));
+  } else if (gameData.isCricket) {
+    const relabel = (id, label, value) => {
+      const element = document.getElementById(id);
+      element.textContent = value;
+      const caption = element.closest(".settings-group").querySelector(".settings-label");
+      if (caption) caption.textContent = label;
+    };
+    relabel("gameTypeDisplay", "Game Type:", "Cricket");
+    relabel("checkinDisplay", "Scoring:", Cricket.VARIANTS[gameData.cricketConfig.variant].label);
+    relabel("checkoutDisplay", "Targets:", "20 - 15 + Bull");
+    ["legsDisplay", "setsDisplay"].forEach((id) => (document.getElementById(id).closest(".settings-group").style.display = "none"));
   }
 
   // Hide settings after 20 seconds
@@ -208,7 +225,7 @@ function startStatsCycle() {
   // Don't start cycle if status message is showing
   if (isStatusMessageShowing) return;
   // the statistics of the cycle are about darts scores
-  if (gameData && gameData.isConnectFour) return;
+  if (gameData && (gameData.isConnectFour || gameData.isCricket)) return;
 
   const statsElement = document.getElementById("status-stats");
   if (!statsElement || !gameData || !gameData.players) return;
@@ -305,6 +322,11 @@ function startStatsCycle() {
 function updatePlayerCards() {
   if (gameData.isConnectFour) {
     gameData.renderConnect();
+    pushLiveState();
+    return;
+  }
+  if (gameData.isCricket) {
+    gameData.renderCricket();
     pushLiveState();
     return;
   }

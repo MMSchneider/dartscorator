@@ -50,6 +50,52 @@ function ensureConnectConfigColumn(PDO $pdo): bool
 
 const CONNECT_DEFAULT_CONFIG = ['rows' => 4, 'columns' => 5, 'singles' => true, 'doubles' => false, 'triples' => false, 'multipliersCountAsSingles' => true, 'multiStrike' => false];
 
+// game_settings.cricket_config: the settings of Cricket as JSON ({"variant": "standard" | "cutthroat" | "noscore"}), added like connect_config
+function ensureCricketConfigColumn(PDO $pdo): bool
+{
+    static $available = null;
+    if ($available !== null) {
+        return $available;
+    }
+    try {
+        $exists = (int) $pdo->query(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'game_settings' AND COLUMN_NAME = 'cricket_config'"
+        )->fetchColumn();
+        if ($exists === 0) {
+            $pdo->exec("ALTER TABLE game_settings ADD COLUMN cricket_config TEXT NULL");
+        }
+        return $available = true;
+    } catch (PDOException $e) {
+        error_log('game_settings.cricket_config is not available: ' . $e->getMessage());
+        return $available = false;
+    }
+}
+
+const CRICKET_VARIANTS = ['standard', 'cutthroat', 'noscore'];
+const CRICKET_DEFAULT_CONFIG = ['variant' => 'standard'];
+
+// A Cricket configuration from a request or the database: the same rules as Cricket.normalizeConfig (js/cricket.js).
+// $strict (request): a wrong value is refused (null); otherwise (stored value) it is replaced by the default.
+function cricketConfigClean($input, bool $strict = false): ?array
+{
+    if (is_string($input)) {
+        $input = json_decode($input, true);
+    }
+    if (!is_array($input)) {
+        return $strict ? null : CRICKET_DEFAULT_CONFIG;
+    }
+    $config = CRICKET_DEFAULT_CONFIG;
+    if (array_key_exists('variant', $input)) {
+        $variant = is_string($input['variant']) ? strtolower(preg_replace('/[^A-Za-z]/', '', $input['variant'])) : '';
+        if (!in_array($variant, CRICKET_VARIANTS, true)) {
+            return $strict ? null : $config;
+        }
+        $config['variant'] = $variant;
+    }
+    return $config;
+}
+
 // A Connect Four configuration from a request or the database: the same rules as ConnectFour.normalizeConfig (js/connectFour.js).
 // $strict (request): a wrong value is refused (null); otherwise (stored value) it is replaced by the default.
 function connectConfigClean($input, bool $strict = false): ?array

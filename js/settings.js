@@ -7,6 +7,7 @@ import {
   attachSettingsListeners,
   renderPlayersList,
   readConnectConfig,
+  readCricketConfig,
 } from "./settings_tools.js";
 
 let gameSettings = {
@@ -78,6 +79,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       gameFormat,
       emailSummary,
       connectConfig: readConnectConfig(),
+      cricketConfig: readCricketConfig(),
     };
     console.log("Settings", settings);
     isSavingSettings = true; // Disable checkForUpdates

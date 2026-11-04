@@ -89,8 +89,73 @@
     };
   }
 
+  // Cricket: marks, points and marks per round instead of averages
+  function buildCricket(g, type) {
+    const K = window.Cricket;
+    const leg = g.cricket;
+    const variant = g.cricketConfig.variant;
+    const scoring = variant !== "noscore";
+    const winnerIndex = g.currentPlayerIndex;
+    const winner = g.players[winnerIndex];
+    const legLevel = type === "leg";
+    const per = (marks, darts) => {
+      const value = K.marksPerRound(marks, darts);
+      return value === null ? "–" : value.toFixed(2);
+    };
+    const marksOf = (p, i) => (legLevel ? leg.totalMarks[i] : type === "set" ? p.crSetMarks || 0 : p.crMarks || 0);
+    const dartsOf = (p, i) => (legLevel ? leg.darts[i] : type === "set" ? p.setThrows || 0 : p.gameThrows || 0);
+    const pointsOf = (p, i) => (legLevel ? leg.points[i] : type === "set" ? p.crSetPoints || 0 : p.crPoints || 0);
+    const rows = g.players.map((p, i) => ({
+      name: p.name,
+      winner: i === winnerIndex,
+      score: legLevel ? p.numberOfLegsWon || 0 : p.numberOfSetsWon || 0,
+      points: pointsOf(p, i),
+      marks: marksOf(p, i),
+      mpr: per(marksOf(p, i), dartsOf(p, i)),
+      darts: dartsOf(p, i),
+    }));
+    const highlights = [];
+    const w = rows[winnerIndex];
+    if (legLevel) {
+      highlights.push({ icon: "fa-flag-checkered", title: "Closed everything", text: `${w.darts} darts · ${leg.round} round${leg.round === 1 ? "" : "s"}` });
+      highlights.push({ icon: "fa-crosshairs", title: "Marks per round", text: `${w.name} · ${w.mpr}` });
+    } else {
+      highlights.push({ icon: "fa-bullseye", title: type === "set" ? "Set" : "Game", text: `${w.darts} darts · ${w.marks} marks` });
+      const best = [...rows].sort((a, b) => parseFloat(b.mpr) - parseFloat(a.mpr))[0];
+      if (best && best.mpr !== "–") highlights.push({ icon: "fa-crosshairs", title: "Best marks per round", text: `${best.name} · ${best.mpr}` });
+    }
+    if (type === "set") highlights.push({ icon: "fa-flag-checkered", title: "Legs in the set", text: g.players.map((p) => `${p.name} ${p.numberOfLegsWon || 0}`).join(" · ") });
+    const sets = g.numSets > 1;
+    const name = `Cricket ${K.VARIANTS[variant].label}`;
+    const context = legLevel
+      ? [`Leg ${g.currentLeg}`, sets ? `Set ${g.currentSet}` : "", name].filter(Boolean).join(" · ")
+      : type === "set"
+      ? [`Set ${g.currentSet}`, name].join(" · ")
+      : [name, `${g.gameFormat} ${g.numSets > 1 ? `${g.numSets} sets` : `${g.numLegs} legs`}`].join(" · ");
+    return {
+      type,
+      kicker: KIND[type],
+      winner: winner.name,
+      context,
+      scoreLabel: legLevel ? "Legs" : "Sets",
+      score: g.players.map((p, i) => ({ name: p.name, value: legLevel ? p.numberOfLegsWon || 0 : p.numberOfSetsWon || 0, winner: i === winnerIndex })),
+      highlights: highlights.slice(0, 2),
+      rows,
+      sets,
+      columns: [
+        { label: "Player" },
+        { label: legLevel ? "Legs" : "Sets", key: "score", cls: "c-sets" },
+        ...(scoring ? [{ label: "Points", key: "points" }] : []),
+        { label: "Marks", key: "marks", cls: "c-opt2" },
+        { label: "MPR", key: "mpr" },
+        { label: "Darts", key: "darts", cls: "c-opt1" },
+      ],
+    };
+  }
+
   function build(g, type) {
     if (g.gameType === "connect4") return buildConnect(g, type);
+    if (g.gameType === "cricket") return buildCricket(g, type);
     const winner = g.currentPlayer;
     const visit = lastVisit(winner);
     const sets = g.numSets > 1;

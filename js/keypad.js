@@ -534,7 +534,8 @@
       dart.classList.toggle("busted", !!dartThrow.busted);
       dart.classList.toggle("next", index === thrown && !state.finished);
     });
-    els.roundSum.innerHTML = `<b>${current.round_sum || 0}</b>round`;
+    // Cricket: the score is the points, the round shows the marks of the visit and the numbers that are still open
+    els.roundSum.innerHTML = `<b>${current.round_sum || 0}</b>${state.cricket ? "marks" : "round"}`;
 
     els.finish.innerHTML = current.finish
       ? current.finish

@@ -64,9 +64,9 @@ function gdAllTimeWithout(PDO $pdo, array $old, array $row): array
         $remaining = $pdo->prepare(
             "SELECT COALESCE(MAX(s.highest_total), 0) FROM game_player_stats s
              JOIN game_history g ON g.game_id = s.game_id
-             WHERE s.player_id = ? AND g.game_type <> ?"
+             WHERE s.player_id = ? AND g.game_type NOT IN ('" . GAME_TYPE_CONNECT_FOUR . "', '" . GAME_TYPE_CRICKET . "')"
         );
-        $remaining->execute([$playerId, GAME_TYPE_CONNECT_FOUR]);
+        $remaining->execute([$playerId]);
         $highest = (int) $remaining->fetchColumn();
     }
     $new['allTimeHighestTotal'] = $highest;
@@ -94,8 +94,8 @@ function gdDeleteGameRows(PDO $pdo, string $gameId): bool
     $pdo->prepare('DELETE FROM player_averages WHERE game_id = ?')->execute([$gameId]);
     $pdo->prepare('DELETE FROM game_history WHERE game_id = ?')->execute([$gameId]); // game_player_stats follows (ON DELETE CASCADE)
 
-    // Connect Four is recorded but never added to the all-time statistics (see finishGameRecord)
-    if ((string) $type !== GAME_TYPE_CONNECT_FOUR) {
+    // Connect Four and Cricket are recorded but never added to the all-time statistics (see finishGameRecord)
+    if (gfCountsForAverages((string) $type)) {
         $lockPlayer = $pdo->prepare('SELECT * FROM players WHERE id = ? FOR UPDATE');
         foreach ($results as $row) {
             $lockPlayer->execute([(int) $row['player_id']]);

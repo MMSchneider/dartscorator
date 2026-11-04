@@ -58,11 +58,24 @@ function showConnectConfig(config) {
   document.getElementById("c4-multipliers").value = c.multiStrike ? "2" : c.multipliersCountAsSingles ? "1" : "0";
 }
 
-// Connect Four has its own settings instead of the check-in / check-out rules
+// ---- Cricket: the scoring variant (js/cricket.js, php/game_settings_schema.php)
+const CRICKET_DEFAULTS = { variant: "standard" };
+
+export function readCricketConfig() {
+  return { variant: document.getElementById("cricket-variant").value || CRICKET_DEFAULTS.variant };
+}
+
+function showCricketConfig(config) {
+  const c = { ...CRICKET_DEFAULTS, ...(config || {}) };
+  document.getElementById("cricket-variant").value = c.variant;
+}
+
+// Connect Four and Cricket have their own settings instead of the check-in / check-out rules
 export function applyGameTypeUI() {
-  const connect = document.getElementById("game-type").value === "connect4";
-  document.getElementById("connect-group").classList.toggle("d-none", !connect);
-  document.getElementById("rules-group").classList.toggle("d-none", connect);
+  const type = document.getElementById("game-type").value;
+  document.getElementById("connect-group").classList.toggle("d-none", type !== "connect4");
+  document.getElementById("cricket-group").classList.toggle("d-none", type !== "cricket");
+  document.getElementById("rules-group").classList.toggle("d-none", type === "connect4" || type === "cricket");
 }
 
 export function populateFormFields(gameSettings) {
@@ -79,6 +92,7 @@ export function populateFormFields(gameSettings) {
   set("legs", gameSettings.legs);
   set("game-format", pick("game_format", "gameFormat"));
   showConnectConfig(pick("connect_config", "connectConfig"));
+  showCricketConfig(pick("cricket_config", "cricketConfig"));
   applyGameTypeUI();
   document.getElementById("email-summary").value =
     Number(gameSettings.email_summary ?? gameSettings.emailSummary ?? 0) === 1 ? "1" : "0";
@@ -99,6 +113,7 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
     gameSettings.game_format = document.getElementById("game-format").value;
     gameSettings.email_summary = document.getElementById("email-summary").value === "1" ? 1 : 0;
     gameSettings.connect_config = readConnectConfig();
+    gameSettings.cricket_config = readCricketConfig();
     applyGameTypeUI();
     console.log("GAME SETTINGS AFTER CHANGE", gameSettings);
     await saveSettings(gameSettings);
@@ -138,6 +153,7 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
       isUpdating = false;
     });
   document.getElementById("email-summary").addEventListener("change", updateGameSettings);
+  document.getElementById("cricket-variant").addEventListener("change", updateGameSettings);
 
   // Connect Four: at least one kind of target stays on
   ["c4-rows", "c4-columns", "c4-multipliers"].forEach((id) => document.getElementById(id).addEventListener("change", updateGameSettings));

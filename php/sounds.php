@@ -32,6 +32,8 @@ const SOUND_EVENTS = [
     'big_fish' => ['label' => 'Big Fish', 'description' => 'T20, T20 and Bull in one round', 'default' => ''],
     'champagne' => ['label' => 'Champagne', 'description' => 'Bull, Bull and D16 in one round', 'default' => ''],
     'shanghai' => ['label' => 'Shanghai', 'description' => 'T20, 20 and D20 in one round', 'default' => 'shanghai.wav'],
+    'cricket_open' => ['label' => 'Cricket: number open', 'description' => 'Cricket: a player closes a number that is still open for the others (points can be scored)', 'default' => 'open.wav'],
+    'cricket_closed' => ['label' => 'Cricket: number closed', 'description' => 'Cricket: the last player closes a number, it is dead', 'default' => 'closed.wav'],
 ];
 
 $audioRoot = realpath(__DIR__ . '/../audio') ?: (__DIR__ . '/../audio');

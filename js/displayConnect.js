@@ -68,7 +68,7 @@
     previousOwners = [...c.owners];
   }
 
-  window.addEventListener("dart-state", () => {
+  function update() {
     const state = window.DartScoratorLiveState ? window.DartScoratorLiveState() : null;
     if (state && state.connect) {
       render(state);
@@ -78,5 +78,9 @@
       root.innerHTML = "";
       previousOwners = null;
     }
-  });
+  }
+
+  window.addEventListener("dart-state", update);
+  // the first state may have arrived while this script was still loading
+  update();
 })();

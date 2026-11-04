@@ -42,6 +42,8 @@
     "pendingResult",
     "connectConfig",
     "connect",
+    "cricketConfig",
+    "cricket",
     "multiplier",
     "currentMultiplier",
     "undoActive",
@@ -195,12 +197,13 @@
   function summary(saved) {
     const state = saved.state;
     const connect = state.gameType === "connect4" && state.connect;
+    const cricket = state.gameType === "cricket" && state.cricket;
     return {
-      meta: `${connect ? "Connect Four" : state.gameType} · Set ${state.currentSet} · Leg ${state.currentLeg}`,
+      meta: `${connect ? "Connect Four" : cricket ? "Cricket" : state.gameType} · Set ${state.currentSet} · Leg ${state.currentLeg}`,
       players: state.players.map((player, index) => ({
         name: player.name,
-        // Connect Four counts fields
-        score: connect ? connect.owners.filter((owner) => owner === index).length : player.score,
+        // Connect Four counts fields, Cricket the points
+        score: connect ? connect.owners.filter((owner) => owner === index).length : cricket ? cricket.points[index] : player.score,
         current: index === state.currentPlayerIndex,
       })),
       savedAt: saved.savedAt,

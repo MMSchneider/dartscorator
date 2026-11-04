@@ -139,7 +139,7 @@
                 <div class="setting-label">
                   <label for="game-type" class="form-label">Game type</label>
                   <button type="button" class="info-btn" aria-label="About game type" data-info-title="Game type"
-                    data-info="The score every player starts each leg with and has to bring down to exactly zero. 501 is the standard in professional darts, 301 makes a shorter game, 701 a long one. Connect Four is a different game: the players claim the fields of a matrix and need four in a row.">
+                    data-info="The score every player starts each leg with and has to bring down to exactly zero. 501 is the standard in professional darts, 301 makes a shorter game, 701 a long one. Connect Four and Cricket are different games: in Connect Four the players claim the fields of a matrix and need four in a row, in Cricket they close the numbers 20 to 15 and the bull.">
                     <i class="fas fa-circle-info"></i>
                   </button>
                 </div>
@@ -148,6 +148,7 @@
                   <option value="501" selected>501</option>
                   <option value="701">701</option>
                   <option value="connect4">Connect Four</option>
+                  <option value="cricket">Cricket</option>
                 </select>
               </div>
 
@@ -245,6 +246,27 @@
                   <option value="1">One field - D20 and T20 claim one 20</option>
                   <option value="2">Several fields - D20 claims two 20s, T20 three</option>
                   <option value="0">No - only the exact target counts</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Cricket: shown instead of the rules of the other games -->
+          <div class="settings-group d-none" id="cricket-group">
+            <h3 class="settings-group-title">Cricket</h3>
+            <div class="settings-grid">
+              <div class="setting settings-wide">
+                <div class="setting-label">
+                  <label for="cricket-variant" class="form-label">Scoring</label>
+                  <button type="button" class="info-btn" aria-label="About the scoring" data-info-title="Scoring"
+                    data-info="The numbers are 20, 19, 18, 17, 16, 15 and the bull. A single is one mark, a double two, a triple three; three marks close a number. Standard: marks beyond the third score the number for you while an opponent has it open, the highest score wins. Cut-Throat: those points go to the opponents who have the number open, the lowest score wins. No score: no points, the first to close everything wins. In both scoring games you also need to have closed every number to win.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="cricket-variant" class="form-select">
+                  <option value="standard">Standard - highest score wins</option>
+                  <option value="cutthroat">Cut-Throat - lowest score wins</option>
+                  <option value="noscore">No score - first to close all</option>
                 </select>
               </div>
             </div>

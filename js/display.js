@@ -98,8 +98,7 @@
       ...(tournament ? [["", tournament.name], ["", tournament.round_name]] : []),
       ["", g.type],
       ["", `${g.format} ${g.sets} set${g.sets > 1 ? "s" : ""} / ${g.legs} leg${g.legs > 1 ? "s" : ""}`],
-      ["In", g.checkin],
-      ["Out", g.checkout],
+      ...(data.cricket ? [["", g.checkin]] : [["In", g.checkin], ["Out", g.checkout]]),
       ["Set", g.set],
       ["Leg", g.leg],
       ["Round", g.round],
@@ -360,9 +359,13 @@
       const ranking = data.players
         .slice()
         .sort((a, b) => b.sets - a.sets || b.legs - a.legs || b.game_average - a.game_average);
+      // Cricket has marks per round instead of an average, no highest round and no 180s
+      const cricket = Boolean(data.cricket);
       const rows = ranking
-        .map(
-          (p, i) => `<tr class="${i === 0 ? "first" : ""}"><td>${esc(p.name)}</td><td>${p.sets}</td><td>${p.legs}</td>
+        .map((p, i) =>
+          cricket
+            ? `<tr class="${i === 0 ? "first" : ""}"><td>${esc(p.name)}</td><td>${p.sets}</td><td>${p.legs}</td><td>${Number(p.game_average).toFixed(2)}</td></tr>`
+            : `<tr class="${i === 0 ? "first" : ""}"><td>${esc(p.name)}</td><td>${p.sets}</td><td>${p.legs}</td>
             <td>${Number(p.game_average).toFixed(1)}</td><td>${p.highest}</td><td>${p.n180}</td></tr>`
         )
         .join("");
@@ -371,7 +374,7 @@
         title: "WINNER",
         player: data.winner,
         long: true,
-        html: `<table class="winner-table"><tr><th>Player</th><th>Sets</th><th>Legs</th><th>Avg</th><th>High</th><th>180s</th></tr>${rows}</table>`,
+        html: `<table class="winner-table">${cricket ? "<tr><th>Player</th><th>Sets</th><th>Legs</th><th>MPR</th></tr>" : "<tr><th>Player</th><th>Sets</th><th>Legs</th><th>Avg</th><th>High</th><th>180s</th></tr>"}${rows}</table>`,
       });
       confetti(4);
       winnerTimer = setInterval(() => confetti(2), 4500);

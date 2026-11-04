@@ -28,6 +28,7 @@ try {
     require_once __DIR__ . '/game_settings_schema.php';
     $emailColumn = ensureEmailSummaryColumn($pdo);
     $connectColumn = ensureConnectConfigColumn($pdo);
+    $cricketColumn = ensureCricketConfigColumn($pdo);
 
     // Every setting is optional in the request (the start page and the sound settings each save their own part):
     // a missing one keeps its current value, a new installation uses the defaults
@@ -93,6 +94,21 @@ try {
         }
     }
 
+    // Cricket likewise
+    $cricketConfig = null;
+    if ($cricketColumn) {
+        if (array_key_exists('cricketConfig', $data)) {
+            $cricketConfig = cricketConfigClean($data['cricketConfig'], true);
+            if ($cricketConfig === null) {
+                http_response_code(400); // Bad Request
+                echo json_encode(['error' => 'Invalid input data']);
+                exit;
+            }
+        } else {
+            $cricketConfig = cricketConfigClean($current['cricket_config'] ?? null);
+        }
+    }
+
     // Truncate the game_settings table
     $pdo->exec("TRUNCATE TABLE game_settings");
 
@@ -118,6 +134,11 @@ try {
         $columns .= ', connect_config';
         $placeholders .= ', :connect_config';
         $params[':connect_config'] = json_encode($connectConfig);
+    }
+    if ($cricketColumn) {
+        $columns .= ', cricket_config';
+        $placeholders .= ', :cricket_config';
+        $params[':cricket_config'] = json_encode($cricketConfig);
     }
     $stmt = $pdo->prepare("INSERT INTO game_settings ($columns) VALUES ($placeholders)");
     $stmt->execute($params);

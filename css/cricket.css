@@ -1,0 +1,574 @@
+/* Cricket (game.html and display.html): the board, the prompt and the hidable keypad.
+   The colours are the ones of the scoreboard themes (css/game-modern.css: --surface, --border, --accent ...), with the same values as
+   fallback, so the view fits theme 1, 2 and 3. Every player has a colour; gold marks the leader, green a number that can score. */
+.cr,
+#buttonContainer.cr-keys {
+  --cr-bg: var(--bg, #0e1116);
+  --cr-surface: var(--surface, #171b22);
+  --cr-surface-2: var(--surface-2, #1f242d);
+  --cr-border: var(--border, #2a303b);
+  --cr-text: var(--text, #e8eaed);
+  --cr-muted: var(--muted, #9aa4b2);
+  --cr-accent: var(--accent, #4c9aff);
+  --cr-green: #35c46a;
+  --cr-gold: var(--gold, #ffd24a);
+  --cr-radius: var(--radius, 16px);
+  --cr-p0: #4c9aff;
+  --cr-p1: #ff6b81;
+  --cr-p2: #a78bfa;
+  --cr-p3: #ffa94d;
+}
+
+.cr[hidden] {
+  display: none !important;
+}
+
+/* The view takes the room of the player cards */
+.cr {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: clamp(8px, 1.6vh, 14px);
+  color: var(--cr-text);
+}
+
+body.cr-mode .container {
+  min-height: 0;
+}
+
+/* ---------------------------------------------------------------- board */
+.cr-stage {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: stretch center;
+  container-type: size;
+}
+
+/* Everything inside is sized in em: the font follows the room (height for the ten rows, width for the columns) */
+.cr-board {
+  --n: 2;
+  --gap: clamp(3px, 0.7cqmin, 8px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(3.2em, 0.62fr) minmax(0, 1fr);
+  grid-template-rows: auto repeat(7, minmax(0, 1fr));
+  gap: var(--gap);
+  width: min(100cqw, calc(100cqh * (0.55 * var(--n) + 1.2)));
+  height: 100cqh;
+  font-size: min(100cqh / 25, 100cqw / (var(--n) * 8.5 + 3.4));
+}
+
+.cr-head,
+.cr-corner,
+.cr-cell,
+.cr-num {
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0.5em;
+}
+
+/* player header: name, points, marks per round, the darts of the visit */
+.cr-head {
+  --pc: var(--cr-p0);
+  display: grid;
+  gap: 0.25em;
+  align-content: center;
+  padding: 0.55em 0.7em;
+  background: var(--cr-surface);
+  border: 1px solid var(--cr-border);
+  border-top: 0.3em solid var(--pc);
+  opacity: 0.78;
+  transition: opacity 0.2s, background 0.2s, box-shadow 0.2s;
+}
+
+.cr-head[data-p="1"],
+.cr-cell[data-p="1"] { --pc: var(--cr-p1); }
+.cr-head[data-p="2"],
+.cr-cell[data-p="2"] { --pc: var(--cr-p2); }
+.cr-head[data-p="3"],
+.cr-cell[data-p="3"] { --pc: var(--cr-p3); }
+.cr-head[data-p="4"],
+.cr-cell[data-p="4"] { --pc: var(--cr-p0); }
+.cr-head[data-p="5"],
+.cr-cell[data-p="5"] { --pc: var(--cr-p1); }
+
+.cr-head.is-active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--pc) 16%, var(--cr-surface));
+  border-color: var(--pc);
+  box-shadow: 0 0 0 1px var(--pc), 0 0.4em 1.4em color-mix(in srgb, var(--pc) 30%, transparent);
+}
+
+.cr-head.is-winner {
+  opacity: 1;
+  border-color: var(--cr-gold);
+  box-shadow: 0 0 0 2px var(--cr-gold), 0 0 1.6em color-mix(in srgb, var(--cr-gold) 50%, transparent);
+}
+
+.cr-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  min-width: 0;
+  font-size: 1.15em;
+  font-weight: 700;
+}
+
+.cr-name span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-chip {
+  flex: none;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 0.2em;
+  background: var(--pc);
+}
+
+.cr-score {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+  line-height: 1;
+}
+
+.cr-score b {
+  font-size: 2.1em;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-score em {
+  font-size: 0.5em;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--cr-muted);
+}
+
+.cr-score small {
+  font-size: 0.6em;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cr-muted);
+}
+
+.cr-score.is-leader b {
+  color: var(--cr-gold);
+}
+
+.cr-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.9em;
+  font-size: 0.75em;
+  color: var(--cr-muted);
+}
+
+.cr-meta .cr-start {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cr-accent);
+}
+
+.cr-meta b {
+  color: var(--cr-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-darts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.3em;
+}
+
+.cr-dart {
+  min-height: 1.7em;
+  display: grid;
+  place-items: center;
+  font-size: 0.8em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--cr-surface-2);
+  border: 1px solid var(--cr-border);
+  border-radius: 0.4em;
+}
+
+.cr-dart.has-dart {
+  border-color: var(--pc);
+  background: color-mix(in srgb, var(--pc) 24%, var(--cr-surface-2));
+}
+
+.cr-dart.is-next {
+  border-style: dashed;
+  border-color: var(--pc);
+}
+
+/* the middle of the header: round and scoring */
+.cr-corner {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.1em;
+  padding: 0.3em;
+  text-align: center;
+  color: var(--cr-muted);
+}
+
+.cr-corner small {
+  font-size: 0.6em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.cr-corner b {
+  font-size: 1.7em;
+  line-height: 1;
+  color: var(--cr-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-corner em {
+  font-size: 0.58em;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* the numbers */
+.cr-num {
+  display: grid;
+  place-items: center;
+  background: var(--cr-surface);
+  border: 1px solid var(--cr-border);
+  font-weight: 800;
+  font-size: 1.7em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-num.is-bull {
+  font-size: 1.25em;
+  color: var(--cr-gold);
+}
+
+.cr-num.is-dead {
+  color: var(--cr-muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 0.07em;
+  opacity: 0.6;
+}
+
+/* the marks of a player on a number */
+.cr-cell {
+  --pc: var(--cr-p0);
+  display: grid;
+  place-items: center;
+  background: var(--cr-surface-2);
+  border: 1px solid var(--cr-border);
+  transition: background 0.18s, border-color 0.18s;
+}
+
+.cr-cell.is-active {
+  background: color-mix(in srgb, var(--pc) 9%, var(--cr-surface-2));
+  border-color: color-mix(in srgb, var(--pc) 45%, var(--cr-border));
+}
+
+.cr-cell {
+  position: relative;
+}
+
+.cr-cell svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  height: 78%;
+  max-height: 3.6em;
+  width: auto;
+  aspect-ratio: 1;
+  overflow: visible;
+  fill: none;
+  stroke: var(--pc);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+}
+
+.cr-cell.is-closed {
+  background: color-mix(in srgb, var(--pc) 20%, var(--cr-surface-2));
+  border-color: var(--pc);
+}
+
+/* closed by this player but still open for an opponent: points can be scored here */
+.cr-cell.is-scoring {
+  box-shadow: inset 0 0 0 2px var(--cr-green), 0 0 0.9em color-mix(in srgb, var(--cr-green) 40%, transparent);
+}
+
+.cr-cell.is-dead {
+  opacity: 0.4;
+  background: var(--cr-surface-2);
+  border-color: var(--cr-border);
+}
+
+.cr-cell.is-dead svg {
+  stroke: var(--cr-muted);
+}
+
+.cr-cell.just-marked svg {
+  animation: cr-pop 0.35s ease;
+}
+
+/* ---------------------------------------------------------------- prompt */
+.cr-prompt {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  padding: clamp(8px, 1.4vh, 14px) 16px;
+  text-align: center;
+  background: var(--cr-surface);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+}
+
+.cr-prompt strong {
+  font-size: clamp(1rem, 2.8vh, 1.7rem);
+  letter-spacing: 0.08em;
+  color: #9dbaf1;
+}
+
+.cr-prompt span {
+  font-size: clamp(0.78rem, 1.9vh, 1.05rem);
+  color: var(--cr-muted);
+}
+
+.cr-prompt[data-mode="LEG_COMPLETE"] strong {
+  color: var(--cr-gold);
+}
+
+.cr-shake {
+  animation: cr-shake 0.45s ease;
+}
+
+/* ---------------------------------------------------------------- keypad (the keyboard button of the title bar shows / hides it) */
+#buttonContainer.cr-keys:not(.hidden) {
+  display: block !important;
+  padding: clamp(8px, 1.4vh, 12px);
+  background: var(--cr-surface);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+}
+
+.crk {
+  display: grid;
+  gap: clamp(6px, 1vw, 10px);
+}
+
+.crk-numbers {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(4px, 0.8vw, 8px);
+}
+
+.crk-actions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(4px, 0.8vw, 8px);
+}
+
+.crk-key {
+  min-width: 0;
+  min-height: clamp(2.8rem, 7.2vh, 4rem);
+  display: grid;
+  place-content: center;
+  gap: 0;
+  padding: 0 clamp(6px, 1vw, 14px);
+  font: inherit;
+  font-size: clamp(1.05rem, 2.8vh, 1.5rem);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--cr-text);
+  background: var(--cr-surface-2);
+  border: 1px solid var(--cr-border);
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s, border-color 0.12s, transform 0.06s;
+}
+
+.crk-num {
+  font-size: clamp(1.2rem, 3.2vh, 1.7rem);
+}
+
+.crk-key small {
+  font-size: 0.55em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cr-muted);
+}
+
+.crk-key b {
+  font-weight: 800;
+}
+
+.crk-key:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.crk-key:focus-visible {
+  outline: 3px solid var(--cr-accent);
+  outline-offset: 2px;
+}
+
+.crk-key:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.crk-mult.active {
+  color: #fff;
+  background: color-mix(in srgb, var(--cr-accent) 55%, var(--cr-surface-2));
+  border-color: var(--cr-accent);
+}
+
+.crk-mult.active small {
+  color: #dbe8ff;
+}
+
+.crk-undo {
+  color: #ffd9a1;
+  border-color: color-mix(in srgb, #ffa94d 45%, var(--cr-border));
+}
+
+/* ---------------------------------------------------------------- small screens */
+/* The open keypad is a compact sheet over the lower edge (the board above stays visible) */
+@media (max-width: 560px), (max-height: 520px) {
+  body.cr-mode .game-settings-card {
+    display: none;
+  }
+
+  #buttonContainer.cr-keys:not(.hidden) {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 1040;
+    padding: 6px;
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.55);
+  }
+
+  .crk-key {
+    min-height: 2.5rem;
+    font-size: 1rem;
+  }
+
+  .crk {
+    gap: 4px;
+  }
+
+  body.cr-keypad-open .cr {
+    padding-bottom: 8.6rem;
+  }
+
+  body.cr-keypad-open .cr-prompt {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .cr-head {
+    padding: 0.4em 0.45em;
+  }
+
+  .cr-meta {
+    display: none;
+  }
+
+  .cr-board {
+    font-size: min(100cqh / 22.5, 100cqw / (var(--n) * 7.2 + 3.2));
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  body.cr-mode #status-card,
+  body.cr-mode .title-text {
+    display: none;
+  }
+
+  .cr-meta,
+  .cr-darts {
+    display: none;
+  }
+
+  .cr-board {
+    font-size: min(100cqh / 22, 100cqw / (var(--n) * 7.2 + 3.2));
+  }
+
+  /* numbers and actions side by side: the keypad is one row high */
+  .crk {
+    grid-template-columns: 7fr 5fr;
+    align-items: stretch;
+  }
+
+  .crk-key {
+    min-height: 2.3rem;
+  }
+
+  .crk-key small {
+    display: none;
+  }
+
+  body.cr-keypad-open .cr {
+    padding-bottom: 3.8rem;
+  }
+}
+
+@keyframes cr-pop {
+  0% { transform: scale(0.5); opacity: 0.2; }
+  60% { transform: scale(1.18); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes cr-shake {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-cell.just-marked svg,
+  .cr-shake {
+    animation: none;
+  }
+
+  .cr-head,
+  .cr-cell {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- display (display.html, js/displayCricket.js): bigger, seen from a distance */
+body.d-cricket #board,
+body.d-cricket #ticker {
+  display: none !important;
+}
+
+.cr-display {
+  position: relative;
+  z-index: 1;
+  padding: 1.6vh 2.5vw;
+  --cr-surface: #111723;
+  --cr-surface-2: #1b2435;
+  --cr-border: #26324a;
+}
+
+.cr-display .cr-prompt strong {
+  font-size: clamp(1.4rem, 4vh, 3.6rem);
+}
+
+.cr-display .cr-prompt span {
+  font-size: clamp(1rem, 2.6vh, 2.4rem);
+}
