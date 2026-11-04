@@ -132,7 +132,7 @@
       sub.textContent = `${player.name} · press ${k === 2 ? "1 or 2" : `1-${k}`} on the keypad (Undo cancels)`;
     } else if (leg.mode === C.MODE.COMPLETE) {
       main.textContent = leg.draw ? "LEG DRAWN" : `${game.players[leg.winner].name.toUpperCase()} CONNECTS FOUR`;
-      sub.textContent = "Press OK to go on";
+      sub.textContent = leg.draw ? "No four in a row is possible any more - press OK to play again" : "Press OK to go on";
     } else {
       main.textContent = "ENTER DART";
       sub.textContent = `${player.name} · Dart ${Math.min(leg.dart + 1, C.DARTS_PER_VISIT)}/${C.DARTS_PER_VISIT}`;

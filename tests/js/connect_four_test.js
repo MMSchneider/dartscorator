@@ -409,6 +409,8 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   throwN(t.leg, t.cfg, 20);
   equal(C.selectField(t.leg, t.cfg, 2, 2).complete, "win", "the chosen field connects four: the leg is won");
   equal(t.leg.winner, 1, "by the player on turn");
+  equal([t.leg.mode, t.leg.dart, t.leg.current], ["LEG_COMPLETE", 0, 1], "the leg stays complete after the selection, the turn is not advanced");
+  check(!throwN(t.leg, t.cfg, 5).ok, "no dart after a win through a selection");
 
   // all fields taken without four in a row: a draw. Checkerboard pattern pairs avoid four in a row.
   t = legWith(4, 5, ONE_EACH);
@@ -418,6 +420,99 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   t.leg.current = pattern[19];
   const last = throwN(t.leg, t.cfg, 20, "S");
   equal([last.complete, t.leg.draw, t.leg.winner, t.leg.mode], ["draw", true, null, "LEG_COMPLETE"], "the last field without a line: a draw");
+}
+
+// ---- a draw as soon as no line of four is possible any more
+{
+  // 4 x 4: pairs of columns, shifted every row. No window of four has one owner only, so no line is possible at all
+  const owner = (r, c) => (r % 2 === 0 ? (c < 2 ? 0 : 1) : c < 2 ? 1 : 0);
+  const labels16 = Array.from({ length: 16 }, (_, i) => i + 1);
+  const dead = (free) => {
+    const t = legWith(4, 4, labels16);
+    t.leg.owners = t.leg.owners.map((_, i) => (free.includes(i) ? null : owner(Math.floor(i / 4), i % 4)));
+    return t;
+  };
+
+  check(C.hasPossibleLine(legWith(4, 5, ONE_EACH).leg), "an empty matrix has lines");
+  check(C.hasPossibleLine(legWith(8, 8, Array(64).fill(1)).leg), "an empty 8 x 8 matrix has lines");
+  let t = dead([1, 14]);
+  check(!C.hasPossibleLine(t.leg), "every line has fields of both players: no line is possible although fields are free");
+  t = dead([]);
+  for (let i = 0; i < 16; i++) check(C.winningLine(t.leg, i).length === 0, "the pattern has no four in a row");
+  check(!C.hasPossibleLine(t.leg), "a full matrix without four has no line");
+
+  // a line with fields of ONE player (and free fields) is still possible - for that player
+  t = dead([0, 1]);
+  check(C.hasPossibleLine(t.leg), "row 0 holds only player 1 and two free fields: possible");
+  t.leg.owners[2] = 0;
+  check(!C.hasPossibleLine(t.leg), "now row 0 has both players");
+  t = legWith(4, 5, ONE_EACH);
+  t.leg.owners[0] = 0;
+  t.leg.owners[1] = 1;
+  check(C.hasPossibleLine(t.leg), "lines beside the mixed one are possible");
+  // all lines through the taken fields of a 4 x 4 matrix: the opponent in the middle kills row, column and diagonals
+  t = legWith(4, 4, labels16);
+  [[0, 0], [0, 1], [0, 2], [0, 3]].forEach(([r, c], k) => (t.leg.owners[r * 4 + c] = k % 2));
+  check(C.hasPossibleLine(t.leg), "other rows and columns are still free");
+
+  // the claim that kills the last line ends the leg at once - with fields left
+  t = dead([0, 1]);
+  t.leg.current = 0;
+  check(C.hasPossibleLine(t.leg), "before the claim a line is possible");
+  const snapshot = JSON.stringify(t.leg);
+  let r = throwN(t.leg, t.cfg, 1);
+  equal([r.type, r.index, r.complete, t.leg.draw, t.leg.winner, t.leg.mode], ["claimed", 0, "draw", true, null, "LEG_COMPLETE"], "the dead position is a draw");
+  equal(t.leg.owners.filter((o) => o === null).length, 1, "one field is still free");
+  equal([t.leg.dart, t.leg.darts[0], t.leg.current], [0, 1, 0], "the dart counts, the turn is not advanced");
+  check(!throwN(t.leg, t.cfg, 2).ok, "no dart after the draw");
+  equal(JSON.parse(JSON.stringify(t.leg)), t.leg, "the drawn leg survives JSON");
+  // undo = the snapshot before the dart: the leg is open again and the same dart gives the same draw
+  const again = JSON.parse(snapshot);
+  equal([again.mode, again.draw, again.owners[0]], ["THROW_ENTRY", false, null], "the snapshot before the dart is an open leg");
+  r = C.throwDart(again, t.cfg, 2, 1, "S");
+  equal([r.complete, again.draw], ["draw", true], "the same dart gives the same draw");
+  // a dart of the other player on a field that keeps a line alive does not end the leg
+  const other = JSON.parse(snapshot);
+  other.current = 1;
+  r = C.throwDart(other, t.cfg, 2, 1, "S");
+  equal([r.complete, other.draw, other.mode], [null, false, "THROW_ENTRY"], "player 1 on field 1: row 0 is still possible for him");
+
+  // a win has priority: the fourth field wins, it is no draw even though nothing is possible afterwards
+  t = legWith(4, 4, labels16);
+  t.leg.owners = t.leg.owners.map((_, i) => owner(Math.floor(i / 4), i % 4));
+  t.leg.owners[3] = null;
+  [0, 1, 2].forEach((i) => (t.leg.owners[i] = 0));
+  t.leg.current = 0;
+  r = throwN(t.leg, t.cfg, 4);
+  equal([r.complete, t.leg.winner, t.leg.draw, t.leg.winLine], ["win", 0, false, [0, 1, 2, 3]], "four in a row beats the draw");
+  // ... also when the same field fills the matrix
+  t = legWith(4, 4, labels16);
+  t.leg.owners = t.leg.owners.map(() => 1);
+  t.leg.owners[0] = null;
+  [5, 6, 9, 10].forEach((i) => (t.leg.owners[i] = 0));
+  t.leg.current = 1;
+  r = throwN(t.leg, t.cfg, 1);
+  equal([r.complete, t.leg.winner, t.leg.draw], ["win", 1, false], "the last field makes four: a win, not a draw");
+
+  // a dart with several fields: the leg ends with the first field that leaves no line (the rest is not claimed)
+  const twenty = labels16.map((n, i) => (i < 2 ? 20 : n + 20));
+  t = legWith(4, 4, twenty, { multiStrike: true });
+  t.leg.owners = t.leg.owners.map((_, i) => (i < 2 ? null : owner(Math.floor(i / 4), i % 4)));
+  t.leg.current = 0;
+  r = throwN(t.leg, t.cfg, 20, "D");
+  equal([r.type, r.complete, t.leg.draw, t.leg.mode], ["claimed", "draw", true, "LEG_COMPLETE"], "D20 strike ends in a draw");
+  equal([r.count, t.leg.claims[0], t.leg.darts[0]], [1, 1, 1], "only the field that was claimed counts, one dart");
+  equal(t.leg.pending, null, "nothing is pending");
+
+  // a selection in the middle of a dart is undone with the leg: cancel gives the fields back and the leg is open
+  t = legWith(4, 4, labels16.map((n) => (n < 4 ? 20 : n + 20)), { multiStrike: true });
+  t.leg.owners = t.leg.owners.map((_, i) => (i < 3 ? null : owner(Math.floor(i / 4), i % 4)));
+  t.leg.current = 0;
+  r = throwN(t.leg, t.cfg, 20, "D");
+  equal(r.type, "select", "three 20s for two fields: a selection");
+  r = C.selectField(t.leg, t.cfg, 2, 1);
+  check(r.ok, "first choice");
+  check(!t.leg.draw || t.leg.mode === "LEG_COMPLETE", "a draw only completes the leg");
 }
 
 // ---- match rules
@@ -473,6 +568,7 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
       if (leg.mode === "FIELD_SELECTION") {
         if (rng() < 0.1) C.cancelSelection(leg);
         else C.selectField(leg, config, players, 1 + Math.floor(rng() * leg.pending.candidates.length));
+        check(leg.mode === "LEG_COMPLETE" || C.hasPossibleLine(leg), "a running leg always has a possible line (selection)");
         continue;
       }
       const n = rng() < 0.15 ? 0 : rng() < 0.1 ? 25 : 1 + Math.floor(rng() * 20);
@@ -480,13 +576,14 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
       check(leg.dart >= 0 && leg.dart < 3, "dart is 0-2");
       check(leg.current >= 0 && leg.current < players, "a valid player");
       check(leg.owners.filter((o) => o !== null).length === leg.claims.reduce((a, b) => a + b, 0), "claims add up to the owned fields");
+      check(leg.mode === "LEG_COMPLETE" || C.hasPossibleLine(leg), "a running leg always has a possible line");
     }
     check(leg.mode === "LEG_COMPLETE", "the leg ended");
     check(leg.winner !== null || leg.draw, "a winner or a draw");
     if (leg.winner !== null) {
       check(leg.winLine.length >= 4 && leg.winLine.every((i) => leg.owners[i] === leg.winner), "the winning line is the winner's");
     } else {
-      check(leg.owners.every((o) => o !== null), "a draw only with all fields taken");
+      check(leg.draw && !C.hasPossibleLine(leg), "a draw only when no line of four is possible any more");
     }
   }
 }

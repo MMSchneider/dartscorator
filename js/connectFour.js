@@ -176,6 +176,31 @@
     return [...line].sort((a, b) => a - b);
   }
 
+  // Is any line of four cells (horizontal, vertical, both diagonals) still possible for somebody? A line is possible while the cells
+  // that are taken belong to at most one player (an empty line is possible for everybody). Without such a line nobody can win any more.
+  function hasPossibleLine(leg) {
+    const { rows, columns } = leg;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < columns; col++) {
+        for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+          const endRow = row + dr * 3;
+          const endCol = col + dc * 3;
+          if (endRow >= rows || endCol < 0 || endCol >= columns) continue;
+          let owner = null;
+          let possible = true;
+          for (let k = 0; k < 4 && possible; k++) {
+            const taken = leg.owners[(row + dr * k) * columns + col + dc * k];
+            if (taken === null) continue;
+            if (owner === null) owner = taken;
+            else if (owner !== taken) possible = false;
+          }
+          if (possible) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   const reject = (reason) => ({ ok: false, reason });
 
   // One dart is used up: next dart, next player after the third, or nothing when the leg is over
@@ -192,7 +217,8 @@
     }
   }
 
-  // The field is the player's; may end the leg (four in a row, or the matrix is full)
+  // The field is the player's; may end the leg: four in a row wins (first), otherwise the leg is a draw as soon as no line of four
+  // is possible any more (that includes a full matrix)
   function setOwner(leg, index) {
     const player = leg.current;
     leg.owners[index] = player;
@@ -202,7 +228,7 @@
       leg.winner = player;
       leg.winLine = line;
       leg.mode = MODE.COMPLETE;
-    } else if (leg.owners.every((owner) => owner !== null)) {
+    } else if (leg.owners.every((owner) => owner !== null) || !hasPossibleLine(leg)) {
       leg.draw = true;
       leg.mode = MODE.COMPLETE;
     }
@@ -213,7 +239,8 @@
   function resolveDart(leg, playerCount) {
     const pending = leg.pending;
     const player = leg.current;
-    leg.mode = MODE.THROW;
+    // a field chosen in a selection may already have ended the leg (setOwner)
+    if (leg.mode !== MODE.COMPLETE) leg.mode = MODE.THROW;
     while (pending.plan.length && leg.mode !== MODE.COMPLETE) {
       const kind = pending.plan[0];
       const slots = pending.plan.filter((k) => k === kind).length;
@@ -315,6 +342,7 @@
     findCandidates,
     strikePlan,
     winningLine,
+    hasPossibleLine,
     throwDart,
     selectField,
     cancelSelection,

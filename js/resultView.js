@@ -45,7 +45,7 @@
     const line = draw ? null : C.describeLine(leg);
     const highlights = [];
     if (draw) {
-      highlights.push({ icon: "fa-handshake", title: "Draw", text: `All ${leg.cells.length} fields are taken without four in a row` });
+      highlights.push({ icon: "fa-handshake", title: "Draw", text: leg.owners.every((owner) => owner !== null) ? `All ${leg.cells.length} fields are taken without four in a row` : "No four in a row is possible any more" });
       highlights.push({ icon: "fa-rotate", title: "Replay", text: "New matrix, the other player starts" });
     } else if (type === "game") {
       highlights.push({ icon: "fa-bullseye", title: "Game", text: `${winner.gameThrows || 0} darts · ${winner.c4Claims || 0} fields` });

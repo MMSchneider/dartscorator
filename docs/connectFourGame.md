@@ -380,7 +380,9 @@ Example:
 
 **PLAYER 1 WINS THE LEG!**
 
-If every field becomes occupied without a winner, declare the leg a draw.
+**Draw (dead position).** The leg is a draw as soon as no line of four is possible any more - it does not matter whether fields are still free. A line is every group of four cells in a row, in a column or on a diagonal (also inside a longer row). A line is still possible while the cells of it that are taken belong to at most one player (an empty line is possible for everybody); a line with cells of two players is dead. When no line is possible, nobody can win, so the leg ends at once. A full matrix without four in a row is the special case.
+
+Order of the checks after every claimed field: first four in a row (the win always has priority, also when the same field would leave no line), then the draw. A dart that claims several fields (strike several) stops with the first field that ends the leg; the remaining fields of that dart are not claimed.
 
 Implement a clearly defined replay policy for drawn legs without incorrectly awarding a leg to either player.
 

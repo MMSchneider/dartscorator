@@ -7,7 +7,7 @@
 //   - the number keys are darts in the mode THROW_ENTRY and field numbers in the mode FIELD_SELECTION (the second key of a dart that
 //     fits several free fields). A field selection is no dart, Undo cancels it, Double / Triple are not accepted while choosing.
 //   - the state of the matrix is `connect` (see ConnectFour.newLeg); it is part of every snapshot and of the saved game.
-//   - a leg that is drawn (all fields taken, no four in a row) is replayed with a new matrix and the other player starting; nobody gets the leg.
+//   - a leg that is drawn (no line of four is possible any more, or all fields are taken) is replayed with a new matrix and the other player starting; nobody gets the leg.
 (function () {
   "use strict";
 

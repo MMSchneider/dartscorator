@@ -59,7 +59,7 @@
     const sub = c.mode === "FIELD_SELECTION" && c.pending
       ? `${player.name} chooses a field (1-${c.pending.candidates.length})`
       : c.mode === "LEG_COMPLETE"
-      ? c.draw ? "All fields are taken - the leg is played again" : `${state.players[c.winner].name} wins the leg`
+      ? c.draw ? "No four in a row is possible any more - the leg is played again" : `${state.players[c.winner].name} wins the leg`
       : `${player.name} · Dart ${Math.min(c.dart + 1, 3)}/3`;
     root.innerHTML = `
       <div class="c4-players">${playersHtml(state, c)}</div>
