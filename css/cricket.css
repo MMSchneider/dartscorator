@@ -63,7 +63,7 @@ body.cr-mode #status-card {
   gap: var(--gap);
   width: min(100cqw, calc(100cqh * (0.55 * var(--n) + 1.2)));
   height: 100cqh;
-  font-size: min(100cqh / 25, 100cqw / (var(--n) * 8.5 + 3.4));
+  font-size: min(100cqh / 25, 100cqw / (var(--n) * 9.6 + 3.4));
 }
 
 .cr-head,
@@ -79,8 +79,10 @@ body.cr-mode #status-card {
 .cr-head {
   --pc: var(--cr-p0);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25em;
   align-content: center;
+  overflow: hidden;
   padding: 0.55em 0.7em;
   background: var(--cr-surface);
   border: 1px solid var(--cr-border);
@@ -139,8 +141,9 @@ body.cr-mode #status-card {
 
 .cr-score {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.35em;
+  gap: 0 0.35em;
   line-height: 1;
 }
 
