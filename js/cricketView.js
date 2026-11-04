@@ -8,6 +8,9 @@
   let keypadBuilt = false;
   let shakeTimer = null;
   let drawnGame = null;
+  let noteText = ""; // the status message of the game, shown in the prompt instead of the status card
+  let noteTimer = null;
+  let lastState = null;
 
   function view() {
     return document.getElementById("cricketView");
@@ -85,7 +88,16 @@
     const text = window.CricketBoard.prompt(state);
     document.getElementById("crPrompt").dataset.mode = text.mode;
     document.getElementById("crPromptMain").textContent = text.main;
-    document.getElementById("crPromptSub").textContent = text.sub;
+    document.getElementById("crPromptSub").textContent = noteText || text.sub;
+  }
+
+  // The messages of the game (js/game.js showStatus) replace the second line of the prompt for a few seconds: no extra card that
+  // takes room from the board
+  function note(text) {
+    noteText = String(text || "");
+    clearTimeout(noteTimer);
+    if (noteText) noteTimer = setTimeout(() => note(""), 4500);
+    if (lastState && document.getElementById("crPromptSub")) promptHtml(lastState);
   }
 
   function render(game) {
@@ -93,6 +105,7 @@
     if (!el || !game.cricket || typeof buildLiveState !== "function") return;
     const state = buildLiveState();
     if (!state.cricket) return;
+    lastState = state;
     const board = document.getElementById("crBoard");
     window.CricketBoard.render(board, state, drawnGame !== game.gameId);
     drawnGame = game.gameId;
@@ -116,5 +129,5 @@
     shakeTimer = setTimeout(() => box.classList.remove("cr-shake"), 500);
   }
 
-  window.CricketView = { render, reset, shake };
+  window.CricketView = { render, reset, shake, note };
 })();

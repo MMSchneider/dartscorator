@@ -38,6 +38,40 @@ body.c4-mode .container {
   min-height: 0;
 }
 
+/* the messages of the game are shown in the prompt (js/connectFourView.js note): the empty card above the players is not needed */
+body.c4-mode #status-card {
+  display: none;
+}
+
+/* the title would wrap to three lines next to the buttons and take the room of the matrix: the logo is enough */
+@media (max-width: 900px) {
+  body.c4-mode .title-text,
+  body.cr-mode .title-text {
+    display: none;
+  }
+
+  body.c4-mode .title-content,
+  body.cr-mode .title-content {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+
+  body.c4-mode .title-buttons,
+  body.cr-mode .title-buttons {
+    flex-wrap: nowrap;
+    margin-left: auto;
+    gap: 6px;
+  }
+
+  body.c4-mode .title-buttons .btn,
+  body.cr-mode .title-buttons .btn,
+  body.c4-mode .title-buttons .theme-select,
+  body.cr-mode .title-buttons .theme-select {
+    padding: 0.4rem 0.7rem;
+    font-size: 0.95rem;
+  }
+}
+
 /* ---------------------------------------------------------------- players */
 .c4-players {
   display: grid;
@@ -392,7 +426,7 @@ body.c4-mode .container {
 }
 
 /* ---------------------------------------------------------------- wide screens: the players beside the matrix, which gets the room */
-@media (min-width: 700px) and (min-aspect-ratio: 5/4) {
+@media (min-width: 700px) and (min-aspect-ratio: 1/1) {
   .c4 {
     grid-template-columns: minmax(16rem, 30%) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;

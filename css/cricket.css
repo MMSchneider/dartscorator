@@ -37,6 +37,13 @@ body.cr-mode .container {
   min-height: 0;
 }
 
+/* the messages of the game are shown in the prompt (js/cricketView.js note): the empty card above the board is not needed */
+body.cr-mode #status-card {
+  display: none;
+}
+
+/* the title bar of this view (no title text next to the buttons on narrow screens) is styled in css/connectFour.css together with Connect Four */
+
 /* ---------------------------------------------------------------- board */
 .cr-stage {
   min-width: 0;

@@ -187,6 +187,9 @@ function updateGameSettings() {
 // Add status message function
 function showStatus(message) {
   addLiveEvent("message", message);
+  // Connect Four and Cricket show it in their prompt (the status card is hidden there)
+  if (gameData && gameData.isConnectFour && window.ConnectFourView) window.ConnectFourView.note(message);
+  if (gameData && gameData.isCricket && window.CricketView) window.CricketView.note(message);
   const statusMessage = document.getElementById("status-message");
   const statsElement = document.getElementById("status-stats");
 

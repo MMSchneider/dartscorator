@@ -9,6 +9,9 @@
   let previousOwners = null;
   let keypadBuilt = false;
   let shakeTimer = null;
+  let noteText = ""; // the status message of the game, shown in the prompt instead of the status card
+  let noteTimer = null;
+  let lastGame = null;
 
   function view() {
     return document.getElementById("connectView");
@@ -137,6 +140,16 @@
       main.textContent = "ENTER DART";
       sub.textContent = `${player.name} · Dart ${Math.min(leg.dart + 1, C.DARTS_PER_VISIT)}/${C.DARTS_PER_VISIT}`;
     }
+    if (noteText) sub.textContent = noteText;
+  }
+
+  // The messages of the game (js/game.js showStatus) replace the second line of the prompt for a few seconds: no extra card that
+  // takes room from the matrix
+  function note(text) {
+    noteText = String(text || "");
+    clearTimeout(noteTimer);
+    if (noteText) noteTimer = setTimeout(() => note(""), 4500);
+    if (lastGame && lastGame.connect && document.getElementById("c4PromptSub")) promptHtml(lastGame, lastGame.connect);
   }
 
   function updateKeypad(game, leg) {
@@ -167,6 +180,7 @@
   function render(game) {
     const el = mount();
     const leg = game.connect;
+    lastGame = game;
     if (!el || !leg) return;
     el.style.setProperty("--n", game.players.length);
     el.dataset.players = String(game.players.length);
@@ -196,5 +210,5 @@
     shakeTimer = setTimeout(() => box.classList.remove("c4-shake"), 500);
   }
 
-  window.ConnectFourView = { render, reset, shake };
+  window.ConnectFourView = { render, reset, shake, note };
 })();
