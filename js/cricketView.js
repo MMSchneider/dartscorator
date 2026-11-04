@@ -6,6 +6,7 @@
 
   const K = window.Cricket;
   let keypadBuilt = false;
+  let infoBound = false;
   let shakeTimer = null;
   let drawnGame = null;
   let noteText = ""; // the status message of the game, shown in the prompt instead of the status card
@@ -27,13 +28,43 @@
       // the scoreboard themes set display with !important
       if (cards) cards.style.setProperty("display", "none", "important");
       el.innerHTML = `
-        <div class="cr-stage"><div class="cr-board" id="crBoard" role="group" aria-label="Cricket board"></div></div>
+        <div class="cr-stage">
+          <div class="cr-board" id="crBoard" role="group" aria-label="Cricket board"></div>
+          <div class="cr-info" id="crInfo" role="note" hidden>
+            <strong>MPR = marks per round</strong>
+            <span>Single 1, double 2, triple 3 marks, on 15–20 and Bull only.</span>
+            <span>Best possible: 9.0 (three triples). Club players: about 1.5–2.5.</span>
+          </div>
+        </div>
         <div class="cr-prompt" id="crPrompt" role="status" aria-live="polite">
           <strong id="crPromptMain"></strong><span id="crPromptSub"></span>
         </div>`;
     }
     if (!keypadBuilt) buildKeypad();
+    if (!infoBound) bindInfo();
     return el;
+  }
+
+  // The info button is part of the board, which is redrawn on every dart: the click is caught here and the panel lives outside the board
+  function setInfo(open) {
+    const panel = document.getElementById("crInfo");
+    if (!panel) return;
+    panel.hidden = !open;
+    document.querySelectorAll("#cricketView .cr-info-btn").forEach((button) => button.setAttribute("aria-expanded", String(open)));
+  }
+
+  function bindInfo() {
+    infoBound = true;
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest(".cr-info-btn");
+      const panel = document.getElementById("crInfo");
+      if (!panel) return;
+      if (button && button.closest("#cricketView")) setInfo(panel.hidden);
+      else if (!panel.hidden) setInfo(false);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") setInfo(false);
+    });
   }
 
   // The hidable keypad: the same container and keyboard button as in the other games (game.html #buttonContainer / #toggleButton)
@@ -108,6 +139,8 @@
     lastState = state;
     const board = document.getElementById("crBoard");
     window.CricketBoard.render(board, state, drawnGame !== game.gameId);
+    const info = document.getElementById("crInfo");
+    if (info) setInfo(!info.hidden);
     drawnGame = game.gameId;
     document.body.dataset.crMode = game.cricket.mode;
     promptHtml(state);

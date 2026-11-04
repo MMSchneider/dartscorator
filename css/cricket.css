@@ -63,7 +63,7 @@ body.cr-mode #status-card {
   gap: var(--gap);
   width: min(100cqw, calc(100cqh * (0.55 * var(--n) + 1.2)));
   height: 100cqh;
-  font-size: min(100cqh / 25, 100cqw / (var(--n) * 9.6 + 3.4));
+  font-size: min(100cqh / 25, 100cqw / (var(--n) * 8.5 + 3.4));
 }
 
 .cr-head,
@@ -330,6 +330,76 @@ body.cr-mode #status-card {
 
 .cr-cell.just-marked svg {
   animation: cr-pop 0.35s ease;
+}
+
+/* info about the MPR: a small icon behind the value, the panel opens over the header row (js/cricketView.js) */
+.cr-info-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.6em;
+  height: 1.6em;
+  margin: -0.4em 0 -0.4em 0.1em;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--cr-muted);
+  font-size: 1em;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+/* a bigger touch area than the icon */
+.cr-info-btn::after {
+  content: "";
+  position: absolute;
+  inset: -0.4rem;
+}
+
+.cr-info-btn:hover,
+.cr-info-btn[aria-expanded="true"],
+.cr-info-btn:focus-visible {
+  color: var(--cr-accent);
+  background: color-mix(in srgb, var(--cr-accent) 14%, transparent);
+  outline: none;
+}
+
+.cr-display .cr-info-btn {
+  display: none;
+}
+
+.cr-stage {
+  position: relative;
+}
+
+.cr-info {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  width: min(100%, 22rem);
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.8rem 1rem;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  color: var(--cr-muted);
+  background: var(--cr-surface-2);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+.cr-info[hidden] {
+  display: none;
+}
+
+.cr-info strong {
+  color: var(--cr-text);
+  font-size: 1rem;
 }
 
 /* ---------------------------------------------------------------- prompt */

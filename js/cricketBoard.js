@@ -42,8 +42,8 @@
     const legs = `<span>Legs <b>${player.legs || 0}</b></span>`;
     return `<div class="cr-head${active ? " is-active" : ""}${winner ? " is-winner" : ""}" data-p="${index}">
       <div class="cr-name"><i class="cr-chip"></i><span>${esc(player.name)}</span></div>
-      <div class="cr-score${leader ? " is-leader" : ""}"><b>${c.scoring ? c.points[index] : `${closedCount}<em>/${c.numbers.length}</em>`}</b><small>${c.scoring ? "points" : "closed"}</small></div>
-      <div class="cr-meta">${c.starter === index ? '<span class="cr-start">Started</span>' : ""}<span>MPR <b>${fixed(c.mpr[index])}</b></span>${sets}${legs}</div>
+      <div class="cr-score${leader ? " is-leader" : ""}"${c.scoring ? ` aria-label="${c.points[index]} points"` : ""}><b>${c.scoring ? c.points[index] : `${closedCount}<em>/${c.numbers.length}</em>`}</b>${c.scoring ? "" : "<small>closed</small>"}</div>
+      <div class="cr-meta">${c.starter === index ? '<span class="cr-start">Started</span>' : ""}<span>MPR <b>${fixed(c.mpr[index])}</b><button type="button" class="cr-info-btn" aria-label="About MPR" aria-controls="crInfo" aria-expanded="false"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></button></span>${sets}${legs}</div>
       <div class="cr-darts" aria-label="Darts of the visit">${darts}</div>
     </div>`;
   }
