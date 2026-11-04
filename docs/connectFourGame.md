@@ -116,6 +116,22 @@ The exact D20 field should be considered first, rather than automatically interp
 
 Define this behavior clearly in the game engine to prevent ambiguous assignments.
 
+**Strike several fields (option)**
+
+The setting "Doubles and triples on singles" has three values: *No*, *One field* (the behavior above) and *Several fields*.
+
+With *Several fields* a double or a triple that finds no field with exactly its own target claims more than one field of its number:
+
+- a double claims up to two single fields (D20 claims two fields 20),
+- a triple claims one double field plus one single field when the matrix has doubles, otherwise up to three single fields,
+- if fewer fields are free, only those are claimed,
+- if more fields are free than the dart may claim, the player chooses them one after the other (the already chosen field is no candidate of the next choice; Undo gives the chosen fields back),
+- with triples on the matrix a triple adds nothing: it claims its own field, or one single like *One field* when no T field is free.
+
+#### 3.3.1 The bull
+
+The bull is a target like any number: the matrix can contain 25 (single) and D25 (double); there is no T25.
+
 #### 3.4 Sets and legs
 
 Support the same basic match structure as existing DartScorator games.

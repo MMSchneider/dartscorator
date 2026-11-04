@@ -48,7 +48,7 @@ function ensureConnectConfigColumn(PDO $pdo): bool
     }
 }
 
-const CONNECT_DEFAULT_CONFIG = ['rows' => 4, 'columns' => 5, 'singles' => true, 'doubles' => false, 'triples' => false, 'multipliersCountAsSingles' => true];
+const CONNECT_DEFAULT_CONFIG = ['rows' => 4, 'columns' => 5, 'singles' => true, 'doubles' => false, 'triples' => false, 'multipliersCountAsSingles' => true, 'multiStrike' => false];
 
 // A Connect Four configuration from a request or the database: the same rules as ConnectFour.normalizeConfig (js/connectFour.js).
 // $strict (request): a wrong value is refused (null); otherwise (stored value) it is replaced by the default.
@@ -74,7 +74,7 @@ function connectConfigClean($input, bool $strict = false): ?array
         }
         $config[$key] = $value;
     }
-    foreach (['singles', 'doubles', 'triples', 'multipliersCountAsSingles'] as $key) {
+    foreach (['singles', 'doubles', 'triples', 'multipliersCountAsSingles', 'multiStrike'] as $key) {
         if (array_key_exists($key, $input)) {
             $value = filter_var($input[$key], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
             if ($value === null) {
@@ -85,6 +85,9 @@ function connectConfigClean($input, bool $strict = false): ?array
             }
             $config[$key] = $value;
         }
+    }
+    if ($config['multiStrike']) {
+        $config['multipliersCountAsSingles'] = true; // striking several singles includes hitting one
     }
     if (!$config['singles'] && !$config['doubles'] && !$config['triples']) {
         if ($strict) {

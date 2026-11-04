@@ -9,13 +9,21 @@
 //   1. a free field with exactly the same number and multiplier (D20 hits a D20 field),
 //   2. a free single field (20) when "multipliers count as singles" is on and the dart was a double or a triple.
 // A single never claims a double or a triple field. Fields that are already owned never match.
+//
+// "Strike several" (config.multiStrike) replaces rule 2 for a double or a triple that finds no exact field:
+//   - a double claims up to two free single fields of its number,
+//   - a triple claims one free double field (if the matrix has doubles) plus one single, or up to three singles when there is no
+//     free double field. With triples on the matrix a triple adds nothing: it claims a single like rule 2.
+// If more fields are free than the dart may claim, the player chooses them one after the other (FIELD_SELECTION).
+// The matrix has the bull as a target too: 25 (single) and D25 (there is no T25).
 (function (root) {
   "use strict";
 
   const MODE = { THROW: "THROW_ENTRY", SELECT: "FIELD_SELECTION", COMPLETE: "LEG_COMPLETE" };
   const DARTS_PER_VISIT = 3;
   const LIMITS = { min: 4, max: 8 };
-  const DEFAULT_CONFIG = { rows: 4, columns: 5, singles: true, doubles: false, triples: false, multipliersCountAsSingles: true };
+  const DEFAULT_CONFIG = { rows: 4, columns: 5, singles: true, doubles: false, triples: false, multipliersCountAsSingles: true, multiStrike: false };
+  const BULL = 25;
   const MULTIPLIER_NAME = { S: "single", D: "double", T: "triple" };
 
   // ---------------------------------------------------------------- configuration
@@ -35,8 +43,10 @@
       doubles: flag(c.doubles, DEFAULT_CONFIG.doubles),
       triples: flag(c.triples, DEFAULT_CONFIG.triples),
       multipliersCountAsSingles: flag(c.multipliersCountAsSingles, DEFAULT_CONFIG.multipliersCountAsSingles),
+      multiStrike: flag(c.multiStrike, DEFAULT_CONFIG.multiStrike),
     };
     if (!config.singles && !config.doubles && !config.triples) config.singles = true;
+    if (config.multiStrike) config.multipliersCountAsSingles = true; // striking several singles includes hitting one
     return config;
   }
 
@@ -62,6 +72,7 @@
     const pool = [];
     kinds(c).forEach((m) => {
       for (let n = 1; n <= 20; n++) pool.push({ n, m });
+      if (m !== "T") pool.push({ n: BULL, m });
     });
     const cap = Math.ceil(total / pool.length) + 1;
     const used = new Map();
@@ -101,7 +112,7 @@
       dart: 0, // darts of the visit that are used up (0-2)
       visit: [], // the darts of the visit of the player on turn: {text, result: "claim" | "none", cell}
       lastVisit: null, // the visit of the player who threw before: {player, darts}
-      pending: null, // {n, m, text, candidates: [cell indices], seq} while the mode is FIELD_SELECTION
+      pending: null, // the dart that is being resolved: {n, m, text, candidates: [cell indices], seq, plan, claimed}
       seq: 0, // counts the field selections: an answer for an old selection is refused
       winner: null,
       winLine: [],
@@ -111,18 +122,34 @@
     };
   }
 
-  // Free fields that a dart claims: indices in row-major order (the order of the numbers on the selection badges)
+  // Free fields of a number and multiplier, in row-major order (the order of the numbers on the selection badges)
+  function freeFields(leg, n, m) {
+    const found = [];
+    leg.cells.forEach((cell, index) => {
+      if (leg.owners[index] === null && cell.n === n && cell.m === m) found.push(index);
+    });
+    return found;
+  }
+
+  // Free fields that a dart claims when it claims ONE field: the exact ones, otherwise the singles (rule 2)
   function findCandidates(leg, config, n, m) {
     const c = normalizeConfig(config);
-    const free = (cell, index) => leg.owners[index] === null && cell.n === n;
-    const exact = [];
-    const single = [];
-    leg.cells.forEach((cell, index) => {
-      if (!free(cell, index)) return;
-      if (cell.m === m) exact.push(index);
-      else if (cell.m === "S" && c.multipliersCountAsSingles && (m === "D" || m === "T")) single.push(index);
-    });
-    return exact.length ? exact : single;
+    const exact = freeFields(leg, n, m);
+    if (exact.length || m === "S" || !c.multipliersCountAsSingles) return exact;
+    return freeFields(leg, n, "S");
+  }
+
+  // The kinds of field a dart may claim, one entry per field: ["D"] = one double field, ["S", "S"] = up to two singles, [] = none
+  function strikePlan(leg, config, n, m) {
+    const c = normalizeConfig(config);
+    if (n === 0) return [];
+    if (freeFields(leg, n, m).length) return [m];
+    if (m === "S") return [];
+    if (c.multiStrike) {
+      if (m === "D") return ["S", "S"];
+      if (!c.triples) return freeFields(leg, n, "D").length ? ["D", "S"] : ["S", "S", "S"];
+    }
+    return c.multipliersCountAsSingles ? ["S"] : [];
   }
 
   // Cells of the run of at least four that includes `index` (all four directions); [] if there is none
@@ -165,11 +192,11 @@
     }
   }
 
-  function claim(leg, playerCount, index, text) {
+  // The field is the player's; may end the leg (four in a row, or the matrix is full)
+  function setOwner(leg, index) {
     const player = leg.current;
     leg.owners[index] = player;
     leg.claims[player] += 1;
-    leg.pending = null;
     const line = winningLine(leg, index);
     if (line.length) {
       leg.winner = player;
@@ -178,32 +205,52 @@
     } else if (leg.owners.every((owner) => owner !== null)) {
       leg.draw = true;
       leg.mode = MODE.COMPLETE;
-    } else {
-      leg.mode = MODE.THROW;
     }
-    consumeDart(leg, playerCount, { text, result: "claim", cell: index });
-    return { ok: true, type: "claimed", player, index, text, complete: leg.winner !== null ? "win" : leg.draw ? "draw" : null };
+  }
+
+  // Claims the fields of the dart in the order of its plan (leg.pending.plan). Stops when the player has to choose between more
+  // free fields than the dart may claim (type "select") and when the leg is over; otherwise the dart is used up.
+  function resolveDart(leg, playerCount) {
+    const pending = leg.pending;
+    const player = leg.current;
+    leg.mode = MODE.THROW;
+    while (pending.plan.length && leg.mode !== MODE.COMPLETE) {
+      const kind = pending.plan[0];
+      const slots = pending.plan.filter((k) => k === kind).length;
+      const free = freeFields(leg, pending.n, kind);
+      if (free.length > slots) {
+        leg.seq += 1;
+        pending.candidates = free;
+        pending.seq = leg.seq;
+        leg.mode = MODE.SELECT;
+        return { ok: true, type: "select", player, text: pending.text, candidates: free, seq: leg.seq, complete: null };
+      }
+      // no choice: every free field of this kind is claimed
+      for (const index of free) {
+        setOwner(leg, index);
+        pending.claimed.push(index);
+        if (leg.mode === MODE.COMPLETE) break;
+      }
+      pending.plan = pending.plan.filter((k) => k !== kind);
+    }
+    const claimed = pending.claimed;
+    leg.pending = null;
+    consumeDart(leg, playerCount, { text: pending.text, result: claimed.length ? "claim" : "none", cell: claimed.length ? claimed[0] : null, cells: claimed });
+    const complete = leg.winner !== null ? "win" : leg.draw ? "draw" : null;
+    if (!claimed.length) return { ok: true, type: "none", player, text: pending.text, complete };
+    return { ok: true, type: "claimed", player, index: claimed[0], indexes: claimed, count: claimed.length, text: pending.text, complete };
   }
 
   // A dart from the keypad. Returns {ok: false, reason} when it is not accepted (nothing changes), otherwise what happened:
-  // type "claimed" (one field), "none" (no free field: the dart is used up) or "select" (several: the mode is FIELD_SELECTION).
+  // type "claimed" (one or more fields), "none" (no free field: the dart is used up) or "select" (several: the mode is FIELD_SELECTION).
   function throwDart(leg, config, playerCount, n, m) {
     if (leg.mode === MODE.COMPLETE) return reject("leg-complete");
     if (leg.mode === MODE.SELECT) return reject("selecting");
-    const validNumber = Number.isInteger(n) && ((n >= 0 && n <= 20) || n === 25);
-    if (!validNumber || !MULTIPLIER_NAME[m] || (n === 25 && m === "T")) return reject("invalid-dart");
+    const validNumber = Number.isInteger(n) && ((n >= 0 && n <= 20) || n === BULL);
+    if (!validNumber || !MULTIPLIER_NAME[m] || (n === BULL && m === "T")) return reject("invalid-dart");
     const multiplier = n === 0 ? "S" : m;
-    const text = dartText(n, multiplier);
-    const candidates = n === 0 || n === 25 ? [] : findCandidates(leg, config, n, multiplier);
-    if (candidates.length === 0) {
-      consumeDart(leg, playerCount, { text, result: "none", cell: null });
-      return { ok: true, type: "none", player: leg.current, text, complete: null };
-    }
-    if (candidates.length === 1) return claim(leg, playerCount, candidates[0], text);
-    leg.seq += 1;
-    leg.pending = { n, m: multiplier, text, candidates, seq: leg.seq };
-    leg.mode = MODE.SELECT;
-    return { ok: true, type: "select", player: leg.current, text, candidates, seq: leg.seq, complete: null };
+    leg.pending = { n, m: multiplier, text: dartText(n, multiplier), candidates: [], seq: leg.seq, plan: strikePlan(leg, config, n, multiplier), claimed: [] };
+    return resolveDart(leg, playerCount);
   }
 
   // The answer of the keypad in FIELD_SELECTION: 1 = the first marked field. `seq` (optional) must be the one of the selection.
@@ -211,17 +258,28 @@
     if (leg.mode !== MODE.SELECT || !leg.pending) return reject("not-selecting");
     if (seq !== undefined && seq !== null && seq !== leg.pending.seq) return reject("stale");
     if (!Number.isInteger(number) || number < 1 || number > leg.pending.candidates.length) return reject("invalid-number");
-    return claim(leg, playerCount, leg.pending.candidates[number - 1], leg.pending.text);
+    const pending = leg.pending;
+    const index = pending.candidates[number - 1];
+    // a selection saved before "strike several" existed has no plan: it was one field
+    pending.claimed = pending.claimed || [];
+    pending.plan = pending.plan || [leg.cells[index].m];
+    setOwner(leg, index);
+    pending.claimed.push(index);
+    pending.plan.shift();
+    return resolveDart(leg, playerCount);
   }
 
-  // Back to the dart entry without using up a dart
+  // Back to the dart entry without using up a dart: fields that the dart already claimed are free again
   function cancelSelection(leg) {
     if (leg.mode !== MODE.SELECT) return reject("not-selecting");
+    ((leg.pending && leg.pending.claimed) || []).forEach((index) => {
+      leg.owners[index] = null;
+      leg.claims[leg.current] -= 1;
+    });
     leg.pending = null;
     leg.mode = MODE.THROW;
     return { ok: true, type: "cancelled" };
   }
-
   // ---------------------------------------------------------------- match
   // Legs (or sets) that have to be won: "First to N" = N, "Best of N" = more than half of N
   const winsNeeded = (format, count) => (format === "Best of" ? Math.ceil(Number(count) / 2) : Number(count));
@@ -255,6 +313,7 @@
     dartText,
     newLeg,
     findCandidates,
+    strikePlan,
     winningLine,
     throwDart,
     selectField,

@@ -5,11 +5,11 @@ require_once __DIR__ . '/../../php/game_settings_schema.php';
 require_once __DIR__ . '/../../php/stats_lib.php';
 
 test('the settings of Connect Four are checked: strict for a request, forgiving for stored values', function () {
-    $default = ['rows' => 4, 'columns' => 5, 'singles' => true, 'doubles' => false, 'triples' => false, 'multipliersCountAsSingles' => true];
+    $default = ['rows' => 4, 'columns' => 5, 'singles' => true, 'doubles' => false, 'triples' => false, 'multipliersCountAsSingles' => true, 'multiStrike' => false];
     checkEquals($default, connectConfigClean(null), 'nothing stored: the defaults');
     checkEquals($default, connectConfigClean('not json'), 'garbage stored: the defaults');
     checkEquals($default, connectConfigClean(json_encode($default), true), 'a full configuration');
-    $custom = ['rows' => 8, 'columns' => 4, 'singles' => false, 'doubles' => true, 'triples' => true, 'multipliersCountAsSingles' => false];
+    $custom = ['rows' => 8, 'columns' => 4, 'singles' => false, 'doubles' => true, 'triples' => true, 'multipliersCountAsSingles' => false, 'multiStrike' => false];
     checkEquals($custom, connectConfigClean($custom, true), 'any valid combination');
     checkEquals($custom, connectConfigClean(json_encode($custom)), 'as stored JSON');
     checkEquals(['rows' => 6] + $default, connectConfigClean(['rows' => '6'], true), 'text numbers, missing values keep the default');
@@ -17,6 +17,8 @@ test('the settings of Connect Four are checked: strict for a request, forgiving 
     foreach ([['rows' => 3], ['rows' => 9], ['columns' => 'x'], ['rows' => 4.5], ['singles' => 'maybe'], ['singles' => false, 'doubles' => false, 'triples' => false]] as $bad) {
         check(connectConfigClean($bad, true) === null, 'refused: ' . json_encode($bad));
     }
+    checkEquals(['multiStrike' => true, 'multipliersCountAsSingles' => true] + $default, connectConfigClean(['multiStrike' => true, 'multipliersCountAsSingles' => false], true), 'strike several includes counting as singles');
+    check(connectConfigClean(['multiStrike' => 'maybe'], true) === null, 'a wrong strike flag is refused');
     check(connectConfigClean('not json', true) === null, 'a request without a configuration is refused');
     // a wrong stored value is replaced, the rest stays
     checkEquals(['rows' => 4, 'columns' => 7] + $default, connectConfigClean(['rows' => 99, 'columns' => 7]), 'stored rows 99 -> default');
@@ -26,7 +28,7 @@ test('the settings of Connect Four are checked: strict for a request, forgiving 
 test('the column connect_config is created on an older database and keeps the JSON', function () use ($pdo) {
     $pdo->exec('ALTER TABLE game_settings DROP COLUMN connect_config');
     check(ensureConnectConfigColumn($pdo), 'the column is added');
-    $config = ['rows' => 7, 'columns' => 6, 'singles' => true, 'doubles' => true, 'triples' => false, 'multipliersCountAsSingles' => false];
+    $config = ['rows' => 7, 'columns' => 6, 'singles' => true, 'doubles' => true, 'triples' => false, 'multipliersCountAsSingles' => false, 'multiStrike' => false];
     $pdo->exec('DELETE FROM game_settings');
     $pdo->prepare("INSERT INTO game_settings (game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type, connect_config)
                    VALUES ('connect4', '-', '-', 1, 3, 'Best of', 'English', 'WAV', ?)")->execute([json_encode($config)]);

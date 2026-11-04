@@ -149,8 +149,8 @@
       player.gameThrows = (player.gameThrows || 0) + 1;
       player.playerStats.currentGameThrows += 1;
       if (result.type === "claimed") {
-        player.c4Claims = (player.c4Claims || 0) + 1;
-        player.c4SetClaims = (player.c4SetClaims || 0) + 1;
+        player.c4Claims = (player.c4Claims || 0) + result.count;
+        player.c4SetClaims = (player.c4SetClaims || 0) + result.count;
       }
       this.syncCurrent();
       if (result.complete) {

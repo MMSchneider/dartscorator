@@ -33,7 +33,7 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
 
 // ---- configuration
 {
-  equal(C.normalizeConfig(), { rows: 4, columns: 5, singles: true, doubles: false, triples: false, multipliersCountAsSingles: true }, "defaults: 4 x 5, singles");
+  equal(C.normalizeConfig(), { rows: 4, columns: 5, singles: true, doubles: false, triples: false, multipliersCountAsSingles: true, multiStrike: false }, "defaults: 4 x 5, singles");
   equal(C.normalizeConfig({ rows: 3, columns: 9 }).rows, 4, "rows are at least 4");
   equal(C.normalizeConfig({ rows: 3, columns: 9 }).columns, 8, "columns are at most 8");
   equal(C.normalizeConfig({ rows: "6", columns: "7" }).columns, 7, "numbers as text");
@@ -42,6 +42,8 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   equal(C.normalizeConfig({ singles: false, doubles: true }).singles, false, "doubles only is allowed");
   equal(C.normalizeConfig({ multipliersCountAsSingles: "0" }).multipliersCountAsSingles, false, "text flags");
   equal(C.normalizeConfig({ rows: "x", columns: null }).rows, 4, "garbage falls back to the default");
+  const strike = C.normalizeConfig({ multiStrike: true, multipliersCountAsSingles: false });
+  equal([strike.multiStrike, strike.multipliersCountAsSingles], [true, true], "strike several includes counting as singles");
 }
 
 // ---- matrix generation, all sizes and kinds
@@ -52,12 +54,12 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
         const config = C.normalizeConfig({ rows, columns, ...kind });
         const cells = C.generateCells(config, C.mulberry32(rows * 100 + columns));
         equal(cells.length, rows * columns, `${rows}x${columns} has ${rows * columns} fields`);
-        check(cells.every((c) => c.n >= 1 && c.n <= 20 && ["S", "D", "T"].includes(c.m)), "valid fields");
+        check(cells.every((c) => ((c.n >= 1 && c.n <= 20) || (c.n === 25 && c.m !== "T")) && ["S", "D", "T"].includes(c.m)), "valid fields (the bull has no triple)");
         check(cells.every((c) => (c.m === "S" ? config.singles : c.m === "D" ? config.doubles : config.triples)), "only the chosen kinds");
         const counts = {};
         cells.forEach((c) => (counts[c.m + c.n] = (counts[c.m + c.n] || 0) + 1));
-        const kindsOn = [config.singles, config.doubles, config.triples].filter(Boolean).length;
-        const cap = Math.ceil((rows * columns) / (20 * kindsOn)) + 1;
+        const pool = 21 * (Number(config.singles) + Number(config.doubles)) + 20 * Number(config.triples);
+        const cap = Math.ceil((rows * columns) / pool) + 1;
         check(Math.max(...Object.values(counts)) <= cap, "no target is used too often");
       }
     }
@@ -70,6 +72,17 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   }
   check(duplicates > 150, "the default matrix usually has duplicates");
   equal(C.generateCells({}, C.mulberry32(5)), C.generateCells({}, C.mulberry32(5)), "the same seed gives the same matrix");
+  // the bull is a target: it shows up in the matrices (and as a double, never as a triple)
+  let bulls = 0;
+  let doubleBulls = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    C.generateCells({ singles: true }, C.mulberry32(seed)).forEach((c) => c.n === 25 && bulls++);
+    C.generateCells({ singles: false, doubles: true }, C.mulberry32(seed)).forEach((c) => c.n === 25 && doubleBulls++);
+    check(!C.generateCells({ singles: true, triples: true }, C.mulberry32(seed)).some((c) => c.n === 25 && c.m === "T"), "no T25");
+  }
+  check(bulls > 100 && doubleBulls > 100, "the bull appears regularly");
+  equal(C.fieldLabel({ n: 25, m: "S" }), "25", "bull label");
+  equal(C.fieldLabel({ n: 25, m: "D" }), "D25", "double bull label");
   equal(C.fieldLabel({ n: 20, m: "S" }), "20", "singles are plain numbers");
   equal(C.fieldLabel({ n: 20, m: "D" }), "D20", "doubles keep the D");
   equal(C.fieldLabel({ n: 19, m: "T" }), "T19", "triples keep the T");
@@ -137,7 +150,7 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   equal([leg.current, leg.dart, leg.visit.length], [1, 0, 0], "three darts: the next player");
   equal(leg.lastVisit.player, 0, "the last visit is remembered");
   equal(leg.lastVisit.darts.map((d) => d.text), ["7", "7", "0"], "texts of the darts");
-  // the bull has no field
+  // no bull on this matrix: no field
   equal(throwN(leg, cfg, 25).type, "none", "bull: no field");
   equal(throwN(leg, cfg, 25, "D").type, "none", "double bull: no field");
   check(!throwN(leg, cfg, 25, "T").ok, "triple bull does not exist");
@@ -231,6 +244,133 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   equal([y.type, y.candidates], ["select", [1, 2]], "then the singles are the candidates (selection)");
 }
 
+// ---- the bull is a field
+{
+  const labels = [...ONE_EACH];
+  labels[19] = 25;
+  let t = legWith(4, 5, labels);
+  equal(throwN(t.leg, t.cfg, 25).index, 19, "the bull claims the field 25");
+  t = legWith(4, 5, labels, { multipliersCountAsSingles: true });
+  equal(throwN(t.leg, t.cfg, 25, "D").index, 19, "a double bull counts as single");
+  check(!throwN(t.leg, t.cfg, 25, "T").ok, "T25 does not exist");
+  const doubles = [...ONE_EACH.map((n) => `D${n}`)];
+  doubles[0] = "D25";
+  t = legWith(4, 5, doubles, { singles: false, doubles: true });
+  equal(throwN(t.leg, t.cfg, 25).type, "none", "a single bull does not claim D25");
+  equal(throwN(t.leg, t.cfg, 25, "D").index, 0, "the double bull claims D25");
+}
+
+// ---- "strike several": a double or a triple claims more fields
+{
+  const strike = { multiStrike: true };
+  const twenties = (extra) => [20, 20, ...extra].concat(Array(20 - 2 - extra.length).fill(0).map((_, i) => i + 1));
+  // singles, two 20s: D20 claims both, T20 claims both (only two exist)
+  let t = legWith(4, 5, twenties([]), strike);
+  let r = throwN(t.leg, t.cfg, 20, "D");
+  equal([r.type, r.indexes, r.count, t.leg.dart, t.leg.darts[0], t.leg.claims[0]], ["claimed", [0, 1], 2, 1, 1, 2], "D20 strikes both 20s with one dart");
+  equal([t.leg.owners[0], t.leg.owners[1]], [0, 0], "both are owned");
+  equal(t.leg.visit[0].cells, [0, 1], "the dart remembers its fields");
+  t = legWith(4, 5, twenties([]), strike);
+  r = throwN(t.leg, t.cfg, 20, "T");
+  equal([r.type, r.count], ["claimed", 2], "T20 with only two 20s left strikes two");
+  // one 20 left: a double strikes one
+  t = legWith(4, 5, twenties([]), strike);
+  t.leg.owners[0] = 1;
+  r = throwN(t.leg, t.cfg, 20, "D");
+  equal([r.type, r.count, r.index], ["claimed", 1, 1], "D20 with one 20 left strikes one");
+  // a single dart still claims one field (selection if several)
+  t = legWith(4, 5, twenties([]), strike);
+  r = throwN(t.leg, t.cfg, 20, "S");
+  equal([r.type, r.candidates], ["select", [0, 1]], "a single chooses one field");
+  // more free fields than the dart claims: one selection after the other, chosen fields are no candidates of the next
+  t = legWith(4, 5, twenties([20, 20]), strike);
+  r = throwN(t.leg, t.cfg, 20, "D");
+  equal([r.type, r.candidates], ["select", [0, 1, 2, 3]], "D20 with four 20s: choose the first field");
+  equal([t.leg.dart, t.leg.darts[0]], [0, 0], "no dart used up yet");
+  r = C.selectField(t.leg, t.cfg, 2, 3);
+  equal([r.type, r.candidates], ["select", [0, 1, 3]], "the second choice without the chosen field");
+  equal(t.leg.owners[2], 0, "the first choice is owned already");
+  r = C.selectField(t.leg, t.cfg, 2, 3);
+  equal([r.type, r.indexes, r.count], ["claimed", [2, 3], 2], "both chosen fields belong to one dart");
+  equal([t.leg.mode, t.leg.dart, t.leg.darts[0], t.leg.claims[0], t.leg.visit.length], ["THROW_ENTRY", 1, 1, 2, 1], "one dart, two fields");
+  // cancel in the middle of a dart: the first choice is free again
+  t = legWith(4, 5, twenties([20, 20]), strike);
+  throwN(t.leg, t.cfg, 20, "D");
+  C.selectField(t.leg, t.cfg, 2, 1);
+  equal(t.leg.owners[0], 0, "the first choice is owned");
+  C.cancelSelection(t.leg);
+  equal([t.leg.owners[0], t.leg.claims[0], t.leg.dart, t.leg.mode, t.leg.pending], [null, 0, 0, "THROW_ENTRY", null], "cancel gives the first choice back");
+  // three free 20s and a double: choose one, the remaining two are no choice? 3 free, 2 slots: choose one, then 2 free for 1 slot
+  t = legWith(4, 5, twenties([20]), strike);
+  r = throwN(t.leg, t.cfg, 20, "D");
+  equal(r.candidates, [0, 1, 2], "three 20s: choose");
+  r = C.selectField(t.leg, t.cfg, 2, 1);
+  equal([r.type, r.candidates], ["select", [1, 2]], "two left for the second field");
+  // triple on singles: up to three
+  t = legWith(4, 5, twenties([20]), strike);
+  r = throwN(t.leg, t.cfg, 20, "T");
+  equal([r.type, r.indexes], ["claimed", [0, 1, 2]], "T20 strikes three 20s");
+  t = legWith(4, 5, twenties([20, 20, 20]), strike);
+  r = throwN(t.leg, t.cfg, 20, "T");
+  equal(r.candidates.length, 5, "T20 with five 20s: choose");
+  C.selectField(t.leg, t.cfg, 2, 1);
+  C.selectField(t.leg, t.cfg, 2, 1);
+  r = C.selectField(t.leg, t.cfg, 2, 1);
+  equal([r.type, r.count], ["claimed", 3], "three choices, three fields");
+
+  // doubles on the matrix: a triple claims a double plus one single
+  const mixed = Array.from({ length: 20 }, (_, i) => (i === 0 ? "D20" : i === 1 ? 20 : i === 2 ? 20 : i - 2));
+  t = legWith(4, 5, mixed, { singles: true, doubles: true, ...strike });
+  r = throwN(t.leg, t.cfg, 20, "T");
+  equal([r.type, r.candidates], ["select", [1, 2]], "T20: the double field is claimed, one of two singles is chosen");
+  equal(t.leg.owners[0], 0, "the double field is owned at once");
+  r = C.selectField(t.leg, t.cfg, 2, 2);
+  equal([r.type, r.indexes], ["claimed", [0, 2]], "D20 field + the chosen single");
+  t = legWith(4, 5, mixed, { singles: true, doubles: true, ...strike });
+  r = throwN(t.leg, t.cfg, 20, "D");
+  equal([r.type, r.indexes], ["claimed", [0]], "a double dart takes the exact D20 field and nothing else");
+  // double field, no single of this number: the double only
+  const dOnly = ONE_EACH.map((n) => `D${n}`);
+  t = legWith(4, 5, dOnly, { singles: false, doubles: true, ...strike });
+  r = throwN(t.leg, t.cfg, 20, "T");
+  equal([r.type, r.indexes], ["claimed", [19]], "doubles only: T20 claims the D20 field");
+  r = throwN(t.leg, t.cfg, 20, "D");
+  equal(r.type, "none", "and nothing more of it");
+  // no double field free: a triple strikes up to three singles
+  const noD = [...mixed];
+  t = legWith(4, 5, noD, { singles: true, doubles: true, ...strike });
+  t.leg.owners[0] = 1;
+  r = throwN(t.leg, t.cfg, 20, "T");
+  equal([r.type, r.indexes], ["claimed", [1, 2]], "D20 field taken: T20 strikes the singles");
+  // triples on the matrix: a triple adds nothing
+  const tri = Array.from({ length: 20 }, (_, i) => (i === 0 ? "T20" : i === 1 ? 20 : i === 2 ? 20 : i - 2));
+  t = legWith(4, 5, tri, { singles: true, triples: true, ...strike });
+  r = throwN(t.leg, t.cfg, 20, "T");
+  equal([r.type, r.indexes], ["claimed", [0]], "triples: T20 claims the T20 field only");
+  r = throwN(t.leg, t.cfg, 20, "T");
+  equal([r.type, r.candidates], ["select", [1, 2]], "T20 field taken: a single like 'count as singles', not three");
+  // misses and singles are unchanged
+  t = legWith(4, 5, twenties([]), strike);
+  equal(throwN(t.leg, t.cfg, 0).type, "none", "a miss");
+  equal(throwN(t.leg, t.cfg, 7, "D").type, "claimed", "D7 with one 7");
+  // a win in the middle of a strike ends the leg at once
+  t = legWith(4, 5, twenties([]), strike);
+  own(t.leg, [5, 6], 0);
+  t.leg.owners[2] = null;
+  const w = throwN(t.leg, t.cfg, 20, "D");
+  equal(w.type, "claimed", "claimed");
+  equal([w.complete, t.leg.winner], [null, null], "no four yet");
+  t = legWith(4, 5, [20, 20, 20, 20, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 1], strike);
+  own(t.leg, [1, 2], 0);
+  t.leg.owners[0] = null;
+  const win = throwN(t.leg, t.cfg, 20, "T");
+  equal([win.type, win.complete, t.leg.winner], ["claimed", "win", 0], "a strike that connects four wins the leg");
+  equal([t.leg.mode, t.leg.current, t.leg.dart], ["LEG_COMPLETE", 0, 0], "the turn is not advanced");
+  // the old behaviour without the option is unchanged
+  t = legWith(4, 5, twenties([]), { multipliersCountAsSingles: true });
+  r = throwN(t.leg, t.cfg, 20, "D");
+  equal([r.type, r.candidates], ["select", [0, 1]], "without the option a double claims one field");
+}
 // ---- turns, wins, draws
 {
   // three darts, then the next player; both players, three players
@@ -325,7 +465,7 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
     const players = 2 + Math.floor(rng() * 3);
     const config = C.normalizeConfig({
       rows: 4 + Math.floor(rng() * 5), columns: 4 + Math.floor(rng() * 5),
-      singles: rng() < 0.6, doubles: rng() < 0.5, triples: rng() < 0.4, multipliersCountAsSingles: rng() < 0.5,
+      singles: rng() < 0.6, doubles: rng() < 0.5, triples: rng() < 0.4, multipliersCountAsSingles: rng() < 0.5, multiStrike: rng() < 0.5,
     });
     const leg = C.newLeg(config, players, Math.floor(rng() * players), rng);
     let guard = 0;

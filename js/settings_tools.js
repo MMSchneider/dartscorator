@@ -22,7 +22,7 @@ export function populateDropdown(id) {
 }
 
 // ---- Connect Four: the settings of the game type (js/connectFour.js has the same limits, php/game_settings_schema.php checks them)
-const CONNECT_DEFAULTS = { rows: 4, columns: 5, singles: true, doubles: false, triples: false, multipliersCountAsSingles: true };
+const CONNECT_DEFAULTS = { rows: 4, columns: 5, singles: true, doubles: false, triples: false, multipliersCountAsSingles: true, multiStrike: false };
 
 function fillConnectSelects() {
   ["c4-rows", "c4-columns"].forEach((id) => {
@@ -41,7 +41,8 @@ export function readConnectConfig() {
     singles: checked("c4-singles"),
     doubles: checked("c4-doubles"),
     triples: checked("c4-triples"),
-    multipliersCountAsSingles: document.getElementById("c4-multipliers").value === "1",
+    multipliersCountAsSingles: document.getElementById("c4-multipliers").value !== "0",
+    multiStrike: document.getElementById("c4-multipliers").value === "2",
   };
   if (!config.singles && !config.doubles && !config.triples) config.singles = true;
   return config;
@@ -54,7 +55,7 @@ function showConnectConfig(config) {
   document.getElementById("c4-singles").checked = Boolean(c.singles);
   document.getElementById("c4-doubles").checked = Boolean(c.doubles);
   document.getElementById("c4-triples").checked = Boolean(c.triples);
-  document.getElementById("c4-multipliers").value = c.multipliersCountAsSingles ? "1" : "0";
+  document.getElementById("c4-multipliers").value = c.multiStrike ? "2" : c.multipliersCountAsSingles ? "1" : "0";
 }
 
 // Connect Four has its own settings instead of the check-in / check-out rules

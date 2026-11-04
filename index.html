@@ -235,14 +235,15 @@
 
               <div class="setting settings-wide">
                 <div class="setting-label">
-                  <label for="c4-multipliers" class="form-label">Doubles and triples count as singles</label>
-                  <button type="button" class="info-btn" aria-label="About doubles and triples as singles" data-info-title="Doubles and triples count as singles"
-                    data-info="On: a double or a triple of 20 also claims a field 20 (D20 and T20 are a hit on the number 20). A field with exactly the same target (D20 for a D20 field) always comes first. Off: only the exact target claims a field.">
+                  <label for="c4-multipliers" class="form-label">Doubles and triples on singles</label>
+                  <button type="button" class="info-btn" aria-label="About doubles and triples on singles" data-info-title="Doubles and triples on singles"
+                    data-info="A field with exactly the same target (D20 for a D20 field) always comes first. Otherwise: No - only the exact target counts. One field - D20 and T20 claim one field 20. Several fields - D20 claims two fields 20, T20 three (a triple claims a field D20 and one 20 when the matrix has doubles; with triples on the matrix it claims one field). With more free fields than the dart claims you choose one after the other.">
                     <i class="fas fa-circle-info"></i>
                   </button>
                 </div>
                 <select id="c4-multipliers" class="form-select">
-                  <option value="1">Yes - D20 and T20 also claim a 20</option>
+                  <option value="1">One field - D20 and T20 claim one 20</option>
+                  <option value="2">Several fields - D20 claims two 20s, T20 three</option>
                   <option value="0">No - only the exact target counts</option>
                 </select>
               </div>

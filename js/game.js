@@ -151,7 +151,8 @@ function updateGameSettings() {
     };
     const targets = [c.singles && "Singles", c.doubles && "Doubles", c.triples && "Triples"].filter(Boolean).join(" + ");
     relabel("gameTypeDisplay", "Game Type:", `Connect Four ${c.rows} × ${c.columns}`);
-    relabel("checkinDisplay", "Targets:", `${targets}${c.multipliersCountAsSingles && c.singles ? " · D / T count as singles" : ""}`);
+    const counting = c.multiStrike ? " · D / T strike several" : c.multipliersCountAsSingles && c.singles ? " · D / T count as singles" : "";
+    relabel("checkinDisplay", "Targets:", `${targets}${counting}`);
     // legs and sets are part of the format, there is no check-out
     ["checkoutDisplay", "legsDisplay", "setsDisplay"].forEach((id) => (document.getElementById(id).closest(".settings-group").style.display = "none"));
   }
