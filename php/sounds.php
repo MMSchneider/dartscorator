@@ -25,15 +25,15 @@ const SOUND_EVENTS = [
     'leg_win' => ['label' => 'Leg won', 'description' => 'A player wins a leg', 'default' => 'winning.wav'],
     'set_win' => ['label' => 'Set won', 'description' => 'A player wins a set', 'default' => 'winner.wav'],
     'game_win' => ['label' => 'Game won', 'description' => 'A player wins the game', 'default' => 'winner.wav'],
-    'score_180' => ['label' => '180', 'description' => 'Maximum score of 180 in one round', 'default' => '180.wav'],
+    'score_180' => ['label' => '180', 'description' => 'Maximum score of 180 in one round', 'default' => '180_russ_bray2.wav'],
     'score_140' => ['label' => '140', 'description' => 'Exactly 140 points in one round', 'default' => '140.wav'],
     'score_100plus' => ['label' => '100+', 'description' => 'More than 100 points in one round', 'default' => ''],
     'classical' => ['label' => 'Klassiker', 'description' => '5, 20 and 1 in one round', 'default' => 'classical.wav'],
     'big_fish' => ['label' => 'Big Fish', 'description' => 'T20, T20 and Bull in one round', 'default' => ''],
     'champagne' => ['label' => 'Champagne', 'description' => 'Bull, Bull and D16 in one round', 'default' => ''],
     'shanghai' => ['label' => 'Shanghai', 'description' => 'T20, 20 and D20 in one round', 'default' => 'shanghai.wav'],
-    'cricket_open' => ['label' => 'Cricket: number open', 'description' => 'Cricket: a player closes a number that is still open for the others (points can be scored)', 'default' => 'open.wav'],
-    'cricket_closed' => ['label' => 'Cricket: number closed', 'description' => 'Cricket: the last player closes a number, it is dead', 'default' => 'closed.wav'],
+    'cricket_open' => ['label' => 'Cricket: number open', 'description' => 'Cricket: a player closes a number that is still open for the others (points can be scored)', 'default' => 'open2.wav'],
+    'cricket_closed' => ['label' => 'Cricket: number closed', 'description' => 'Cricket: the last player closes a number, it is dead', 'default' => 'closed2.wav'],
 ];
 
 $audioRoot = realpath(__DIR__ . '/../audio') ?: (__DIR__ . '/../audio');
