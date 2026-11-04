@@ -3,7 +3,9 @@ package com.dartscorator.tv;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.Handler;
@@ -37,6 +39,7 @@ public final class MainActivity extends Activity {
     private View loadingView;
     private View errorView;
     private TextView errorMessage;
+    private Button touchOkButton;
     private String loadedUrl;
     private String configuredUrl;
     private boolean pageFailed;
@@ -72,7 +75,41 @@ public final class MainActivity extends Activity {
         errorView = createErrorView();
         errorView.setVisibility(View.GONE);
         root.addView(errorView, matchParent());
+
+        if (getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) {
+            touchOkButton = createTouchOkButton();
+            touchOkButton.setVisibility(View.GONE);
+            FrameLayout.LayoutParams okParams = new FrameLayout.LayoutParams(
+                    dp(54), dp(54), Gravity.BOTTOM | Gravity.END);
+            okParams.bottomMargin = dp(12);
+            okParams.rightMargin = dp(12);
+            root.addView(touchOkButton, okParams);
+        }
         setContentView(root);
+    }
+
+    private Button createTouchOkButton() {
+        Button button = button("⚙");
+        button.setMinWidth(0);
+        button.setMinHeight(0);
+        button.setTextSize(26);
+        button.setPadding(0, 0, 0, 0);
+        button.setAlpha(0.9f);
+        button.setElevation(dp(8));
+        button.setContentDescription("Display menu");
+        button.setOnClickListener(v -> pressDisplayOk());
+        button.setOnLongClickListener(v -> {
+            openSettings();
+            return true;
+        });
+        return button;
+    }
+
+    private void pressDisplayOk() {
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "window.DartScoratorDisplayMenu && window.DartScoratorDisplayMenu.ok()", null);
+        }
     }
 
     private View createLoadingView() {
@@ -132,7 +169,11 @@ public final class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " DartScoratorTV/1.2");
+        boolean television = (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION;
+        settings.setUserAgentString(settings.getUserAgentString()
+                + (television ? " DartScoratorTV/1.3.2"
+                : " DartScoratorTV/1.3.2 DartScoratorTablet/1.3.2"));
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setLoadWithOverviewMode(false);
         settings.setUseWideViewPort(true);
@@ -149,6 +190,7 @@ public final class MainActivity extends Activity {
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 loadedUrl = url;
                 pageFailed = false;
+                updateTouchOkButton(null);
                 showLoading();
             }
 
@@ -160,6 +202,7 @@ public final class MainActivity extends Activity {
                     errorView.setVisibility(View.GONE);
                     webView.setVisibility(View.VISIBLE);
                     webView.requestFocus();
+                    updateTouchOkButton(url);
                 }
             }
 
@@ -207,6 +250,7 @@ public final class MainActivity extends Activity {
 
     private void showConnectionError(String detail) {
         pageFailed = true;
+        updateTouchOkButton(null);
         webView.stopLoading();
         loadingView.setVisibility(View.GONE);
         webView.setVisibility(View.INVISIBLE);
@@ -220,6 +264,19 @@ public final class MainActivity extends Activity {
     private void scheduleReconnect() {
         handler.removeCallbacks(reconnectRunnable);
         handler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS);
+    }
+
+    private void updateTouchOkButton(String url) {
+        if (touchOkButton == null) return;
+        boolean display = false;
+        if (url != null) {
+            try {
+                display = "/display.html".equals(Uri.parse(url).getPath());
+            } catch (Exception ignored) {
+                // A malformed WebView URL is not a display page.
+            }
+        }
+        touchOkButton.setVisibility(display ? View.VISIBLE : View.GONE);
     }
 
     private void openSettings() {

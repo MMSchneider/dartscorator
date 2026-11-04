@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const key = "dartscorator.displaySource";
-  const tv = /DartScoratorTV\//.test(navigator.userAgent);
+  const nativeApp = /DartScorator(?:TV|Tablet)\//.test(navigator.userAgent);
   const params = new URLSearchParams(location.search);
   let dialog = null;
   let request = 0;
@@ -115,7 +115,7 @@
       }
     } catch (_) { /* A connection failure is not evidence that a tournament ended. */ }
   }
-  if (tv) {
+  if (nativeApp) {
     refreshSelection(true);
     setInterval(() => refreshSelection(false), 15000);
   }

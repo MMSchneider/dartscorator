@@ -1,11 +1,13 @@
-# DartScorator for Android TV and Amazon Fire TV
+# DartScorator for Amazon Fire TV and Fire tablets
 
-A small native Android kiosk app that opens the existing DartScorator web application in a fullscreen WebView. It targets Android SDK 35, supports Android 6.0+ (API 23), and is compatible with Amazon Fire TV Stick 4K 2nd Generation / Fire OS 8.
+A small native Android kiosk app that opens the existing DartScorator web application in a fullscreen WebView. It targets Android SDK 35, supports Android 6.0+ (API 23), and is compatible with Amazon Fire TV and Fire tablets.
 
 ## Features
 
 - Starts at `http://dartscorator.local/display.html` in immersive fullscreen.
-- Provides remote-friendly switches for Live Display versus the site root and `dartscorator.local` versus a configured IP address.
+- Lets you choose Display (`display.html`), Keypad (`keypad.html`), or the Full app (`index.html`) as the startup page.
+- Supports touch and remote control, and follows the device orientation on tablets.
+- Provides a choice between `dartscorator.local` and a configured IP address.
 - Accepts HTTP/HTTPS IP addresses and hostnames such as `http://dartscorator.local`.
 - JavaScript, DOM storage, cookies, WebSockets, and HTML5 media are enabled.
 - Automatically retries a failed connection every five seconds.
@@ -18,8 +20,9 @@ A small native Android kiosk app that opens the existing DartScorator web applic
 
 - **D-pad:** move focus in DartScorator and in app screens.
 - **OK:** on the Live Display, open the display selector (normal board, running tournament, or tournament board). Within the selector, select the focused action. Hold for about one second to open server settings.
-- **Menu:** open server settings directly.
+- **Menu:** open server and startup-page settings directly.
 - **Back:** navigate WebView history; from the first page it opens server settings. In settings it returns to DartScorator.
+- **Fire tablet:** tap the native gear button at the bottom-right of the Display page to open or confirm the same selector as the remote's OK button. Hold it to open settings.
 
 The server address is syntax-checked and contacted before it can be saved. Normal trusted HTTPS certificates are supported; invalid or self-signed certificates are rejected for safety.
 
@@ -81,6 +84,8 @@ On Windows, when using the SDK downloaded by `build.bat`, run these commands fro
 ```
 
 Confirm the debugging authorization prompt on the television. Launch **DartScorator** from the Fire TV Apps list.
+
+The same APK can be installed on a Fire tablet. Enable Developer Options and USB debugging, connect the tablet over USB or ADB, install the APK, and launch **DartScorator** from the Apps screen. Touch input works throughout the selected web page, and the app follows portrait or landscape orientation.
 
 To view logs during troubleshooting:
 

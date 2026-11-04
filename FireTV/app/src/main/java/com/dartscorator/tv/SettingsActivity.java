@@ -16,6 +16,9 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -30,9 +33,14 @@ public final class SettingsActivity extends Activity {
     public static final String PREFS_NAME = "dartscorator_settings";
     public static final String KEY_SERVER_URL = "server_url";
     private static final String KEY_USE_LOCAL = "use_local_hostname";
+    private static final String KEY_START_PAGE = "start_page";
+    // Kept for migration from versions before 1.3.
     private static final String KEY_LIVE_DISPLAY = "use_live_display";
     private static final String KEY_USE_HTTPS = "use_https";
     private static final String KEY_IP_ADDRESS = "ip_address";
+    private static final String PAGE_DISPLAY = "display";
+    private static final String PAGE_KEYPAD = "keypad";
+    private static final String PAGE_APP = "app";
     private static final String DEFAULT_HOST = "dartscorator.local";
     private static final String DEFAULT_IP = "192.168.73.85";
     public static final String DEFAULT_URL = "http://dartscorator.local/display.html";
@@ -40,8 +48,11 @@ public final class SettingsActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Switch localSwitch;
-    private Switch liveDisplaySwitch;
     private Switch httpsSwitch;
+    private RadioGroup pageGroup;
+    private RadioButton displayPage;
+    private RadioButton keypadPage;
+    private RadioButton appPage;
     private EditText hostInput;
     private TextView urlPreview;
     private TextView status;
@@ -52,14 +63,19 @@ public final class SettingsActivity extends Activity {
     public static String getConfiguredUrl(Context context) {
         SharedPreferences preferences = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         boolean useLocal = preferences.getBoolean(KEY_USE_LOCAL, true);
-        boolean liveDisplay = preferences.getBoolean(KEY_LIVE_DISPLAY, true);
         boolean useHttps = preferences.getBoolean(KEY_USE_HTTPS, false);
         String address = preferences.getString(KEY_IP_ADDRESS, legacyIpAddress(preferences));
         try {
-            return buildUrl(useLocal, liveDisplay, useHttps, address);
+            return buildUrl(useLocal, startupPage(preferences), useHttps, address);
         } catch (IllegalArgumentException ignored) {
             return DEFAULT_URL;
         }
+    }
+
+    private static String startupPage(SharedPreferences preferences) {
+        String page = preferences.getString(KEY_START_PAGE, null);
+        if (PAGE_DISPLAY.equals(page) || PAGE_KEYPAD.equals(page) || PAGE_APP.equals(page)) return page;
+        return preferences.getBoolean(KEY_LIVE_DISPLAY, true) ? PAGE_DISPLAY : PAGE_APP;
     }
 
     private static String legacyIpAddress(SharedPreferences preferences) {
@@ -87,11 +103,17 @@ public final class SettingsActivity extends Activity {
 
     private View createContent() {
         SharedPreferences preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Color.rgb(7, 24, 33));
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
-        root.setPadding(dp(72), dp(20), dp(72), dp(20));
+        root.setPadding(dp(32), dp(20), dp(32), dp(20));
         root.setBackgroundColor(Color.rgb(7, 24, 33));
+        scroll.addView(root, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         root.addView(text("DartScorator settings", 30, Color.WHITE), wrap());
 
@@ -111,15 +133,31 @@ public final class SettingsActivity extends Activity {
         localSwitch = optionSwitch("Use dartscorator.local", preferences.getBoolean(KEY_USE_LOCAL, true));
         choices.addView(localSwitch, switchParams());
 
-        liveDisplaySwitch = optionSwitch("Open Live Display", preferences.getBoolean(KEY_LIVE_DISPLAY, true));
-        LinearLayout.LayoutParams liveParams = switchParams();
-        liveParams.leftMargin = dp(30);
-        choices.addView(liveDisplaySwitch, liveParams);
-
         httpsSwitch = optionSwitch("Use HTTPS", preferences.getBoolean(KEY_USE_HTTPS, false));
         LinearLayout.LayoutParams httpsParams = switchParams();
         httpsParams.leftMargin = dp(30);
         choices.addView(httpsSwitch, httpsParams);
+
+        TextView pageLabel = text("Startup page", 16, Color.rgb(169, 186, 189));
+        LinearLayout.LayoutParams pageLabelParams = wrap();
+        pageLabelParams.topMargin = dp(12);
+        root.addView(pageLabel, pageLabelParams);
+
+        pageGroup = new RadioGroup(this);
+        pageGroup.setOrientation(RadioGroup.HORIZONTAL);
+        pageGroup.setGravity(Gravity.CENTER);
+        displayPage = pageOption("Display");
+        keypadPage = pageOption("Keypad");
+        appPage = pageOption("Full app");
+        pageGroup.addView(displayPage, radioParams());
+        pageGroup.addView(keypadPage, radioParams());
+        pageGroup.addView(appPage, radioParams());
+        String selectedPage = startupPage(preferences);
+        (PAGE_KEYPAD.equals(selectedPage) ? keypadPage
+                : PAGE_APP.equals(selectedPage) ? appPage : displayPage).setChecked(true);
+        LinearLayout.LayoutParams pageParams = wrap();
+        pageParams.topMargin = dp(4);
+        root.addView(pageGroup, pageParams);
 
         hostInput = new EditText(this);
         hostInput.setTextColor(Color.WHITE);
@@ -132,7 +170,7 @@ public final class SettingsActivity extends Activity {
         hostInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_URI);
         LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
-                Math.min(dp(760), getResources().getDisplayMetrics().widthPixels - dp(144)), dp(58));
+                Math.min(dp(760), getResources().getDisplayMetrics().widthPixels - dp(64)), dp(58));
         inputParams.topMargin = dp(14);
         root.addView(hostInput, inputParams);
 
@@ -186,13 +224,13 @@ public final class SettingsActivity extends Activity {
 
         View.OnClickListener update = v -> updateSelection();
         localSwitch.setOnClickListener(update);
-        liveDisplaySwitch.setOnClickListener(update);
         httpsSwitch.setOnClickListener(update);
+        pageGroup.setOnCheckedChangeListener((group, checkedId) -> updateSelection());
         hostInput.setOnFocusChangeListener((v, hasFocus) -> {
             if (!hasFocus) updateSelection();
         });
         updateSelection();
-        return root;
+        return scroll;
     }
 
     private void updateSelection() {
@@ -207,18 +245,25 @@ public final class SettingsActivity extends Activity {
     }
 
     private String selectedUrl() {
-        return buildUrl(localSwitch.isChecked(), liveDisplaySwitch.isChecked(),
+        return buildUrl(localSwitch.isChecked(), selectedPage(),
                 httpsSwitch.isChecked(), hostInput.getText().toString());
     }
 
-    private static String buildUrl(boolean useLocal, boolean liveDisplay, boolean useHttps, String address) {
+    private String selectedPage() {
+        if (keypadPage.isChecked()) return PAGE_KEYPAD;
+        if (appPage.isChecked()) return PAGE_APP;
+        return PAGE_DISPLAY;
+    }
+
+    private static String buildUrl(boolean useLocal, String page, boolean useHttps, String address) {
         String authority = useLocal ? DEFAULT_HOST : (address == null ? "" : address.trim());
         if (authority.isEmpty()) throw new IllegalArgumentException("Enter an IP address.");
         if (authority.contains("://") || authority.contains("/") || authority.contains("?")) {
             throw new IllegalArgumentException("Enter only an IP address or hostname, with an optional port.");
         }
-        String candidate = (useHttps ? "https://" : "http://") + authority
-                + (liveDisplay ? "/display.html" : "/");
+        String path = PAGE_KEYPAD.equals(page) ? "/keypad.html"
+                : PAGE_APP.equals(page) ? "/index.html" : "/display.html";
+        String candidate = (useHttps ? "https://" : "http://") + authority + path;
         return normalizeAndValidate(candidate);
     }
 
@@ -241,7 +286,7 @@ public final class SettingsActivity extends Activity {
                     if (saveOnSuccess) {
                         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                                 .putBoolean(KEY_USE_LOCAL, localSwitch.isChecked())
-                                .putBoolean(KEY_LIVE_DISPLAY, liveDisplaySwitch.isChecked())
+                                .putString(KEY_START_PAGE, selectedPage())
                                 .putBoolean(KEY_USE_HTTPS, httpsSwitch.isChecked())
                                 .putString(KEY_IP_ADDRESS, hostInput.getText().toString().trim())
                                 .putString(KEY_SERVER_URL, normalized)
@@ -310,8 +355,10 @@ public final class SettingsActivity extends Activity {
     private void setBusy(boolean busy) {
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         localSwitch.setEnabled(!busy);
-        liveDisplaySwitch.setEnabled(!busy);
         httpsSwitch.setEnabled(!busy);
+        displayPage.setEnabled(!busy);
+        keypadPage.setEnabled(!busy);
+        appPage.setEnabled(!busy);
         hostInput.setEnabled(!busy && !localSwitch.isChecked());
         testButton.setEnabled(!busy);
         saveButton.setEnabled(!busy);
@@ -363,6 +410,18 @@ public final class SettingsActivity extends Activity {
         return option;
     }
 
+    private RadioButton pageOption(String value) {
+        RadioButton option = new RadioButton(this);
+        option.setId(View.generateViewId());
+        option.setText(value);
+        option.setTextSize(17);
+        option.setTextColor(Color.WHITE);
+        option.setFocusable(true);
+        option.setBackgroundResource(R.drawable.tv_focus);
+        option.setPadding(dp(12), dp(6), dp(12), dp(6));
+        return option;
+    }
+
     private TextView text(String value, int sp, int color) {
         TextView view = new TextView(this);
         view.setText(value);
@@ -390,6 +449,13 @@ public final class SettingsActivity extends Activity {
 
     private LinearLayout.LayoutParams switchParams() {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56));
+    }
+
+    private RadioGroup.LayoutParams radioParams() {
+        RadioGroup.LayoutParams params = new RadioGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(56));
+        params.setMargins(dp(4), 0, dp(4), 0);
+        return params;
     }
 
     private LinearLayout.LayoutParams buttonParams() {
