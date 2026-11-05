@@ -648,3 +648,8 @@ body.d-cricket #ticker {
 .cr-display .cr-prompt span {
   font-size: clamp(1rem, 2.6vh, 2.4rem);
 }
+
+/* The open keypad shows what to do: no "ENTER DART" card then */
+body[data-cr-mode="THROW_ENTRY"].cr-keypad-open .cr-prompt {
+  display: none;
+}

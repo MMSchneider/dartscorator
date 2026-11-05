@@ -809,3 +809,8 @@ body.d-connect #ticker {
     display: none;
   }
 }
+
+/* The open keypad shows what to do (the keys are highlighted while a field is chosen): no "ENTER DART" card then */
+body[data-c4-mode="THROW_ENTRY"].c4-keypad-open .c4-prompt {
+  display: none;
+}
