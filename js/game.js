@@ -132,9 +132,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   console.log("Game initialized");
 });
 
+// The settings strip stays visible for the whole game (the format already names the sets and legs)
 function updateGameSettings() {
-  const settingsCard = document.querySelector(".game-settings-card");
-
   // Update game settings display
   document.getElementById("gameTypeDisplay").textContent = gameData.gameType;
   document.getElementById(
@@ -143,8 +142,6 @@ function updateGameSettings() {
   document.getElementById("checkinDisplay").textContent = gameData.checkinRule;
   document.getElementById("checkoutDisplay").textContent =
     gameData.checkoutRule;
-  document.getElementById("legsDisplay").textContent = gameData.numLegs;
-  document.getElementById("setsDisplay").textContent = gameData.numSets;
 
   // Connect Four has no check-in / check-out: the card shows its own settings
   if (gameData.isConnectFour) {
@@ -159,8 +156,7 @@ function updateGameSettings() {
     relabel("gameTypeDisplay", "Game Type:", `Connect Four ${c.rows} × ${c.columns}`);
     const counting = c.multiStrike ? " · D / T strike several" : c.multipliersCountAsSingles && c.singles ? " · D / T count as singles" : "";
     relabel("checkinDisplay", "Targets:", `${targets}${counting}`);
-    // legs and sets are part of the format, there is no check-out
-    ["checkoutDisplay", "legsDisplay", "setsDisplay"].forEach((id) => (document.getElementById(id).closest(".settings-group").style.display = "none"));
+    document.getElementById("checkoutDisplay").closest(".settings-group").style.display = "none";
   } else if (gameData.isCricket) {
     const relabel = (id, label, value) => {
       const element = document.getElementById(id);
@@ -171,17 +167,7 @@ function updateGameSettings() {
     relabel("gameTypeDisplay", "Game Type:", "Cricket");
     relabel("checkinDisplay", "Scoring:", Cricket.VARIANTS[gameData.cricketConfig.variant].label);
     relabel("checkoutDisplay", "Targets:", "20 - 15 + Bull");
-    ["legsDisplay", "setsDisplay"].forEach((id) => (document.getElementById(id).closest(".settings-group").style.display = "none"));
   }
-
-  // Hide settings after 20 seconds
-  setTimeout(() => {
-    settingsCard.classList.add("hide");
-    // Remove element from DOM after animation completes
-    setTimeout(() => {
-      settingsCard.style.display = "none";
-    }, 500);
-  }, 20000);
 }
 
 // Add status message function

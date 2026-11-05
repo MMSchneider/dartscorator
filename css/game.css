@@ -729,43 +729,36 @@ Duplicate .marquee-stats-group
 .game-settings-card {
   background-color: #1e2124;
   border-radius: 10px;
-  padding: 15px;
+  padding: 6px 10px;
   margin: 5px 0;
   border: 1px solid rgba(255, 255, 255, 0.1);
   flex-shrink: 0; /* Prevent settings from shrinking */
-  opacity: 1;
-  transition: opacity 0.5s ease-in-out;
   height: auto;
   overflow: hidden;
-}
-
-.game-settings-card.hide {
-  opacity: 0;
-  height: 0;
-  padding: 0;
-  margin: 0;
+  font-size: clamp(0.72rem, 0.5rem + 0.55vw, 1rem);
 }
 
 .settings-content {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 20px;
+  gap: 4px 8px;
 }
 
 .settings-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5em;
   background: rgba(255, 255, 255, 0.05);
-  padding: 8px 15px;
+  padding: 0.25em 0.8em;
   border-radius: 6px;
-  min-width: 180px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .settings-label {
   color: #94a6fa;
-  font-size: 0.9em;
+  font-size: 0.85em;
   text-transform: uppercase;
   letter-spacing: 1px;
 }
@@ -773,7 +766,7 @@ Duplicate .marquee-stats-group
 .settings-value {
   color: #ffd700;
   font-weight: bold;
-  font-size: 1.1em;
+  font-size: 1em;
 }
 
 /* ...rest of existing code... */

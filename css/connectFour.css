@@ -499,10 +499,6 @@ body.c4-mode #status-card {
 
 /* Small screens: the open keypad is a compact sheet over the lower edge (the matrix above stays visible) and the details of the players make room */
 @media (max-width: 560px), (max-height: 520px) {
-  body.c4-mode .game-settings-card {
-    display: none;
-  }
-
   #buttonContainer.c4-keys:not(.hidden) {
     position: fixed;
     left: 8px;

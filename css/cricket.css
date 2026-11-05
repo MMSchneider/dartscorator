@@ -527,10 +527,6 @@ body.cr-mode #status-card {
 /* ---------------------------------------------------------------- small screens */
 /* The open keypad is a compact sheet over the lower edge (the board above stays visible) */
 @media (max-width: 560px), (max-height: 520px) {
-  body.cr-mode .game-settings-card {
-    display: none;
-  }
-
   #buttonContainer.cr-keys:not(.hidden) {
     position: fixed;
     left: 8px;

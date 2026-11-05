@@ -138,48 +138,47 @@ body {
   }
 }
 
-/* Game settings chips (hidden by game.js after 20 seconds) */
+/* Game settings chips: a small strip that stays visible for the whole game */
 .game-settings-card {
   overflow: hidden;
-  opacity: 1;
-  transition: opacity 0.5s ease-in-out;
-}
-
-.game-settings-card.hide {
-  opacity: 0;
-  height: 0;
-  margin: 0;
-  padding: 0;
+  font-size: clamp(0.72rem, 0.5rem + 0.55vw, 1rem);
 }
 
 .settings-content {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px 12px;
+  gap: 4px 8px;
 }
 
 .settings-group {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 6px 14px;
+  gap: 0.5em;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.25em 0.8em;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 0.7em;
 }
 
 .settings-label {
+  flex: none;
   color: #94a6fa;
-  font-size: 1rem;
+  font-size: 0.85em;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
 .settings-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--gold);
   font-weight: 700;
-  font-size: 1.1rem;
+  font-size: 1em;
 }
 
 /* Status line: message and rotating statistics share the same spot */
