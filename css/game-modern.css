@@ -95,7 +95,7 @@ body {
 
 /* Tablets and phones: the logo is enough, the buttons stay in one row and wrap only on phones */
 @media (max-width: 900px) {
-  .title-text {
+  .title-content .title-text {
     display: none;
   }
 
@@ -104,15 +104,17 @@ body {
     gap: 10px;
   }
 
-  .title-buttons {
+  .title-content .title-buttons {
+    flex: 0 1 auto;
     min-width: 0;
     flex-wrap: nowrap;
+    justify-content: flex-end;
     margin-left: auto;
     gap: 6px;
   }
 
-  .title-buttons .btn,
-  .title-buttons .theme-select {
+  .title-content .title-buttons .btn,
+  .title-content .title-buttons .theme-select {
     padding: 0.4rem 0.7rem;
     font-size: 0.95rem;
   }
@@ -123,17 +125,13 @@ body {
     padding: 8px 10px;
   }
 
-  body .title-content,
-  body.c4-mode .title-content,
-  body.cr-mode .title-content {
+  body .title-content {
     flex-wrap: wrap;
   }
 
-  body .title-buttons,
-  body.c4-mode .title-buttons,
-  body.cr-mode .title-buttons {
+  body .title-content .title-buttons {
+    flex: 1 1 100%;
     flex-wrap: wrap;
-    width: 100%;
     margin-left: 0;
   }
 }
@@ -146,7 +144,7 @@ body {
 
 .settings-content {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   gap: 4px 8px;
 }
@@ -155,6 +153,7 @@ body {
   display: flex;
   align-items: baseline;
   gap: 0.5em;
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
   padding: 0.25em 0.8em;
@@ -179,6 +178,13 @@ body {
   color: var(--gold);
   font-weight: 700;
   font-size: 1em;
+}
+
+/* Narrow screens: the values speak for themselves, so the strip stays one row */
+@media (max-width: 700px) {
+  .settings-label {
+    display: none;
+  }
 }
 
 /* Status line: message and rotating statistics share the same spot */

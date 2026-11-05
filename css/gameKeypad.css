@@ -85,3 +85,34 @@
     font-size: 0.95rem;
   }
 }
+
+/* On-screen keypad of the X01 games: 2x is green, 3x is red (as on a dartboard), bright while armed */
+#buttonContainer #doubleButton,
+#buttonContainer #tripleButton {
+  font-weight: 800;
+  color: #fff;
+}
+
+#buttonContainer #doubleButton {
+  background-color: #1f6b3f;
+  border-color: #35c46a;
+}
+
+#buttonContainer #tripleButton {
+  background-color: #8a2e2e;
+  border-color: #ff6b6b;
+}
+
+#buttonContainer #doubleButton.active {
+  background-color: #35c46a;
+  border-color: #b9f3cd;
+  color: #06280f;
+  box-shadow: 0 0 14px rgba(53, 196, 106, 0.55);
+}
+
+#buttonContainer #tripleButton.active {
+  background-color: #ff5252;
+  border-color: #ffc1c1;
+  color: #2b0505;
+  box-shadow: 0 0 14px rgba(255, 82, 82, 0.55);
+}

@@ -740,7 +740,7 @@ Duplicate .marquee-stats-group
 
 .settings-content {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   gap: 4px 8px;
 }
@@ -767,6 +767,16 @@ Duplicate .marquee-stats-group
   color: #ffd700;
   font-weight: bold;
   font-size: 1em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .settings-label {
+    display: none;
+  }
 }
 
 /* ...rest of existing code... */
