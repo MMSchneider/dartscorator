@@ -102,6 +102,8 @@
   }
 
   function save(gameData) {
+    // the game was deleted on another device: it must not come back
+    if (window.DartScoratorGameEnded) return false;
     if (
       !gameData ||
       !gameData.gameId ||

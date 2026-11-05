@@ -178,5 +178,19 @@
     return "adopted";
   }
 
-  window.DartScoratorActiveGameSync = { push, remove, beginNew, flushNow, pull, clientId };
+  // True when the server no longer has the game this device knew: it was finished or deleted elsewhere
+  async function ended() {
+    if (version === null) return false;
+    try {
+      const controller = new AbortController();
+      const abort = setTimeout(() => controller.abort(), 4000);
+      const server = await (await fetch(`${ENDPOINT}?key=${GAME_KEY}`, { cache: "no-store", signal: controller.signal })).json();
+      clearTimeout(abort);
+      return server.exists === false;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  window.DartScoratorActiveGameSync = { push, remove, beginNew, flushNow, pull, ended, clientId };
 })();

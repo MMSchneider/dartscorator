@@ -88,6 +88,7 @@ function buildLiveState(active = true) {
 function pushLiveState() {
   clearTimeout(livePushTimer);
   livePushTimer = setTimeout(() => {
+    if (window.DartScoratorGameEnded) return; // a deleted game must not reappear on the display
     if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
     try {
       fetch("./php/live_state.php" + DartScoratorChannel.param("?"), {
@@ -107,6 +108,7 @@ function pushLiveState() {
 // replaced, or completed.
 setInterval(pushLiveState, 30000);
 window.addEventListener("pagehide", () => {
+  if (window.DartScoratorGameEnded) return;
   if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
   navigator.sendBeacon(
     "./php/live_state.php" + DartScoratorChannel.param("?"),

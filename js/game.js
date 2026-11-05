@@ -87,19 +87,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
 
     const saveBeforeLeaving = () => {
+      if (window.DartScoratorGameEnded) return;
       if (window.DartScoratorActiveGame && gameData) {
         window.DartScoratorActiveGame.save(gameData);
         window.DartScoratorActiveGameSync?.flushNow();
       }
     };
     window.addEventListener("pagehide", saveBeforeLeaving);
+
+    // The running game was deleted (or finished) on another device: close it here and go back to the start page
+    const leaveEndedGame = () => {
+      if (window.DartScoratorGameEnded) return;
+      window.DartScoratorGameEnded = true;
+      window.DartScoratorActiveGame?.dropLocal();
+      showStatus("This game was deleted - going back to the start page");
+      setTimeout(() => (window.location.href = "index.html"), 1500);
+    };
+    const checkEnded = async () => {
+      if (!window.DartScoratorGameEnded && (await window.DartScoratorActiveGameSync?.ended())) leaveEndedGame();
+    };
+    setInterval(checkEnded, 4000);
     window.addEventListener("activegame-conflict", (event) => {
-      const ended = event.detail && event.detail.status === "gone";
-      showStatus(
-        ended
-          ? "This game was ended on another device - it is no longer saved on the server"
-          : "This game is being played on another device - it is no longer saved on the server"
-      );
+      if (event.detail && event.detail.status === "gone") leaveEndedGame();
+      else
+        showStatus("This game is being played on another device - it is no longer saved on the server");
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") saveBeforeLeaving();
