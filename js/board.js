@@ -1,6 +1,6 @@
 // Board page of a tournament (board.html?t=1&board=2): the start of every scoring device. It shows the matches that can be played on
 // this board, opens the scoring page (game.html) for one of them, and shows how the keypad of this board is paired.
-// The data comes from php/tournament.php and is refreshed every few seconds.
+// The data comes from php/tournament.php and is refreshed every few seconds. 
 (function () {
   "use strict";
 
