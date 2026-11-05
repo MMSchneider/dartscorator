@@ -40,17 +40,26 @@ function alsaMixerPercentage(string $output): ?int
 
 function alsaMixerState(): array
 {
-    $status = 0;
-    $list = alsaMixerCommand('scontrols', $status);
-    if ($status !== 0) {
-        return ['available' => false, 'reason' => 'No ALSA mixer is available'];
-    }
+    // Address cards directly. ALSA's "default" alias depends on /proc/asound,
+    // which is not normally mounted inside a container even when /dev/snd is.
+    for ($card = 0; $card < 8; $card++) {
+        $status = 0;
+        $list = alsaMixerCommand('-c ' . $card . ' scontrols', $status);
+        if ($status !== 0) {
+            continue;
+        }
 
-    foreach (alsaMixerControls($list) as $control) {
-        $output = alsaMixerCommand('get ' . escapeshellarg($control), $status);
-        $volume = $status === 0 ? alsaMixerPercentage($output) : null;
-        if ($volume !== null) {
-            return ['available' => true, 'control' => $control, 'volume' => $volume];
+        foreach (alsaMixerControls($list) as $control) {
+            $output = alsaMixerCommand('-c ' . $card . ' get ' . escapeshellarg($control), $status);
+            $volume = $status === 0 ? alsaMixerPercentage($output) : null;
+            if ($volume !== null) {
+                return [
+                    'available' => true,
+                    'card' => $card,
+                    'control' => $control,
+                    'volume' => $volume,
+                ];
+            }
         }
     }
 
@@ -65,7 +74,7 @@ function alsaMixerSet(int $volume): array
     }
 
     $status = 0;
-    $arguments = 'set ' . escapeshellarg($state['control']) . ' ' . $volume . '% unmute';
+    $arguments = '-c ' . $state['card'] . ' set ' . escapeshellarg($state['control']) . ' ' . $volume . '% unmute';
     $output = alsaMixerCommand($arguments, $status);
     if ($status !== 0) {
         return ['available' => false, 'reason' => 'The web server cannot change the ALSA mixer'];
@@ -74,6 +83,7 @@ function alsaMixerSet(int $volume): array
     $actual = alsaMixerPercentage($output);
     return [
         'available' => true,
+        'card' => $state['card'],
         'control' => $state['control'],
         'volume' => $actual ?? $volume,
     ];

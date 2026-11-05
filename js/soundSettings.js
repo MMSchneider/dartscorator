@@ -93,7 +93,7 @@
     }
     if (document.activeElement !== slider) slider.value = mixer.volume;
     document.getElementById("mixer-volume-value").textContent = `${mixer.volume}%`;
-    hint.innerHTML = `Hardware output level of the Raspberry Pi (<code>${escapeHtml(mixer.control)}</code>). This only affects the device speaker.`;
+    hint.innerHTML = `Hardware output level of the Raspberry Pi (<code>card ${mixer.card}: ${escapeHtml(mixer.control)}</code>). This only affects the device speaker.`;
   }
 
   function renderDisplaySound(enabled) {

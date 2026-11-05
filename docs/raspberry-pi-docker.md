@@ -4,7 +4,7 @@ This guide installs the whole app on a Raspberry Pi as containers:
 
 | Container | What it does |
 |-----------|--------------|
-| `web` | Apache + PHP with the app code and config baked in |
+| `web` | Apache + PHP with the app code, config and access to the Pi audio device |
 | `db` | MariaDB with the empty database schema created on first start |
 | `keyserver` | Dartkeypad bridge: serial port to WebSocket on port 8080 (optional, needs a keypad) |
 
@@ -220,6 +220,10 @@ Option B: on the Pi run `git pull`, then `docker compose up -d --build`.
 The database lives in a Docker volume and is kept.
 Uploaded event sounds also live in a Docker volume and are kept. When the web container starts,
 new sounds shipped with an update are added to that volume; existing and uploaded files are not replaced.
+
+The web container receives `/dev/snd` and joins the `audio` group, so device-speaker playback and the
+ALSA mixer slider under Settings → Sounds work inside Docker. The Pi must have an ALSA sound device;
+check it on the host with `aplay -l` and `amixer scontrols`.
 
 ## Backup and restore
 

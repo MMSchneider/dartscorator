@@ -31,6 +31,10 @@ services:
       # Update requests/status shared with the Pi host, see scripts/pi/setup-updates.sh
       - /var/lib/dartscorator/update:/var/www/html/data/update
       - sounds:/var/www/html/audio/events
+    devices:
+      - /dev/snd:/dev/snd
+    group_add:
+      - audio
     depends_on:
       db:
         condition: service_healthy

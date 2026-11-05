@@ -1,10 +1,14 @@
 FROM php:8.2-apache AS base
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libfreetype6-dev libjpeg62-turbo-dev libpng-dev fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends alsa-utils sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev fonts-dejavu-core \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" gd mysqli pdo_mysql \
     && rm -rf /var/lib/apt/lists/*
+
+# Apache drops the container's supplemental groups when its workers switch to
+# www-data, so membership must also exist in the image's user database.
+RUN usermod -aG audio www-data
 
 # Sound uploads on the settings page (wav files are several MB)
 RUN printf 'upload_max_filesize = 16M\npost_max_size = 20M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
