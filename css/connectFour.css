@@ -215,7 +215,7 @@ body.c4-mode #status-card {
   place-items: center;
   background: var(--c4-surface-2);
   border: 2px solid var(--c4-border);
-  border-radius: clamp(6px, 1.4cqmin, 14px);
+  border-radius: var(--cell-radius, clamp(6px, 1.4cqmin, 14px));
   color: var(--c4-text);
   font-weight: 800;
   line-height: 1;
@@ -624,6 +624,60 @@ body.c4-mode #status-card {
   .c4-shake {
     animation: none;
     transition: none;
+  }
+}
+
+/* Older WebViews (Fire tablets) have no color-mix(): the same tints with the player colour as rgb triplet */
+@supports not (background: color-mix(in srgb, red 50%, blue)) {
+  .c4-player,
+  .c4-cell { --pc-rgb: 76, 154, 255; }
+  .c4-player[data-p="1"],
+  .c4-cell[data-owner="1"] { --pc-rgb: 255, 107, 129; }
+  .c4-player[data-p="2"],
+  .c4-cell[data-owner="2"] { --pc-rgb: 167, 139, 250; }
+  .c4-player[data-p="3"],
+  .c4-cell[data-owner="3"] { --pc-rgb: 255, 169, 77; }
+
+  .c4-player.is-active {
+    background: linear-gradient(rgba(var(--pc-rgb), 0.16), rgba(var(--pc-rgb), 0.16)), var(--c4-surface);
+    box-shadow: 0 0 0 1px var(--pc), 0 6px 22px rgba(var(--pc-rgb), 0.28);
+  }
+
+  .c4-dart.is-claim {
+    background: linear-gradient(rgba(var(--pc-rgb), 0.24), rgba(var(--pc-rgb), 0.24)), var(--c4-surface-2);
+  }
+
+  .c4-cell.is-owned {
+    background: linear-gradient(rgba(var(--pc-rgb), 0.62), rgba(var(--pc-rgb), 0.62)), var(--c4-bg);
+  }
+
+  .c4-cell.is-candidate {
+    background: linear-gradient(rgba(53, 196, 106, 0.38), rgba(53, 196, 106, 0.38)), var(--c4-bg);
+    box-shadow: 0 0 0 2px rgba(53, 196, 106, 0.45), 0 0 18px rgba(53, 196, 106, 0.4);
+  }
+
+  .c4-cell.is-win {
+    box-shadow: 0 0 0 3px var(--c4-gold), 0 0 24px rgba(255, 210, 74, 0.55);
+  }
+
+  .c4-prompt[data-mode="FIELD_SELECTION"] {
+    background: linear-gradient(rgba(53, 196, 106, 0.2), rgba(53, 196, 106, 0.2)), var(--c4-surface);
+  }
+
+  .c4k-mult.active {
+    background: linear-gradient(rgba(76, 154, 255, 0.55), rgba(76, 154, 255, 0.55)), var(--c4-surface-2);
+  }
+
+  .c4k-undo {
+    border-color: #8a6643;
+  }
+
+  .c4k-key.is-choice {
+    box-shadow: 0 0 14px rgba(53, 196, 106, 0.45);
+  }
+
+  @keyframes c4-pulse {
+    50% { box-shadow: 0 0 0 2px rgba(53, 196, 106, 0.7), 0 0 26px rgba(53, 196, 106, 0.6); }
   }
 }
 /* ---------------------------------------------------------------- display (display.html, js/displayConnect.js): bigger, seen from a distance */

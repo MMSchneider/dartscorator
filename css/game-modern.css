@@ -93,6 +93,51 @@ body {
   border-color: var(--border);
 }
 
+/* Tablets and phones: the logo is enough, the buttons stay in one row and wrap only on phones */
+@media (max-width: 900px) {
+  .title-text {
+    display: none;
+  }
+
+  .title-content {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+
+  .title-buttons {
+    min-width: 0;
+    flex-wrap: nowrap;
+    margin-left: auto;
+    gap: 6px;
+  }
+
+  .title-buttons .btn,
+  .title-buttons .theme-select {
+    padding: 0.4rem 0.7rem;
+    font-size: 0.95rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .title-card {
+    padding: 8px 10px;
+  }
+
+  body .title-content,
+  body.c4-mode .title-content,
+  body.cr-mode .title-content {
+    flex-wrap: wrap;
+  }
+
+  body .title-buttons,
+  body.c4-mode .title-buttons,
+  body.cr-mode .title-buttons {
+    flex-wrap: wrap;
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
 /* Game settings chips (hidden by game.js after 20 seconds) */
 .game-settings-card {
   overflow: hidden;
@@ -351,7 +396,7 @@ body {
 
 .pcard[data-layout="wide"] .pc-head {
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: center;
 }
 
