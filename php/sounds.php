@@ -13,6 +13,8 @@
 
 header('Content-Type: application/json');
 
+require_once __DIR__ . '/lib/alsa_mixer.php';
+
 const RANDOM_FILE = '*';
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 // Where sounds are played: the speaker of the device that runs the app, the browser, the speaker
@@ -133,6 +135,7 @@ function buildList(): array
         'output' => in_array($output, OUTPUT_MODES, true) ? $output : 'auto',
         'volume' => is_numeric($volume) ? max(0, min(100, (int) $volume)) : 100,
         'display_sound' => !empty($settings['_display_sound']),
+        'mixer' => alsaMixerState(),
         'events' => $events,
     ];
 }
@@ -190,6 +193,19 @@ if ($action === 'volume') {
     $settings = loadSettings();
     $settings['_volume'] = (int) round((float) $volume);
     saveSettings($settings);
+    echo json_encode(buildList());
+    exit;
+}
+
+if ($action === 'mixer_volume') {
+    $volume = $_POST['volume'] ?? '';
+    if (!is_numeric($volume) || $volume < 0 || $volume > 100) {
+        fail(400, 'Mixer volume must be between 0 and 100');
+    }
+    $mixer = alsaMixerSet((int) round((float) $volume));
+    if (!$mixer['available']) {
+        fail(503, $mixer['reason']);
+    }
     echo json_encode(buildList());
     exit;
 }

@@ -64,6 +64,7 @@
     currentVolume = state.volume;
     renderOutput(state.output);
     renderVolume(state.volume);
+    renderMixer(state.mixer);
     renderDisplaySound(state.display_sound);
     container.innerHTML = state.events.map(renderEvent).join("");
   }
@@ -79,6 +80,20 @@
     const slider = document.getElementById("sound-volume");
     if (document.activeElement !== slider) slider.value = volume;
     document.getElementById("sound-volume-value").textContent = `${volume}%`;
+  }
+
+  function renderMixer(mixer) {
+    const row = document.getElementById("mixer-volume-row");
+    const hint = document.getElementById("mixer-volume-hint");
+    const slider = document.getElementById("mixer-volume");
+    row.classList.toggle("d-none", !mixer.available);
+    if (!mixer.available) {
+      hint.textContent = mixer.reason || "No ALSA mixer is available on this device.";
+      return;
+    }
+    if (document.activeElement !== slider) slider.value = mixer.volume;
+    document.getElementById("mixer-volume-value").textContent = `${mixer.volume}%`;
+    hint.innerHTML = `Hardware output level of the Raspberry Pi (<code>${escapeHtml(mixer.control)}</code>). This only affects the device speaker.`;
   }
 
   function renderDisplaySound(enabled) {
@@ -294,6 +309,16 @@
   // On release: save and play a short sample so the new volume can be judged
   volumeSlider.addEventListener("change", async () => {
     await saveSetting("volume", "volume", volumeSlider.value);
+    const sample = container.querySelector("[data-action=speaker]");
+    if (sample) playOnSpeaker(sample);
+  });
+
+  const mixerSlider = document.getElementById("mixer-volume");
+  mixerSlider.addEventListener("input", () => {
+    document.getElementById("mixer-volume-value").textContent = `${mixerSlider.value}%`;
+  });
+  mixerSlider.addEventListener("change", async () => {
+    await saveSetting("mixer_volume", "volume", mixerSlider.value);
     const sample = container.querySelector("[data-action=speaker]");
     if (sample) playOnSpeaker(sample);
   });
