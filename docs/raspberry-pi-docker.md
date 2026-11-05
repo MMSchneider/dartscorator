@@ -218,6 +218,8 @@ docker image prune -f
 Option B: on the Pi run `git pull`, then `docker compose up -d --build`.
 
 The database lives in a Docker volume and is kept.
+Uploaded event sounds also live in a Docker volume and are kept. When the web container starts,
+new sounds shipped with an update are added to that volume; existing and uploaded files are not replaced.
 
 ## Backup and restore
 

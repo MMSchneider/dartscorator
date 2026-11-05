@@ -33,5 +33,9 @@ RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
 COPY --chown=www-data:www-data . /var/www/html/
 COPY --chown=www-data:www-data docker/config.prod.php /var/www/html/php/config.php
 COPY --chown=www-data:www-data docker/config_smtp.prod.php /var/www/html/php/config_smtp.php
+RUN cp -a /var/www/html/audio/events /opt/dartscorator-default-sounds \
+    && chmod +x /var/www/html/docker/seed-sounds.sh
 RUN mkdir -p /var/www/html/logs /var/www/html/data \
     && chown www-data:www-data /var/www/html/logs /var/www/html/data
+ENTRYPOINT ["/var/www/html/docker/seed-sounds.sh"]
+CMD ["apache2-foreground"]
