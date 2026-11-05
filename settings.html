@@ -255,22 +255,35 @@
         <div class="tab-pane fade" id="pane-advanced" role="tabpanel">
           <section class="panel">
             <div class="panel-head">
-              <h2 class="panel-title">Tools</h2>
+              <h2 class="panel-title">Database backup</h2>
             </div>
+            <div id="database-backup-message" class="alert d-none" role="alert"></div>
             <div class="settings-row">
               <div>
-                <div class="settings-row-title">AI Training</div>
+                <div class="settings-row-title">Create backup</div>
                 <div class="panel-hint mb-0">
-                  Opens the AI training page (needs the training server).
+                  Save the complete database schema and data as a portable SQL file that can initialize a new installation.
                 </div>
               </div>
-              <a
-                href="http://localhost:3000/training.html"
-                class="btn btn-primary"
-                target="_blank"
-                ><i class="fas fa-bullseye me-2"></i>Open AI Training</a
-              >
+              <button type="button" class="btn btn-primary" id="database-backup-create">
+                <i class="fas fa-download me-2"></i>Create and download
+              </button>
             </div>
+            <hr />
+            <div class="settings-row align-items-end">
+              <div class="flex-grow-1">
+                <label class="settings-row-title" for="database-backup-file">Restore backup</label>
+                <div class="panel-hint mb-2">Restoring replaces the current database. Finish any running game first; a safety backup is created automatically.</div>
+                <input type="file" class="form-control" id="database-backup-file" accept=".sql,application/sql,text/plain" />
+              </div>
+              <button type="button" class="btn btn-danger" id="database-backup-restore" disabled>
+                <i class="fas fa-rotate-left me-2"></i>Restore
+              </button>
+            </div>
+            <hr />
+            <div class="settings-row-title mb-2">Recent backups</div>
+            <div class="panel-hint mb-2">The system keeps eight daily automatic backups. Any listed backup can be downloaded or restored directly.</div>
+            <div id="database-backup-list"></div>
           </section>
         </div>
       </div>
@@ -286,6 +299,7 @@
 <script src="./js/slideSettings.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
+    <script src="./js/databaseBackup.js"></script>
     <script>
       document.getElementById("display-url").textContent = new URL("display.html", location.href).href;
     </script>

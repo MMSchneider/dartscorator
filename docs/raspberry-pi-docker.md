@@ -227,6 +227,13 @@ check it on the host with `aplay -l` and `amixer scontrols`.
 
 ## Backup and restore
 
+The browser UI under Settings → Advanced can create, download and restore SQL backups. It keeps the newest 20 manual and
+safety backups in the persistent app-data volume. A small backup container runs at system startup and checks hourly. It creates no more
+than one automatic backup per local calendar day and rotates the newest eight. Automatic backups are dated and can be
+downloaded or restored directly from the browser. Every restore creates a safety backup first and attempts an automatic
+rollback if the selected or uploaded dump cannot be imported. Generated backups contain both schema and data and can be
+imported into the empty database of a new installation.
+
 Backup (do this regularly and before updates):
 
 ```bash

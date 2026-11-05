@@ -1,7 +1,7 @@
 FROM php:8.2-apache AS base
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends alsa-utils sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends alsa-utils mariadb-client sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev fonts-dejavu-core \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" gd mysqli pdo_mysql \
     && rm -rf /var/lib/apt/lists/*
@@ -11,11 +11,13 @@ RUN apt-get update \
 RUN usermod -aG audio www-data
 
 # Sound uploads on the settings page (wav files are several MB)
-RUN printf 'upload_max_filesize = 16M\npost_max_size = 20M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
+RUN printf 'upload_max_filesize = 64M\npost_max_size = 70M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
 
 # data/mail_settings.json holds the SMTP password and must never be downloadable
 RUN printf '<Directory /var/www/html/data>\n  <FilesMatch "^mail_settings\\.json">\n    Require all denied\n  </FilesMatch>\n</Directory>\n' \
       > /etc/apache2/conf-available/dartscorator-private.conf \
+    && printf '<Directory /var/www/html/data/database_backups>\n  Require all denied\n</Directory>\n' \
+      >> /etc/apache2/conf-available/dartscorator-private.conf \
     && a2enconf dartscorator-private
 
 # Pages, scripts and styles are revalidated on every load (cheap 304 answers), so a browser never shows

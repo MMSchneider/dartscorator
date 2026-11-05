@@ -19,14 +19,13 @@ class GameData {
     this.wavPath = "/var/www/html/audio/";
     this.model = this.modelPath + "en_US-hfc_female-medium.onnx";
     this.playerCardsTemplate = 2;
-    this.trainingMode = false; // Set to true when training.html is active
 
     // Player Settings
     this.players = []; // Initialize players
     this.currentPlayerIndex = 0; // Initialize currentPlayerIndex, stores the current index of the players array
     this.previousPlayerIndex = 0; // Initialize previousPlayerIndex, stores the previous index of the players array (used for undo)
-    this.throwList = []; // Capture the throw values
-    this.throwListText = []; // Capture the throw text values
+    this.throwList = []; // Numeric values of the current visit (cool-message patterns and bust handling)
+    this.throwListText = []; // Display values of the current visit (for example D20 or T19)
     this.numberOfPlayers = 0; // Initialize numberOfPlayers
     this.startingPlayer = 0; // Initialize startingPlayer
 
@@ -486,20 +485,6 @@ class GameData {
 
     this.throwListText.push(newThrowText);
     this.throwList.push(multipliedValue);
-
-    //console.log("Sending throw: ", this.currentPlayer.throws);
-    // Only send the fetch if trainingMode is true
-    if (this.trainingMode) {
-      fetch("http://localhost:3000/throw", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          throwNumber: this.currentPlayer.throws,
-          throwValue: multipliedValue,
-          throwText: newThrowText, // Add the text representation
-        }),
-      }).catch((err) => console.error("Error sending throw:", err));
-    }
 
     // Update player card after each throw
     this.updatePlayerCardAfterThrow();

@@ -52,6 +52,16 @@ The whole app (web, database, keypad bridge) can run as containers on a Raspberr
 
 Event sounds (bust, leg/set/game won, 180, 140, 100+, Klassiker, Big Fish, Champagne, Shanghai) are wav files in `audio/events/<event>/`. Choose, upload and delete them on the settings page (`settings.html`, tab "Sounds"); the selection is stored in `data/sound_settings.json`. An event without a selected file is silent. The same page has an "Audio output" setting: device speaker, browser, both, or automatic (device speaker with the browser as fallback when the device has no sound card). Score announcements (`audio/en/en-<n>.wav`) are separate and use the same output; whether and in which voice they are spoken (Off / Recorded / AI voice, language) is set in the "Score announcements" panel of the same tab. The "Volume" slider (0-100%) is applied to the sound itself: SoX `vol` on the device speaker (`php/audio/announceScoreWAV.php`) and `Audio.volume` in the browser, with the same curve. The separate "Device mixer" slider controls the Pi's ALSA playback level (`amixer`) and is shown when the sound card provides a playback volume control. "Also play on the display" makes every open `display.html` (for example on the Fire TV) play the sounds and announcements itself: the game publishes the file as a live event (`type: "sound"`) and the display plays it from the server. Volume, output and display setting are stored in `data/sound_settings.json`. `python scripts/generate-sounds.py` regenerates the synthesized default sounds (180, 140, leg won).
 
+## Database backup
+
+Settings → Advanced can create and download a full SQL backup and restore one later. Backups are kept in the persistent
+`data/database_backups` folder and cannot be downloaded directly through Apache. The production stack creates a backup
+at startup and checks hourly, keeping one automatic backup per local calendar day and rotating the newest eight. The newest
+20 manual and safety backups are retained as a separate group. Every listed backup can be downloaded or restored directly. A restore
+accepts full Dart Scorator, MariaDB or MySQL dumps up to 64 MB, creates a safety backup first and automatically rolls back
+to it if the import fails. The generated dumps contain the complete schema and data, so they can also initialize the empty
+database of a new installation through the same UI or `dartscorator-import-db`.
+
 ## Deploy to the Pi (classic install)
 
 Use the VS Code tasks "Deploy to Pi (dry run)" and "Deploy to Pi" (`scripts/deploy.ps1`). A backup of the live code is saved to `~/backups` on the Pi first.
