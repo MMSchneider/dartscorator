@@ -37,6 +37,9 @@ FROM base AS prod
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && sed -i 's/^;date.timezone =.*/date.timezone = Europe\/Berlin/' "$PHP_INI_DIR/php.ini"
 COPY --chown=www-data:www-data . /var/www/html/
+# Fail the build if packaging excludes the automatic backup entry point again.
+RUN test -r /var/www/html/scripts/database-auto-backup.php \
+    && php -l /var/www/html/scripts/database-auto-backup.php
 COPY --chown=www-data:www-data docker/config.prod.php /var/www/html/php/config.php
 COPY --chown=www-data:www-data docker/config_smtp.prod.php /var/www/html/php/config_smtp.php
 RUN cp -a /var/www/html/audio/events /opt/dartscorator-default-sounds \

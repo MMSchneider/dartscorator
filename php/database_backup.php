@@ -63,6 +63,9 @@ function databaseClientConfig(): string
         . 'user="' . $escape($config['username']) . "\"\n"
         . 'password="' . $escape($config['password']) . "\"\n"
         . "default-character-set=utf8mb4\n";
+    if (($config['ssl'] ?? null) === false) {
+        $content .= "skip-ssl\n";
+    }
     if (file_put_contents($file, $content, LOCK_EX) === false) {
         @unlink($file);
         backupFail(500, 'Cannot prepare the database connection');

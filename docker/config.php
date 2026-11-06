@@ -5,5 +5,6 @@ return [
     'username' => 'dart',
     'password' => 'dart',
     'database' => 'darts',
+    'ssl' => false,
 ];
 ?>

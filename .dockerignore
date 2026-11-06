@@ -1,7 +1,8 @@
 .git
 .vscode
 logs
-scripts
+scripts/*
+!scripts/database-auto-backup.php
 sql/darts-dump.sql
 **/node_modules
 Arduino ESP32
