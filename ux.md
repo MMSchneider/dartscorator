@@ -1,0 +1,94 @@
+# Human interaction findings
+
+This is a living record of how people find their way around Dart Scorator, enter scores and recover from mistakes. It is for improving the app, not for blaming a player who gets stuck.
+
+**Review dates:** 6–7 November 2026. **Basis:** source inspection and a browser walkthrough of the real app with fictional demo players. This is an initial expert review, not a user study. No claims below come from interviews, measured task-completion rates or physical dartboard/TV testing unless explicitly recorded later.
+
+Player instructions are in [How to play](docs/playing.md). New setup instructions are in [Install from scratch](docs/install.md).
+
+## Who we are designing for
+
+| Person | What they need in the moment |
+| --- | --- |
+| A new player | Start a short game, know whose turn it is and enter a dart without learning the system first. |
+| The person entering scores | Clear feedback, fast entry and an obvious way to correct a mistake. |
+| A tournament organiser | Set up a fair draw, identify each board and recover from a stopped scoring device. |
+| A spectator | Read scores from a distance without seeing controls meant for the scorer. |
+| The person looking after the Pi | Know whether updates and backups worked without reading technical logs. |
+
+## Findings and follow-up
+
+“Observed” means visible in the app or verified in code. “Risk” is a reason to investigate, not a claim that a particular user failed. “Addressed” below means the documentation/navigation change has been made; it does not mean all related usability problems are solved.
+
+| ID | Evidence and observation | Why it matters | Follow-up | Status |
+| --- | --- | --- | --- | --- |
+| UX-01 | The start page had no direct guide entry point. Help links now appear on the start, settings, scoring, board, tournament and statistics pages. | People should not need to leave the app and search GitHub to learn a game. | Keep the guide's button names aligned with the UI. Ask a first-time player to find help without prompting. | Addressed with Help navigation and an illustrated guide; human check pending. |
+| UX-02 | The game page uses **Keypad** for phone pairing and an icon-only keyboard button for the on-screen input. | Two different meanings can make people look in the wrong place. | Consider “Connect phone” and a visible “Show keypad” label. The guide now explains the distinction. | Open UI improvement. |
+| UX-03 | The keypad's **OK** button also says “next / redo”; code uses it to accept a result or redo an undo, not advance every ordinary turn. | A player might press OK after every dart or expect it to end a visit. | Make its label match the current action. Validate behaviour after Undo, leg win and match win. | Documented; UI wording open. |
+| UX-04 | Double in, Bulls in and Bulls out remain selectable, while the start-page help text acknowledges missing enforcement. | A setting can look authoritative even when players must judge the rule themselves. | Disable unfinished rules or show an explicit notice beside the selection, not only inside the information popover. | Open; limitation now included in the playing guide. |
+| UX-05 | Connect Four changes from dart entry to **SELECT FIELD**, numbers the matching fields and changes phone Undo to Cancel. | The next number represents a location rather than another dart. This mode change is easy to miss during a conversation. | Keep the prompt and numbered choices visible on every input device. Test a repeated target and cancellation with a new player. | Existing feedback observed; documented with an example and screenshot. |
+| UX-06 | **Create tournament** makes the draw; **Start tournament** is a separate organiser action. | An organiser can believe the event has started when it is still in setup. | Keep the “not started” message clear and place the next action beside it. Test discovery without telling the organiser where to click. | Existing message observed; walkthrough added. |
+| UX-07 | Board pages show QR codes, device names and board numbers; keypads remember a pairing. | A keypad can keep controlling yesterday's board if the person never checks its context. | Encourage naming scoring devices. Keep the board number prominent, especially after reconnecting. | Existing features observed; guide added; venue test pending. |
+| UX-08 | A localhost QR code includes a warning that it only works on the current device. This warning appeared in the local demo. | Scanning such a link from a real phone cannot reach the host. | Preserve the warning and explain “same network” and the Pi's network address in plain language. Check the kiosk publishes the correct address at a real venue. | Existing warning observed; documentation added. |
+| UX-09 | The audience display receives state from a running scoring page; the phone keypad is a controller, not a standalone scorer. | A player may close the game because the phone or TV already looks active. | Make this dependency clear in pairing instructions and waiting states. | Documented; further UI reminder is open. |
+| UX-10 | A running tournament match can be reset, but submitted tournament results cannot currently be reopened/corrected. Deleting from the tournament page keeps completed games, while deleting from Game History removes those games too and does not request a PIN. | Organisers need to understand the difference between correcting one dart, resetting a live match and deleting history. | Add clearer final-result confirmation and consistent protection for deletion. Do not suggest that the Admin PIN protects the whole application. | Open; current limits documented. |
+| UX-11 | Before the backup fix, the container remained running while every attempt failed. Users saw no backups. | “Running” is not the same as a successful backup. A person should not need logs to discover this. | Show last successful automatic backup time, job status and a plain-language failure message in Settings. | Packaging/connection fixed separately; status UX remains open. |
+| UX-12 | Help opens separately from the game, has a topic list, text labels, keyboard focus styles, a skip link, readable tables and local images. | Reading instructions must not navigate away from the active scorer or require a successful CDN load. | Retain static HTML and local CSS. Recheck on small screens and with keyboard-only navigation after changes. | Implemented; browser checks recorded below. |
+| UX-13 | The 1440-pixel audience screenshot clips part of the settings strip beside the clock/display selector; the large player scores remain readable. | Supporting details may disappear at some screen sizes. | Check actual TV resolutions, long player names and overscan. Prefer an intentional compact summary to clipped labels. | Observed in desktop screenshot; physical-TV check pending. |
+
+## What works well already
+
+- The active scoring player is distinguished by a border and indicator, and the large remaining score is the primary information.
+- Undo is present on both the on-screen and phone scoring controls.
+- Connect Four highlights and numbers ambiguous targets, so a player can choose a field without touching the main screen.
+- The tournament wizard separates basics, players, match settings and review rather than asking for everything at once.
+- The phone shows connection state and game/board context before the scoring buttons.
+- The display view keeps audience information separate from score-entry controls.
+
+These are interface observations. Readability at throwing distance, colour recognition, touch accuracy and ease of use still need real people in the room.
+
+## Browser walkthrough record
+
+The documentation exercise used Chrome controlled by Playwright, a separate local PHP/MariaDB installation and fictional players with no e-mail addresses. Sample scores were entered through the app's scoring logic; a phone-keypad button was also used to check the real input path. Tournament setup was completed through the four-step wizard. Sample manual tournament results are demonstration data, not records of real matches.
+
+Screens reviewed include match setup, X01 scoring, Cricket, Connect Four field selection, phone keypad, live audience display, tournament setup/draw/board and Help. Desktop screenshots use a 1440-pixel-wide viewport; the phone keypad uses 390 × 844. Exact capture notes are in [docs/images/README.md](docs/images/README.md).
+
+The Help checks cover narrow and wide layouts, local image loading, heading links, opening from the game without replacing it and rendering with external network requests blocked. They do not establish screen-reader conformance, physical keypad compatibility or successful operation of a freshly flashed Pi.
+
+## A short session with real players
+
+Use a test installation and tell participants that the app is being tested, not their darts ability. Do not explain where controls are unless they ask or cannot proceed; record the point where help became necessary.
+
+| Task | What to watch for |
+| --- | --- |
+| Start a two-player 301 game | Can someone distinguish saving a player from adding them to this match? |
+| Enter T20, single 20 and a miss | Do they choose the multiplier first and understand that it resets? |
+| Correct the second dart | Do they find Undo, check the active player and recover without extra darts? |
+| Finish a Double-out leg | Do they understand a bust and when to press OK? |
+| Choose between repeated Connect Four targets | Do they enter the choice number rather than the original dart number again? |
+| Pair a phone with Board 2 | Do they check the board label and keep the scoring page open? |
+| Create and start a small tournament | Can they tell a prepared draw from a running event? |
+| Read the score from throwing distance | Are player names, active-player state and remaining scores readable in venue lighting? |
+| Find help and return to play | Is Help discoverable, and does the player return to the original game tab? |
+| Find and download the newest backup | Can the organiser tell when a successful backup was made? |
+
+Try a phone in portrait and landscape, a narrow browser, keyboard-only navigation and enlarged text. Include people who are unfamiliar with darts terminology. Test the physical Dartkeypad and Fire TV separately; browser emulation does not cover those devices.
+
+## Record a future observation
+
+Copy this form for each session or significant finding. Do not record passwords, personal e-mail addresses or real player histories in this public document.
+
+- **Date / app version:**
+- **Person's role and relevant experience:**
+- **Device, screen size and input method:**
+- **Task and expected outcome:**
+- **What actually happened:**
+- **Exact words, if consent was given to quote them:**
+- **Help needed / recovery taken:**
+- **Impact:** blocks play / causes mistakes / slows play / cosmetic.
+- **Evidence:** observation, screenshot, code check or hypothesis.
+- **Proposed change and owner:**
+- **Status:** open / in progress / changed / retested.
+- **Retest result:**
+
+Keep a hypothesis separate from an observed event. After a fix, repeat the same task and record the result rather than marking it successful just because the code changed.

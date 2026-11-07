@@ -1,0 +1,291 @@
+# Help & playing guide
+
+Dart Scorator keeps score while you play on a real dartboard. You enter where each dart lands; the app adds the points, follows the match and shows the result. It does not detect darts automatically.
+
+New here? Start with **Your first game**. Organising an evening? Jump to **Tournaments**. Installing the app for the first time? Use the [installation guide](install.md).
+
+The pictures below are real screenshots of the app, using fictional players in a separate demonstration installation.
+
+## Your first game
+
+1. Open Dart Scorator on the scoring screen. Keep this screen open during play.
+2. Choose **Add / Edit Players**. Add a new player with **New Player**, then use **Add** beside each person who is playing. An e-mail address is optional. Choose **Done** to return.
+3. Check **Selected Players**. Their order is the throwing order. Use **Randomize Order** if you want the app to choose it. **Clear Selection** removes people from this match, not from the player list.
+4. In **Match**, choose **301**, **First to**, **1 set**, **1 leg**, **Straight in** and **Straight out** for a short first game. For a familiar competition-style game, choose **501** and **Double out**.
+5. Press **Start Game**. The highlighted player throws first.
+6. Enter each dart using a phone keypad, the on-screen keypad or a compatible Dartkeypad. After three darts, the app changes player automatically. A bust or a winning dart can end a turn earlier.
+7. When a result appears, check it and press **OK** to continue. At the end of the match, view the result and statistics.
+
+![Start page with Alex and Jamie selected and match settings ready](images/home.png)
+
+You can select up to six players for a normal match. One player can use a normal match to practise. Tournament matches are between two players.
+
+## Entering darts and fixing mistakes
+
+**Enter one dart at a time, not the total for all three darts.** A visit is one player's turn of up to three darts.
+
+| Where the dart lands | What to press | What it means |
+| --- | --- | --- |
+| Single 20 | **20** | 20 points |
+| Double 20, the narrow outer ring | **2x / Double**, then **20** | 40 points |
+| Triple 20, the narrow inner ring | **3x / Triple**, then **20** | 60 points |
+| Outer bull | **25 / Bull** | 25 points |
+| Centre bull | **2x / Double**, then **25 / Bull** | 50 points; also called D25 |
+| Miss or a dart that does not count | **0 / Miss** | Uses a dart and scores zero |
+
+The double or triple selection applies to the next dart, then returns to single. Enter T20, 20, 5 as three darts; do not enter 85 as a visit total.
+
+**Undo** takes back the last action. Use it as soon as you spot a mistake, check whose turn is now highlighted, and enter the correct dart. On the phone or hardware keypad, **OK** redoes an undone action when no result is open. When a leg, set or match result is open, **OK** accepts that result instead. You do not need to press OK after every dart or every turn.
+
+On the scoring page, the small **keyboard icon** shows or hides the on-screen scoring buttons. **Keypad** opens the QR code for a phone; it is a different button.
+
+## 301, 501 and 701
+
+These games work the same way; only the starting score changes. Subtract each visit from the starting score and reach **exactly zero** to win a leg.
+
+- **301** is a shorter game.
+- **501** is the familiar competition starting score.
+- **701** gives you a longer scoring game.
+
+![501 scoreboard showing the active player, remaining scores, recent darts and averages](images/x01-scoring.png)
+
+### Finishing a leg
+
+With **Straight out**, any scoring dart may take you to exactly zero. For example, with 20 left, a single 20 wins.
+
+With **Double out**, the final dart must be a double. With 40 left, D20 wins. The centre bull, D25, also counts as a double. The app can show a suggested finish; you may choose another valid route.
+
+A **bust** happens when you score too many points. In Double out it also happens when you leave 1, or reach zero without a double. Your whole visit is cancelled, your score returns to what it was before that visit, and the next player throws.
+
+Example: you have 32 left in Double out. You hit 20, leaving 12, then 15. That is a bust. Your score goes back to 32, not 12.
+
+### Check the selected rules
+
+Use **Straight in** for scoring that the app can fully manage. **Double in** and **Bulls in** are shown as settings but are not currently enforced. **Bulls out** is also not fully enforced. If you choose those options, agree and judge the rule yourselves; do not rely on the app to reject every invalid dart. Straight out and Double out are the supported finishing choices for straightforward play.
+
+### Legs, sets and match length
+
+A **leg** is one complete game. A **set** is a group of legs. The **match** is the whole contest.
+
+| Setting | How to read it |
+| --- | --- |
+| First to 3 legs, 1 set | The first player to win 3 legs wins the match. |
+| Best of 5 legs, 1 set | At most 5 legs; the first player to win 3 wins. |
+| First to 2 sets, first to 3 legs | Win 3 legs to take a set; win 2 sets to take the match. |
+
+Choose **1 set** if you only want to count legs. **Best of** uses odd numbers, so there is a deciding leg or set if needed. Always check the highlighted player at the beginning of a new leg.
+
+## Cricket
+
+Choose **Cricket** in **Game type**. Only **20, 19, 18, 17, 16, 15 and Bull** are targets. You need three marks to close each target: a single gives one mark, a double two, and a triple three. Outer bull gives one mark and centre bull two.
+
+Enter every dart, including misses and hits on numbers outside those targets. Those darts still use part of your turn.
+
+![Cricket game with marks beside each target and player scores](images/cricket.png)
+
+Choose one of three scoring styles:
+
+| Style | How points work | How to win |
+| --- | --- | --- |
+| **Standard** | Extra marks on a number you have closed earn points while at least one opponent still has it open. | Close all seven targets and have at least as many points as every opponent. |
+| **Cut-Throat** | Extra marks give points to each opponent who still has that number open. | Close all seven targets and have no more points than any opponent. |
+| **No score** | Only marks count; there are no points. | Be first to close all seven targets. |
+
+Example in Standard: you have two marks on 20 and hit T20. One mark closes 20. The other two score 40 points if an opponent still has 20 open. Once everyone has closed 20, further hits on it score nothing.
+
+**MPR** means marks per round: your average number of target marks per three darts. The marks beside a target progress from a slash (one) to a cross (two) to a circled cross (closed).
+
+Closing all your targets is not enough in Standard if you are behind on points. Keep scoring on targets your opponent has not closed. Legs and sets work as described above.
+
+## Connect Four darts
+
+Choose **Connect Four** in **Game type**. Win by claiming **four neighbouring fields in a straight line**: across, down or diagonally. There is no falling-disc rule; your dart decides which field you can claim.
+
+Set the grid size with **Rows** and **Columns**, from 4 to 8 each. Choose whether the grid contains singles, doubles, triples, or a mixture. A new grid is drawn for each leg.
+
+![Connect Four darts with claimed fields and a numbered choice for a repeated target](images/connect-four.png)
+
+### Taking a turn
+
+1. Look at the grid and throw at a target you want.
+2. Enter the dart normally: for example, 20 or Double then 20.
+3. If exactly one free field matches, the app claims it for you.
+4. If several free fields match, the app highlights them and gives each a **choice number**. Press that choice number on the keypad. You are choosing a field, not entering another dart.
+5. If no free field matches, the dart still counts, but you gain no field.
+
+For example, after hitting 20 you may see three highlighted 20 fields labelled **1**, **2** and **3**. Press **2** to take the second highlighted field. Do not press 20 again. Use **Cancel / Undo** if you entered the wrong dart. You never need to tap the grid itself.
+
+### Doubles and triples on single fields
+
+An exact free target takes priority: D20 claims a free D20 field before the app considers single-20 fields. The **Doubles and triples on singles** setting controls what happens when there is no exact match:
+
+- **One field:** D20 or T20 may claim one single-20 field.
+- **Several fields:** D20 may claim two single-20 fields; T20 may claim three. With double targets present, a triple can instead claim a matching double plus a single. With triple targets enabled, a triple does not get the same multi-field bonus. Follow the highlighted choices, one at a time.
+- **No:** only the exact target counts.
+
+Claimed fields cannot be taken from another player. Each visit has up to three darts. A line of four wins immediately. If no line of four is possible for anyone, the leg is a draw: press **OK** to replay it with a new grid and a different starter. Nobody receives a leg for a draw.
+
+## Phone and hardware keypads
+
+A keypad sends your button presses to the scoring screen. It does not replace that screen: **keep the game page open on one scoring device**.
+
+### Use a phone or tablet
+
+1. Connect the phone to the same home or venue network as the app.
+2. For a normal game, choose **Phone Keypad** on the start page, or **Keypad** on the scoring page.
+3. Scan the QR code with the phone camera and open its link. You can also type the displayed address into the phone browser.
+4. Check the game or board name and the current player before entering a dart.
+5. Keep the keypad page open while playing. If the phone locks, unlock it and check that it reconnects.
+
+![Phone keypad showing Alex's score, numbered dart buttons, Double, Triple, Undo and OK](images/phone-keypad.png)
+
+More than one phone can be connected, but agree who is entering the darts. If two people enter the same throw, the app receives two throws. No separate phone app or hardware keypad bridge is needed for the browser keypad.
+
+### Use a Dartkeypad
+
+A compatible Dartkeypad provides physical buttons for the same scoring actions. The Raspberry Pi needs the keypad connected and its bridge enabled; the [installation guide](install.md#add-a-hardware-keypad) explains that setup. A normal USB number pad is not automatically the same device.
+
+In a tournament, the current shared Pi hardware keypad is intended for **Board 1**, on the scoring device marked **This device is the Raspberry Pi with the hardware keypad**. Use board-paired phone or tablet keypads for the other boards. Do not enable the hardware keypad on several scoring screens.
+
+### Pair with a tournament board
+
+Open the tournament's **Score a match** page, choose your board, and scan **that board's** QR code. Depending on the organiser's setting, the keypad may also offer a board chooser. Check **Board 1**, **Board 2**, and so on before every match.
+
+A paired keypad stays with its board as matches change. Use the selector at the top of the keypad to switch to another board or a normal game. If the organiser removes a keypad, pair it again.
+
+## Live view on a TV or projector
+
+**Live Display** is the audience view. It follows the scoring screen and shows large scores, whose turn it is, recent darts and celebrations. Enter scores on a keypad or the game page, not on the audience display.
+
+![Live Display with large player scores and visit information](images/live-display.png)
+
+1. Connect the TV, tablet or projector's browser device to the same network as the app.
+2. Open the app and choose **Live Display**. If a tournament is running, choose **Single game**, the tournament's **All boards**, or one particular **Board**.
+3. For another device, copy the display link or open the same app address followed by `/display.html`. Use the Pi's network address, not `localhost`.
+4. Keep the scoring game open on its own device. The audience screen updates as darts are entered.
+
+A projector connected by HDMI can show a browser from the connected computer. A TV needs a browser device, such as a Fire TV Stick, unless it already has a suitable browser.
+
+For tournaments, **All boards** can rotate through live scores, the draw, standings and statistics. Choose the slides and their timing in **Settings → Display**. An individual-board display follows only that board.
+
+For sound on the audience screen, open **Settings → Sounds**, enable **Also play on the display**, choose sounds and set an audible volume. A browser may need a click or tap before allowing audio. Avoid playing the same audio through both a nearby Pi speaker and TV if it creates an echo.
+
+The optional [Fire TV app](../FireTV/README.md) provides a full-screen wrapper. On its remote, **OK** opens the display selector, a long press opens server settings, and **Menu** opens settings directly. Installing that optional app is separate from using the normal browser display.
+
+## Tournaments
+
+A tournament organises a series of two-player matches and works out who plays next. One installation can run **up to four boards within a tournament**, each with its own scoring screen, keypad and audience display.
+
+**Tournament matches currently use 301, 501 or 701. Cricket and Connect Four are available as normal matches, not tournament match types.**
+
+![Friday Night Cup tournament draw, board status and organiser controls](images/tournament.png)
+
+### Choose a format
+
+| Format | Players | What happens | Useful when… |
+| --- | --- | --- | --- |
+| **Single elimination** | 2–32 | Lose a match and you are out. Winners advance to the final. An optional match decides third place. | You want a simple, shorter event. |
+| **Double elimination** | 4–32 | A second defeat eliminates you. The second-chance bracket meets the unbeaten finalist. | Everyone should have a second chance. |
+| **Round robin** | 3–12 | Everybody plays everybody once, or twice if chosen. A standings table decides the winner. | You have a small group and want plenty of play. |
+| **Groups + knock-out** | 6–32 | Play everyone in your group; the top one or two per group advance to a knockout draw. | You want group play followed by a final. |
+| **Swiss system** | 4–32 | Play a chosen number of rounds, usually against people with similar points. The final table decides the winner. | You want several matches without everyone meeting everyone. |
+
+A **bye** means advancing or sitting out a round without an opponent. It can happen when the player count does not fit the draw or when a Swiss round has an odd number of players. Follow the app's draw rather than creating a dummy player.
+
+In double elimination, **With bracket reset** gives the unbeaten finalist the same two-loss protection as everyone else. If the second-chance finalist wins the first final, there is another deciding final. **One grand final** means a single final decides the champion.
+
+### Create the tournament
+
+On the start page, choose **Tournament → New tournament**. The setup has four steps:
+
+1. **Basics:** give the event a name; choose the format, number of boards and keypad pairing method. Set an organiser **Admin PIN** of 4–8 digits and repeat it. Keep that PIN available to the organiser.
+2. **Players:** select saved players or **Add guest** for a visitor. Choose **Random**, **By average** or **Manual** seeding. Seeding is the order used to make the draw; seed 1 is treated as the strongest player. Use the up/down controls when choosing the order manually.
+3. **Matches:** choose the starting score, format, legs, sets and finishing rule. You can make later rounds longer. **Copy to later rounds** and **Apply to all** save repeated work.
+4. **Review:** check the names, boards, match rules and draw, then press **Create tournament**.
+
+![Tournament setup with format, two boards, pairing options and organiser PIN fields](images/tournament-setup.png)
+
+Creating the draw does **not** start play. On the tournament page, unlock **Admin** with your PIN if needed, then choose **Start tournament**. Before starting, **Edit** lets you change the setup.
+
+Saved players retain their identity for statistics. Guests can join the event without appearing in the ordinary saved-player list.
+
+### Run matches on one or more boards
+
+1. On each scoring device, open the tournament and choose **Score a match**.
+2. Choose the physical board that device will serve. Give the device a recognisable name, such as “Board 2 tablet”.
+3. Pair the keypad from that board's page. Open its display link on the audience screen if you have one.
+4. Choose **Start** beside a ready match. Check both players' names and the rules.
+5. Score the darts normally and accept the final result with **OK**. The app records the result and advances the draw.
+6. Return to the board page and choose the next ready match. The board's keypad can stay paired.
+
+![Board 1 page with ready matches, keypad QR codes and connected-device information](images/tournament-board.png)
+
+For a two-board evening, repeat steps 1–3 on a second scoring device and select Board 2 there. Two different ready matches can then run at the same time. Opening the same match on two devices is not how to start a second board.
+
+The organiser can assign a ready match to a board. **Board in use** means another match is occupying it. **No match is ready** can mean that earlier results are still needed. A later Swiss round or knockout stage becomes available when the required earlier matches finish.
+
+### Organiser controls and corrections
+
+Watching and playing do not require the Admin PIN. Starting, editing and managing tournament results use the organiser controls.
+
+- **Result** lets the organiser enter a winner and leg totals when a match was scored outside the app. It advances the tournament but cannot reconstruct dart-by-dart statistics that were never recorded.
+- **Resume** continues an unfinished match. **Take over** moves scoring from another device and may require the organiser PIN; use it deliberately when replacing that device.
+- **Reset match** discards a running match so it can be played again from the start. It is not the same as Undo for one wrong dart.
+- **Abort** stops the tournament while keeping played matches and statistics.
+- **Delete** on the tournament page removes the tournament and its draw, but leaves completed games in Game History. By contrast, deleting a tournament from **Game History** removes its games and their statistics too, and does not ask for the tournament PIN. Do not use either action merely to leave the page; the PIN is not whole-app access protection.
+
+Submitted tournament results cannot currently be reopened or corrected, even before the next match starts. Check the winner and totals before saving a manual result. Use Undo during play for a wrong dart.
+
+### Results and standings
+
+The tournament page shows the draw or matches, standings where applicable, statistics and a hall of fame. Round-robin and group tables use the configured points per win and further tie-breaks; Swiss also considers opponents' results. Read the displayed standings rather than judging only by the number of wins.
+
+Games fully scored in the app contribute to player statistics. When the event is finished, the organiser can use **E-mail result** if mail has been set up.
+
+## Pause, resume and review your progress
+
+For a normal match, return to the start page and use **Resume Game** to continue the saved game. **Discard Game** removes the unfinished game; it does not finish it or award a winner. Before changing scoring devices, stop entering darts on the old one, allow it to save, then resume on the new one. Avoid scoring the same game in two tabs.
+
+**Game History** lets you find finished games, filter them and open their details. **Player Statistics** and **Compare Players** show averages, results, records and recent form. The player picker also provides access to player statistics. An average describes scoring performance; it is not a percentage of games won.
+
+- **3-dart average:** the average points scored per three darts.
+- **Checkout rate / CO%:** how often recorded finishing opportunities became successful finishes.
+- **Win rate:** the share of completed games won.
+
+Use **E-mail report** or the statistics mail controls when you want to share results and your organiser has configured mail. E-mail addresses are optional for playing.
+
+## Settings, updates and backups
+
+Open **Settings** from the start page.
+
+| Area | What you can do |
+| --- | --- |
+| **General** | Check and install software updates on an installation configured for Pi updates. |
+| **Sounds** | Choose event sounds, score announcements, output and volume. Recorded announcements use supplied audio files; AI voice needs extra software/models. |
+| **Display** | Choose audience slides. On a configured Pi kiosk, change screen resolution, rotation and mouse pointer behaviour. |
+| **Mail** | Enter the mail account settings and send a test message. Ask the person who manages your mail account if you do not know them. |
+| **Advanced** | Create, download and restore database backups. |
+
+Finish games before installing an update. Updates restart the app and can take a while, especially on a Pi 3. Leave the Pi powered on. The update procedure keeps the stored database, sounds and display settings.
+
+On the production Pi installation, the backup job checks at startup and hourly and keeps one backup per local calendar day, retaining the latest eight. It cannot make backups while the Pi is off. The ordinary desktop development setup does not schedule these automatic backups.
+
+Download a backup to another device if you want a copy outside the Pi. **Restore replaces the current database**; finish games first. The app creates a safety backup before a restore. A database backup contains players, games, settings stored in the database and tournaments; it is not a complete copy of the SD card, uploaded sound files or every device setting.
+
+## If something does not work
+
+| What you see | What to try |
+| --- | --- |
+| **Start Game** is unavailable | Add at least one player to **Selected Players**, not just to the saved-player list. |
+| The phone says **Waiting for a game** | Open the scoring game and keep it open. Check that the phone is on the correct game or tournament board. |
+| The QR link will not open | Put both devices on the same network. A guest network may prevent devices talking to each other. Use the Pi's network address; `localhost` refers to the device you are holding. |
+| A press seems missing | Check connection and the score before pressing again; a delayed press can otherwise become a duplicate. |
+| Darts go to the wrong board | Check the board name at the top of the keypad and pair again from the correct board page. |
+| The number keys mean something different | In Connect Four, **SELECT FIELD** means choose a highlighted field number. Finish or cancel that choice before entering the next dart. |
+| A winning dart will not accept more input | Check the result and press **OK** before the next leg or match. |
+| The TV is waiting or shows the wrong match | Check its display selection and keep the matching scoring page open. A display alone does not run a game. |
+| There is no sound | Check volume, selected event sounds and output in **Settings → Sounds**. Tap the browser once to allow audio. For TV sound, also enable **Also play on the display**. |
+| A tournament has no playable match | Check it has been started, your board is free and the preceding matches have finished. |
+| No automatic backup is listed | Leave the production Pi running, then check **Settings → Advanced**. The [installation guide](install.md#check-that-backups-work) includes the service check for the person maintaining the Pi. |
+
+For installation and maintenance, use the [installation guide](install.md). For known interaction issues and planned usability checks, see [UX findings](../ux.md).

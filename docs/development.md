@@ -1,0 +1,86 @@
+# Development and documentation maintenance
+
+This page is for people changing the code. For a new darts setup, use [Install from scratch](install.md). For everyday use, read [How to play](playing.md).
+
+## Local Docker setup
+
+Install and start Docker Desktop, then open a terminal in the project folder. The development stack expects `sql/darts-dump.sql` as its first-start database seed. That file is deliberately not tracked because it can contain personal data.
+
+For a fresh demo database, copy the empty schema **only if the dump file does not already exist**:
+
+```sh
+# macOS / Linux
+[ -e sql/darts-dump.sql ] || cp sql/schema.sql sql/darts-dump.sql
+```
+
+```powershell
+# Windows PowerShell
+if (!(Test-Path sql/darts-dump.sql)) { Copy-Item sql/schema.sql sql/darts-dump.sql }
+```
+
+Then start:
+
+```sh
+docker compose up -d --build
+```
+
+- App: `http://localhost` (or the port selected with `WEB_PORT`).
+- Development mail catcher: `http://localhost:8025`.
+- Local MariaDB: `127.0.0.1:3306`; database `darts`, user/password `dart`, root password `root`. These are development defaults, not production credentials.
+
+The project folder is mounted into the web container, so code edits appear without rebuilding. `docker/config.php` and `docker/config_smtp.php` replace the application configuration inside that container. Changing the Dockerfile does need a rebuild.
+
+The seed runs only when the database volume is empty. Replacing a seed file does not replace an existing database. For an intentional data transfer, prefer the application's database backup/restore workflow; do not delete your database volume merely to refresh the code.
+
+The default desktop stack does not include scheduled backups. Direct Pi speaker output and USB keypad passthrough are not available through ordinary Docker Desktop on Windows/macOS. Phone keypads work without the hardware bridge. The production Pi Compose file includes the backup service and optional hardware bridge.
+
+## Tests
+
+```sh
+docker compose exec -T web php tests/php/run.php
+node tests/js/finishes_test.js
+node tests/js/cricket_test.js
+node tests/js/connect_four_test.js
+```
+
+The PHP suite uses its own `darts_test` database. See the test runner and local database permissions if it cannot create that database.
+
+## Documentation map
+
+| File | Purpose |
+| --- | --- |
+| `README.md` | GitHub introduction, features and screenshots. |
+| `docs/playing.md` | Player and organiser instructions; source for in-app Help. |
+| `help.html` | Generated, self-contained Help page linked from the app. |
+| `docs/install.md` | Beginner installation and maintenance route. |
+| `docs/raspberry-pi-install.md`, `docs/raspberry-pi-docker.md` | Detailed technical references. |
+| `ux.md` | Observed interaction findings, open improvements and future user sessions. |
+| `docs/images/` | Actual application screenshots and capture notes. |
+
+## Update the in-app Help
+
+Edit `docs/playing.md`, then regenerate `help.html`. The generator uses Python and the pinned dependency in `scripts/docs-requirements.txt`:
+
+```sh
+python3 -m venv .venv-docs
+.venv-docs/bin/pip install -r scripts/docs-requirements.txt
+.venv-docs/bin/python scripts/build-help.py
+```
+
+On Windows use `py -m venv .venv-docs`, then `.venv-docs\Scripts\pip` and `.venv-docs\Scripts\python` for the last two commands.
+
+Commit both the Markdown source and generated HTML. The installed app reads the HTML directly: it needs no Markdown renderer, documentation build tool, CDN or internet connection to show Help and its images. The normal production image copies the page, stylesheet and screenshots, so installation/update builds include them. The documentation generator itself does not need to be shipped in the image.
+
+Use `scripts/build-help.py --check` to check that the committed HTML matches its source. Check every new relative link, image and heading anchor. Keep user-facing Help separate from implementation/design documents such as `docs/tournament.md`.
+
+## Screenshots
+
+Use a separate installation and fictional names with blank e-mail addresses. Start real games and use real application actions; do not draw replacement screens or rewrite the DOM for a screenshot. Capture desktop scoring, phone input, the audience display and the relevant tournament steps. Record the viewport, app revision and scenario in [the screenshot notes](images/README.md).
+
+The documentation capture used Playwright with an existing Chrome installation. Neither Playwright nor Chrome is a runtime requirement for Dart Scorator. Keep temporary browser profiles and sample databases outside the repository and away from the live Pi.
+
+For a Help change, check a wide screen and a narrow phone screen, keyboard navigation, section links, image loading and the Help link from a running game. Opening Help must not replace or submit the running game.
+
+## Other maintenance
+
+The classic, non-Docker Pi deployment script is `scripts/deploy.ps1`. It is separate from `dartscorator-update`; use the method appropriate to the target installation. The tournament design notes are in [tournament.md](tournament.md), and implementation progress is recorded in [progress.md](progress.md).

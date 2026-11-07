@@ -1,5 +1,7 @@
 # Install Dart Scorator on a Raspberry Pi (private GitHub repository)
 
+> New to the app? Start with the plain-language [installation guide](install.md). This page is the detailed technical reference. For game rules, see [How to play](playing.md).
+
 Complete, start-to-finish installation: from a blank SD card to a running app, with the code coming from the private repository `MMSchneider/dartscorator2`.
 
 Works on a Raspberry Pi 3, 4 and 5 with a **64-bit** OS. The same installer is used for all of them and adapts to the board:

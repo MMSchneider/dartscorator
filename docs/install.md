@@ -1,0 +1,189 @@
+# Install Dart Scorator from scratch
+
+This guide takes a **blank Raspberry Pi** to a working darts scorer. Once it is installed, everyday play happens in the browser. You only need the command window for the initial setup and occasional maintenance.
+
+Already installed? Go to [Updates and backups](#updates-and-backups). Just want to play? Read the [playing guide](playing.md).
+
+## What you need
+
+- A Raspberry Pi 3, 4 or 5 with a power supply suitable for that model.
+- A microSD card of at least 16 GB and a card reader. Writing the operating system will erase that card.
+- A Windows, Mac or Linux computer to prepare the card.
+- Internet access during installation and updates, plus a home or venue network for the devices to share.
+- A screen and an input device for scoring, such as a touchscreen, mouse or phone keypad. An HDMI screen on the Pi is optional if you use another device's browser.
+- Access to the Dart Scorator GitHub repository. If it is private, ask the owner to give you access and help approve the Pi's read-only key.
+
+A physical Dartkeypad, TV, projector and speakers are optional. Start with a phone keypad if you do not have the hardware controller.
+
+The installer supports a **64-bit operating system**. A Pi 3 can take considerably longer to install than a newer Pi; allow at least 20–30 minutes and more if downloads are slow. The supplied script adjusts memory support for smaller Pis.
+
+## 1. Prepare the card on your computer
+
+1. Download and open [Raspberry Pi Imager](https://www.raspberrypi.com/software/).
+2. Select your Pi model, **Raspberry Pi OS Lite (64-bit)** and the intended card. The Lite edition is sufficient: Dart Scorator can install its own full-screen browser.
+3. In the customisation options, choose a device name, username and password. This guide uses **dartscorator** and **pi** as examples; use your own choices in the commands below. Do not give two Pis on the same network the same name.
+4. Enter the Wi-Fi details if you will not use a network cable. Set the time zone and keyboard layout.
+5. Enable **SSH**. This lets your computer send setup commands to the Pi. Password authentication is sufficient for following this guide.
+6. Write the card. Check the selected drive carefully because it will be erased.
+7. Put the card in the Pi, connect the screen if you are using one, connect the network and power it on. Allow a few minutes for first startup.
+
+## 2. Get the installer onto the Pi
+
+On your computer, sign in to GitHub and open the [Dart Scorator repository](https://github.com/MMSchneider/dartscorator2). Choose **Code → Download ZIP**, then extract the ZIP. If you cannot see the repository, ask its owner for access.
+
+Open a command window in the extracted project folder. On Windows, use PowerShell; on Mac or Linux, use Terminal. You should see the `scripts` folder there.
+
+Copy the installer and connect to the Pi:
+
+```sh
+scp scripts/pi/bootstrap-pi.sh pi@dartscorator.local:
+ssh pi@dartscorator.local
+```
+
+Replace `pi` and `dartscorator` if you chose different names. If asked about the Pi's identity on the first connection, check that you are connecting to the intended Pi and accept it. Enter the password you set in Imager. The password may not show as you type; that is normal.
+
+If the name is not found, use the Pi's IP address from your router's device list instead, for example `pi@192.168.1.50`. That address is an example, not a fixed address for Dart Scorator.
+
+**From this point, commands run on the Pi**, inside the connection you just opened.
+
+## 3. Run the installer
+
+```sh
+bash bootstrap-pi.sh
+```
+
+Run this as your normal Pi user. Do not put `sudo` before it; the script asks for elevated access where needed.
+
+The installer normally prints a **public deploy key** and pauses. This is how the Pi gets permission to download this project and later updates:
+
+1. On GitHub, open the repository's **Settings → Deploy keys → Add deploy key**. The repository owner may need to do this for you.
+2. Give the key a recognisable title, such as “Darts room Pi”.
+3. Paste the complete public key printed by the installer.
+4. Leave **Allow write access** unchecked, then add the key.
+5. Return to the Pi command window and press Enter.
+
+GitHub's [deploy-key guide](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys) explains this single-repository access. Only the public key is copied to GitHub.
+
+Follow the remaining prompts, including the device-name check. The installer downloads the application, installs its supporting services, creates database passwords and starts the app. Keep the Pi powered on while it works.
+
+The default installation also sets up **kiosk mode**: a browser that opens full-screen automatically on a connected Pi display. For a Pi with no local screen, run this instead of the command above:
+
+```sh
+bash bootstrap-pi.sh -- --no-kiosk
+```
+
+At the end, the installer prints an app address. Open it on a device on the same network, usually `http://dartscorator.local/` for the example name above. If you renamed the Pi, use the new name.
+
+This route installs a dedicated darts system. On an existing Pi, the installer can stop older Apache/MySQL/MariaDB services to free the ports it needs. Use a fresh card for these instructions rather than running them on a Pi that hosts another important service.
+
+## 4. Check your first game
+
+![Dart Scorator start page with players and match settings](images/home.png)
+
+1. Open **Add / Edit Players → New Player**, save a player and add them to the match. Repeat for another player if wanted.
+2. Choose **301**, **1 set**, **1 leg**, **Straight in**, **Straight out**.
+3. Press **Start Game**.
+4. Open **Keypad**, scan the QR code on a phone on the same network and enter 20. Check the correct player's score drops from 301 to 281.
+5. Press **Undo** to take back that test dart. You can finish the short game or return home and discard it.
+6. Open **Live Display** on a second screen and confirm that it follows a running game.
+
+The game page must remain open for phone input and the audience display to follow it. See the [playing guide](playing.md) for the full rules and controls.
+
+## 5. Add the optional extras
+
+### Add a hardware keypad
+
+Plug a compatible Dartkeypad into the Pi's USB connection. The installer tries to enable a connected USB serial keypad automatically. If you plug it in later, connect to the Pi and run:
+
+```sh
+cd ~/dartscorator
+bash scripts/pi/setup-keypad.sh
+```
+
+This starts the bridge that carries hardware button presses to the game. If several serial devices are attached, ask the person maintaining the hardware to choose the correct device with the script's `--device` option. Do not assume every USB number pad speaks the Dartkeypad protocol.
+
+Test a single dart during a test game, then Undo it. In tournaments the shared Pi hardware keypad belongs to Board 1; use the phone/tablet pairing for other boards.
+
+### Add sound
+
+In **Settings → Sounds**, choose the event sounds and output, set a volume and use **Recorded** score announcements if wanted. Start quietly and test it. If the screen has no speakers, choose the Pi's connected speaker or another output that exists.
+
+For TV sound, enable **Also play on the display**. A browser may require a tap or click before playing sound. AI voice is optional and needs additional software and voice models; the basic installation does not guarantee it is ready.
+
+### Add a TV or projector
+
+Open the app's **Live Display** on a browser connected to the TV or projector. If you use a Fire TV, the [optional Fire TV app guide](../FireTV/README.md) covers its separate installation. A normal browser display does not require that app.
+
+### Adjust the Pi's screen
+
+Use **Settings → Display** for the supported screen size and rotation on a Pi kiosk. **Apply and restart display** can leave the screen black briefly while the browser restarts. These hardware screen controls are not available when the app runs only in a normal desktop browser.
+
+### Enable e-mail reports
+
+Open **Settings → Mail**, enter the mail-server details and use **Send test e-mail**. Ask the person managing the mail account for the server, port, encryption and account details. For an automatic game report, also enable **E-mail summary** in the match settings. Reports can be sent manually from game history or tournament results.
+
+### Bring across existing results
+
+On the old installation, download a database backup from **Settings → Advanced**. On the new installation, use **Restore backup** and select that file. Restoring replaces the new installation's database, so do this before recording games you want to keep. A database backup is not a copy of custom sounds or all Pi settings.
+
+## Updates and backups
+
+### Install an update
+
+Finish any game first. In **Settings → General → Software update**, choose **Check for updates**, then **Install update**. The app shows progress while the Pi downloads the changes, rebuilds the application and restarts it. Leave the Pi powered on until it finishes.
+
+If you prefer the Pi command window:
+
+```sh
+dartscorator-update
+```
+
+Updates are initiated by you, not installed automatically. The installer route above keeps the project on the Pi so it can download updates. An installation made only from prebuilt images uses a different update route; see the [Docker reference](raspberry-pi-docker.md).
+
+The database, uploaded sounds and display settings are kept by the normal update process. A database backup is also made before updating. Keep important backup downloads on another device as well.
+
+### Check that backups work
+
+Open **Settings → Advanced → Recent backups** after installation. The production backup service runs at startup and checks hourly, keeping at most one automatic backup per local calendar day and retaining the newest eight. It resumes checking when the Pi is powered on again.
+
+Use **Create backup** when you want a download now. The newest 20 manual and pre-restore safety backups are kept separately. Backups stored only on the Pi will not help if its storage fails, so download important copies elsewhere.
+
+If automatic backups do not appear, the person maintaining the Pi can check:
+
+```sh
+cd ~/dartscorator
+docker compose ps -a
+docker compose logs --tail=20 backup
+```
+
+Expect `web` and `backup` to be running and `db` to be healthy. `keyserver` only runs when hardware-keypad support is enabled. The backup job is a Docker service, **not a cron job**. A recent update includes the missing-script packaging fix and the internal database connection fix. The normal desktop development Compose setup has no scheduled backup service.
+
+If the commands report a Docker permission problem immediately after installation, reconnect your SSH session so the new permissions take effect, or use `sudo docker` for the checks.
+
+## If installation gets stuck
+
+| Problem | Next step |
+| --- | --- |
+| The Pi cannot be found | Check power and network, confirm its name, or use its router-listed IP address. |
+| GitHub refuses access | Check the public key was added to the correct repository. Ask its owner if you cannot manage deploy keys. |
+| The script reports a 32-bit system | Prepare the card again with the **64-bit** OS. Writing it again erases the current card. |
+| The first build seems slow | Give it time, particularly on a Pi 3. Keep power and internet connected. |
+| The app page does not open | Use the address printed by the installer and check the phone/computer is on the same network. Check service status with the commands above. |
+| The phone's QR link says `localhost` | Open the app using the Pi's network address and generate the code again. |
+| The screen is blank but the app opens on your phone | The server is working; investigate the display/cable/kiosk settings in the [Pi reference](raspberry-pi-install.md#screen-size-and-rotation). |
+
+To see the end of the installation log on the Pi:
+
+```sh
+tail -n 60 ~/dartscorator-install.log
+```
+
+When asking for help, include your Pi model, the step that failed and the error message. Do not share your passwords or the `.env` file, which contains database credentials.
+
+## More detailed references
+
+- [Playing and tournament guide](playing.md)
+- [Detailed Pi installation and kiosk reference](raspberry-pi-install.md)
+- [Docker and prebuilt-image reference](raspberry-pi-docker.md)
+- [Local development on a computer](development.md)
+- [Pi audio watchdog](pi-audio-watchdog.md)

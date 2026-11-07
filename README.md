@@ -1,69 +1,82 @@
 # Dart Scorator
 
-## Run locally (Docker)
+**Your darts night, on the big screen.**
 
-Requires Docker Desktop.
+Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and let Dart Scorator keep the scores, suggest finishes and follow the competition. Run a quick match with friends or a tournament across up to four boards, with a live audience view on a TV or projector.
 
-```powershell
-docker compose up -d --build
-```
+[How to play](docs/playing.md) · [Install from scratch](docs/install.md) · [Tournament guide](docs/playing.md#tournaments) · [UX findings](ux.md)
 
-- App: http://localhost (set `WEB_PORT` to use another port, e.g. `$env:WEB_PORT=8081`)
-- Mail catcher (all outgoing mail ends up here): http://localhost:8025
-- MariaDB: `127.0.0.1:3306`, database `darts`, user `dart`, password `dart` (root password `root`)
+![Real 501 scoring screen with Alex and Jamie playing](docs/images/x01-scoring.png)
 
-The project folder is mounted into the container, so edits are live. `php/config.php` and `php/config_smtp.php` are replaced inside the container by `docker/config.php` and `docker/config_smtp.php`.
+*Real app screenshots with fictional players from a separate demonstration installation.*
 
-The database is seeded from `sql/darts-dump.sql` on the first start only. To reload it from the Pi:
+## Make it a darts night
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/pull-db.ps1
-docker compose down -v
-docker compose up -d
-```
+- **Play your way:** 301, 501 and 701; Cricket in Standard, Cut-Throat and No score variants; and Connect Four darts.
+- **Keep matches moving:** individual dart entry, automatic player changes, checkout suggestions, legs, sets, Undo and saved games you can resume.
+- **Use the screen you have:** on-screen scoring buttons, a phone or tablet keypad, or a compatible physical Dartkeypad on the Pi.
+- **Give the room a scoreboard:** large live scores, player highlights, celebrations and optional sound on a TV or projector.
+- **Run an event:** five tournament formats, guests, seeding, round-specific match lengths and up to four boards within one tournament.
+- **See your progress:** game history, player comparisons, averages, records, results and optional e-mail reports.
+- **Make it yours:** scoreboard themes, event sounds, recorded score announcements and configurable display slides.
+- **Keep your results:** database backup downloads and daily automatic backups on the production Pi installation.
 
-Not available locally: the Raspberry Pi hardware key server (`RP5/server/keyserver.js`, port 8080), the camera stream and audio playback. On a Linux host the key server can be started as a container with `docker compose --profile keypad up -d`.
+Dart Scorator runs on your own server, with Raspberry Pi installation scripts included. Phones and audience screens connect through a browser on the same network. You enter the darts yourself; no camera or automatic dart detection is required.
 
-### Tests
+## Choose a game
 
-```powershell
-docker compose exec -T web php tests/php/run.php
-```
+| Game | The aim |
+| --- | --- |
+| **301 / 501 / 701** | Count down to exactly zero. Choose Straight out or Double out and the match length. |
+| **Cricket** | Close 20 through 15 and Bull. Race to close them, score for yourself, or give points to your opponents. |
+| **Connect Four darts** | Hit targets to claim fields, then make a line of four across, down or diagonally. |
 
-The PHP tests use their own database (`darts_test`) and leave the normal data alone. A running game is also stored on the server (`active_games`), so it can be resumed on another device; a finished game is recorded by one atomic, repeatable call (`php/finishGame.php`). Work on tournaments is described in [docs/tournament.md](docs/tournament.md), the current state in [docs/progress.md](docs/progress.md).
+![Cricket marks and scoring in a real game](docs/images/cricket.png)
 
-## Tournaments
+![Connect Four darts grid and field selection](docs/images/connect-four.png)
 
-The start page has a tab **Tournament**: single elimination, double elimination, round robin, groups + knock-out and Swiss system, up to four boards,
-admin PIN, guests, seeding (random / by average / manual) and match settings per round. Every board is played on its own scoring device
-(`board.html` -> `game.html?t=..&m=..&board=..`) with its own keypad (QR code or board chooser) and display (`display.html?t=..` for all boards,
-`&board=n` for one). Tournament games count for the statistics of the players; the tournament page shows statistics, a hall of fame and can e-mail the result.
-The tables are created on first use (the `data` folder must be writable: it also holds the secret for the admin tokens). Design: [docs/tournament.md](docs/tournament.md),
-state and checklist: [docs/progress.md](docs/progress.md).
-## Run on a Raspberry Pi (Docker)
+New to darts? The [playing guide](docs/playing.md) explains singles, doubles, triples, busts, legs and sets with examples. It also explains the current limits of the selectable check-in and Bulls-out rules.
 
-The whole app (web, database, keypad bridge) can run as containers on a Raspberry Pi 3/4/5. See [docs/raspberry-pi-docker.md](docs/raspberry-pi-docker.md) for the step-by-step installation.
+## From a friendly match to a tournament
 
-## Beamer display
+Choose **single elimination**, **double elimination**, **round robin**, **groups + knock-out** or **Swiss system**. Add regular players or guests, review the draw, then send ready matches to the boards. Each board gets its own scoring page and paired keypad. Audience screens can follow a single board or the whole event.
 
-`display.html` is a read-only live scoreboard for a beamer or TV (also works on a Fire TV Stick): big animated player cards, overlays for 180 / 140 / bust / leg, set and game won, a winner screen with confetti and a scrolling stats ticker. Open `http://<address of the app>/display.html` on that device; the address is also shown on the settings page. The game page (`game.html`) publishes its state to `php/live_state.php` after every change and the display follows it (long polling, no input needed). Between games it shows a waiting screen. On a Fire TV Stick use the Silk browser or "Fully Kiosk Browser" in full screen.
+![Friday Night Cup showing the tournament draw and board status](docs/images/tournament.png)
 
-## Sounds
+Tournaments support up to 32 players, depending on format: round robin supports up to 12. Tournament matches currently use **301, 501 or 701**. Cricket and Connect Four are played as normal matches.
 
-Event sounds (bust, leg/set/game won, 180, 140, 100+, Klassiker, Big Fish, Champagne, Shanghai) are wav files in `audio/events/<event>/`. Choose, upload and delete them on the settings page (`settings.html`, tab "Sounds"); the selection is stored in `data/sound_settings.json`. An event without a selected file is silent. The same page has an "Audio output" setting: device speaker, browser, both, or automatic (device speaker with the browser as fallback when the device has no sound card). Score announcements (`audio/en/en-<n>.wav`) are separate and use the same output; whether and in which voice they are spoken (Off / Recorded / AI voice, language) is set in the "Score announcements" panel of the same tab. The "Volume" slider (0-100%) is applied to the sound itself: SoX `vol` on the device speaker (`php/audio/announceScoreWAV.php`) and `Audio.volume` in the browser, with the same curve. The separate "Device mixer" slider controls the Pi's ALSA playback level (`amixer`) and is shown when the sound card provides a playback volume control. "Also play on the display" makes every open `display.html` (for example on the Fire TV) play the sounds and announcements itself: the game publishes the file as a live event (`type: "sound"`) and the display plays it from the server. Volume, output and display setting are stored in `data/sound_settings.json`. `python scripts/generate-sounds.py` regenerates the synthesized default sounds (180, 140, leg won).
+[Organise your first tournament →](docs/playing.md#tournaments)
 
-## Database backup
+## A phone in your hand. A scoreboard for the room.
 
-Settings → Advanced can create and download a full SQL backup and restore one later. Backups are kept in the persistent
-`data/database_backups` folder and cannot be downloaded directly through Apache. The production stack creates a backup
-at startup and checks hourly, keeping one automatic backup per local calendar day and rotating the newest eight. The newest
-20 manual and safety backups are retained as a separate group. Every listed backup can be downloaded or restored directly. A restore
-accepts full Dart Scorator, MariaDB or MySQL dumps up to 64 MB, creates a safety backup first and automatically rolls back
-to it if the import fails. The generated dumps contain the complete schema and data, so they can also initialize the empty
-database of a new installation through the same UI or `dartscorator-import-db`.
+Scan the keypad QR code, check whose turn it is and enter each dart. The main scoring page stays open while phones send the scores. Open **Live Display** on another screen so everybody can follow along.
 
-## Deploy to the Pi (classic install)
+<img src="docs/images/phone-keypad.png" alt="Phone keypad with score, dart numbers, Double, Triple, Undo and OK" width="300" />
 
-Use the VS Code tasks "Deploy to Pi (dry run)" and "Deploy to Pi" (`scripts/deploy.ps1`). A backup of the live code is saved to `~/backups` on the Pi first.
+![Audience live display following the match](docs/images/live-display.png)
 
-If the sound on the Pi sometimes stops until the next reboot, install the audio watchdog: [docs/pi-audio-watchdog.md](docs/pi-audio-watchdog.md).
+A browser-based display works on another computer or suitable TV device. An optional [Fire TV app](FireTV/README.md) opens the app full-screen and adds remote-friendly display selection.
+
+[Keypads](docs/playing.md#phone-and-hardware-keypads) · [Live view](docs/playing.md#live-view-on-a-tv-or-projector)
+
+## Get started
+
+**Already installed?** Open the app, choose **Add / Edit Players**, select your players and press **Start Game**. The **Help** button opens the illustrated guide inside the app. Help from a scoring screen opens separately so the game can stay open.
+
+**Starting with a blank Raspberry Pi?** Follow [Install from scratch](docs/install.md). It explains what you need, how to prepare the card, and how to check the first game, keypad and backup. You do not need a physical Dartkeypad to get started.
+
+**Working on the code?** Use the [development guide](docs/development.md) for local Docker setup, tests and documentation maintenance. The normal desktop development setup has different hardware and automatic-backup support from the production Pi setup.
+
+## Find your way around
+
+| I want to… | Read this |
+| --- | --- |
+| Learn the games and scoring buttons | [Playing guide](docs/playing.md) |
+| Run a tournament | [Tournament walkthrough](docs/playing.md#tournaments) |
+| Install on a new Pi | [Installation from scratch](docs/install.md) |
+| Update or check backups | [Installation and maintenance](docs/install.md#updates-and-backups) |
+| Use a phone or TV | [Keypads](docs/playing.md#phone-and-hardware-keypads) and [Live Display](docs/playing.md#live-view-on-a-tv-or-projector) |
+| Investigate a more technical Pi problem | [Pi installation reference](docs/raspberry-pi-install.md) and [Docker reference](docs/raspberry-pi-docker.md) |
+| Understand or improve usability | [UX findings and observation log](ux.md) |
+
+Created by Mike Schneider / dubmajor.de.

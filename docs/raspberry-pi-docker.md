@@ -1,5 +1,7 @@
 # Dart Scorator on a Raspberry Pi with Docker
 
+> New to the app? Start with the plain-language [installation guide](install.md). This page is the detailed technical reference. For game rules, see [How to play](playing.md).
+
 This guide installs the whole app on a Raspberry Pi as containers:
 
 | Container | What it does |

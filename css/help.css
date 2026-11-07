@@ -1,0 +1,55 @@
+/* The Help page is usable without JavaScript, Bootstrap or a CDN. */
+:root { color-scheme: dark; --bg: #0e1116; --panel: #191e27; --ink: #edf1f8; --muted: #adb9ca; --line: #354253; --link: #9fc4ff; }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 1.25rem; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.7 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+a { color: var(--link); text-underline-offset: .2em; }
+a:hover { color: #fff; }
+a:focus-visible { outline: 3px solid #ffdf73; outline-offset: 4px; border-radius: 3px; }
+.help-header { max-width: 1400px; margin: auto; padding: 1.25rem 2rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); }
+.help-brand { display: flex; align-items: center; gap: .75rem; text-decoration: none; font-size: 1.2rem; font-weight: 750; }
+.help-brand small { display: block; color: var(--muted); font-size: .85rem; font-weight: 400; }
+.help-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: .45rem 1rem; border: 1px solid var(--line); border-radius: .6rem; text-decoration: none; white-space: nowrap; }
+.help-layout { display: grid; grid-template-columns: 265px minmax(0, 1fr); max-width: 1400px; margin: auto; gap: 3rem; padding: 2.5rem 2rem; }
+.help-topics { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow-y: auto; font-size: .94rem; padding: .2rem; }
+.help-topics strong { display: block; margin-bottom: .75rem; }
+.help-topics ul { list-style: none; padding: 0; margin: 0; }
+.help-topics a { display: block; padding: .55rem .6rem; min-height: 44px; border-radius: .4rem; text-decoration: none; }
+.help-topics a:hover { background: var(--panel); }
+.help-topics p { color: var(--muted); font-size: .85rem; }
+.help-content { min-width: 0; max-width: 920px; }
+h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.15; margin: 0 0 1.4rem; letter-spacing: -.035em; }
+h2 { font-size: 1.65rem; line-height: 1.3; margin-top: 3.4rem; border-top: 1px solid var(--line); padding-top: 1.6rem; }
+h3 { font-size: 1.16rem; margin-top: 2rem; }
+p { margin: 1rem 0; }
+li { margin: .5rem 0; }
+.help-content img { display: block; width: auto; max-width: 100%; height: auto; max-height: 900px; margin: 1.6rem auto; border: 1px solid var(--line); border-radius: .8rem; }
+.help-content img[src$="phone-keypad.png"] { max-width: min(100%, 340px); }
+table { width: 100%; border-collapse: collapse; margin: 1.4rem 0; font-size: .94rem; }
+th, td { border: 1px solid var(--line); padding: .8rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { background: var(--panel); }
+code { background: var(--panel); padding: .1rem .3rem; border-radius: .2rem; overflow-wrap: anywhere; }
+pre { background: var(--panel); padding: 1rem; overflow-x: auto; border-radius: .5rem; }
+blockquote { border-left: 4px solid var(--link); margin: 1rem 0; padding: .2rem 1rem; background: var(--panel); }
+.help-bottom { border-top: 1px solid var(--line); padding-top: 2rem; margin-top: 3rem; }
+.help-footer { color: var(--muted); text-align: center; padding: 2rem; font-size: .85rem; }
+.skip-link { position: absolute; left: 1rem; top: -100px; z-index: 2; background: var(--panel); padding: .7rem; }
+.skip-link:focus { top: .5rem; }
+@media (max-width: 850px) {
+  .help-layout { grid-template-columns: minmax(0, 1fr); gap: 2rem; padding: 1.25rem; }
+  .help-topics { position: static; max-height: none; background: var(--panel); padding: 1rem; border-radius: .75rem; }
+  .help-header { padding: 1rem; }
+  .help-brand { font-size: 1rem; }
+  .help-brand img { width: 36px; height: 36px; }
+  th, td { padding: .45rem; font-size: .85rem; }
+  .help-content ol, .help-content ul { padding-left: 1.4rem; }
+}
+@media print {
+  :root { --bg: #fff; --ink: #111; --muted: #444; --line: #aaa; --link: #174e83; --panel: #f2f2f2; color-scheme: light; }
+  body { font-size: 11pt; }
+  .help-layout { display: block; padding: 0; }
+  .help-topics, .help-button, .skip-link, .help-bottom { display: none; }
+  h2, h3 { break-after: avoid; }
+  img, tr { break-inside: avoid; }
+  .help-content img { max-height: 500px; }
+}
