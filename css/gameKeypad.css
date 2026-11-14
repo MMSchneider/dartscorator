@@ -1,4 +1,4 @@
-/* "Keypad" dialog of the scoring page (js/gameKeypad.js): QR code and address of the keypad */
+/* "Connect Phone" dialog of the scoring page (js/gameKeypad.js): QR code and address of the keypad */
 
 #gameKeypadModal .modal-content {
   background: #171b22;
@@ -60,29 +60,58 @@
   }
 }
 
-/* The header of the scoring page has five controls now: let them wrap on narrow screens */
-@media (max-width: 760px) {
-  .title-content {
+/* Keep the descriptive scoring-page controls usable on tablets and phones. The body prefix makes these
+   layout rules win over every dynamically loaded game theme without !important. */
+@media (max-width: 1100px) {
+  body .title-content {
+    gap: 10px;
+  }
+
+  body .title-content .title-text {
+    display: none;
+  }
+
+  body .title-content .title-buttons {
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+    gap: 6px;
+  }
+
+  body .title-content .title-buttons .btn,
+  body .title-content .title-buttons .theme-select {
+    width: auto;
+    min-width: 0;
+    min-height: 2.75rem;
+    height: auto;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.95rem;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 900px) {
+  body .title-content {
     flex-wrap: wrap;
     row-gap: 8px;
   }
 
-  .title-content .title-text {
-    flex: 1 1 9rem;
-    min-width: 0;
-    font-size: 1.3rem;
-  }
-
-  .title-content .title-buttons {
+  body .title-content .title-buttons {
     flex: 1 1 100%;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    margin-left: 0;
   }
 
-  .title-content .title-buttons .btn,
-  .title-content .title-buttons .theme-select {
-    padding: 0.4rem 0.75rem;
-    font-size: 0.95rem;
+  body .title-content .title-buttons .btn,
+  body .title-content .title-buttons .theme-select {
+    flex: 1 1 calc(33.333% - 6px);
+  }
+}
+
+@media (max-width: 480px) {
+  body .title-content .title-buttons .btn,
+  body .title-content .title-buttons .theme-select {
+    flex-basis: calc(50% - 3px);
   }
 }
 

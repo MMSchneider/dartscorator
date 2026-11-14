@@ -92,17 +92,21 @@
               class="btn btn-secondary back-button"
               data-bs-toggle="modal"
               data-bs-target="#gameKeypadModal"
-              title="Pair a phone or tablet as keypad"
+              title="Connect a phone or tablet for score entry"
             >
-              <i class="fas fa-mobile-screen-button"></i> Keypad
+              <i class="fas fa-mobile-screen-button" aria-hidden="true"></i> Connect Phone
             </button>
             <button
               id="toggleButton"
               class="btn btn-secondary back-button"
-              title="Show / hide the on-screen input"
-              aria-label="Show or hide the on-screen input"
+              type="button"
+              title="Show the on-screen scoring keypad"
+              aria-label="Show Keypad"
+              aria-controls="buttonContainer"
+              aria-expanded="false"
             >
-              <i class="fas fa-keyboard"></i>
+              <i class="fas fa-keyboard" aria-hidden="true"></i>
+              <span id="toggleButtonLabel">Show Keypad</span>
             </button>
             <button
               id="backButton"
@@ -157,7 +161,7 @@
       <!-- Button container -->
       <div
         id="buttonContainer"
-        class="button-container d-flex justify-content-center flex-wrap"
+        class="button-container d-flex justify-content-center flex-wrap hidden"
         style="display: none !important"
       >
         <!-- Number buttons -->
@@ -258,12 +262,12 @@
       <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title" id="gameKeypadLabel"><i class="fas fa-mobile-screen-button me-2"></i><span id="gk-title">Keypad</span></h5>
+            <h5 class="modal-title" id="gameKeypadLabel"><i class="fas fa-mobile-screen-button me-2" aria-hidden="true"></i><span id="gk-title">Connect Phone</span></h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body text-center">
             <p class="gk-hint" id="gk-text"></p>
-            <div id="gk-qr" class="gk-qr" aria-label="QR code of the keypad address"></div>
+            <div id="gk-qr" class="gk-qr" aria-label="QR code for the phone keypad address"></div>
             <div class="gk-url">
               <code id="gk-url"></code>
               <button type="button" class="btn btn-sm btn-outline-primary" id="gk-copy"><i class="fas fa-copy me-1"></i>Copy</button>
@@ -272,7 +276,7 @@
             <div id="gk-note" class="alert alert-warning mt-3 mb-0 d-none text-start"></div>
           </div>
           <div class="modal-footer">
-            <a id="gk-open" href="keypad.html" target="_blank" class="btn btn-outline-primary"><i class="fas fa-up-right-from-square me-2"></i>Open keypad here</a>
+            <a id="gk-open" href="keypad.html" target="_blank" class="btn btn-outline-primary"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>Open Phone Keypad Here</a>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
           </div>
         </div>
@@ -335,15 +339,24 @@
         });
 
         const toggleButton = document.getElementById("toggleButton");
+        const toggleButtonLabel = document.getElementById("toggleButtonLabel");
         const buttonContainer = document.getElementById("buttonContainer");
 
+        const setKeypadVisible = (visible) => {
+          buttonContainer.classList.toggle("hidden", !visible);
+          toggleButton.classList.toggle("active", visible);
+          toggleButton.setAttribute("aria-expanded", String(visible));
+          toggleButton.setAttribute("aria-label", visible ? "Hide Keypad" : "Show Keypad");
+          toggleButton.title = visible
+            ? "Hide the on-screen scoring keypad"
+            : "Show the on-screen scoring keypad";
+          toggleButtonLabel.textContent = visible ? "Hide Keypad" : "Show Keypad";
+        };
+
+        window.DartScoratorInputToggle = { setVisible: setKeypadVisible };
+        setKeypadVisible(false);
         toggleButton.addEventListener("click", () => {
-          buttonContainer.classList.toggle("hidden");
-          // Icon only: the pressed look shows that the input is visible
-          toggleButton.classList.toggle(
-            "active",
-            !buttonContainer.classList.contains("hidden")
-          );
+          setKeypadVisible(buttonContainer.classList.contains("hidden"));
         });
       });
     </script>

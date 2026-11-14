@@ -37,7 +37,7 @@ The double or triple selection applies to the next dart, then returns to single.
 
 **Undo** takes back the last action. Use it as soon as you spot a mistake, check whose turn is now highlighted, and enter the correct dart. On the phone or hardware keypad, **OK** redoes an undone action when no result is open. When a leg, set or match result is open, **OK** accepts that result instead. You do not need to press OK after every dart or every turn.
 
-On the scoring page, the small **keyboard icon** shows or hides the on-screen scoring buttons. **Keypad** opens the QR code for a phone; it is a different button.
+On the scoring page, **Show Keypad** opens the on-screen scoring buttons and changes to **Hide Keypad** while they are visible. **Connect Phone** opens the QR code for pairing a phone or tablet. These are separate controls: one enters darts on the scoring screen, the other connects another device.
 
 ## 301, 501 and 701
 
@@ -132,7 +132,7 @@ A keypad sends your button presses to the scoring screen. It does not replace th
 ### Use a phone or tablet
 
 1. Connect the phone to the same home or venue network as the app.
-2. For a normal game, choose **Phone Keypad** on the start page, or **Keypad** on the scoring page.
+2. For a normal game, choose **Phone Keypad** on the start page, or **Connect Phone** on the scoring page.
 3. Scan the QR code with the phone camera and open its link. You can also type the displayed address into the phone browser.
 4. Check the game or board name and the current player before entering a dart.
 5. Keep the keypad page open while playing. If the phone locks, unlock it and check that it reconnects.

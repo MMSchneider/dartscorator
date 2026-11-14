@@ -116,20 +116,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (document.visibilityState === "hidden") saveBeforeLeaving();
     });
 
-    // Add toggle button functionality
-    const toggleButton = document.getElementById("toggleButtons");
+    // The on-screen scoring keypad starts closed; game.html owns the labelled toggle control.
     const buttonContainer = document.getElementById("buttonContainer");
-
-    // Remove inline style from buttonContainer
     buttonContainer.removeAttribute("style");
-    buttonContainer.classList.add("hidden");
-
-    // toggleButton.addEventListener("click", () => {
-    //   buttonContainer.classList.toggle("hidden");
-    //   toggleButton.textContent = buttonContainer.classList.contains("hidden")
-    //     ? "Show Input"
-    //     : "Hide Input";
-    // });
+    window.DartScoratorInputToggle?.setVisible(false);
   } catch (error) {
     console.error("Error initializing game:", error);
   }

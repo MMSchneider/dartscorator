@@ -1,4 +1,4 @@
-// "Keypad" button of the scoring page: QR code and address to pair a phone or tablet as keypad while a game is running.
+// "Connect Phone" button of the scoring page: QR code and address to pair a phone or tablet as keypad while a game is running.
 // A match of a tournament gets the address of its board (the keypad is paired with this board), every other game the plain
 // keypad address (with the channel of this page, if it has one).
 (function () {
@@ -20,13 +20,13 @@
       const via = data && data.tournament.keypad_pairing === "chooser" ? "chooser" : "qr";
       return {
         query: `?t=${match.tournament}&board=${match.board}&via=${via}`,
-        title: `Keypad for board ${match.board}`,
+        title: `Connect Phone to Board ${match.board}`,
         text: `${data ? `${data.tournament.name} · ${data.round_name}. ` : ""}A keypad that is paired this way only works for board ${match.board}. It can be switched to another game or board with the button at the top of the keypad.`,
       };
     }
     return {
       query: channel.param("?"),
-      title: "Keypad for this game",
+      title: "Connect Phone to This Game",
       text: "The phone works as a keypad, alone or together with the hardware keypad. A keypad can be switched to a tournament board with the button at the top of the keypad.",
     };
   }

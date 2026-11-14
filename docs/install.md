@@ -83,7 +83,7 @@ This route installs a dedicated darts system. On an existing Pi, the installer c
 1. Open **Add / Edit Players → New Player**, save a player and add them to the match. Repeat for another player if wanted.
 2. Choose **301**, **1 set**, **1 leg**, **Straight in**, **Straight out**.
 3. Press **Start Game**.
-4. Open **Keypad**, scan the QR code on a phone on the same network and enter 20. Check the correct player's score drops from 301 to 281.
+4. Open **Connect Phone**, scan the QR code on a phone on the same network and enter 20. Check the correct player's score drops from 301 to 281.
 5. Press **Undo** to take back that test dart. You can finish the short game or return home and discard it.
 6. Open **Live Display** on a second screen and confirm that it follows a running game.
 
