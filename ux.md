@@ -16,13 +16,12 @@ Player instructions are in [How to play](docs/playing.md). New setup instruction
 | A spectator | Read scores from a distance without seeing controls meant for the scorer. |
 | The person looking after the Pi | Know whether updates and backups worked without reading technical logs. |
 
-## Findings and follow-up
+## Active findings and follow-up
 
-“Observed” means visible in the app or verified in code. “Risk” is a reason to investigate, not a claim that a particular user failed. “Addressed” below means the documentation/navigation change has been made; it does not mean all related usability problems are solved.
+“Observed” means visible in the app or verified in code. “Risk” is a reason to investigate, not a claim that a particular user failed. A finding moves to the completion log at the end only after its stated implementation can be verified. Follow-up research may remain useful without keeping an implemented issue open.
 
 | ID | Evidence and observation | Why it matters | Follow-up | Status |
 | --- | --- | --- | --- | --- |
-| UX-01 | The start page had no direct guide entry point. Help links now appear on the start, settings, scoring, board, tournament and statistics pages. | People should not need to leave the app and search GitHub to learn a game. | Keep the guide's button names aligned with the UI. Ask a first-time player to find help without prompting. | Addressed with Help navigation and an illustrated guide; human check pending. |
 | UX-02 | The game page uses **Keypad** for phone pairing and an icon-only keyboard button for the on-screen input. | Two different meanings can make people look in the wrong place. | Consider “Connect phone” and a visible “Show keypad” label. The guide now explains the distinction. | Open UI improvement. |
 | UX-03 | The keypad's **OK** button also says “next / redo”; code uses it to accept a result or redo an undo, not advance every ordinary turn. | A player might press OK after every dart or expect it to end a visit. | Make its label match the current action. Validate behaviour after Undo, leg win and match win. | Documented; UI wording open. |
 | UX-04 | Double in, Bulls in and Bulls out remain selectable, while the start-page help text acknowledges missing enforcement. | A setting can look authoritative even when players must judge the rule themselves. | Disable unfinished rules or show an explicit notice beside the selection, not only inside the information popover. | Open; limitation now included in the playing guide. |
@@ -92,3 +91,11 @@ Copy this form for each session or significant finding. Do not record passwords,
 - **Retest result:**
 
 Keep a hypothesis separate from an observed event. After a fix, repeat the same task and record the result rather than marking it successful just because the code changed.
+
+## Completed findings
+
+Completed findings stay here as a decision and verification record instead of disappearing from the review. A completed implementation may still benefit from later observation with real players; that research should create a new finding if it reveals a concrete problem.
+
+| ID | Original finding | Implemented resolution | Completed | Verification | Further observation |
+| --- | --- | --- | --- | --- | --- |
+| UX-01 | The start page had no direct guide entry point, so people could need to leave the app and search GitHub to learn a game. | Added a visible **Help** button with a question-mark icon to the start-page navigation. It opens the local illustrated playing guide in a separate named tab, preserving the start page and any active game. Matching contextual Help links are available on the settings, scoring, board, tournament and statistics pages. | 14 November 2026 | Inspected the link semantics and accessible name; checked the start page at a 1920-pixel desktop width; opened Help from the rendered page and confirmed both the guide and original start-page tabs remained available. | During a future first-time-player session, ask the participant to find help without prompting. Keep guide button names aligned with the UI. |
