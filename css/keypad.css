@@ -474,7 +474,25 @@ body {
   color: rgba(4, 20, 13, 0.7);
 }
 
-.ok:active,
+.ok .k-main {
+  display: block;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.ok:disabled {
+  color: var(--muted);
+  background: var(--surface-2);
+  border-color: var(--border);
+  opacity: 0.72;
+  cursor: default;
+}
+
+.ok:disabled small {
+  color: var(--muted);
+}
+
+.ok:active:not(:disabled),
 .ok.pressed {
   background: #1f9a69;
 }

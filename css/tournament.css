@@ -820,6 +820,10 @@
   gap: 0.9rem;
 }
 
+.tw-rule-support {
+  margin-bottom: 0.9rem;
+}
+
 .tw-round {
   padding: 0.9rem 1rem;
   background: var(--surface-2);
@@ -856,6 +860,12 @@
 .tw-round-grid .form-select {
   min-height: 2.75rem;
   font-size: 1rem;
+}
+
+@media (max-width: 520px) {
+  .tw-round-grid .tw-rule-setting {
+    grid-column: 1 / -1;
+  }
 }
 
 .tw-review {

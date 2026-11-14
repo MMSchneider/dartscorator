@@ -51,7 +51,9 @@
 
       <section class="actions">
         <button type="button" class="k undo" data-key="Q">Undo</button>
-        <button type="button" class="k ok" data-key="R">OK<small>next / redo</small></button>
+        <button type="button" class="k ok" id="ok-action" data-key="R" disabled aria-label="OK is not needed now">
+          <span class="k-main" id="ok-label">OK</span><small id="ok-hint">Not needed now</small>
+        </button>
       </section>
     </div>
 

@@ -81,7 +81,7 @@ Random undo / redo with 3 players around set wins: 0 deviations.
 
 | Topic | Details |
 | --- | --- |
-| Keys | the four special keys have two lines like the rest of the pad: **0** / Miss, **25** / Bull, **2x** / Double, **3x** / Triple (2x and 3x light up while active, as before) |
+| Keys | the four special keys have two lines like the rest of the pad: **0** / Miss, **25** / Bull, **2x** / Double, **3x** / Triple (2x and 3x light up while active, as before). The green action key shows its current action (**Redo**, **Next leg**, **Next set**, **Play again**, **New game** or **Back to board**) and is disabled as **Not needed now** during ordinary dart entry. |
 | Game or board | the chip at the top of the keypad ("Single game" or "Board 2") opens a sheet (a dialog from the bottom on phones, centred on tablets and landscape): the single game and every board of the running tournaments, with the match that is played there and the number of keypads. The current choice is marked "This keypad". A keypad that is paired with a board leaves it first and joins the new one (the server allows one board per keypad); tournaments that pair keypads only with the QR code of the board are shown but cannot be chosen here. |
 | During a game | the scoring page has a **Connect Phone** button (QR code and address in a dialog, `js/gameKeypad.js`) and a separate **Show Keypad** / **Hide Keypad** control for the on-screen scoring buttons. A tournament match shows the QR code of its board; every other game uses the current game channel. Phones and tablets place the game actions in an accessible **Menu**, and the compact on-screen keypad keeps the scores visible. |
 

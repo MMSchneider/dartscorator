@@ -61,6 +61,30 @@ function showConnectConfig(config) {
 // ---- Cricket: the scoring variant (js/cricket.js, php/game_settings_schema.php)
 const CRICKET_DEFAULTS = { variant: "standard" };
 
+const RULE_SUPPORT = {
+  checkin: {
+    Straight: [true, "Enforced by the scorer."],
+    Double: [false, "Manual rule — Double in is not enforced."],
+    Bulls: [false, "Manual rule — Bulls in is not enforced."],
+  },
+  checkout: {
+    Straight: [true, "Enforced by the scorer."],
+    Double: [true, "Enforced by the scorer."],
+    Bulls: [false, "Manual rule — Bulls out is not enforced."],
+  },
+};
+
+function updateRuleSupport() {
+  [["checkin", "checkin-rule"], ["checkout", "checkout-rule"]].forEach(([kind, selectId]) => {
+    const select = document.getElementById(selectId);
+    const note = document.getElementById(`${kind}-support`);
+    if (!select || !note) return;
+    const [enforced, text] = RULE_SUPPORT[kind][select.value] || [false, "Manual rule — this option is not enforced."];
+    note.classList.toggle("is-manual", !enforced);
+    note.innerHTML = `<i class="fas ${enforced ? "fa-circle-check" : "fa-triangle-exclamation"}" aria-hidden="true"></i><span>${text}</span>`;
+  });
+}
+
 export function readCricketConfig() {
   return { variant: document.getElementById("cricket-variant").value || CRICKET_DEFAULTS.variant };
 }
@@ -94,6 +118,7 @@ export function populateFormFields(gameSettings) {
   showConnectConfig(pick("connect_config", "connectConfig"));
   showCricketConfig(pick("cricket_config", "cricketConfig"));
   applyGameTypeUI();
+  updateRuleSupport();
   document.getElementById("email-summary").value =
     Number(gameSettings.email_summary ?? gameSettings.emailSummary ?? 0) === 1 ? "1" : "0";
 }
@@ -115,6 +140,7 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
     gameSettings.connect_config = readConnectConfig();
     gameSettings.cricket_config = readCricketConfig();
     applyGameTypeUI();
+    updateRuleSupport();
     console.log("GAME SETTINGS AFTER CHANGE", gameSettings);
     await saveSettings(gameSettings);
     isUpdating = false;

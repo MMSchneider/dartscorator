@@ -78,6 +78,26 @@ function buildLiveState(active = true) {
     finished: !!gameData.gameFinished,
     multiplier: gameData.currentMultiplier || 1,
     winner: gameData.gameFinished && gameData.currentPlayer ? gameData.currentPlayer.name : "",
+    controls: {
+      ok: (() => {
+        const result = gameData.pendingWin;
+        const tournamentMatch = Boolean(matchMode && matchMode.active);
+        if (result === "leg") return { action: "next_leg", label: "Next leg", enabled: true };
+        if (result === "set") return { action: "next_set", label: "Next set", enabled: true };
+        if (result === "draw") return { action: "play_again", label: "Play again", enabled: true };
+        if (result === "game") {
+          return {
+            action: tournamentMatch ? "back_to_board" : "new_game",
+            label: tournamentMatch ? "Back to board" : "New game",
+            enabled: true,
+          };
+        }
+        if (!gameData.gameFinished && gameData.currentSnapshotIndex < gameData.snapshots.length - 1) {
+          return { action: "redo", label: "Redo", enabled: true };
+        }
+        return { action: "none", label: "OK", enabled: false };
+      })(),
+    },
     players,
     events: liveEvents,
   };

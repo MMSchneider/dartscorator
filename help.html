@@ -98,7 +98,7 @@
 </tbody>
 </table>
 <p>The double or triple selection applies to the next dart, then returns to single. Enter T20, 20, 5 as three darts; do not enter 85 as a visit total.</p>
-<p><strong>Undo</strong> takes back the last action. Use it as soon as you spot a mistake, check whose turn is now highlighted, and enter the correct dart. On the phone or hardware keypad, <strong>OK</strong> redoes an undone action when no result is open. When a leg, set or match result is open, <strong>OK</strong> accepts that result instead. You do not need to press OK after every dart or every turn.</p>
+<p><strong>Undo</strong> takes back the last action. Use it as soon as you spot a mistake, check whose turn is now highlighted, and enter the correct dart. On the phone keypad, the green action button changes to <strong>Redo</strong>, <strong>Next leg</strong>, <strong>Next set</strong>, <strong>Play again</strong>, <strong>New game</strong> or <strong>Back to board</strong> when that action is available; otherwise <strong>OK</strong> is disabled and says <strong>Not needed now</strong>. The hardware keypad's OK key performs the same available action. You do not need to press OK after every dart or every turn.</p>
 <p>On the scoring page, <strong>Show Keypad</strong> opens the on-screen scoring buttons and changes to <strong>Hide Keypad</strong> while they are visible. <strong>Connect Phone</strong> opens the QR code for pairing a phone or tablet. These are separate controls: one enters darts on the scoring screen, the other connects another device. On phones and tablets, open <strong>Menu</strong> to find these controls; the menu closes after you choose an action.</p>
 <h2 id="301-501-and-701">301, 501 and 701</h2>
 <p>These games work the same way; only the starting score changes. Subtract each visit from the starting score and reach <strong>exactly zero</strong> to win a leg.</p>
@@ -114,7 +114,7 @@
 <p>A <strong>bust</strong> happens when you score too many points. In Double out it also happens when you leave 1, or reach zero without a double. Your whole visit is cancelled, your score returns to what it was before that visit, and the next player throws.</p>
 <p>Example: you have 32 left in Double out. You hit 20, leaving 12, then 15. That is a bust. Your score goes back to 32, not 12.</p>
 <h3 id="check-the-selected-rules">Check the selected rules</h3>
-<p>Use <strong>Straight in</strong> for scoring that the app can fully manage. <strong>Double in</strong> and <strong>Bulls in</strong> are shown as settings but are not currently enforced. <strong>Bulls out</strong> is also not fully enforced. If you choose those options, agree and judge the rule yourselves; do not rely on the app to reject every invalid dart. Straight out and Double out are the supported finishing choices for straightforward play.</p>
+<p>Use <strong>Straight in</strong> for scoring that the app can fully manage. The game and tournament settings mark every rule as <strong>enforced</strong> or <strong>manual</strong> beside the selection. <strong>Double in</strong>, <strong>Bulls in</strong> and <strong>Bulls out</strong> are manual rules: if you choose one, agree and judge it yourselves. Straight out and Double out are enforced finishing choices.</p>
 <h3 id="legs-sets-and-match-length">Legs, sets and match length</h3>
 <p>A <strong>leg</strong> is one complete game. A <strong>set</strong> is a group of legs. The <strong>match</strong> is the whole contest.</p>
 <table>
@@ -205,7 +205,7 @@
 <li>Check the game or board name and the current player before entering a dart.</li>
 <li>Keep the keypad page open while playing. If the phone locks, unlock it and check that it reconnects.</li>
 </ol>
-<p><img loading="lazy" decoding="async" alt="Phone keypad showing Alex's score, numbered dart buttons, Double, Triple, Undo and OK" src="docs/images/phone-keypad.png" /></p>
+<p><img loading="lazy" decoding="async" alt="Phone keypad showing Alex's score, numbered dart buttons, Double, Triple, Undo and a disabled OK button labelled Not needed now" src="docs/images/phone-keypad.png" /></p>
 <p>More than one phone can be connected, but agree who is entering the darts. If two people enter the same throw, the app receives two throws. No separate phone app or hardware keypad bridge is needed for the browser keypad.</p>
 <h3 id="use-a-dartkeypad">Use a Dartkeypad</h3>
 <p>A compatible Dartkeypad provides physical buttons for the same scoring actions. The Raspberry Pi needs the keypad connected and its bridge enabled; the <a href="https://github.com/MMSchneider/dartscorator2/blob/main/docs/install.md#add-a-hardware-keypad">installation guide</a> explains that setup. A normal USB number pad is not automatically the same device.</p>

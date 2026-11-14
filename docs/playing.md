@@ -35,7 +35,7 @@ You can select up to six players for a normal match. One player can use a normal
 
 The double or triple selection applies to the next dart, then returns to single. Enter T20, 20, 5 as three darts; do not enter 85 as a visit total.
 
-**Undo** takes back the last action. Use it as soon as you spot a mistake, check whose turn is now highlighted, and enter the correct dart. On the phone or hardware keypad, **OK** redoes an undone action when no result is open. When a leg, set or match result is open, **OK** accepts that result instead. You do not need to press OK after every dart or every turn.
+**Undo** takes back the last action. Use it as soon as you spot a mistake, check whose turn is now highlighted, and enter the correct dart. On the phone keypad, the green action button changes to **Redo**, **Next leg**, **Next set**, **Play again**, **New game** or **Back to board** when that action is available; otherwise **OK** is disabled and says **Not needed now**. The hardware keypad's OK key performs the same available action. You do not need to press OK after every dart or every turn.
 
 On the scoring page, **Show Keypad** opens the on-screen scoring buttons and changes to **Hide Keypad** while they are visible. **Connect Phone** opens the QR code for pairing a phone or tablet. These are separate controls: one enters darts on the scoring screen, the other connects another device. On phones and tablets, open **Menu** to find these controls; the menu closes after you choose an action.
 
@@ -61,7 +61,7 @@ Example: you have 32 left in Double out. You hit 20, leaving 12, then 15. That i
 
 ### Check the selected rules
 
-Use **Straight in** for scoring that the app can fully manage. **Double in** and **Bulls in** are shown as settings but are not currently enforced. **Bulls out** is also not fully enforced. If you choose those options, agree and judge the rule yourselves; do not rely on the app to reject every invalid dart. Straight out and Double out are the supported finishing choices for straightforward play.
+Use **Straight in** for scoring that the app can fully manage. The game and tournament settings mark every rule as **enforced** or **manual** beside the selection. **Double in**, **Bulls in** and **Bulls out** are manual rules: if you choose one, agree and judge it yourselves. Straight out and Double out are enforced finishing choices.
 
 ### Legs, sets and match length
 
@@ -137,7 +137,7 @@ A keypad sends your button presses to the scoring screen. It does not replace th
 4. Check the game or board name and the current player before entering a dart.
 5. Keep the keypad page open while playing. If the phone locks, unlock it and check that it reconnects.
 
-![Phone keypad showing Alex's score, numbered dart buttons, Double, Triple, Undo and OK](images/phone-keypad.png)
+![Phone keypad showing Alex's score, numbered dart buttons, Double, Triple, Undo and a disabled OK button labelled Not needed now](images/phone-keypad.png)
 
 More than one phone can be connected, but agree who is entering the darts. If two people enter the same throw, the app receives two throws. No separate phone app or hardware keypad bridge is needed for the browser keypad.
 

@@ -285,10 +285,11 @@
                   </button>
                 </div>
                 <select id="checkin-rule" class="form-select">
-                  <option value="Straight">Straight in</option>
-                  <option value="Double">Double in</option>
-                  <option value="Bulls">Bulls in</option>
+                  <option value="Straight">Straight in — enforced</option>
+                  <option value="Double">Double in — manual</option>
+                  <option value="Bulls">Bulls in — manual</option>
                 </select>
+                <div class="rule-support" id="checkin-support" role="status" aria-live="polite"></div>
               </div>
 
               <div class="setting">
@@ -300,10 +301,11 @@
                   </button>
                 </div>
                 <select id="checkout-rule" class="form-select">
-                  <option value="Straight">Straight out</option>
-                  <option value="Double">Double out</option>
-                  <option value="Bulls">Bulls out</option>
+                  <option value="Straight">Straight out — enforced</option>
+                  <option value="Double">Double out — enforced</option>
+                  <option value="Bulls">Bulls out — manual</option>
                 </select>
+                <div class="rule-support" id="checkout-support" role="status" aria-live="polite"></div>
               </div>
             </div>
           </div>

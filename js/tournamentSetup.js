@@ -313,7 +313,8 @@
 
   function roundBlock(title, key, s, copyButtons) {
     const sel = (name, opts) => `<select class="form-select" data-round="${key}" data-key="${name}" aria-label="${name}">${options(opts, s[name])}</select>`;
-    const rule = [["Straight", "Straight"], ["Double", "Double"], ["Bulls", "Bulls"]];
+    const checkin = [["Straight", "Straight — enforced"], ["Double", "Double — manual"], ["Bulls", "Bulls — manual"]];
+    const checkout = [["Straight", "Straight — enforced"], ["Double", "Double — enforced"], ["Bulls", "Bulls — manual"]];
     return `
       <div class="tw-round">
         <div class="tw-round-head"><strong>${esc(title)}</strong>${copyButtons}</div>
@@ -322,8 +323,8 @@
           <div><label>Format</label>${sel("gameFormat", [["First to", "First to"], ["Best of", "Best of"]])}</div>
           <div><label>Sets</label>${sel("numSets", range(1, 21))}</div>
           <div><label>Legs</label>${sel("numLegs", range(1, 21))}</div>
-          <div><label>Check-in</label>${sel("checkinRule", rule)}</div>
-          <div><label>Check-out</label>${sel("checkoutRule", rule)}</div>
+          <div class="tw-rule-setting"><label>Check-in</label>${sel("checkinRule", checkin)}</div>
+          <div class="tw-rule-setting"><label>Check-out</label>${sel("checkoutRule", checkout)}</div>
         </div>
       </div>`;
   }
@@ -331,8 +332,9 @@
   function matchesHtml() {
     const p = state.preview;
     if (!p) return '<div class="t-empty"><i class="fas fa-spinner fa-spin me-2"></i>Preparing the draw...</div>';
+    const support = '<div class="rule-support is-manual tw-rule-support" role="note"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span><strong>Rule support:</strong> Double in, Bulls in and Bulls out must be judged manually. Enforced options are marked in every round.</span></div>';
     if (state.format === "round_robin") {
-      return `<p class="text-muted">Every match of the round robin uses these settings.</p>${roundBlock("All matches", "default", state.ms.default, "")}`;
+      return `<p class="text-muted">Every match of the round robin uses these settings.</p>${support}${roundBlock("All matches", "default", state.ms.default, "")}`;
     }
     const rounds = p.setting_rounds || [];
     const hint = {
@@ -341,7 +343,7 @@
       groups_ko: "The games of the groups can be short, the knock-out rounds longer. The third place match uses the settings of the final.",
       swiss: "Every round can have its own settings, for example longer matches in the last round.",
     }[state.format];
-    return `<p class="text-muted">${hint}</p>
+    return `<p class="text-muted">${hint}</p>${support}
       <div class="tw-rounds">${rounds
         .map((r, i) => {
           const buttons =

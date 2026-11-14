@@ -22,6 +22,9 @@
     notice: document.getElementById("notice"),
     context: document.getElementById("context"),
     contextText: document.getElementById("context-text"),
+    ok: document.getElementById("ok-action"),
+    okLabel: document.getElementById("ok-label"),
+    okHint: document.getElementById("ok-hint"),
   };
 
   // Dartkeypad characters: 1-9, 10 = 0, 11-20 = A-J (see js/keyserverConnect.js)
@@ -96,6 +99,17 @@
   function setConnection(state, text) {
     els.conn.dataset.state = state;
     els.connText.textContent = text;
+  }
+
+  // OK is not a generic "finish this turn" key. The scoring page publishes the exact action that R performs.
+  function renderOkAction(state) {
+    const control = state && state.controls && state.controls.ok;
+    const action = control && control.enabled ? control : { action: "none", label: "OK", enabled: false };
+    els.ok.disabled = !action.enabled;
+    els.ok.dataset.action = action.action;
+    els.okLabel.textContent = action.label;
+    els.okHint.textContent = action.enabled ? "OK" : "Not needed now";
+    els.ok.setAttribute("aria-label", action.enabled ? action.label : "OK is not needed now");
   }
 
   function showNotice(text, kind = "", duration = 6000) {
@@ -499,6 +513,7 @@
     const players = state.players || [];
     const stale = state.server_time && state.updated_at && state.server_time - state.updated_at > STALE_SECONDS;
     const running = state.active !== false && players.length > 0 && !stale;
+    renderOkAction(running ? state : null);
 
     if (!running) {
       setConnection("waiting", "Waiting for a game");
