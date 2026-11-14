@@ -37,7 +37,7 @@ The double or triple selection applies to the next dart, then returns to single.
 
 **Undo** takes back the last action. Use it as soon as you spot a mistake, check whose turn is now highlighted, and enter the correct dart. On the phone or hardware keypad, **OK** redoes an undone action when no result is open. When a leg, set or match result is open, **OK** accepts that result instead. You do not need to press OK after every dart or every turn.
 
-On the scoring page, **Show Keypad** opens the on-screen scoring buttons and changes to **Hide Keypad** while they are visible. **Connect Phone** opens the QR code for pairing a phone or tablet. These are separate controls: one enters darts on the scoring screen, the other connects another device.
+On the scoring page, **Show Keypad** opens the on-screen scoring buttons and changes to **Hide Keypad** while they are visible. **Connect Phone** opens the QR code for pairing a phone or tablet. These are separate controls: one enters darts on the scoring screen, the other connects another device. On phones and tablets, open **Menu** to find these controls; the menu closes after you choose an action.
 
 ## 301, 501 and 701
 

@@ -26,6 +26,7 @@
          applyGameTheme() is also used to switch the theme during a game. -->
     <script>
       window.applyGameTheme = function (theme) {
+        document.documentElement.dataset.gameTheme = String(theme);
         const files =
           theme === 1
             ? ["css/game.css"]
@@ -65,7 +66,18 @@
               class="title-logo"
           /></a>
           <h2 class="title-text">Darts Scorator v2.0</h2>
-          <div class="title-buttons">
+          <button
+            id="gameMenuToggle"
+            class="btn btn-secondary game-menu-toggle"
+            type="button"
+            aria-label="Open game menu"
+            aria-controls="gameMenu"
+            aria-expanded="false"
+          >
+            <i class="fas fa-bars" aria-hidden="true"></i>
+            <span>Menu</span>
+          </button>
+          <div id="gameMenu" class="title-buttons" role="navigation" aria-label="Game menu">
             <a href="help.html#entering-darts-and-fixing-mistakes" class="btn btn-secondary back-button" target="dartscorator-help" rel="noopener" title="Open Help in a separate tab; keep this game open"><i class="fas fa-circle-question" aria-hidden="true"></i> Help</a>
             <select
               id="gameThemeSelect"
@@ -341,9 +353,22 @@
         const toggleButton = document.getElementById("toggleButton");
         const toggleButtonLabel = document.getElementById("toggleButtonLabel");
         const buttonContainer = document.getElementById("buttonContainer");
+        const gameMenuToggle = document.getElementById("gameMenuToggle");
+        const gameMenu = document.getElementById("gameMenu");
+        const compactMenu = window.matchMedia("(max-width: 1100px)");
+
+        const setMenuOpen = (open, returnFocus = false) => {
+          const visible = compactMenu.matches && open;
+          gameMenu.classList.toggle("is-open", visible);
+          gameMenuToggle.setAttribute("aria-expanded", String(visible));
+          gameMenuToggle.setAttribute("aria-label", visible ? "Close game menu" : "Open game menu");
+          gameMenuToggle.querySelector("i").className = visible ? "fas fa-xmark" : "fas fa-bars";
+          if (!visible && returnFocus && compactMenu.matches) gameMenuToggle.focus();
+        };
 
         const setKeypadVisible = (visible) => {
           buttonContainer.classList.toggle("hidden", !visible);
+          document.body.classList.toggle("score-keypad-open", visible);
           toggleButton.classList.toggle("active", visible);
           toggleButton.setAttribute("aria-expanded", String(visible));
           toggleButton.setAttribute("aria-label", visible ? "Hide Keypad" : "Show Keypad");
@@ -351,6 +376,9 @@
             ? "Hide the on-screen scoring keypad"
             : "Show the on-screen scoring keypad";
           toggleButtonLabel.textContent = visible ? "Hide Keypad" : "Show Keypad";
+          requestAnimationFrame(() => {
+            if (typeof fitPlayerGrid === "function") fitPlayerGrid();
+          });
         };
 
         window.DartScoratorInputToggle = { setVisible: setKeypadVisible };
@@ -358,6 +386,25 @@
         toggleButton.addEventListener("click", () => {
           setKeypadVisible(buttonContainer.classList.contains("hidden"));
         });
+
+        gameMenuToggle.addEventListener("click", () => {
+          setMenuOpen(!gameMenu.classList.contains("is-open"));
+        });
+        gameMenu.addEventListener("click", (event) => {
+          if (event.target.closest("a, button")) setMenuOpen(false, true);
+        });
+        document.addEventListener("click", (event) => {
+          if (!event.target.closest(".title-content")) setMenuOpen(false);
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && gameMenu.classList.contains("is-open")) {
+            setMenuOpen(false, true);
+          }
+        });
+        document.getElementById("gameKeypadModal").addEventListener("hidden.bs.modal", () => {
+          if (compactMenu.matches) gameMenuToggle.focus();
+        });
+        compactMenu.addEventListener?.("change", () => setMenuOpen(false));
       });
     </script>
 
