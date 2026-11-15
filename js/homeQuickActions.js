@@ -1,0 +1,128 @@
+// Start-page shortcuts for the phone keypad and the USB Dartkeypad. Primary
+// actions are numbered in their visual order, so the number shown on a button
+// is the number that activates it on either keypad.
+(function () {
+  "use strict";
+
+  const root = document.getElementById("settings-output");
+  if (!root) return;
+
+  let actions = new Map();
+  let remoteLast = null;
+  let navigating = false;
+  let socket = null;
+  let socketUrlIndex = 0;
+  let reconnectTimer = null;
+  let observer = null;
+
+  const cleanKey = (value) =>
+    String(value == null ? "" : value)
+      .trim()
+      .replace(/[\x00-\x1F\x7F-\x9F]/g, "");
+
+  function isVisible(element) {
+    return !element.closest(".d-none") && !element.hidden && element.getClientRects().length > 0;
+  }
+
+  function refresh() {
+    if (observer) observer.disconnect();
+    root.querySelectorAll(".home-quick-key").forEach((badge) => badge.remove());
+    root.querySelectorAll("[data-home-quick-action]").forEach((element) => {
+      delete element.dataset.homeQuickKey;
+      element.removeAttribute("aria-keyshortcuts");
+    });
+    actions = new Map();
+    const candidates = [...root.querySelectorAll("[data-home-quick-action]")].filter(
+      (element) => isVisible(element) && !element.disabled && element.getAttribute("aria-disabled") !== "true"
+    );
+    candidates.slice(0, 9).forEach((element, index) => {
+      const key = String(index + 1);
+      const badge = document.createElement("span");
+      badge.className = "home-quick-key";
+      badge.textContent = key;
+      badge.title = `Press ${key} on the phone or USB keypad`;
+      badge.setAttribute("aria-hidden", "true");
+      element.prepend(badge);
+      element.dataset.homeQuickKey = key;
+      element.setAttribute("aria-keyshortcuts", key);
+      actions.set(key, element);
+    });
+    if (observer) {
+      observer.observe(root, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class", "hidden", "disabled", "aria-disabled"],
+      });
+    }
+  }
+
+  function handleKey(value) {
+    const key = cleanKey(value);
+    if (navigating || document.visibilityState !== "visible" || document.querySelector(".modal.show")) return false;
+    const action = actions.get(key);
+    if (!action || !isVisible(action)) return false;
+    navigating = true;
+    action.click();
+    return true;
+  }
+
+  async function listenToPhoneKeypad() {
+    while (!navigating) {
+      try {
+        const after = remoteLast === null ? "" : `&after=${remoteLast}`;
+        const response = await fetch(`./php/remote_keys.php?action=poll&wait=15${after}`, { cache: "no-store" });
+        const result = await response.json();
+        if (!response.ok || result.error) throw new Error(result.error || response.status);
+        remoteLast = result.last;
+        (result.keys || []).some((entry) => handleKey(entry.key));
+      } catch (error) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    }
+  }
+
+  function keypadUrls() {
+    const host = window.location.hostname || "dartscorator.local";
+    return [...new Set([`ws://${host}:8080`, "ws://localhost:8080"])];
+  }
+
+  function connectHardwareKeypad() {
+    const urls = keypadUrls();
+    const url = urls[socketUrlIndex % urls.length];
+    try {
+      socket = new WebSocket(url);
+    } catch (error) {
+      scheduleReconnect();
+      return;
+    }
+    socket.addEventListener("message", (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        handleKey(data && data.data);
+      } catch (error) {
+        console.error("Invalid message from keypad server:", error);
+      }
+    });
+    socket.addEventListener("close", scheduleReconnect);
+    socket.addEventListener("error", scheduleReconnect);
+  }
+
+  function scheduleReconnect() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => {
+      socketUrlIndex++;
+      connectHardwareKeypad();
+    }, 1500);
+  }
+
+  // Running tournaments and an active game arrive asynchronously. Watching
+  // child changes keeps the numbers correct without coupling this file to
+  // either renderer.
+  observer = new MutationObserver(refresh);
+  refresh();
+  listenToPhoneKeypad();
+  connectHardwareKeypad();
+
+  window.DartScoratorHomeQuickActions = { refresh, handleKey };
+})();

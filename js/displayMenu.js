@@ -26,7 +26,7 @@
             <div class="active-game-players"><span class="active-game-player is-current"><span class="active-game-player-name">${esc(t.name)}</span><span class="active-game-player-score">${t.done}/${t.total}</span></span></div>
           </div>
           <div class="active-game-actions">
-            <a href="board.html?t=${t.id}" class="btn btn-success btn-start"><i class="fas fa-bullseye me-2"></i>Score a match</a>
+            <a href="board.html?t=${t.id}" class="btn btn-success btn-start" data-home-quick-action><i class="fas fa-bullseye me-2"></i>Score a match</a>
             <a href="tournament.html?id=${t.id}" class="btn btn-outline-primary"><i class="fas fa-sitemap me-2"></i>Open tournament</a>
           </div>
         </div>`
