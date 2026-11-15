@@ -17,6 +17,10 @@ const GameData = require("../../js/GameData.js");
 const connectionConfig = new GameData();
 equal(connectionConfig.websocketServer, "ws://dartscorator.local:8080", "the game config uses the web server host");
 equal(connectionConfig.websocketServerFallback, "ws://localhost:8080", "the game config keeps a kiosk fallback");
+global.window.DartScoratorConfig = { keyserverPort: 8181 };
+const customConnectionConfig = new GameData();
+equal(customConnectionConfig.websocketServer, "ws://dartscorator.local:8181", "the configured keypad port reaches remote scoring browsers");
+equal(customConnectionConfig.websocketServerFallback, "ws://localhost:8181", "the configured keypad port reaches the local kiosk");
 delete global.window;
 
 class FakeWebSocket {

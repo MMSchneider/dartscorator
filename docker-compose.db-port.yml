@@ -1,0 +1,6 @@
+# Added to COMPOSE_FILE only when DB_HOST_PORT is configured. Loopback binding prevents remote
+# network access; the application itself continues to use the private Docker network.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:?Set DB_HOST_PORT in .env}:3306"

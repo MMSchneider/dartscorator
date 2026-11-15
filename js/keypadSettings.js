@@ -32,7 +32,8 @@
 
   function websocketUrl() {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-    return `${scheme}//${location.hostname}:8080`;
+    const port = window.DartScoratorConfig?.keyserverPort || 8080;
+    return `${scheme}//${location.hostname}:${port}`;
   }
 
   function setIndicator(element, text, state) {
@@ -114,7 +115,8 @@
     portSelect.replaceChildren(new Option("Keypad bridge is not reachable", ""));
     portSelect.disabled = true;
     connectButton.disabled = true;
-    showMessage("The keypad service on port 8080 is not running or cannot be reached. Update/restart the Raspberry Pi services, then refresh this page.", "danger");
+    const port = window.DartScoratorConfig?.keyserverPort || 8080;
+    showMessage(`The keypad service on port ${port} is not running or cannot be reached. Update/restart the host services, then refresh this page.`, "danger");
   }
 
   function showKeypress(value) {

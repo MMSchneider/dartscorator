@@ -16,6 +16,10 @@
 #   --no-kiosk   do not set up the Chromium kiosk (the default on other Linux computers)
 #   --replace-host-services  stop Apache/MySQL/MariaDB services that conflict with the app (Pi default)
 #   --keep-host-services     leave existing host services running (non-Pi default)
+#   --web-port N       web port on the host (default 80)
+#   --keyserver-port N hardware-keypad WebSocket port on the host (default 8080)
+#   --db-port N|off    expose MariaDB on 127.0.0.1:N (default off)
+#   --smtp-port N      outbound mail-server port (default 587; does not bind locally)
 set -euo pipefail
 
 BUILD=1
@@ -24,6 +28,10 @@ KIOSK=auto
 HOST_ARGS=()
 HOST_OPTION_SET=0
 REPLACE_HOST_SERVICES=auto
+WEB_PORT_ARG=""
+KEYSERVER_PORT_ARG=""
+DB_PORT_ARG=""
+SMTP_PORT_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) BUILD=0 ;;
@@ -31,10 +39,14 @@ while [ $# -gt 0 ]; do
     --kiosk) KIOSK=1 ;;
     --replace-host-services) REPLACE_HOST_SERVICES=1 ;;
     --keep-host-services) REPLACE_HOST_SERVICES=0 ;;
+    --web-port) WEB_PORT_ARG="${2:?--web-port needs a value}"; shift ;;
+    --keyserver-port) KEYSERVER_PORT_ARG="${2:?--keyserver-port needs a value}"; shift ;;
+    --db-port) DB_PORT_ARG="${2:?--db-port needs a value}"; shift ;;
+    --smtp-port) SMTP_PORT_ARG="${2:?--smtp-port needs a value}"; shift ;;
     --swap) SWAP_MB="${2:?--swap needs a value}"; shift ;;
     --hostname) HOST_ARGS=(--name "${2:?--hostname needs a value}"); HOST_OPTION_SET=1; shift ;;
     --keep-hostname) HOST_ARGS=(--keep); HOST_OPTION_SET=1 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift
@@ -118,27 +130,122 @@ if docker info >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(sudo docker);
 "${DOCKER[@]}" compose version >/dev/null
 
 log "Creating .env"
+ENV_CREATED=0
 if [ -f .env ]; then
   echo ".env already exists, keeping it."
 else
+  ENV_CREATED=1
   rand() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24; }
   cp .env.pi.example .env
   sed -i "s/^DB_ROOT_PASSWORD=.*/DB_ROOT_PASSWORD=$(rand)/; s/^DB_PASSWORD=.*/DB_PASSWORD=$(rand)/" .env
   chmod 600 .env
   echo "Created .env with random database passwords. Edit it for SMTP settings: nano .env"
 fi
+
+env_get() { sed -n "s/^$1=//p" .env | tail -n 1; }
+env_set() {
+  local key="$1" value="$2"
+  if grep -q "^${key}=" .env; then
+    sed -i "s|^${key}=.*|${key}=${value}|" .env
+  else
+    printf '%s=%s\n' "$key" "$value" >> .env
+  fi
+}
+valid_port() { [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+port_in_use() {
+  local hex
+  hex="$(printf '%04X' "$1")"
+  awk -v suffix=":$hex" '$4 == "0A" && substr($2, length($2) - 4) == suffix { found=1 } END { exit !found }' \
+    /proc/net/tcp /proc/net/tcp6 2>/dev/null
+}
+port_owned_by_stack() {
+  local service="$1" target="$2" port="$3" mapping
+  mapping="$("${DOCKER[@]}" compose port "$service" "$target" 2>/dev/null || true)"
+  printf '%s\n' "$mapping" | grep -Eq ":${port}$"
+}
+RESERVED_PORTS=""
+port_reserved() { case " $RESERVED_PORTS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+next_free_port() {
+  local candidate="$1"
+  while [ "$candidate" -le 65535 ]; do
+    if ! port_in_use "$candidate" && ! port_reserved "$candidate"; then printf '%s' "$candidate"; return 0; fi
+    candidate=$((candidate + 1))
+  done
+  return 1
+}
+choose_host_port() {
+  local label="$1" current="$2" service="$3" target="$4" requested="$5" ask_new="$6"
+  local chosen answer suggested
+  chosen="${requested:-$current}"
+  while :; do
+    valid_port "$chosen" || { echo "$label port '$chosen' is invalid; use a number from 1 to 65535." >&2; return 1; }
+    if { port_in_use "$chosen" && ! port_owned_by_stack "$service" "$target" "$chosen"; } || port_reserved "$chosen"; then
+      suggested="$(next_free_port "$((chosen + 1))")" || { echo "No free TCP port found after $chosen." >&2; return 1; }
+      echo "$label port $chosen is already in use." >&2
+      if [ -r /dev/tty ] && [ -w /dev/tty ]; then
+        read -r -p "Choose another $label port [$suggested]: " answer </dev/tty
+        chosen="${answer:-$suggested}"
+      else
+        chosen="$suggested"
+        echo "No interactive terminal; using free port $chosen." >&2
+      fi
+      continue
+    fi
+    if [ "$ask_new" -eq 1 ] && [ -z "$requested" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+      read -r -p "$label port [$chosen]: " answer </dev/tty
+      ask_new=0
+      chosen="${answer:-$chosen}"
+      continue
+    fi
+    printf '%s' "$chosen"
+    return 0
+  done
+}
+
+log "Network ports"
+current_web="$(env_get WEB_PORT)"; current_web="${current_web:-80}"
+web_port="$(choose_host_port Web "$current_web" web 80 "$WEB_PORT_ARG" "$ENV_CREATED")"
+RESERVED_PORTS="$RESERVED_PORTS $web_port"
+env_set WEB_PORT "$web_port"
+
+current_keyserver="$(env_get KEYSERVER_PORT)"; current_keyserver="${current_keyserver:-8080}"
+keyserver_port="$(choose_host_port Keypad "$current_keyserver" keyserver 8080 "$KEYSERVER_PORT_ARG" "$ENV_CREATED")"
+RESERVED_PORTS="$RESERVED_PORTS $keyserver_port"
+env_set KEYSERVER_PORT "$keyserver_port"
+
+current_db="$(env_get DB_HOST_PORT)"
+db_port="${DB_PORT_ARG:-$current_db}"
+case "$db_port" in off|none|0) db_port="" ;; esac
+if [ "$ENV_CREATED" -eq 1 ] && [ -z "$DB_PORT_ARG" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+  read -r -p "Database host port (loopback only; leave blank to keep private) [off]: " db_port </dev/tty
+  case "$db_port" in off|none|0) db_port="" ;; esac
+fi
+if [ -n "$db_port" ]; then
+  db_port="$(choose_host_port Database "$db_port" db 3306 "$db_port" 0)"
+  RESERVED_PORTS="$RESERVED_PORTS $db_port"
+fi
+env_set DB_HOST_PORT "$db_port"
+
+current_smtp="$(env_get SMTP_PORT)"; current_smtp="${current_smtp:-587}"
+smtp_port="${SMTP_PORT_ARG:-$current_smtp}"
+valid_port "$smtp_port" || { echo "SMTP port '$smtp_port' is invalid; use a number from 1 to 65535." >&2; exit 1; }
+if [ "$ENV_CREATED" -eq 1 ] && [ -z "$SMTP_PORT_ARG" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+  read -r -p "Outbound SMTP server port [$smtp_port]: " answer </dev/tty
+  smtp_port="${answer:-$smtp_port}"
+  valid_port "$smtp_port" || { echo "SMTP port '$smtp_port' is invalid; use a number from 1 to 65535." >&2; exit 1; }
+fi
+env_set SMTP_PORT "$smtp_port"
+echo "Web: $web_port   Keypad: $keyserver_port   Database host access: ${db_port:-off}   SMTP destination: $smtp_port"
+
+compose_files="docker-compose.pi.yml"
 if [ ! -e /dev/snd ]; then
   # Headless Ubuntu/Debian systems commonly have no sound device. The application still works;
   # only server-side ALSA playback is unavailable.
-  if grep -q '^COMPOSE_FILE=' .env; then
-    sed -i 's|^COMPOSE_FILE=.*|COMPOSE_FILE=docker-compose.pi.yml:docker-compose.no-audio.yml|' .env
-  else
-    echo "COMPOSE_FILE=docker-compose.pi.yml:docker-compose.no-audio.yml" >> .env
-  fi
+  compose_files="${compose_files}:docker-compose.no-audio.yml"
   echo "No /dev/snd device found; installing without host audio passthrough."
-else
-  grep -q '^COMPOSE_FILE=' .env || echo "COMPOSE_FILE=docker-compose.pi.yml" >> .env
 fi
+if [ -n "$db_port" ]; then compose_files="${compose_files}:docker-compose.db-port.yml"; fi
+env_set COMPOSE_FILE "$compose_files"
 
 if [ "$BUILD" -eq 1 ]; then
   log "Building the images (10-20 minutes on a Pi 3)"

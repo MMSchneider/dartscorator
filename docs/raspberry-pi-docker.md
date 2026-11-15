@@ -114,7 +114,10 @@ Set at least:
 
 - `DB_ROOT_PASSWORD` and `DB_PASSWORD`: choose your own passwords. They are only used when the database is created for the first time; changing them later does not change an existing database.
 - `SMTP_*`, `SMTP_FROM_EMAIL`, `ADMIN_EMAIL`: optional defaults for the statistics e-mails. Easier: leave them empty and enter the mail server in the app under Settings → Mail (it overrides these values).
-- `WEB_PORT`: leave at `80` unless the port is in use.
+- `WEB_PORT`: browser port, normally `80`.
+- `KEYSERVER_PORT`: hardware-keypad WebSocket port, normally `8080`.
+- `DB_HOST_PORT`: blank by default; set a free port to make MariaDB available to local host tools on `127.0.0.1` only.
+- `SMTP_PORT`: outbound destination port on the configured mail server; it does not reserve a local host port.
 
 Keep `.env` private: it holds passwords and is excluded from git.
 

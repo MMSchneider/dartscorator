@@ -72,7 +72,7 @@ What it does, in order:
 3. Clones the repository to `~/dartscorator`.
 4. Runs `scripts/pi/install-pi.sh`, which:
    - **asks for the hostname** (default: the current one) and rejects a name another device already answers to, then installs and starts mDNS (`avahi-daemon`) so the Pi is reachable as `<hostname>.local`
-   - frees ports 80/8080 (stops a classic Apache/MariaDB install if present)
+   - frees ports 80/8080 on a dedicated Pi (stops a classic Apache/MariaDB install if present), then checks the selected web and keypad ports and offers another port if one is occupied
    - sets the swap by the installed RAM: 1 GB → 1 GB swap, 2 GB → 512 MB, 4 GB and more → none (uses the swap setting of the OS, or adds a swap file when there is none; `bash scripts/pi/setup-swap.sh [MB]` does the same later, and every update checks it)
    - installs Docker and adds your user to the `docker` group
    - creates `.env` with random database passwords

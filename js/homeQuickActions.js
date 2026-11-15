@@ -84,7 +84,9 @@
 
   function keypadUrls() {
     const host = window.location.hostname || "dartscorator.local";
-    return [...new Set([`ws://${host}:8080`, "ws://localhost:8080"])];
+    const port = window.DartScoratorConfig?.keyserverPort || 8080;
+    const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+    return [...new Set([`${scheme}://${host}:${port}`, `${scheme}://localhost:${port}`])];
   }
 
   function connectHardwareKeypad() {

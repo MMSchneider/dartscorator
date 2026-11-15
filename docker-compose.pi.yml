@@ -15,6 +15,7 @@ services:
       - "${WEB_PORT:-80}:80"
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      KEYSERVER_PORT: ${KEYSERVER_PORT:-8080}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-tls}
@@ -81,7 +82,7 @@ services:
       dockerfile: docker/keyserver/Dockerfile
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "${KEYSERVER_PORT:-8080}:8080"
     environment:
       KEYPAD_DEVICE_ROOT: /host/dev
       KEYPAD_SETTINGS_FILE: /app/data/keypad.json

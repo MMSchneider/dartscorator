@@ -7,8 +7,10 @@ class GameData {
     // a scoring browser on another device reaches the Pi instead of its own
     // localhost; the Pi kiosk can still fall back to its loopback interface.
     const keypadHost = window.location.hostname || "dartscorator.local";
-    this.websocketServer = `ws://${keypadHost}:8080`;
-    this.websocketServerFallback = "ws://localhost:8080";
+    const keypadPort = window.DartScoratorConfig?.keyserverPort || 8080;
+    const keypadScheme = window.location.protocol === "https:" ? "wss" : "ws";
+    this.websocketServer = `${keypadScheme}://${keypadHost}:${keypadPort}`;
+    this.websocketServerFallback = `${keypadScheme}://localhost:${keypadPort}`;
     this.checkinRule = "Straight"; // Initialize checkinRule
     this.checkoutRule = "Straight"; // Initialize checkoutRule
     this.gameType = "501"; // Initialize gameType (501, 301, 701) or Cricket

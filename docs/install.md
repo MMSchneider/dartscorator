@@ -64,7 +64,7 @@ The installer first checks whether the repository is public. If it is, setup ski
 
 GitHub's [deploy-key guide](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys) explains this single-repository access. Only the public key is copied to GitHub.
 
-Follow the remaining prompts, including the device-name check. The installer downloads the application, installs its supporting services, creates database passwords and starts the app. Keep the Pi powered on while it works.
+Follow the remaining prompts, including the device-name and network-port checks. The installer checks whether the web and hardware-keypad ports are free and offers another port when needed. MariaDB stays private inside Docker unless you explicitly choose a loopback-only database port; the SMTP port is an outbound mail-server setting. The installer then downloads the application, installs its supporting services, creates database passwords and starts the app. Keep the Pi powered on while it works.
 
 The default installation also sets up **kiosk mode**: a browser that opens full-screen automatically on a connected Pi display. For a Pi with no local screen, run this instead of the command above:
 

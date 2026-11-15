@@ -12,7 +12,9 @@ function getWebSocketUrl() {
 
   if (!url) {
     console.error("WebSocket URL is undefined");
-    return "ws://localhost:8080"; // Fallback if nothing else works
+    const port = window.DartScoratorConfig?.keyserverPort || 8080;
+    const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+    return `${scheme}://localhost:${port}`; // Fallback if nothing else works
   }
   console.log(
     `Using WebSocket URL: ${url} (${usingFallbackServer ? "fallback" : "main"})`
