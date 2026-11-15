@@ -4,7 +4,7 @@
 
 Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and let Dart Scorator keep the scores, suggest finishes and follow the competition. Run a quick match with friends or a tournament across up to four boards, with a live audience view on a TV or projector.
 
-[How to play](docs/playing.md) · [Install from scratch](docs/install.md) · [Tournament guide](docs/playing.md#tournaments) · [UX findings](ux.md)
+[How to play](docs/playing.md) · [Install on Raspberry Pi](docs/install.md) · [Install on Linux](docs/linux-install.md) · [Tournament guide](docs/playing.md#tournaments) · [UX findings](ux.md)
 
 ![Real 501 scoring screen with Alex and Jamie playing](docs/images/x01-scoring.png)
 
@@ -63,7 +63,7 @@ A browser-based display works on another computer or suitable TV device. An opti
 
 **Already installed?** Open the app, choose **Add / Edit Players**, select your players and press **Start Game**. The **Help** button opens the illustrated guide inside the app. Help from a scoring screen opens separately so the game can stay open.
 
-**Starting with a blank Raspberry Pi?** Follow [Install from scratch](docs/install.md). It explains what you need, how to prepare the card, and how to check the first game, keypad and backup. You do not need a physical Dartkeypad to get started.
+**Starting with a blank Raspberry Pi?** Follow [Install from scratch](docs/install.md). For an Ubuntu, Linux Mint or Debian computer, use the [Linux installation guide](docs/linux-install.md). You do not need a physical Dartkeypad to get started.
 
 **Working on the code?** Use the [development guide](docs/development.md) for local Docker setup, tests and documentation maintenance. The normal desktop development setup has different hardware and automatic-backup support from the production Pi setup.
 
@@ -74,6 +74,7 @@ A browser-based display works on another computer or suitable TV device. An opti
 | Learn the games and scoring buttons | [Playing guide](docs/playing.md) |
 | Run a tournament | [Tournament walkthrough](docs/playing.md#tournaments) |
 | Install on a new Pi | [Installation from scratch](docs/install.md) |
+| Install on Ubuntu, Linux Mint or Debian | [Linux installation](docs/linux-install.md) |
 | Update or check backups | [Installation and maintenance](docs/install.md#updates-and-backups) |
 | Use a phone or TV | [Keypads](docs/playing.md#phone-and-hardware-keypads) and [Live Display](docs/playing.md#live-view-on-a-tv-or-projector) |
 | Investigate a more technical Pi problem | [Pi installation reference](docs/raspberry-pi-install.md) and [Docker reference](docs/raspberry-pi-docker.md) |

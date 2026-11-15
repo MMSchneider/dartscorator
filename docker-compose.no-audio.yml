@@ -1,0 +1,5 @@
+# Automatically added by the installer on a host without an ALSA /dev/snd device.
+# Docker Compose 2.24.4+ supports !reset for removing a value from the base model.
+services:
+  web:
+    devices: !reset []

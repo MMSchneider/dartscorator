@@ -11,7 +11,7 @@ Already installed? Go to [Updates and backups](#updates-and-backups). Just want 
 - A Windows, Mac or Linux computer to prepare the card.
 - Internet access during installation and updates, plus a home or venue network for the devices to share.
 - A screen and an input device for scoring, such as a touchscreen, mouse or phone keypad. An HDMI screen on the Pi is optional if you use another device's browser.
-- Access to the Dart Scorator GitHub repository. If it is private, ask the owner to give you access and help approve the Pi's read-only key.
+- Access to the Dart Scorator GitHub repository. A public repository needs no account or key. If it is private, ask the owner to help approve the Pi's read-only key.
 
 A physical Dartkeypad, TV, projector and speakers are optional. Start with a phone keypad if you do not have the hardware controller.
 
@@ -54,7 +54,7 @@ bash bootstrap-pi.sh
 
 Run this as your normal Pi user. Do not put `sudo` before it; the script asks for elevated access where needed.
 
-The installer normally prints a **public deploy key** and pauses. This is how the Pi gets permission to download this project and later updates:
+The installer first checks whether the repository is public. If it is, setup skips credentials and continues automatically. For a **private repository**, it prints a public deploy key and pauses so the Pi can receive read-only access:
 
 1. On GitHub, open the repository's **Settings → Deploy keys → Add deploy key**. The repository owner may need to do this for you.
 2. Give the key a recognisable title, such as “Darts room Pi”.

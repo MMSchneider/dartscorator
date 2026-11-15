@@ -1,5 +1,5 @@
-# Production stack for the Raspberry Pi. Code, config and schema are baked into the images,
-# so the Pi does not need the project folder. See docs/raspberry-pi-docker.md.
+# Production stack for 64-bit Raspberry Pi OS, Ubuntu, Linux Mint and Debian. Code, config and
+# schema are baked into the images. See docs/raspberry-pi-docker.md.
 #
 # Copy this file to the Pi as docker-compose.yml next to a .env file (see .env.pi.example).
 name: dartscorator-pi

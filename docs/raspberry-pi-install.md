@@ -1,8 +1,8 @@
-# Install Dart Scorator on a Raspberry Pi (private GitHub repository)
+# Install Dart Scorator on a Raspberry Pi
 
 > New to the app? Start with the plain-language [installation guide](install.md). This page is the detailed technical reference. For game rules, see [How to play](playing.md).
 
-Complete, start-to-finish installation: from a blank SD card to a running app, with the code coming from the private repository `MMSchneider/dartscorator2`.
+Complete, start-to-finish installation: from a blank SD card to a running app, with the code coming from `MMSchneider/dartscorator2`. Public repositories need no GitHub credentials; the installer requests a read-only deploy key only while the repository is private.
 
 Works on a Raspberry Pi 3, 4 and 5 with a **64-bit** OS. The same installer is used for all of them and adapts to the board:
 
@@ -22,7 +22,7 @@ What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and `keyser
 |------|-------|------|
 | 1 | PC | Flash Raspberry Pi OS Lite (64-bit) |
 | 2 | PC | Copy `bootstrap-pi.sh` to the Pi |
-| 3 | Pi | Run it: deploy key, clone, Docker, `.env`, build, start |
+| 3 | Pi | Run it: public/private check, clone, Docker, `.env`, build, start |
 | 4 | Pi | Optional: keypad, e-mail, data import |
 
 ## 1. Flash the SD card
@@ -39,7 +39,7 @@ What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and `keyser
 
 ## 2. Copy the bootstrap script to the Pi
 
-The repository is private, so the script cannot be downloaded without a login. Copy it from the PC (project folder):
+Copy the script from the PC project folder (this also works while the repository is private):
 
 ```powershell
 scp scripts/pi/bootstrap-pi.sh <user>@<hostname>.local:
@@ -65,7 +65,7 @@ bash bootstrap-pi.sh
 What it does, in order:
 
 1. Installs `git` and `curl`.
-2. **Creates an SSH deploy key** on the Pi and shows the public key. Add it to GitHub (read-only access to just this repository):
+2. Checks the public HTTPS repository first. If it is public, no credentials are created. If it is private, setup **creates an SSH deploy key** on the Pi and shows the public key. Add it to GitHub (read-only access to just this repository):
    - open `https://github.com/MMSchneider/dartscorator2/settings/keys/new`
    - title `dartscorator-pi`, paste the key, leave *Allow write access* **unchecked**, click *Add key*
    - go back to the terminal and press Enter
@@ -83,7 +83,7 @@ What it does, in order:
 
 When it finishes, open `http://<hostname>.local/` (or the IP address it prints). If the hostname was changed, reconnect SSH with the new name.
 
-The Pi has a deploy key for **this repository only**, and it can only read. To revoke access later, delete the key under *Settings → Deploy keys* on GitHub.
+For a private repository, the Pi's deploy key applies to **this repository only**, and it can only read. To revoke access later, delete the key under *Settings → Deploy keys* on GitHub. A public installation has no deploy key to revoke.
 
 ### Hostname and mDNS
 

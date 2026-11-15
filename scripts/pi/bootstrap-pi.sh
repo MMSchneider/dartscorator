@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Bootstrap for a fresh Raspberry Pi (64-bit Raspberry Pi OS) when the GitHub repository is PRIVATE.
-# It gives the Pi read-only access to the repository, clones it and runs scripts/pi/install-pi.sh
+# Bootstrap for a fresh 64-bit Raspberry Pi OS, Ubuntu, Linux Mint or Debian system. It checks
+# whether the GitHub repository is public, requests read-only access only when it is private, clones
+# it and runs scripts/pi/install-pi.sh. The historical filename is kept for existing Pi instructions.
 # (which installs Docker, creates .env, builds and starts the app).
 #
-# Copy this one file to the Pi (the repository is private, so it cannot be downloaded without a login):
+# Copy this one file to the target machine:
 #   scp scripts/pi/bootstrap-pi.sh <user>@dartscorator.local:
 #   ssh <user>@dartscorator.local
 #   bash bootstrap-pi.sh
@@ -13,7 +14,7 @@
 #   --dir PATH          checkout folder (default ~/dartscorator)
 #   --branch NAME       branch to check out (default main)
 #   --https             use a personal access token over HTTPS instead of an SSH deploy key
-#   --hostname NAME     set the Pi's hostname (reachable as NAME.local); without it you are asked
+#   --hostname NAME     set the machine's hostname (reachable as NAME.local); without it you are asked on a Pi
 #   --keep-hostname     do not ask, keep the current hostname
 #   --                  everything after this is passed to install-pi.sh (e.g. -- --no-build)
 set -euo pipefail
@@ -42,10 +43,20 @@ if [ "$(id -u)" -eq 0 ]; then
   echo "Run as a normal user (it uses sudo where needed), not as root." >&2
   exit 1
 fi
-if [ "$(uname -m)" != "aarch64" ]; then
-  echo "This is a $(uname -m) system. A 64-bit OS (aarch64) is required: re-flash Raspberry Pi OS Lite (64-bit)." >&2
+if [ "$(uname -s)" != "Linux" ] || [ ! -r /etc/os-release ]; then
+  echo "This setup requires Linux (Ubuntu, Linux Mint, Debian or Raspberry Pi OS)." >&2
   exit 1
 fi
+# shellcheck disable=SC1091
+. /etc/os-release
+case "${ID:-}:${ID_LIKE:-}" in
+  ubuntu:*|linuxmint:*|debian:*|raspbian:*|*:ubuntu*|*:debian*) ;;
+  *) echo "Unsupported Linux distribution: ${PRETTY_NAME:-${ID:-unknown}}." >&2; exit 1 ;;
+esac
+case "$(uname -m)" in
+  x86_64|amd64|aarch64|arm64) ;;
+  *) echo "Unsupported architecture '$(uname -m)'. A 64-bit x86_64 or aarch64 OS is required." >&2; exit 1 ;;
+esac
 
 log() { printf '\n==> %s\n' "$*"; }
 OWNER="${REPO%%/*}"
@@ -63,6 +74,14 @@ if [ -d "$DIR/.git" ]; then
   log "$DIR is already a checkout, updating it"
   git -C "$DIR" pull --ff-only
 else
+  PUBLIC_URL="https://github.com/$REPO.git"
+  log "Checking whether $REPO is public"
+  if git ls-remote "$PUBLIC_URL" >/dev/null 2>&1; then
+    MODE="public"
+    URL="$PUBLIC_URL"
+    echo "The repository is public; no deploy key or access token is needed."
+  fi
+
   if [ "$MODE" = "ssh" ]; then
     KEY="$HOME/.ssh/dartscorator_deploy"
     ALIAS="github-dartscorator"
@@ -70,7 +89,7 @@ else
 
     if [ ! -f "$KEY" ]; then
       log "Creating a deploy key"
-      ssh-keygen -t ed25519 -N "" -C "dartscorator-pi-$(hostname)" -f "$KEY" >/dev/null
+      ssh-keygen -t ed25519 -N "" -C "dartscorator-$(hostname)" -f "$KEY" >/dev/null
     fi
     if ! grep -q "^Host $ALIAS\$" "$HOME/.ssh/config" 2>/dev/null; then
       cat >> "$HOME/.ssh/config" <<EOF
@@ -95,10 +114,10 @@ EOF
       cat <<EOF
 
 ------------------------------------------------------------------------------
-Add this key to GitHub so the Pi can read the private repository:
+Add this key to GitHub so this machine can read the private repository:
 
   1. Open https://github.com/$REPO/settings/keys/new
-  2. Title: dartscorator-pi   (leave "Allow write access" UNCHECKED)
+  2. Title: dartscorator-$(hostname)   (leave "Allow write access" UNCHECKED)
   3. Paste the key below and click "Add key"
 
 $(cat "$KEY.pub")
@@ -110,7 +129,7 @@ EOF
       done
     fi
     URL="git@$ALIAS:$REPO.git"
-  else
+  elif [ "$MODE" = "https" ]; then
     cat <<EOF
 
 Create a fine-grained personal access token at https://github.com/settings/personal-access-tokens/new
@@ -121,7 +140,7 @@ EOF
     git config --global credential.helper store
     touch "$HOME/.git-credentials"; chmod 600 "$HOME/.git-credentials"
     printf 'https://%s:%s@github.com\n' "$OWNER" "$TOKEN" >> "$HOME/.git-credentials"
-    URL="https://github.com/$REPO.git"
+    URL="$PUBLIC_URL"
   fi
 
   log "Cloning $REPO into $DIR"
