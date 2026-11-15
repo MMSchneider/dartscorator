@@ -186,7 +186,7 @@
       this.pendingResult = window.DartScoratorResult.build(this, "leg");
       window.DartScoratorResult.render(this.pendingResult);
       showStatus(`${winner.name} won the leg!`);
-      playEventSound("leg_win");
+      playEventSound("leg_win", winner.name);
       this.createSnapshot();
       updatePlayerCards();
     }
@@ -209,7 +209,7 @@
       this.pendingResult = window.DartScoratorResult.build(this, "set");
       window.DartScoratorResult.render(this.pendingResult);
       showStatus(`${winner.name} won the set!`);
-      playEventSound("set_win");
+      playEventSound("set_win", winner.name);
       this.currentSet++;
       this.currentLeg = 1;
       this.players.forEach((player) => {
@@ -240,7 +240,7 @@
       const message = `Game Over! ${winner.name} wins!`;
       this.statusMessage = message;
       showStatus(message);
-      playEventSound("game_win");
+      playEventSound("game_win", winner.name);
       winner.numberOfGamesWon = (winner.numberOfGamesWon || 0) + 1;
       winner.playerStats.currentNumberOfGamesWon++;
       this.players.forEach((player) => {

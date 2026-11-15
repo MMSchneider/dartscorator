@@ -755,13 +755,17 @@ class GameData {
   }
 
   checkBust(potentialScore) {
+    // handleBust advances to the next player. Keep the thrower's name before
+    // that happens so the live display does not attribute the bust to them.
+    const playerName = this.currentPlayer.name;
+
     // Check for double-out requirement
     if (this.checkoutRule === "Double") {
       // If score would be 1, it's a bust (no possible double-out)
       if (potentialScore === 1) {
         this.handleBust();
         showStatus(
-          this.currentPlayer.name +
+          playerName +
             " must check out with a double! Can't finish with 1!"
         );
         return true;
@@ -769,7 +773,7 @@ class GameData {
       // If score would be 0 but not with a double, it's a bust
       if (potentialScore === 0 && this.currentMultiplier !== 2) {
         this.handleBust();
-        showStatus(this.currentPlayer.name + " must check out with a double!");
+        showStatus(playerName + " must check out with a double!");
         return true;
       }
     }
@@ -779,7 +783,7 @@ class GameData {
       (potentialScore === 1 && this.checkoutRule !== "Straight")
     ) {
       this.handleBust();
-      showStatus(this.currentPlayer.name + " busted!");
+      showStatus(playerName + " busted!");
       return true;
     }
     return false;
@@ -822,7 +826,7 @@ class GameData {
     this.currentPlayer.playerCard.throw3busted = true;
 
     // Play bust sound
-    playEventSound("bust");
+    playEventSound("bust", player.name);
 
     // Reset throws
     this.throwList = [];
@@ -1057,7 +1061,7 @@ class GameData {
     let message = `${this.currentPlayer.name} won the leg!`;
     showStatus(message);
     console.log(message);
-    playEventSound("leg_win");
+    playEventSound("leg_win", this.currentPlayer.name);
 
     // Ensure next leg starts with the next player
     this.resetMultiplier();
@@ -1102,7 +1106,7 @@ class GameData {
     this.currentRound = 1;
     this.resetPlayersForNewSet();
     this.resetMultiplier();
-    playEventSound("set_win");
+    playEventSound("set_win", this.currentPlayer.name);
 
     this.createSnapshot();
     this.nextPlayerLegSet(true);
@@ -1120,7 +1124,7 @@ class GameData {
     showStatus(message);
     this.statusMessage = message;
     console.log(message);
-    playEventSound("game_win");
+    playEventSound("game_win", this.currentPlayer.name);
 
     this.currentPlayer.numberOfGamesWon++;
     this.currentPlayer.playerStats.currentNumberOfGamesWon++;

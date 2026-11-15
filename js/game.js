@@ -556,9 +556,17 @@ function browserVolume() {
   return Math.pow(volume / 100, 2);
 }
 
-function playEventSound(eventId) {
+function playEventSound(eventId, playerName) {
   // Every event sound site is also a notable moment for the beamer display
-  addLiveEvent(eventId, "", gameData.currentPlayer ? gameData.currentPlayer.name : "");
+  addLiveEvent(
+    eventId,
+    "",
+    playerName !== undefined
+      ? playerName
+      : gameData.currentPlayer
+      ? gameData.currentPlayer.name
+      : ""
+  );
 
   const event =
     soundSettings && soundSettings.events.find((e) => e.id === eventId);
