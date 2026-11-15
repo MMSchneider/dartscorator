@@ -158,7 +158,7 @@ function tournamentCleanInput(array $in): array
             'format' => $format,
             'third_place' => !empty($in['third_place']) && in_array($format, ['single_elim', 'groups_ko'], true),
             'double_round' => !empty($in['double_round']) && $format === 'round_robin',
-            'grand_final_reset' => $format === 'double_elim' ? !array_key_exists('grand_final_reset', $in) || !empty($in['grand_final_reset']) : false,
+            'grand_final_reset' => $format === 'double_elim' && !empty($in['grand_final_reset']),
             'groups' => $groups,
             'advance' => $advance,
             'swiss_rounds' => $swissRounds,

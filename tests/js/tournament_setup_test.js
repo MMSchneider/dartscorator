@@ -41,6 +41,7 @@ const expected = {
 
 equal(defaultMatchSettings(), expected, "tournament defaults do not come from the Match tab");
 equal(freshState().ms.default, expected, "a new wizard starts with tournament defaults");
+equal(freshState().reset, "0", "double elimination defaults to one grand final");
 
 const first = defaultMatchSettings();
 first.numLegs = 9;

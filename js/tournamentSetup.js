@@ -89,7 +89,7 @@
       doubleRound: "0",
       groups: "0",
       advance: "2",
-      reset: "1",
+      reset: "0",
       swissRounds: "0",
       pairing: "both",
       pin: "",
@@ -189,7 +189,7 @@
     if (s.format === "double_elim") {
       return `<div class="setting">
         ${label("tw-reset", "Grand final", "Grand final", "The winner of the winners bracket has not lost yet. With a bracket reset the player from the losers bracket gets a second chance: if he wins the grand final, a second final decides. Without it one grand final decides.")}
-        <select id="tw-reset" class="form-select" data-bind="reset">${options([["1", "With bracket reset"], ["0", "One grand final"]], s.reset)}</select>
+        <select id="tw-reset" class="form-select" data-bind="reset">${options([["0", "One grand final"], ["1", "With bracket reset"]], s.reset)}</select>
       </div>`;
     }
     if (s.format === "groups_ko") {

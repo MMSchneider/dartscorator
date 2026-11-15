@@ -23,7 +23,7 @@ function playOutTournament(PDO $pdo, int $id, callable $pick): array
 
 test('double elimination through the database', function () use ($pdo, $fPlayers) {
     $input = tournamentTestInput([
-        'name' => 'Double', 'format' => 'double_elim', 'players' => array_map(fn($id) => ['id' => $id], array_slice($fPlayers, 0, 6)),
+        'name' => 'Double', 'format' => 'double_elim', 'grand_final_reset' => true, 'players' => array_map(fn($id) => ['id' => $id], array_slice($fPlayers, 0, 6)),
         'match_settings' => ['default' => ['gameType' => '501', 'gameFormat' => 'First to', 'numSets' => 1, 'numLegs' => 2], 'rounds' => ['L2' => ['numLegs' => 3], 'F1' => ['numLegs' => 5]]],
     ]);
     $id = tournamentCreate($pdo, $input, '1111');
@@ -51,7 +51,7 @@ test('double elimination through the database', function () use ($pdo, $fPlayers
 });
 
 test('double elimination: a reset decides when the losers bracket wins the grand final', function () use ($pdo, $fPlayers) {
-    $input = tournamentTestInput(['name' => 'Reset', 'format' => 'double_elim', 'players' => array_map(fn($id) => ['id' => $id], array_slice($fPlayers, 0, 4))]);
+    $input = tournamentTestInput(['name' => 'Reset', 'format' => 'double_elim', 'grand_final_reset' => true, 'players' => array_map(fn($id) => ['id' => $id], array_slice($fPlayers, 0, 4))]);
     $id = tournamentCreate($pdo, $input, '1111');
     tournamentStart($pdo, $id);
     $second = null;
@@ -65,6 +65,8 @@ test('double elimination: a reset decides when the losers bracket wins the grand
     $reset = array_values(array_filter($t['matches'], fn($m) => $m['stage'] === 'F' && $m['round'] === 2))[0];
     checkEquals('finished', $reset['status'], 'the reset was played');
     checkEquals($reset['winner_id'], $t['tournament']['winner_id'], 'the winner of the reset wins the tournament');
+    $default = tournamentCreate($pdo, tournamentTestInput(['name' => 'Default one final', 'format' => 'double_elim', 'players' => array_map(fn($id) => ['id' => $id], array_slice($fPlayers, 0, 4))]), '1111');
+    checkEquals(0, count(array_filter(tournamentLoad($pdo, $default)['matches'], fn($m) => $m['stage'] === 'F' && $m['round'] === 2)), 'one grand final is the default');
     $without = tournamentCreate($pdo, tournamentTestInput(['name' => 'No reset', 'format' => 'double_elim', 'grand_final_reset' => false, 'players' => array_map(fn($id) => ['id' => $id], array_slice($fPlayers, 0, 4))]), '1111');
     checkEquals(0, count(array_filter(tournamentLoad($pdo, $without)['matches'], fn($m) => $m['stage'] === 'F' && $m['round'] === 2)), 'without the option there is no reset match');
 });
