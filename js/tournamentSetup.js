@@ -1,5 +1,5 @@
 // Tournament tab of the start page: list of tournaments and the setup wizard (modal):
-//   1 Basics  2 Players and seeding  3 Match settings per round  4 Review (bracket preview) -> create
+//   1 Basics  2 Players and seeding  3 Tournament match rules per round  4 Review (bracket preview) -> create
 // The draw itself is made by the server (php/tournament.php, action "preview" / "create"), so what is shown is what is created.
 (function () {
   "use strict";
@@ -7,7 +7,7 @@
   const V = window.TournamentView;
   const esc = V.esc;
   const API = "./php/tournament.php";
-  const STEPS = ["Basics", "Players", "Matches", "Review"];
+  const STEPS = ["Basics", "Players", "Match rules", "Review"];
   const LIMITS = { single_elim: [2, 32], round_robin: [3, 12], double_elim: [4, 32], groups_ko: [6, 32], swiss: [4, 32] };
   const FORMAT = V.FORMAT;
   const FORMAT_HELP =
@@ -19,6 +19,14 @@
   const PAIRING = { both: "QR code and board chooser", qr: "QR code only", chooser: "Board chooser only" };
   const SEEDING = { random: "Random", average: "By average", manual: "Manual" };
   const STATUS_TEXT = { setup: "Not started", running: "Running", finished: "Finished", aborted: "Aborted" };
+  const DEFAULT_MATCH_SETTINGS = Object.freeze({
+    gameType: "501",
+    gameFormat: "First to",
+    numSets: 1,
+    numLegs: 3,
+    checkinRule: "Straight",
+    checkoutRule: "Double",
+  });
 
   const $ = (id) => document.getElementById(id);
   let state = null;
@@ -56,18 +64,9 @@
   const label = (forId, text, title, hint) =>
     `<div class="setting-label"><label for="${forId}" class="form-label">${esc(text)}</label>${hint ? info(title || text, hint) : ""}</div>`;
 
-  function matchTabDefaults() {
-    const val = (id, fallback) => (document.getElementById(id) ? document.getElementById(id).value : fallback);
-    const d = {
-      gameType: val("game-type", "501"),
-      gameFormat: val("game-format", "First to"),
-      numSets: Number(val("sets", 1)) || 1,
-      numLegs: Number(val("legs", 3)) || 3,
-      checkinRule: val("checkin-rule", "Straight"),
-      checkoutRule: val("checkout-rule", "Double"),
-    };
-    return fixBestOf(d);
-  }
+  // Tournament rules are deliberately independent from the normal Match tab.
+  // Return a fresh object because individual rounds are edited in place.
+  const defaultMatchSettings = () => ({ ...DEFAULT_MATCH_SETTINGS });
 
   // Best of needs odd numbers
   function fixBestOf(s) {
@@ -98,7 +97,7 @@
       selected: [],
       seeding: "random",
       order: [],
-      ms: { default: matchTabDefaults(), rounds: {} },
+      ms: { default: defaultMatchSettings(), rounds: {} },
       preview: null,
       search: "",
     };
@@ -127,7 +126,7 @@
       seeding: s.seeding || "manual",
       selected: players,
       order: [...players],
-      ms: { default: { ...matchTabDefaults(), ...(ms.default || {}) }, rounds: JSON.parse(JSON.stringify(ms.rounds || {})) },
+      ms: { default: { ...defaultMatchSettings(), ...(ms.default || {}) }, rounds: JSON.parse(JSON.stringify(ms.rounds || {})) },
     });
   }
 
@@ -332,9 +331,10 @@
   function matchesHtml() {
     const p = state.preview;
     if (!p) return '<div class="t-empty"><i class="fas fa-spinner fa-spin me-2"></i>Preparing the draw...</div>';
+    const independent = '<div class="rule-support is-enforced tw-rule-support" role="note"><i class="fas fa-trophy" aria-hidden="true"></i><span><strong>Tournament rules:</strong> These settings apply only to this tournament and do not use or change the normal Match tab.</span></div>';
     const support = '<div class="rule-support is-manual tw-rule-support" role="note"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span><strong>Rule support:</strong> Double in, Bulls in and Bulls out must be judged manually. Enforced options are marked in every round.</span></div>';
     if (state.format === "round_robin") {
-      return `<p class="text-muted">Every match of the round robin uses these settings.</p>${support}${roundBlock("All matches", "default", state.ms.default, "")}`;
+      return `${independent}<p class="text-muted">Every match of the round robin uses these settings.</p>${support}${roundBlock("All matches", "default", state.ms.default, "")}`;
     }
     const rounds = p.setting_rounds || [];
     const hint = {
@@ -343,7 +343,7 @@
       groups_ko: "The games of the groups can be short, the knock-out rounds longer. The third place match uses the settings of the final.",
       swiss: "Every round can have its own settings, for example longer matches in the last round.",
     }[state.format];
-    return `<p class="text-muted">${hint}</p>${support}
+    return `${independent}<p class="text-muted">${hint}</p>${support}
       <div class="tw-rounds">${rounds
         .map((r, i) => {
           const buttons =
@@ -373,6 +373,10 @@
     const p = state.preview;
     if (!p) return '<div class="t-empty"><i class="fas fa-spinner fa-spin me-2"></i>Preparing the draw...</div>';
     const tile = (k, v) => `<div><small>${k}</small>${esc(v)}</div>`;
+    const ruleSets = state.format === "round_robin" ? [state.ms.default] : (p.setting_rounds || []).map((r) => state.ms.rounds[r.key] || state.ms.default);
+    const rules = ruleSets[0] || state.ms.default;
+    const varies = new Set(ruleSets.map((s) => JSON.stringify(s))).size > 1;
+    const matchSummary = `${rules.gameType} · ${rules.gameFormat} ${rules.numSets} set${rules.numSets === 1 ? "" : "s"} / ${rules.numLegs} leg${rules.numLegs === 1 ? "" : "s"} · ${rules.checkinRule} in / ${rules.checkoutRule} out${varies ? " · varies by round" : ""}`;
     return `
       <div class="tw-review">
         <div class="tw-summary">
@@ -380,6 +384,7 @@
           ${tile("Format", formatSummary())}
           ${tile("Players", `${state.order.length} · seeding ${SEEDING[state.seeding].toLowerCase()}`)}
           ${tile("Boards", state.boards)}
+          ${tile("Match rules", matchSummary)}
           ${tile("Keypad pairing", PAIRING[state.pairing])}
           ${tile("Admin PIN", state.editId && !state.pin ? "unchanged" : "•".repeat(state.pin.length))}
         </div>
@@ -781,6 +786,12 @@
     if (location.hash === "#tournament") bootstrap.Tab.getOrCreateInstance($("tab-tournament")).show();
     const editId = Number(new URLSearchParams(location.search).get("edit"));
     if (editId > 0) openEdit(editId);
+  }
+
+  // Pure state helpers are exported only for the Node regression test. The
+  // browser continues to use the wizard through its UI.
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { defaultMatchSettings, freshState };
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
