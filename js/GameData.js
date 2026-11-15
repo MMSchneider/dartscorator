@@ -3,9 +3,12 @@ class GameData {
   constructor() {
     // Game Settings
     this.gameVersion = "1.1.0"; // Initialize gameVersion
-    // The keypad bridge runs on the same device as the web server
-    this.websocketServerFallBack = `ws://${window.location.hostname || "dartscorator.local"}:8080`;
-    this.websocketServer = "ws://localhost:8080";
+    // The keypad bridge runs beside the web server. Use the page host first so
+    // a scoring browser on another device reaches the Pi instead of its own
+    // localhost; the Pi kiosk can still fall back to its loopback interface.
+    const keypadHost = window.location.hostname || "dartscorator.local";
+    this.websocketServer = `ws://${keypadHost}:8080`;
+    this.websocketServerFallback = "ws://localhost:8080";
     this.checkinRule = "Straight"; // Initialize checkinRule
     this.checkoutRule = "Straight"; // Initialize checkoutRule
     this.gameType = "501"; // Initialize gameType (501, 301, 701) or Cricket

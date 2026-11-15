@@ -1,12 +1,13 @@
 let socket;
 let usingFallbackServer = false;
+let keyserverReconnectTimer = null;
 let lastDisplayedCard = null;
 let lastDisplayedCards = {};
 
 function getWebSocketUrl() {
   // Use gameData's WebSocket URLs
   const url = usingFallbackServer
-    ? gameData.websocketServerFallBack
+    ? gameData.websocketServerFallback
     : gameData.websocketServer;
 
   if (!url) {
@@ -17,6 +18,18 @@ function getWebSocketUrl() {
     `Using WebSocket URL: ${url} (${usingFallbackServer ? "fallback" : "main"})`
   );
   return url;
+}
+
+function reconnectToKeyserver(connect) {
+  clearTimeout(keyserverReconnectTimer);
+  keyserverReconnectTimer = setTimeout(() => {
+    socket = null;
+    // Alternate between the page host and localhost. This covers a remote
+    // scoring browser as well as the Chromium kiosk on the Pi, and keeps
+    // trying when the USB bridge is restarted after the page has loaded.
+    usingFallbackServer = !usingFallbackServer;
+    connect(getWebSocketUrl());
+  }, 1500);
 }
 
 function sendToKeyserver(message) {
@@ -153,8 +166,12 @@ function listenToKeyserver() {
     socket = new WebSocket(url);
 
     socket.addEventListener("message", (event) => {
-      const data = JSON.parse(event.data);
-      if (data !== undefined) processKeypadData(data.data);
+      try {
+        const data = JSON.parse(event.data);
+        if (data !== undefined) processKeypadData(data.data);
+      } catch (error) {
+        console.error("Invalid message from keypad server:", error);
+      }
     });
 
     socket.addEventListener("open", () => {
@@ -167,20 +184,12 @@ function listenToKeyserver() {
 
     socket.addEventListener("error", (error) => {
       console.error("WebSocket error:", error);
-      if (!usingFallbackServer) {
-        console.log("Attempting to connect to fallback server...");
-        usingFallbackServer = true;
-        connectToServer(gameData.websocketServerFallback);
-      }
     });
 
     socket.addEventListener("close", () => {
       console.log("WebSocket connection closed.");
-      if (!usingFallbackServer) {
-        console.log("Attempting to connect to fallback server...");
-        usingFallbackServer = true;
-        connectToServer(gameData.websocketServerFallback);
-      }
+      gameData.keyserverConnected = false;
+      reconnectToKeyserver(connectToServer);
     });
   };
 
