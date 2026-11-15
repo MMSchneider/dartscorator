@@ -72,9 +72,9 @@ services:
       db:
         condition: service_healthy
 
-  # Dartkeypad WebSocket bridge. Enable with COMPOSE_PROFILES=keypad in .env once the keypad is plugged in.
+  # Dartkeypad WebSocket bridge. It stays available without a keypad so the
+  # Settings page can detect USB devices and select one when it is plugged in.
   keyserver:
-    profiles: ["keypad"]
     image: dartscorator-keyserver:pi
     build:
       context: .
@@ -82,8 +82,18 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
-    devices:
-      - "${KEYPAD_DEVICE:-/dev/ttyUSB0}:/dev/ttyUSB0"
+    environment:
+      KEYPAD_DEVICE_ROOT: /host/dev
+      KEYPAD_SETTINGS_FILE: /app/data/keypad.json
+      # Compatibility with installations that already chose a device in .env.
+      KEYPAD_DEVICE: ${KEYPAD_DEVICE:-}
+    volumes:
+      - /dev:/host/dev:ro
+      - appdata:/app/data
+    # USB serial adapters commonly use major 188 (ttyUSB) or 166 (ttyACM).
+    device_cgroup_rules:
+      - "c 188:* rmw"
+      - "c 166:* rmw"
 
 volumes:
   dbdata:

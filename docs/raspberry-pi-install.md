@@ -14,7 +14,7 @@ Works on a Raspberry Pi 3, 4 and 5 with a **64-bit** OS. The same installer is u
 
 Choose the matching device in the Raspberry Pi Imager; everything after that is identical. A Pi 4 or Pi 5 can also boot from an SSD or USB stick, which is more robust than an SD card.
 
-What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and optionally `keyserver` (Dartkeypad bridge). Details and day-to-day operation are in [raspberry-pi-docker.md](./raspberry-pi-docker.md).
+What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and `keyserver` (Dartkeypad bridge and diagnostics). The bridge stays idle when no keypad is attached. Details and day-to-day operation are in [raspberry-pi-docker.md](./raspberry-pi-docker.md).
 
 ## Overview
 
@@ -173,7 +173,7 @@ The scripts can be re-run safely: an existing checkout is updated and an existin
 All in `~/dartscorator/.env`; after changes run `docker compose up -d` in that folder.
 
 - **E-mail statistics:** enter the mail server in the app under **Settings → Mail** (server, port, encryption, user name, password, sender and administrator address) and press **Send test e-mail** to check it. The statistics e-mail after a game is only sent when **Send an e-mail summary after each game** is ticked in the Game Settings on the start page (off by default). What is saved there overrides the `SMTP_*` / `SMTP_FROM_EMAIL` / `ADMIN_EMAIL` defaults in `.env`; **Use the server default** removes it again. The password is stored on the Pi (`data/mail_settings.json`, only readable by the web server, not downloadable) and never shown again.
-- **Dartkeypad:** plug it in, find the stable path with `ls /dev/serial/by-id/`, then set `COMPOSE_PROFILES=keypad` and `KEYPAD_DEVICE=/dev/serial/by-id/...`.
+- **Dartkeypad:** plug it in, then open **Settings → Keypad** to select the detected USB serial port and test the buttons. No `.env` change is needed.
 - **Existing data:** copy a dump to the Pi and import it, see "Import existing data" in [raspberry-pi-docker.md](./raspberry-pi-docker.md).
 - **Audio watchdog** (sound output on the Pi): see [pi-audio-watchdog.md](./pi-audio-watchdog.md).
 

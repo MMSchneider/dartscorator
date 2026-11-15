@@ -588,6 +588,115 @@ body {
   font-weight: 600;
 }
 
+/* Keypad diagnostics */
+.keypad-panel-head {
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.keypad-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.keypad-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.keypad-status-label {
+  color: var(--muted);
+}
+
+.keypad-status-value {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1.1rem;
+}
+
+.keypad-status-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  flex: none;
+  border-radius: 50%;
+  background: #dc3545;
+  box-shadow: 0 0 0 4px rgba(220, 53, 69, 0.15);
+}
+
+.keypad-status-dot.connected {
+  background: #35c46a;
+  box-shadow: 0 0 0 4px rgba(53, 196, 106, 0.15);
+}
+
+.keypad-status-dot.pending {
+  background: #f0ad4e;
+  box-shadow: 0 0 0 4px rgba(240, 173, 78, 0.15);
+}
+
+.keypad-port-field {
+  min-width: min(100%, 320px);
+}
+
+.keypad-test-empty {
+  padding: 2rem 1rem;
+  color: var(--muted);
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.keypad-test-current {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  background: rgba(53, 196, 106, 0.08);
+  border: 1px solid rgba(53, 196, 106, 0.45);
+  border-radius: 12px;
+}
+
+.keypad-test-key {
+  display: grid;
+  width: 3.5rem;
+  height: 3.5rem;
+  place-items: center;
+  flex: none;
+  font-size: 1.55rem;
+  font-weight: 700;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.keypad-test-history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.keypad-test-history-key {
+  padding: 0.35rem 0.6rem;
+  font-weight: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+@media (max-width: 575.98px) {
+  .keypad-status-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Sounds tab */
 .sound-options {
   display: flex;

@@ -93,16 +93,9 @@ The game page must remain open for phone input and the audience display to follo
 
 ### Add a hardware keypad
 
-Plug a compatible Dartkeypad into the Pi's USB connection. The installer tries to enable a connected USB serial keypad automatically. If you plug it in later, connect to the Pi and run:
+Plug a compatible Dartkeypad into the Pi's USB connection. The keypad bridge is already running, including on a new installation where no keypad was connected during setup. Open **Settings → Keypad**, select the USB serial port, press **Use this port**, and press buttons on the physical keypad in the key test.
 
-```sh
-cd ~/dartscorator
-bash scripts/pi/setup-keypad.sh
-```
-
-This starts the bridge that carries hardware button presses to the game. If several serial devices are attached, ask the person maintaining the hardware to choose the correct device with the script's `--device` option. Do not assume every USB number pad speaks the Dartkeypad protocol.
-
-Test a single dart during a test game, then Undo it. In tournaments the shared Pi hardware keypad belongs to Board 1; use the phone/tablet pairing for other boards.
+Do not assume every USB number pad speaks the Dartkeypad protocol. In tournaments the shared Pi hardware keypad belongs to Board 1; use the phone/tablet pairing for other boards.
 
 ### Add sound
 
@@ -156,7 +149,7 @@ docker compose ps -a
 docker compose logs --tail=20 backup
 ```
 
-Expect `web` and `backup` to be running and `db` to be healthy. `keyserver` only runs when hardware-keypad support is enabled. The backup job is a Docker service, **not a cron job**. A recent update includes the missing-script packaging fix and the internal database connection fix. The normal desktop development Compose setup has no scheduled backup service.
+Expect `web`, `backup`, and `keyserver` to be running and `db` to be healthy. The keypad bridge stays running even when no keypad is attached so Settings can detect one later. The backup job is a Docker service, **not a cron job**. The normal desktop development Compose setup has no scheduled backup service.
 
 If the commands report a Docker permission problem immediately after installation, reconnect your SSH session so the new permissions take effect, or use `sudo docker` for the checks.
 

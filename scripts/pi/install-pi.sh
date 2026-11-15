@@ -103,7 +103,7 @@ else
   cp .env.pi.example .env
   sed -i "s/^DB_ROOT_PASSWORD=.*/DB_ROOT_PASSWORD=$(rand)/; s/^DB_PASSWORD=.*/DB_PASSWORD=$(rand)/" .env
   chmod 600 .env
-  echo "Created .env with random database passwords. Edit it for SMTP / keypad settings: nano .env"
+  echo "Created .env with random database passwords. Edit it for SMTP settings: nano .env"
 fi
 grep -q '^COMPOSE_FILE=' .env || echo "COMPOSE_FILE=docker-compose.pi.yml" >> .env
 
@@ -118,11 +118,6 @@ bash "$PWD/scripts/pi/setup-kiosk.sh" --prepare
 bash "$PWD/scripts/pi/setup-updates.sh" --prepare
 "${DOCKER[@]}" compose up -d
 
-# A USB serial adapter (Dartkeypad) that is already plugged in: enable the keypad bridge
-if ls /dev/serial/by-id/* >/dev/null 2>&1; then
-  log "USB serial device found: enabling the Dartkeypad bridge"
-  bash "$PWD/scripts/pi/setup-keypad.sh" || echo "Keypad bridge not enabled (continuing); run scripts/pi/setup-keypad.sh later."
-fi
 for _ in $(seq 1 60); do
   state=$("${DOCKER[@]}" compose ps --format '{{.Service}} {{.Health}}' db 2>/dev/null || true)
   case "$state" in *healthy*) break ;; esac

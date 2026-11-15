@@ -1,284 +1,283 @@
-//node /var/www/html/RP5/server/keyserver.js
-//sudo rfcomm bind /dev/rfcomm0  E0:5A:1B:E2:CB:36
-
-// This script reads data from a serial port and broadcasts it to WebSocket clients
+// Dartkeypad USB serial to WebSocket bridge.
+// It also exposes a small control protocol used by Settings > Keypad.
 
 const { SerialPort } = require("serialport");
 const { ReadlineParser } = require("@serialport/parser-readline");
 const WebSocket = require("ws");
-const { exec } = require("child_process");
+const fs = require("fs");
+const path = require("path");
 const os = require("os");
 
-const platform = os.platform();
-const isWindows = platform === "win32";
+const PORT = Number(process.env.KEYSERVER_PORT || 8080);
+const BAUD_RATE = Number(process.env.KEYPAD_BAUD_RATE || 115200);
+const DEVICE_ROOT = process.env.KEYPAD_DEVICE_ROOT || "/dev";
+const SETTINGS_FILE = process.env.KEYPAD_SETTINGS_FILE || "/app/data/keypad.json";
+const CONTROL_TYPE = "keypad-control";
+const STATUS_TYPE = "keypad-status";
 
-// Default MAC address
-const defaultMacAddress = "E0:5A:1B:E2:CB:36";
-const macAddress = process.argv[2] || defaultMacAddress;
-const enableBluetooth = false;
-
-// Add these functions after the platform detection code
-async function findAvailablePort() {
-  try {
-    const ports = await SerialPort.list();
-    console.log("Scanning available ports:");
-    for (const port of ports) {
-      console.log(
-        `Found port: ${port.path} - ${
-          port.manufacturer || "Unknown manufacturer"
-        }`
-      );
-    }
-    return ports;
-  } catch (err) {
-    console.error("Error scanning ports:", err);
-    return [];
-  }
-}
-
-// Modified getDefaultSerialPath function
-const getDefaultSerialPath = () => {
-  if (isWindows) {
-    return "COM3"; // This will be used as fallback
-  }
-  return "/dev/ttyUSB0";
-};
-
-// Bluetooth connection setup based on platform
-if (enableBluetooth && !isWindows) {
-  const command = `sudo rfcomm bind /dev/rfcomm0 ${macAddress}`;
-  exec(command, (error, stdout, stderr) => {
-    if (error) {
-      console.error(`Error: ${error.message}`);
-      return;
-    }
-    if (stderr) {
-      console.error(`Stderr: ${stderr}`);
-      return;
-    }
-    console.log(`Output: ${stdout}`);
-  });
-}
-
-// Replace the serialPort initialization with this
 let serialPort = null;
-let currentPort = null;
-let hasListeners = false; // Add this flag
+let serialParser = null;
+let selectedPort = readSelectedPort();
+let lastError = "";
+let connecting = false;
+let availablePorts = [];
 
-// Modified tryConnectToPort function
-async function tryConnectToPort(portPath) {
-  return new Promise((resolve) => {
-    const port = new SerialPort({
-      path: portPath,
-      baudRate: 115200,
-      autoOpen: false,
-    });
-
-    port.open((err) => {
-      if (err) {
-        console.log(`Failed to open ${portPath}: ${err.message}`);
-        resolve(false);
-      } else {
-        console.log(`Successfully connected to ${portPath}`);
-        if (serialPort) {
-          hasListeners = false; // Reset flag when switching ports
-          serialPort.close();
-        }
-        serialPort = port;
-        currentPort = portPath;
-        setupSerialListeners(); // Set up listeners after successful connection
-        resolve(true);
-      }
-    });
-  });
-}
-
-let bluetoothPort;
-if (enableBluetooth) {
-  const bluetoothPath = isWindows ? "COM4" : "/dev/rfcomm0";
-  bluetoothPort = new SerialPort({
-    path: bluetoothPath,
-    baudRate: 115200,
-    autoOpen: false,
-  });
-}
-
-// Function to list available serial ports
-async function listSerialPorts() {
+function readSelectedPort() {
+  let savedPort = "";
   try {
-    const ports = await SerialPort.list();
-    console.log("Available serial ports:");
-    ports.forEach((port) => {
-      console.log(
-        `${port.path}\t${port.manufacturer || "Unknown manufacturer"}`
-      );
-    });
-  } catch (err) {
-    console.error("Error listing ports:", err);
+    const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
+    savedPort = typeof saved.port === "string" ? saved.port : "";
+  } catch (_) {
+    savedPort = process.env.KEYPAD_DEVICE || "";
+  }
+  // Older installations stored the host path. Inside the new container the
+  // same device tree is mounted below DEVICE_ROOT.
+  if (DEVICE_ROOT !== "/dev" && savedPort.startsWith("/dev/")) {
+    return path.join(DEVICE_ROOT, savedPort.slice(5));
+  }
+  return savedPort;
+}
+
+function saveSelectedPort(portPath) {
+  try {
+    fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
+    fs.writeFileSync(SETTINGS_FILE, `${JSON.stringify({ port: portPath }, null, 2)}\n`);
+  } catch (error) {
+    console.error(`Could not save keypad port: ${error.message}`);
   }
 }
 
-// List available ports on startup
-listSerialPorts();
+function portLabel(port) {
+  const details = [port.manufacturer, port.friendlyName, port.serialNumber]
+    .filter(Boolean)
+    .filter((value, index, values) => values.indexOf(value) === index);
+  return details.length ? details.join(" · ") : "USB serial device";
+}
 
-// Serial Data Parsers
-let serialParser = null;
-const bluetoothParser = enableBluetooth
-  ? bluetoothPort.pipe(new ReadlineParser({ delimiter: "\n" }))
-  : null;
+function isUsbSerialPort(port) {
+  if (os.platform() === "win32") return /^COM\d+$/i.test(port.path);
+  if (/tty(?:USB|ACM)\d+$/.test(port.path)) return true;
+  if (/\/(?:cu|tty)\.(?:usbserial|usbmodem)/i.test(port.path)) return true;
+  return Boolean(port.vendorId || port.productId);
+}
 
-// Replace the openSerialPorts function with this
-async function openSerialPorts() {
-  // If already connected, check if connection is still good
-  if (serialPort && serialPort.isOpen) {
+async function scanPorts() {
+  let listed = [];
+  try {
+    listed = await SerialPort.list();
+  } catch (error) {
+    lastError = `Could not scan serial ports: ${error.message}`;
+  }
+
+  const ports = new Map();
+  for (const port of listed) {
+    if (!isUsbSerialPort(port)) continue;
+    ports.set(port.path, {
+      path: port.path,
+      label: portLabel(port),
+      manufacturer: port.manufacturer || "",
+      serialNumber: port.serialNumber || "",
+      vendorId: port.vendorId || "",
+      productId: port.productId || "",
+    });
+  }
+
+  // The Pi container mounts the host's /dev at /host/dev. serialport.list()
+  // does not scan that non-standard directory, so add its USB/ACM devices.
+  if (os.platform() !== "win32" && DEVICE_ROOT !== "/dev") {
+    try {
+      const stableDirectory = path.join(DEVICE_ROOT, "serial", "by-id");
+      if (fs.existsSync(stableDirectory)) {
+        for (const name of fs.readdirSync(stableDirectory)) {
+          const devicePath = path.join(stableDirectory, name);
+          ports.set(devicePath, { path: devicePath, label: name.replace(/^usb-/, "") });
+        }
+      }
+      for (const name of fs.readdirSync(DEVICE_ROOT)) {
+        if (!/^tty(?:USB|ACM)\d+$/.test(name)) continue;
+        const devicePath = path.join(DEVICE_ROOT, name);
+        if (!ports.has(devicePath)) {
+          ports.set(devicePath, { path: devicePath, label: `USB serial device (${name})` });
+        }
+      }
+    } catch (error) {
+      lastError = `Could not read ${DEVICE_ROOT}: ${error.message}`;
+    }
+  }
+
+  availablePorts = [...ports.values()].sort((a, b) => a.path.localeCompare(b.path));
+  return availablePorts;
+}
+
+function statusPayload() {
+  return {
+    type: STATUS_TYPE,
+    bridge: true,
+    connected: Boolean(serialPort && serialPort.isOpen),
+    selectedPort,
+    activePort: serialPort && serialPort.isOpen ? serialPort.path : "",
+    baudRate: BAUD_RATE,
+    ports: availablePorts,
+    error: lastError,
+  };
+}
+
+function sendJson(client, value) {
+  if (client && client.readyState === WebSocket.OPEN) client.send(JSON.stringify(value));
+}
+
+function broadcast(value) {
+  for (const client of wss.clients) sendJson(client, value);
+}
+
+function broadcastStatus() {
+  broadcast(statusPayload());
+}
+
+function closeSerialPort() {
+  return new Promise((resolve) => {
+    const oldPort = serialPort;
+    serialPort = null;
+    serialParser = null;
+    if (!oldPort || !oldPort.isOpen) return resolve();
+    oldPort.close(() => resolve());
+  });
+}
+
+async function connectToPort(portPath) {
+  if (connecting) return false;
+  if (serialPort && serialPort.isOpen && serialPort.path === portPath) return true;
+  connecting = true;
+  await closeSerialPort();
+
+  const success = await new Promise((resolve) => {
+    const candidate = new SerialPort({ path: portPath, baudRate: BAUD_RATE, autoOpen: false });
+    candidate.open((error) => {
+      if (error) {
+        lastError = `Could not open ${portPath}: ${error.message}`;
+        console.error(lastError);
+        return resolve(false);
+      }
+
+      serialPort = candidate;
+      serialParser = candidate.pipe(new ReadlineParser({ delimiter: "\n" }));
+      lastError = "";
+      console.log(`Connected to Dartkeypad on ${portPath} at ${BAUD_RATE} baud`);
+
+      serialParser.on("data", (data) => {
+        const key = String(data).trim();
+        if (!key) return;
+        console.log(`SERIAL: ${key}`);
+        broadcast({ type: "keypress", data: key });
+      });
+
+      candidate.on("error", (serialError) => {
+        lastError = `Serial port error on ${portPath}: ${serialError.message}`;
+        console.error(lastError);
+        serialPort = null;
+        serialParser = null;
+        broadcastStatus();
+      });
+
+      candidate.on("close", () => {
+        if (serialPort === candidate) {
+          serialPort = null;
+          serialParser = null;
+        }
+        broadcastStatus();
+      });
+
+      resolve(true);
+    });
+  });
+
+  connecting = false;
+  broadcastStatus();
+  return success;
+}
+
+async function choosePort(portPath) {
+  await scanPorts();
+  if (!availablePorts.some((port) => port.path === portPath)) {
+    lastError = `Serial port ${portPath} is not available.`;
+    broadcastStatus();
+    return false;
+  }
+  selectedPort = portPath;
+  saveSelectedPort(selectedPort);
+  return connectToPort(selectedPort);
+}
+
+async function maintainConnection() {
+  await scanPorts();
+  const paths = availablePorts.map((port) => port.path);
+
+  if (serialPort && serialPort.isOpen && !paths.includes(serialPort.path)) {
+    lastError = `The selected keypad ${serialPort.path} was disconnected.`;
+    await closeSerialPort();
+  }
+
+  if (!selectedPort && availablePorts.length) {
+    selectedPort = availablePorts[0].path;
+    saveSelectedPort(selectedPort);
+  }
+
+  if (selectedPort && paths.includes(selectedPort) && (!serialPort || !serialPort.isOpen)) {
+    await connectToPort(selectedPort);
+  } else {
+    broadcastStatus();
+  }
+}
+
+function sendDataToSerial(data) {
+  if (!serialPort || !serialPort.isOpen) return;
+  serialPort.write(`${data}\n`, (error) => {
+    if (!error) return;
+    lastError = `Error writing to ${serialPort.path}: ${error.message}`;
+    console.error(lastError);
+    broadcastStatus();
+  });
+}
+
+async function handleControlMessage(ws, message) {
+  if (message.action === "status" || message.action === "refresh") {
+    await scanPorts();
+    sendJson(ws, statusPayload());
     return;
   }
-  hasListeners = false; // Reset flag when reconnecting
-
-  const ports = await findAvailablePort();
-
-  // Try each found port
-  for (const port of ports) {
-    const success = await tryConnectToPort(port.path);
-    if (success) {
-      // Set up the parser for the new connection
-      serialParser = serialPort.pipe(new ReadlineParser({ delimiter: "\n" }));
-      setupSerialListeners();
-      return;
-    }
-  }
-
-  // If no ports worked, try the default as fallback
-  if (!serialPort || !serialPort.isOpen) {
-    console.log("No ports connected, trying default port...");
-    await tryConnectToPort(getDefaultSerialPath());
+  if (message.action === "select" && typeof message.port === "string") {
+    await choosePort(message.port);
+    sendJson(ws, statusPayload());
   }
 }
 
-// Modified setupSerialListeners function to handle all serial port events
-function setupSerialListeners() {
-  if (!serialPort || hasListeners) return;
-
-  // Remove any existing listeners
-  serialPort.removeAllListeners("open");
-  serialPort.removeAllListeners("error");
-  if (serialParser) {
-    serialParser.removeAllListeners("data");
-  }
-
-  serialPort.on("open", () => {
-    console.log("Serial port open");
-  });
-
-  serialPort.on("error", (err) => {
-    console.error("Serial port error:", err.message);
-    serialPort = null; // Reset the port on error
-    hasListeners = false; // Reset the flag when connection is lost
-  });
-
-  serialParser = serialPort.pipe(new ReadlineParser({ delimiter: "\n" }));
-
-  serialParser.on("data", (data) => {
-    console.log(`SERIAL: ${data}`);
-    wss.clients.forEach((client) => {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(JSON.stringify({ data }));
-      }
-    });
-  });
-
-  hasListeners = true; // Set the flag after listeners are set up
-}
-
-// Periodically check if the serial ports are available
-setInterval(openSerialPorts, 5000);
-
-// WebSocket server setup
-const wss = new WebSocket.Server({ port: 8080 }, () => {
-  console.log("WebSocket server is running on ws://localhost:8080");
+const wss = new WebSocket.Server({ port: PORT }, () => {
+  console.log(`Dartkeypad WebSocket bridge is running on port ${PORT}`);
+  maintainConnection();
 });
 
-// Handle WebSocket connections
 wss.on("connection", (ws) => {
-  console.log("Client connected via WebSocket");
+  console.log("WebSocket client connected");
+  sendJson(ws, statusPayload());
 
-  // Send a welcome message to the client
-  // ws.send(
-  //   JSON.stringify({ type: "info", message: "Connected to WebSocket server" })
-  // );
-
-  // Handle messages from the client
-  ws.on("message", (message) => {
-    const messageString = message.toString();
-    //console.log("Message from client:", messageString);
-
-    // Extract data from the message
-    //const parsedMessage = JSON.parse(messageString);
-    //const dataToSend = parsedMessage;
-
-    sendDataToSerialPorts(messageString);
-    message = "";
-
-    // Ensure dataToSend is a string or buffer
-    // if (typeof dataToSend === "string" || Buffer.isBuffer(dataToSend)) {
-    //   // Send data to both serial and Bluetooth ports
-    // } else {
-    //   console.error("Invalid data type for serial port:", typeof dataToSend);
-    // }
-  });
-
-  // Handle client disconnection
-  ws.on("close", () => {
-    console.log("Client disconnected");
+  ws.on("message", async (rawMessage) => {
+    const messageString = rawMessage.toString();
+    try {
+      const message = JSON.parse(messageString);
+      if (message && message.type === CONTROL_TYPE) {
+        await handleControlMessage(ws, message);
+        return;
+      }
+    } catch (_) {
+      // The keypad firmware accepts both JSON display commands and plain text.
+    }
+    sendDataToSerial(messageString);
   });
 });
 
-// Modify the sendDataToSerialPorts function
-function sendDataToSerialPorts(data) {
-  const dataWithNewLine = `${data}\n`;
+setInterval(maintainConnection, 5000);
 
-  if (serialPort && serialPort.isOpen) {
-    serialPort.write(dataWithNewLine, (err) => {
-      if (err) {
-        console.error("Error writing to serial port:", err.message);
-        serialPort = null; // Reset on error
-      } else {
-        console.log("Data sent to serial port:", dataWithNewLine);
-      }
-    });
-  }
-
-  if (enableBluetooth && bluetoothPort.isOpen) {
-    bluetoothPort.write(dataWithNewLine, (err) => {
-      if (err) {
-        return console.error("Error writing to Bluetooth port:", err.message);
-      }
-      console.log("Data sent to Bluetooth port:", dataWithNewLine);
-    });
-  }
-}
-
-// Handle incoming data from the Bluetooth serial port
-if (enableBluetooth) {
-  bluetoothParser.on("data", (data) => {
-    console.log("SERIAL: Received data from Bluetooth serial port:", data);
-
-    // Print the message on screen
-    console.log(`SERIAL: ${data}`);
-
-    // Broadcast the data to all connected WebSocket clients
-    wss.clients.forEach((client) => {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(JSON.stringify({ type: "keypress", data }));
-      }
-    });
-  });
-
-  bluetoothPort.on("open", () => {
-    console.log("Bluetooth serial port open");
-  });
-
-  bluetoothPort.on("error", (err) => {
-    console.error("Bluetooth serial port error:", err.message);
-  });
-}
+process.on("SIGTERM", async () => {
+  await closeSerialPort();
+  wss.close(() => process.exit(0));
+});

@@ -1,0 +1,189 @@
+// Settings > Keypad: USB serial detection, port selection and live key test.
+(function () {
+  "use strict";
+
+  const bridgeStatus = document.getElementById("keypad-bridge-status");
+  if (!bridgeStatus) return;
+
+  const usbStatus = document.getElementById("keypad-usb-status");
+  const message = document.getElementById("keypad-message");
+  const portSelect = document.getElementById("keypad-port");
+  const portDetails = document.getElementById("keypad-port-details");
+  const connectButton = document.getElementById("keypad-connect");
+  const refreshButton = document.getElementById("keypad-refresh");
+  const clearButton = document.getElementById("keypad-test-clear");
+  const testEmpty = document.getElementById("keypad-test-empty");
+  const testCurrent = document.getElementById("keypad-test-current");
+  const testKey = document.getElementById("keypad-test-key");
+  const testName = document.getElementById("keypad-test-name");
+  const testTime = document.getElementById("keypad-test-time");
+  const testHistory = document.getElementById("keypad-test-history");
+
+  const keyNames = {
+    0: "10", 1: "1", 2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
+    A: "11", B: "12", C: "13", D: "14", E: "15", F: "16", G: "17", H: "18", I: "19", J: "20",
+    K: "25 / Bull", M: "Miss / 0", N: "Double", O: "Triple", P: "Next", Q: "Undo", R: "OK / Redo",
+  };
+
+  let socket = null;
+  let reconnectTimer = null;
+  let bridgeTimeout = null;
+  let status = null;
+
+  function websocketUrl() {
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    return `${scheme}//${location.hostname}:8080`;
+  }
+
+  function setIndicator(element, text, state) {
+    element.replaceChildren();
+    const dot = document.createElement("span");
+    dot.className = `keypad-status-dot ${state || ""}`.trim();
+    element.append(dot, document.createTextNode(text));
+  }
+
+  function showMessage(text, kind) {
+    message.textContent = text;
+    message.className = `alert alert-${kind || "info"} mt-3 mb-0`;
+  }
+
+  function hideMessage() {
+    message.className = "alert d-none mt-3 mb-0";
+    message.textContent = "";
+  }
+
+  function sendControl(action, extra) {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify({ type: "keypad-control", action, ...(extra || {}) }));
+    return true;
+  }
+
+  function renderPorts(data) {
+    const priorValue = portSelect.value;
+    const ports = Array.isArray(data.ports) ? data.ports : [];
+    portSelect.replaceChildren();
+
+    if (!ports.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "No USB serial devices found";
+      portSelect.append(option);
+      portSelect.disabled = true;
+      connectButton.disabled = true;
+      return;
+    }
+
+    for (const port of ports) {
+      const option = document.createElement("option");
+      option.value = port.path;
+      option.textContent = `${port.path} — ${port.label || "USB serial device"}`;
+      portSelect.append(option);
+    }
+
+    const desired = data.selectedPort || priorValue;
+    if (desired && ports.some((port) => port.path === desired)) portSelect.value = desired;
+    portSelect.disabled = false;
+    connectButton.disabled = false;
+  }
+
+  function renderStatus(data) {
+    status = data;
+    clearTimeout(bridgeTimeout);
+    hideMessage();
+    setIndicator(bridgeStatus, "Bridge reachable", "connected");
+    renderPorts(data);
+
+    if (data.connected) {
+      setIndicator(usbStatus, `Connected on ${data.activePort}`, "connected");
+      portDetails.textContent = `${data.activePort} is open at ${data.baudRate || 115200} baud. The selection is remembered after restarts.`;
+    } else if (data.ports && data.ports.length) {
+      setIndicator(usbStatus, "Device found, not connected", "pending");
+      portDetails.textContent = "Choose the keypad's port, then select Use this port.";
+    } else {
+      setIndicator(usbStatus, "No USB serial device found", "");
+      portDetails.textContent = "Plug in the keypad, wait a few seconds, then select Refresh.";
+    }
+
+    if (data.error) showMessage(data.error, data.connected ? "warning" : "danger");
+  }
+
+  function showBridgeUnavailable() {
+    status = null;
+    setIndicator(bridgeStatus, "Bridge unavailable", "");
+    setIndicator(usbStatus, "Cannot check USB", "");
+    portSelect.replaceChildren(new Option("Keypad bridge is not reachable", ""));
+    portSelect.disabled = true;
+    connectButton.disabled = true;
+    showMessage("The keypad service on port 8080 is not running or cannot be reached. Update/restart the Raspberry Pi services, then refresh this page.", "danger");
+  }
+
+  function showKeypress(value) {
+    const raw = String(value).trim().replace(/[\x00-\x1f\x7f-\x9f]/g, "");
+    if (!raw) return;
+    const name = keyNames[raw] || "Unknown key";
+    testEmpty.classList.add("d-none");
+    testCurrent.classList.remove("d-none");
+    testKey.textContent = raw;
+    testName.textContent = name;
+    testTime.textContent = `Received ${new Date().toLocaleTimeString()}`;
+
+    const item = document.createElement("span");
+    item.className = "keypad-test-history-key";
+    item.textContent = `${raw} · ${name}`;
+    item.title = new Date().toLocaleString();
+    testHistory.prepend(item);
+    while (testHistory.children.length > 20) testHistory.lastElementChild.remove();
+  }
+
+  function connect() {
+    clearTimeout(reconnectTimer);
+    clearTimeout(bridgeTimeout);
+    if (socket) {
+      socket.onclose = null;
+      socket.close();
+    }
+
+    setIndicator(bridgeStatus, "Checking…", "pending");
+    setIndicator(usbStatus, "Checking…", "pending");
+    bridgeTimeout = setTimeout(showBridgeUnavailable, 4000);
+    socket = new WebSocket(websocketUrl());
+
+    socket.addEventListener("open", () => sendControl("status"));
+    socket.addEventListener("message", (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === "keypad-status") renderStatus(data);
+        if (data.type === "keypress" || (data.data !== undefined && !data.type)) showKeypress(data.data);
+      } catch (_) {
+        // Ignore non-JSON firmware/debug messages.
+      }
+    });
+    socket.addEventListener("error", showBridgeUnavailable);
+    socket.addEventListener("close", () => {
+      showBridgeUnavailable();
+      reconnectTimer = setTimeout(connect, 5000);
+    });
+  }
+
+  refreshButton.addEventListener("click", () => {
+    refreshButton.disabled = true;
+    if (!sendControl("refresh")) connect();
+    setTimeout(() => { refreshButton.disabled = false; }, 750);
+  });
+
+  connectButton.addEventListener("click", () => {
+    if (!portSelect.value) return;
+    connectButton.disabled = true;
+    showMessage(`Connecting to ${portSelect.value}…`, "info");
+    sendControl("select", { port: portSelect.value });
+    setTimeout(() => { connectButton.disabled = !status || !(status.ports || []).length; }, 750);
+  });
+
+  clearButton.addEventListener("click", () => {
+    testHistory.replaceChildren();
+    testCurrent.classList.add("d-none");
+    testEmpty.classList.remove("d-none");
+  });
+
+  connect();
+})();

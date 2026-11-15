@@ -8,7 +8,7 @@ This guide installs the whole app on a Raspberry Pi as containers:
 |-----------|--------------|
 | `web` | Apache + PHP with the app code, config and access to the Pi audio device |
 | `db` | MariaDB with the empty database schema created on first start |
-| `keyserver` | Dartkeypad bridge: serial port to WebSocket on port 8080 (optional, needs a keypad) |
+| `keyserver` | Dartkeypad bridge and diagnostics: serial port to WebSocket on port 8080 |
 
 The Pi does **not** need the project folder, PHP, Apache, MariaDB or Node. It only needs Docker, a `docker-compose.yml` and a `.env` file.
 
@@ -159,40 +159,18 @@ Check: `http://dartscorator.local/php/load_players.php` shows the players as JSO
 
 ## 7. Connect the Dartkeypad (optional)
 
-Plug the keypad in via USB, then:
+The installer always starts the `keyserver` bridge. It remains available when no keypad is attached, so a keypad can be added later without editing `.env` or restarting Docker.
 
-```bash
-cd ~/dartscorator
-bash scripts/pi/setup-keypad.sh
-```
+1. Plug the keypad into USB.
+2. Open **Settings → Keypad**.
+3. Select the stable `/host/dev/serial/by-id/...` entry when available, then press **Use this port**.
+4. Press buttons on the keypad and check that they appear in the key test.
 
-It finds the USB serial adapter, writes `COMPOSE_PROFILES=keypad` and `KEYPAD_DEVICE=/dev/serial/by-id/...` into `.env`, builds and starts the `keyserver` container and shows its log. The installer does this by itself when a keypad is already plugged in during the installation; a keypad connected later needs the command above (a new Pi never has the bridge enabled by default). `bash scripts/pi/setup-keypad.sh --off` disables it again.
-
-By hand, the same steps:
-
-1. Find the device:
-   ```bash
-   ls /dev/serial/by-id/
-   ls /dev/ttyUSB* /dev/ttyACM*
-   ```
-   The `/dev/serial/by-id/...` path is stable when you replug the keypad, so prefer it.
-2. In `.env` uncomment and set:
-   ```
-   COMPOSE_PROFILES=keypad
-   KEYPAD_DEVICE=/dev/serial/by-id/usb-XXXX
-   ```
-3. Start it:
-   ```bash
-   docker compose up -d
-   docker compose logs -f keyserver
-   ```
-   `Successfully connected to /dev/ttyUSB0` means the keypad is attached (inside the container it always appears as `/dev/ttyUSB0`). Keypresses are printed as `SERIAL: ...`.
+The choice is stored in the persistent application-data volume and survives container rebuilds and restarts. For command-line maintenance, `bash scripts/pi/setup-keypad.sh` starts/rebuilds the bridge and `--device /dev/serial/by-id/usb-XXXX` preselects a port.
 
 The browser connects to `ws://localhost:8080` (when the browser runs on the Pi itself) and otherwise to `ws://<address of the page>:8080` (for example `ws://dartscorator.local:8080`), see `js/GameData.js`. Port 8080 is published by the container, so no other setup is needed.
 
-If the keypad is unplugged while `COMPOSE_PROFILES=keypad` is set, the `keyserver` container fails to start (the device does not exist). Plug it in and run `docker compose up -d` again, or disable the profile.
-
-Bluetooth: `enableBluetooth` is `false` in `RP5/server/keyserver.js`. If you turn it on, bind the device on the Pi itself (`sudo rfcomm bind /dev/rfcomm0 <MAC>`) and pass `/dev/rfcomm0` as `KEYPAD_DEVICE`.
+If the keypad is unplugged, the bridge keeps running and reconnects to the selected port when it returns. Settings shows the USB and serial connection state separately.
 
 ## Daily use
 
@@ -259,8 +237,8 @@ Start over with an empty database (**deletes all data**): `docker compose down -
 | `port is already allocated` / port 80 busy | The old Apache is still running: `sudo systemctl disable --now apache2`, or set `WEB_PORT` |
 | `Set DB_PASSWORD in .env` | `.env` is missing or not in the same folder as `docker-compose.yml` |
 | Page loads, but no players / errors | `docker compose logs db web`; wait until `db` is healthy; check the DB passwords in `.env` match the ones used when the database was first created |
-| `keyserver` does not start | Keypad not plugged in, or wrong `KEYPAD_DEVICE`; see step 7 |
-| Keypad connected, but nothing in the browser | `docker compose logs -f keyserver`; open the browser console and look for the WebSocket URL it tries |
+| `keyserver` does not start | `docker compose logs keyserver`; rebuild it with `docker compose up -d --build keyserver` |
+| Keypad connected, but nothing in the browser | Open Settings → Keypad, refresh the device list, select the port and use the key test; also check `docker compose logs -f keyserver` |
 | Pi gets slow or containers are killed | Out of memory: increase swap (step 1.5), close other programs, check with `free -m` and `docker stats` |
 | Mail is not sent | Settings → Mail → **Send test e-mail** shows the error of the mail server. Values saved there override `SMTP_*` in `.env`; check `docker compose logs web` |
 

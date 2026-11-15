@@ -71,6 +71,18 @@
         <li class="nav-item" role="presentation">
           <button
             class="nav-link"
+            id="tab-keypad"
+            data-bs-toggle="tab"
+            data-bs-target="#pane-keypad"
+            type="button"
+            role="tab"
+          >
+            <i class="fas fa-keyboard me-2"></i>Keypad
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button
+            class="nav-link"
             id="tab-mail"
             data-bs-toggle="tab"
             data-bs-target="#pane-mail"
@@ -246,6 +258,75 @@
           <div id="display-controls"></div>
         </div>
 
+        <!-- Keypad -->
+        <div class="tab-pane fade" id="pane-keypad" role="tabpanel">
+          <section class="panel">
+            <div class="panel-head keypad-panel-head">
+              <div>
+                <h2 class="panel-title">USB Dartkeypad</h2>
+                <p class="panel-hint mb-0">Detect the keypad, choose its serial port, and test every key here.</p>
+              </div>
+              <button type="button" class="btn btn-outline-primary" id="keypad-refresh">
+                <i class="fas fa-rotate me-2" aria-hidden="true"></i>Refresh
+              </button>
+            </div>
+
+            <div class="keypad-status-grid" aria-live="polite">
+              <div class="keypad-status-card">
+                <span class="keypad-status-label">Keypad bridge</span>
+                <strong id="keypad-bridge-status" class="keypad-status-value">
+                  <span class="keypad-status-dot pending"></span>Checking…
+                </strong>
+              </div>
+              <div class="keypad-status-card">
+                <span class="keypad-status-label">USB connection</span>
+                <strong id="keypad-usb-status" class="keypad-status-value">
+                  <span class="keypad-status-dot pending"></span>Checking…
+                </strong>
+              </div>
+            </div>
+
+            <div id="keypad-message" class="alert d-none mt-3 mb-0" role="alert"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Serial port</h2>
+            </div>
+            <div class="settings-row align-items-end">
+              <div class="flex-grow-1 keypad-port-field">
+                <label for="keypad-port" class="form-label settings-row-title">Connected device</label>
+                <select id="keypad-port" class="form-select" disabled>
+                  <option value="">Looking for USB serial devices…</option>
+                </select>
+                <div id="keypad-port-details" class="panel-hint mt-2 mb-0">The selected port is remembered after restarts.</div>
+              </div>
+              <button type="button" class="btn btn-primary" id="keypad-connect" disabled>
+                <i class="fas fa-plug me-2" aria-hidden="true"></i>Use this port
+              </button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Key test</h2>
+                <p class="panel-hint mb-0">Press buttons on the physical keypad. Incoming keys appear below and do not change a game.</p>
+              </div>
+              <button type="button" class="btn btn-outline-secondary" id="keypad-test-clear">Clear</button>
+            </div>
+            <div id="keypad-test-empty" class="keypad-test-empty">Waiting for a keypress…</div>
+            <div id="keypad-test-current" class="keypad-test-current d-none" aria-live="polite">
+              <span id="keypad-test-key" class="keypad-test-key"></span>
+              <div>
+                <strong id="keypad-test-name"></strong>
+                <div id="keypad-test-time" class="panel-hint"></div>
+              </div>
+            </div>
+            <div id="keypad-test-history" class="keypad-test-history" aria-label="Recent keypad input"></div>
+          </section>
+        </div>
+
         <!-- Mail -->
         <div class="tab-pane fade" id="pane-mail" role="tabpanel">
           <div id="mail-message" class="alert d-none" role="alert"></div>
@@ -297,7 +378,8 @@
     <script src="./js/infoPopovers.js"></script>
     <script src="./js/soundSettings.js"></script>
     <script src="./js/displaySettings.js"></script>
-<script src="./js/slideSettings.js"></script>
+    <script src="./js/slideSettings.js"></script>
+    <script src="./js/keypadSettings.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
     <script src="./js/databaseBackup.js"></script>
