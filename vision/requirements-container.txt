@@ -1,0 +1,5 @@
+# NumPy and OpenCV come from Debian packages in the container. This is reliable
+# on both ARM64 and AMD64 and avoids architecture-specific PyPI wheel failures.
+fastapi==0.115.12
+pydantic==2.11.5
+uvicorn==0.34.3

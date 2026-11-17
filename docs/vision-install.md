@@ -22,6 +22,8 @@ Open **Settings → Vision**. All three streams should appear. Camera settings, 
 
 The production Compose definition passes Linux video devices using the Video4Linux major device number (`81`). This supports unplugging and reconnecting cameras without changing the Compose file.
 
+The container installs NumPy and OpenCV from Debian's architecture-specific packages and installs the FastAPI layer with pip. This keeps the same Dockerfile reliable on Raspberry Pi ARM64 and Linux Mint AMD64 systems.
+
 ## Raspberry Pi 5 and Linux Mint
 
 Use a 64-bit OS and connect cameras before starting the service. OV9732 cameras usually expose `/dev/video*` nodes automatically through the `uvcvideo` driver.

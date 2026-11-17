@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM debian:bookworm-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -6,11 +6,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     VISION_SNAPSHOT_DIR=/data/snapshots
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libglib2.0-0 libgl1 v4l-utils \
+    && apt-get install -y --no-install-recommends \
+       python3 python3-venv python3-pip python3-numpy python3-opencv \
+       libglib2.0-0 libgl1 v4l-utils \
+    && python3 -m venv --system-site-packages /opt/vision-venv \
     && rm -rf /var/lib/apt/lists/*
 
+ENV PATH="/opt/vision-venv/bin:$PATH"
+
 WORKDIR /app
-COPY vision/requirements.txt ./requirements.txt
+COPY vision/requirements-container.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY vision/app ./app
 COPY vision/main.py ./main.py
