@@ -29,7 +29,7 @@ The installer supports a **64-bit operating system**. A Pi 3 can take considerab
 
 ## 2. Get the installer onto the Pi
 
-On your computer, sign in to GitHub and open the [Dart Scorator repository](https://github.com/MMSchneider/dartscorator2). Choose **Code → Download ZIP**, then extract the ZIP. If you cannot see the repository, ask its owner for access.
+On your computer, sign in to GitHub and open the [Dart Scorator repository](https://github.com/MMSchneider/dartscorator). Choose **Code → Download ZIP**, then extract the ZIP. If you cannot see the repository, ask its owner for access.
 
 Open a command window in the extracted project folder. On Windows, use PowerShell; on Mac or Linux, use Terminal. You should see the `scripts` folder there.
 

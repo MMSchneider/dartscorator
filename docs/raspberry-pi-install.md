@@ -2,7 +2,7 @@
 
 > New to the app? Start with the plain-language [installation guide](install.md). This page is the detailed technical reference. For game rules, see [How to play](playing.md).
 
-Complete, start-to-finish installation: from a blank SD card to a running app, with the code coming from `MMSchneider/dartscorator2`. Public repositories need no GitHub credentials; the installer requests a read-only deploy key only while the repository is private.
+Complete, start-to-finish installation: from a blank SD card to a running app, with the code coming from `MMSchneider/dartscorator`. Public repositories need no GitHub credentials; the installer requests a read-only deploy key only while the repository is private.
 
 Works on a Raspberry Pi 3, 4 and 5 with a **64-bit** OS. The same installer is used for all of them and adapts to the board:
 
@@ -66,7 +66,7 @@ What it does, in order:
 
 1. Installs `git` and `curl`.
 2. Checks the public HTTPS repository first. If it is public, no credentials are created. If it is private, setup **creates an SSH deploy key** on the Pi and shows the public key. Add it to GitHub (read-only access to just this repository):
-   - open `https://github.com/MMSchneider/dartscorator2/settings/keys/new`
+   - open `https://github.com/MMSchneider/dartscorator/settings/keys/new`
    - title `dartscorator-pi`, paste the key, leave *Allow write access* **unchecked**, click *Add key*
    - go back to the terminal and press Enter
 3. Clones the repository to `~/dartscorator`.

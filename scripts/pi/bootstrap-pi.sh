@@ -10,7 +10,7 @@
 #   bash bootstrap-pi.sh
 #
 # Options:
-#   --repo OWNER/NAME   GitHub repository (default MMSchneider/dartscorator2)
+#   --repo OWNER/NAME   GitHub repository (default MMSchneider/dartscorator)
 #   --dir PATH          checkout folder (default ~/dartscorator)
 #   --branch NAME       branch to check out (default main)
 #   --https             use a personal access token over HTTPS instead of an SSH deploy key
@@ -19,7 +19,7 @@
 #   --                  everything after this is passed to install-pi.sh (e.g. -- --no-build)
 set -euo pipefail
 
-REPO="MMSchneider/dartscorator2"
+REPO="MMSchneider/dartscorator"
 DIR="$HOME/dartscorator"
 BRANCH="main"
 MODE="ssh"

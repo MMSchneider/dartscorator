@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sets up the update tooling on the Pi (safe to re-run):
 #   - the command  dartscorator-update  (runs scripts/pi/update-pi.sh from anywhere)
-#   - the systemd units that serve the "Check for updates" / "Install update" buttons of the settings page
+#   - the systemd units that serve the application and operating-system update buttons
 #
 #   bash scripts/pi/setup-updates.sh [--prepare] [--user NAME] [--uninstall]
 #
@@ -39,6 +39,9 @@ prepare_update_dir() {
   sudo touch "$UPDATE_DIR/request"
   sudo chown "$OWNER_USER":33 "$UPDATE_DIR/request"
   sudo chmod 664 "$UPDATE_DIR/request"
+  sudo touch "$UPDATE_DIR/os-request"
+  sudo chown "$OWNER_USER":33 "$UPDATE_DIR/os-request"
+  sudo chmod 664 "$UPDATE_DIR/os-request"
 }
 
 if [ "$PREPARE" -eq 1 ]; then
@@ -48,7 +51,9 @@ fi
 
 if [ "$UNINSTALL" -eq 1 ]; then
   sudo systemctl disable --now dartscorator-update.path 2>/dev/null || true
+  sudo systemctl disable --now dartscorator-os-update.path 2>/dev/null || true
   sudo rm -f /etc/systemd/system/dartscorator-update.path /etc/systemd/system/dartscorator-update.service \
+        /etc/systemd/system/dartscorator-os-update.path /etc/systemd/system/dartscorator-os-update.service \
         /usr/local/bin/dartscorator-update /usr/local/bin/dartscorator-diagnose /usr/local/bin/dartscorator-import-db
   echo "Update tooling removed."
   exit 0
@@ -58,6 +63,20 @@ prepare_update_dir
 sudo ln -sf "$root/scripts/pi/update-pi.sh" /usr/local/bin/dartscorator-update
 sudo ln -sf "$root/scripts/pi/diagnose-kiosk.sh" /usr/local/bin/dartscorator-diagnose
 sudo ln -sf "$root/scripts/pi/import-db.sh" /usr/local/bin/dartscorator-import-db
+
+echo "Installing the operating-system security update tooling"
+sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unattended-upgrades
+sudo tee /etc/apt/apt.conf.d/20dartscorator-auto-upgrades >/dev/null <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+EOF
+sudo tee /etc/apt/apt.conf.d/52dartscorator-security >/dev/null <<'EOF'
+// Keep automatic updates conservative: use the distribution's security origins
+// and never reboot a Dart Scorator machine without an explicit user action.
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+EOF
 
 sudo tee /etc/systemd/system/dartscorator-update.service >/dev/null <<EOF
 [Unit]
@@ -82,6 +101,29 @@ PathChanged=$UPDATE_DIR/request
 WantedBy=multi-user.target
 EOF
 
+sudo tee /etc/systemd/system/dartscorator-os-update.service >/dev/null <<EOF
+[Unit]
+Description=Dart Scorator operating-system update service (started from the settings page)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $root/scripts/pi/os-update-service.sh
+TimeoutStartSec=2h
+EOF
+
+sudo tee /etc/systemd/system/dartscorator-os-update.path >/dev/null <<EOF
+[Unit]
+Description=Watch for operating-system update requests from the settings page
+
+[Path]
+PathChanged=$UPDATE_DIR/os-request
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 sudo systemctl daemon-reload
 sudo systemctl enable --now dartscorator-update.path
-echo "Update tooling installed: run 'dartscorator-update' on the Pi, or use Settings > General > Software update."
+sudo systemctl enable --now dartscorator-os-update.path
+echo "Update tooling installed: use Settings > General, or run 'dartscorator-update' for the application."

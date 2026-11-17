@@ -27,7 +27,7 @@ def app_link(match):
                 segments.pop()
             else:
                 segments.append(part)
-        target = 'https://github.com/MMSchneider/dartscorator2/blob/main/' + '/'.join(segments)
+        target = 'https://github.com/MMSchneider/dartscorator/blob/main/' + '/'.join(segments)
         if parts.fragment:
             target += '#' + parts.fragment
     else:

@@ -2,8 +2,9 @@
 # Host side of the "Software update" buttons in the settings page. Started as root by dartscorator-update.service
 # when the web app writes a request ("check" or "install") into the shared folder.
 #
-#   check    git fetch and write the result (current version, new commits) to status.txt
-#   install  run scripts/pi/update-pi.sh, then check again
+#   check             git fetch and write the result (current version, new commits) to status.txt
+#   install           run scripts/pi/update-pi.sh, then check again
+#   install-release:X select tag X, run scripts/pi/update-pi.sh, then check again
 #
 # Shared folder (mounted into the web container as data/update): request (written by the web app),
 # status.txt and update.log (written here, read by the web app).
@@ -25,7 +26,7 @@ git_() { "${OWN[@]}" git -C "$REPO" "$@"; }
 exec 9>"${DARTS_UPDATE_LOCK:-/run/dartscorator-update.lock}"
 flock -n 9 || exit 0
 
-action="$(tr -dc 'a-z' < "$REQ" 2>/dev/null | head -c 20)"
+action="$(tr -d '\r\n' < "$REQ" 2>/dev/null | head -c 120)"
 [ -n "$action" ] || exit 0
 : > "$REQ"
 
@@ -43,25 +44,38 @@ write_status() {
 }
 
 do_check() {
-  local success_message="${1:-}" out branch current remote behind ahead commits=()
+  local success_message="${1:-}" out branch current app_version remote behind ahead commits=()
   write_status checking "Checking GitHub..."
-  if ! out="$(timeout 90 "${OWN[@]}" git -C "$REPO" fetch --quiet origin 2>&1)"; then
+  if ! out="$(timeout 90 "${OWN[@]}" git -C "$REPO" fetch --quiet --tags origin 2>&1)"; then
     write_status error "Cannot reach GitHub: ${out//$'\n'/ }"
     return 1
   fi
   branch="$(git_ rev-parse --abbrev-ref HEAD)"
-  if [ "$branch" = HEAD ] || ! git_ rev-parse --verify -q "origin/$branch" >/dev/null; then
+  current="$(git_ log -1 --format='%h %cs %s' HEAD)"
+  app_version="$(git_ show HEAD:VERSION 2>/dev/null | tr -d '\r\n' || true)"
+  local releases=()
+  while IFS=$'\t' read -r tag date subject; do
+    [ -n "$tag" ] || continue
+    releases+=("release=$tag|$date|$subject")
+  done < <(git_ for-each-ref --sort=-version:refname --format='%(refname:short)\t%(creatordate:short)\t%(subject)' refs/tags/v* | head -n 20)
+  if [ "$branch" = HEAD ]; then
+    local current_release
+    current_release="$(git_ describe --tags --exact-match --match 'v*' HEAD 2>/dev/null || true)"
+    write_status idle "$success_message" "branch=detached" "current=$current" "app_version=$app_version" "current_release=$current_release" \
+      "remote=$current" "behind=0" "ahead=0" "${releases[@]}"
+    return
+  fi
+  if ! git_ rev-parse --verify -q "origin/$branch" >/dev/null; then
     write_status error "The checkout is not on a branch that exists on GitHub ($branch)"
     return 1
   fi
-  current="$(git_ log -1 --format='%h %cs %s' HEAD)"
   remote="$(git_ log -1 --format='%h %cs %s' "origin/$branch")"
   behind="$(git_ rev-list --count "HEAD..origin/$branch")"
   ahead="$(git_ rev-list --count "origin/$branch..HEAD")"
   while IFS= read -r line; do commits+=("commit=$line"); done \
     < <(git_ log "HEAD..origin/$branch" -n 15 --format='%h %cs %s')
-  write_status idle "$success_message" "branch=$branch" "current=$current" "remote=$remote" \
-    "behind=$behind" "ahead=$ahead" "${commits[@]}"
+  write_status idle "$success_message" "branch=$branch" "current=$current" "app_version=$app_version" "remote=$remote" \
+    "behind=$behind" "ahead=$ahead" "${releases[@]}" "${commits[@]}"
 }
 
 case "$action" in
@@ -69,13 +83,29 @@ case "$action" in
     do_check
     ;;
   install)
-    write_status updating "Installing the update. The app restarts; this takes up to 20 minutes depending on your Pi. Do not switch the Pi off."
+    write_status updating "Installing the update. The app restarts; this can take several minutes. Do not switch the Linux system off."
     if bash "$REPO/scripts/pi/update-pi.sh" > "$LOG" 2>&1; then
       do_check "Update installed."
     else
       write_status error "The update failed, see the log below"
     fi
     chmod 644 "$LOG" 2>/dev/null || true
+    ;;
+  install-release:*)
+    tag="${action#install-release:}"
+    if ! git_ check-ref-format "refs/tags/$tag" >/dev/null 2>&1 || [[ "$tag" != v* ]]; then
+      write_status error "Invalid release tag '$tag'"
+    elif ! version_file="$(git_ show "$tag:VERSION" 2>/dev/null | tr -d '\r\n')" || [ "$version_file" != "${tag#v}" ]; then
+      write_status error "Release $tag is missing a matching VERSION file (expected ${tag#v})"
+    else
+      write_status updating "Installing release $tag. The app restarts; do not switch the Pi off."
+      if DARTSCORATOR_TARGET_REF="$tag" bash "$REPO/scripts/pi/update-pi.sh" > "$LOG" 2>&1; then
+        do_check "Release $tag installed."
+      else
+        write_status error "The release update failed, see the log below"
+      fi
+      chmod 644 "$LOG" 2>/dev/null || true
+    fi
     ;;
   *)
     write_status error "Unknown request '$action'"

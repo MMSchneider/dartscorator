@@ -138,12 +138,20 @@
 
           <section class="panel">
             <div class="panel-head">
+              <h2 class="panel-title">Operating-system updates</h2>
+            </div>
+            <p class="panel-hint">Security updates are applied automatically on supported Linux installations. Use this panel to check their status, install pending security updates, or reboot when the system requests it. Major Linux version upgrades remain manual.</p>
+            <div id="os-update-controls"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
               <h2 class="panel-title">About</h2>
             </div>
             <div class="settings-row">
               <div>
                 <div class="settings-row-title">Dart Scorator</div>
-                <div class="panel-hint mb-0">Version 2.0 - dubmajor.de - 2026 Mike Schneider</div>
+                <div class="panel-hint mb-0">Version <span data-app-version>1.0.0</span> - dubmajor.de - 2026 Mike Schneider</div>
               </div>
             </div>
           </section>
@@ -376,6 +384,7 @@
     </footer>
 
     <script src="./php/runtime_config.php"></script>
+    <script src="./js/appVersion.js"></script>
     <script src="./js/infoPopovers.js"></script>
     <script src="./js/soundSettings.js"></script>
     <script src="./js/displaySettings.js"></script>
@@ -383,6 +392,7 @@
     <script src="./js/keypadSettings.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
+    <script src="./js/osUpdateSettings.js"></script>
     <script src="./js/databaseBackup.js"></script>
     <script>
       document.getElementById("display-url").textContent = new URL("display.html", location.href).href;

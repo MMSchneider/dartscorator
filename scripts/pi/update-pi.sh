@@ -26,8 +26,19 @@ if [ "$BACKUP" -eq 1 ] && "${DOCKER[@]}" compose ps --status running --services 
   if [ "$(id -u)" -eq 0 ]; then chown -R "$OWNER": "$HOME_DIR/dartscorator-backups"; fi
 fi
 
-echo "==> Pulling the latest code"
-"${AS_OWNER[@]}" git pull --ff-only
+if [ -n "${DARTSCORATOR_TARGET_REF:-}" ]; then
+  echo "==> Selecting release ${DARTSCORATOR_TARGET_REF}"
+  "${AS_OWNER[@]}" git fetch --quiet --tags origin
+  "${AS_OWNER[@]}" git switch --detach "$DARTSCORATOR_TARGET_REF"
+else
+  echo "==> Pulling the latest code"
+  branch="$("${AS_OWNER[@]}" git symbolic-ref --short -q HEAD || true)"
+  if [ -z "$branch" ]; then
+    echo "The checkout is pinned to a release. Select another release from Settings before updating." >&2
+    exit 1
+  fi
+  "${AS_OWNER[@]}" git pull --ff-only
+fi
 
 # Shared folders for the display settings and the update buttons (mounted into the web container)
 bash scripts/pi/setup-kiosk.sh --prepare --user "$OWNER"

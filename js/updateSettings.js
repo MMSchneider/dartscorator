@@ -100,7 +100,11 @@
         ? `<button type="button" class="btn btn-primary ms-2" id="update-install">
              <i class="fas fa-download me-2"></i>Install update</button>`
         : "";
-    root.innerHTML = `${status}
+    const releases = (state.releases || []).filter((r) => r.tag).map((r) =>
+      `<option value="${escapeHtml(r.tag)}">${escapeHtml(r.tag)} — ${escapeHtml(r.date)} — ${escapeHtml(r.subject)}</option>`
+    ).join("");
+    const releaseControls = releases ? `<div class="settings-row mt-3"><div><div class="settings-row-title">Install a tagged release</div><div class="panel-hint">Releases are immutable versions with their short release description.</div></div><select class="form-select" id="release-select" style="max-width: 24rem">${releases}</select><button type="button" class="btn btn-outline-primary" id="release-install" ${isBusy ? "disabled" : ""}><i class="fas fa-tag me-2"></i>Install release</button></div>` : "";
+    root.innerHTML = `${status}${releaseControls}
       <button type="button" class="btn btn-outline-primary" id="update-check" ${isBusy ? "disabled" : ""}>
         <i class="fas fa-rotate me-2"></i>Check for updates</button>${install}`;
   }
@@ -147,17 +151,38 @@
     }
   }
 
+  async function startRelease() {
+    const release = document.getElementById("release-select")?.value;
+    if (!release || !confirm(`Install ${release}? The app restarts and will use this release until another release is selected.`)) return;
+    localError = "";
+    try {
+      const data = new FormData();
+      data.append("target", "app");
+      data.append("action", "install-release");
+      data.append("release", release);
+      const response = await fetch(API, { method: "POST", body: data });
+      const json = await response.json();
+      if (!response.ok || json.error) throw new Error(json.error || `Server error ${response.status}`);
+      waitingSince = state ? state.time : "";
+      waitingStarted = Date.now();
+      render();
+      schedulePoll();
+    } catch (error) { localError = error.message; render(); }
+  }
+
   root.addEventListener("click", (event) => {
     if (event.target.closest("#update-check")) {
       start("check");
     } else if (event.target.closest("#update-install")) {
       if (
         confirm(
-          "Install the update now? The app restarts and is not available for a while (10-20 minutes on a Raspberry Pi 3). Do not switch the Pi off."
+          "Install the update now? The app restarts and is not available for a while. Do not switch the Linux system off."
         )
       ) {
         start("install");
       }
+    } else if (event.target.closest("#release-install")) {
+      startRelease();
     }
   });
 

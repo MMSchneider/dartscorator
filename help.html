@@ -40,7 +40,7 @@
     <main id="guide" class="help-content" tabindex="-1">
       <h1 id="help-playing-guide">Help &amp; playing guide</h1>
 <p>Dart Scorator keeps score while you play on a real dartboard. You enter where each dart lands; the app adds the points, follows the match and shows the result. It does not detect darts automatically.</p>
-<p>New here? Start with <strong>Your first game</strong>. Organising an evening? Jump to <strong>Tournaments</strong>. Installing the app for the first time? Use the <a href="https://github.com/MMSchneider/dartscorator2/blob/main/docs/install.md">installation guide</a>.</p>
+<p>New here? Start with <strong>Your first game</strong>. Organising an evening? Jump to <strong>Tournaments</strong>. Installing the app for the first time? Use the <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md">installation guide</a>.</p>
 <p>The pictures below are real screenshots of the app, using fictional players in a separate demonstration installation.</p>
 <h2 id="your-first-game">Your first game</h2>
 <ol>
@@ -208,7 +208,7 @@
 <p><img loading="lazy" decoding="async" alt="Phone keypad showing Alex's score, numbered dart buttons, Double, Triple, Undo and a disabled OK button labelled Not needed now" src="docs/images/phone-keypad.png" /></p>
 <p>More than one phone can be connected, but agree who is entering the darts. If two people enter the same throw, the app receives two throws. No separate phone app or hardware keypad bridge is needed for the browser keypad.</p>
 <h3 id="use-a-dartkeypad">Use a Dartkeypad</h3>
-<p>A compatible Dartkeypad provides physical buttons for the same scoring actions. The Raspberry Pi needs the keypad connected and its bridge enabled; the <a href="https://github.com/MMSchneider/dartscorator2/blob/main/docs/install.md#add-a-hardware-keypad">installation guide</a> explains that setup. A normal USB number pad is not automatically the same device.</p>
+<p>A compatible Dartkeypad provides physical buttons for the same scoring actions. The Linux host needs the keypad connected and its bridge enabled; the <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md#add-a-hardware-keypad">installation guide</a> explains that setup. A normal USB number pad is not automatically the same device.</p>
 <p>In a tournament, the current shared Pi hardware keypad is intended for <strong>Board 1</strong>, on the scoring device marked <strong>This device is the Raspberry Pi with the hardware keypad</strong>. Use board-paired phone or tablet keypads for the other boards. Do not enable the hardware keypad on several scoring screens.</p>
 <h3 id="pair-with-a-tournament-board">Pair with a tournament board</h3>
 <p>Open the tournament's <strong>Score a match</strong> page, choose your board, and scan <strong>that board's</strong> QR code. Depending on the organiser's setting, the keypad may also offer a board chooser. Check <strong>Board 1</strong>, <strong>Board 2</strong>, and so on before every match.</p>
@@ -225,7 +225,7 @@
 <p>A projector connected by HDMI can show a browser from the connected computer. A TV needs a browser device, such as a Fire TV Stick, unless it already has a suitable browser.</p>
 <p>For tournaments, <strong>All boards</strong> can rotate through live scores, the draw, standings and statistics. Choose the slides and their timing in <strong>Settings → Display</strong>. An individual-board display follows only that board.</p>
 <p>For sound on the audience screen, open <strong>Settings → Sounds</strong>, enable <strong>Also play on the display</strong>, choose sounds and set an audible volume. A browser may need a click or tap before allowing audio. Avoid playing the same audio through both a nearby Pi speaker and TV if it creates an echo.</p>
-<p>The optional <a href="https://github.com/MMSchneider/dartscorator2/blob/main/FireTV/README.md">Fire TV app</a> provides a full-screen wrapper. On its remote, <strong>OK</strong> opens the display selector, a long press opens server settings, and <strong>Menu</strong> opens settings directly. Installing that optional app is separate from using the normal browser display.</p>
+<p>The optional <a href="https://github.com/MMSchneider/dartscorator/blob/main/FireTV/README.md">Fire TV app</a> provides a full-screen wrapper. On its remote, <strong>OK</strong> opens the display selector, a long press opens server settings, and <strong>Menu</strong> opens settings directly. Installing that optional app is separate from using the normal browser display.</p>
 <h2 id="tournaments">Tournaments</h2>
 <p>A tournament organises a series of two-player matches and works out who plays next. One installation can run <strong>up to four boards within a tournament</strong>, each with its own scoring screen, keypad and audience display.</p>
 <p><strong>Tournament matches currently use 301, 501 or 701. Cricket and Connect Four are available as normal matches, not tournament match types.</strong></p>
@@ -406,11 +406,11 @@
 </tr>
 <tr>
 <td>No automatic backup is listed</td>
-<td>Leave the production Pi running, then check <strong>Settings → Advanced</strong>. The <a href="https://github.com/MMSchneider/dartscorator2/blob/main/docs/install.md#check-that-backups-work">installation guide</a> includes the service check for the person maintaining the Pi.</td>
+<td>Leave the production Linux installation running, then check <strong>Settings → Advanced</strong>. The <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md#check-that-backups-work">installation guide</a> includes the service check for the person maintaining the installation.</td>
 </tr>
 </tbody>
 </table>
-<p>For installation and maintenance, use the <a href="https://github.com/MMSchneider/dartscorator2/blob/main/docs/install.md">installation guide</a>. For known interaction issues and planned usability checks, see <a href="https://github.com/MMSchneider/dartscorator2/blob/main/ux.md">UX findings</a>.</p>
+<p>For installation and maintenance, use the <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md">installation guide</a>. For known interaction issues and planned usability checks, see <a href="https://github.com/MMSchneider/dartscorator/blob/main/ux.md">UX findings</a>.</p>
       <p class="help-bottom"><a href="#guide">Back to the top</a> · <a href="index.html">Open the app</a></p>
     </main>
   </div>
