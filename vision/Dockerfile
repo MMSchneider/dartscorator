@@ -2,6 +2,8 @@ FROM debian:bookworm-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PIP_DEFAULT_TIMEOUT=180 \
+    PIP_RETRIES=10 \
     VISION_CONFIG=/data/config.json \
     VISION_SNAPSHOT_DIR=/data/snapshots
 
@@ -16,7 +18,7 @@ ENV PATH="/opt/vision-venv/bin:$PATH"
 
 WORKDIR /app
 COPY vision/requirements-container.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --timeout 180 --retries 10 -r requirements.txt
 COPY vision/app ./app
 COPY vision/main.py ./main.py
 
