@@ -100,11 +100,19 @@
         ? `<button type="button" class="btn btn-primary ms-2" id="update-install">
              <i class="fas fa-download me-2"></i>Install update</button>`
         : "";
-    const releases = (state.releases || []).filter((r) => r.tag).map((r) =>
-      `<option value="${escapeHtml(r.tag)}">${escapeHtml(r.tag)} — ${escapeHtml(r.date)} — ${escapeHtml(r.subject)}</option>`
-    ).join("");
-    const releaseControls = releases ? `<div class="settings-row mt-3"><div><div class="settings-row-title">Install a tagged release</div><div class="panel-hint">Releases are immutable versions with their short release description.</div></div><select class="form-select" id="release-select" style="max-width: 24rem">${releases}</select><button type="button" class="btn btn-outline-primary" id="release-install" ${isBusy ? "disabled" : ""}><i class="fas fa-tag me-2"></i>Install release</button></div>` : "";
-    root.innerHTML = `${status}${releaseControls}
+    const releases = (state.releases || []).filter((release) => release.tag).map((release) => {
+      const prefix = `${release.tag}:`;
+      const subject = release.subject.startsWith(prefix) ? release.subject.slice(prefix.length).trim() : release.subject;
+      const version = release.tag.startsWith("v") ? release.tag.slice(1) : release.tag;
+      return `<option value="${escapeHtml(release.tag)}">Version ${escapeHtml(version)} · ${escapeHtml(subject || "Release")} · ${escapeHtml(release.date)}</option>`;
+    }).join("");
+    const releaseControls = releases ? `<div class="settings-row mt-3"><div><div class="settings-row-title">Install a tagged release</div><div class="panel-hint">Immutable versions for normal use and reliable rollback.</div></div><select class="form-select" id="release-select" style="max-width: 30rem">${releases}</select><button type="button" class="btn btn-outline-primary" id="release-install" ${isBusy ? "disabled" : ""}><i class="fas fa-tag me-2"></i>Install release</button></div>` : "";
+    const channels = (state.channels || []).filter((channel) => channel.branch).map((channel) => {
+      const selected = state.branch === channel.branch ? " selected" : "";
+      return `<option value="${escapeHtml(channel.branch)}"${selected}>${escapeHtml(channel.label)} · ${escapeHtml(channel.branch)}</option>`;
+    }).join("");
+    const channelControls = channels ? `<div class="settings-row mt-3"><div><div class="settings-row-title">Update channel</div><div class="panel-hint">Stable follows main. Vision preview provides the camera feature before it becomes a release.</div></div><select class="form-select" id="channel-select" style="max-width: 30rem">${channels}</select><button type="button" class="btn btn-outline-warning" id="channel-install" ${isBusy ? "disabled" : ""}><i class="fas fa-code-branch me-2"></i>Switch channel</button></div>` : "";
+    root.innerHTML = `${status}${releaseControls}${channelControls}
       <button type="button" class="btn btn-outline-primary" id="update-check" ${isBusy ? "disabled" : ""}>
         <i class="fas fa-rotate me-2"></i>Check for updates</button>${install}`;
   }
@@ -170,6 +178,25 @@
     } catch (error) { localError = error.message; render(); }
   }
 
+  async function startChannel() {
+    const branch = document.getElementById("channel-select")?.value;
+    if (!branch || !confirm(`Switch to ${branch}? Preview channels can contain unfinished features. The app will restart.`)) return;
+    localError = "";
+    try {
+      const data = new FormData();
+      data.append("target", "app");
+      data.append("action", "install-branch");
+      data.append("branch", branch);
+      const response = await fetch(API, { method: "POST", body: data });
+      const json = await response.json();
+      if (!response.ok || json.error) throw new Error(json.error || `Server error ${response.status}`);
+      waitingSince = state ? state.time : "";
+      waitingStarted = Date.now();
+      render();
+      schedulePoll();
+    } catch (error) { localError = error.message; render(); }
+  }
+
   root.addEventListener("click", (event) => {
     if (event.target.closest("#update-check")) {
       start("check");
@@ -183,6 +210,8 @@
       }
     } else if (event.target.closest("#release-install")) {
       startRelease();
+    } else if (event.target.closest("#channel-install")) {
+      startChannel();
     }
   });
 

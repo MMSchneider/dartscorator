@@ -32,7 +32,8 @@ function parseStatus(string $text): array
 {
     $status = ['state' => 'unknown', 'message' => '', 'time' => '', 'branch' => '', 'current' => '',
         'remote' => '', 'behind' => 0, 'ahead' => 0, 'commits' => [], 'available' => 0,
-        'reboot_required' => 0, 'available_updates' => 0, 'app_version' => '', 'current_release' => '', 'releases' => []];
+        'reboot_required' => 0, 'available_updates' => 0, 'app_version' => '', 'current_release' => '',
+        'releases' => [], 'channels' => []];
     foreach (preg_split('/\R/', $text) as $line) {
         if (!preg_match('/^([a-z_]+)=(.*)$/', $line, $m)) {
             continue;
@@ -43,6 +44,9 @@ function parseStatus(string $text): array
         } elseif ($key === 'release') {
             $parts = explode('|', $value, 3);
             $status['releases'][] = ['tag' => $parts[0] ?? '', 'date' => $parts[1] ?? '', 'subject' => $parts[2] ?? ''];
+        } elseif ($key === 'channel') {
+            $parts = explode('|', $value, 2);
+            $status['channels'][] = ['branch' => $parts[0] ?? '', 'label' => $parts[1] ?? ''];
         } elseif (in_array($key, ['behind', 'ahead', 'available', 'available_updates', 'reboot_required'], true)) {
             $status[$key] = (int) $value;
         } elseif (array_key_exists($key, $status)) {
@@ -86,7 +90,7 @@ if ($action === 'status') {
     exit;
 }
 
-if (($action === 'check' || $action === 'install' || $action === 'reboot' || $action === 'install-release') && $_SERVER['REQUEST_METHOD'] === 'POST') {
+if (($action === 'check' || $action === 'install' || $action === 'reboot' || $action === 'install-release' || $action === 'install-branch') && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'reboot' && $target !== 'os') {
         fail(400, 'Reboot is only available for operating-system updates');
     }
@@ -108,8 +112,12 @@ if (($action === 'check' || $action === 'install' || $action === 'reboot' || $ac
         fail(409, 'Another check or update is still running');
     }
     $release = trim((string) ($_POST['release'] ?? ''));
+    $branch = trim((string) ($_POST['branch'] ?? ''));
     if ($target === 'app' && $action === 'install-release' && !preg_match('/^v[0-9][0-9A-Za-z._-]*$/', $release)) {
         fail(400, 'Invalid release');
+    }
+    if ($target === 'app' && $action === 'install-branch' && !preg_match('#^(?:main|feature/vision-[0-9A-Za-z._/-]+)$#', $branch)) {
+        fail(400, 'Invalid update channel');
     }
     if ($target === 'app' && $action === 'install' && ($state['state'] !== 'idle' || $state['behind'] < 1)) {
         fail(409, 'There is no update to install. Check for updates first');
@@ -120,8 +128,12 @@ if (($action === 'check' || $action === 'install' || $action === 'reboot' || $ac
     if ($target === 'app' && $action === 'install-release' && $state['state'] !== 'idle') {
         fail(409, 'Check for releases first');
     }
+    if ($target === 'app' && $action === 'install-branch' && $state['state'] !== 'idle') {
+        fail(409, 'Check for update channels first');
+    }
     // Written in place: the Pi watches the file and starts the work when it is closed
-    $requestAction = $action === 'install-release' ? "install-release:$release" : $action;
+    $requestAction = $action === 'install-release' ? "install-release:$release" :
+        ($action === 'install-branch' ? "install-branch:$branch" : $action);
     if (file_put_contents($request, $requestAction . "\n", LOCK_EX) === false) {
         fail(500, 'Cannot write the request (no permission for the shared folder)');
     }
