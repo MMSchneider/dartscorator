@@ -18,6 +18,24 @@
             "type": "shell",
             "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pull-db.ps1",
             "problemMatcher": []
+        },
+        {
+            "label": "Vision: install Python dependencies",
+            "type": "shell",
+            "command": "python -m pip install -r vision/requirements.txt",
+            "problemMatcher": []
+        },
+        {
+            "label": "Vision: geometry tests",
+            "type": "shell",
+            "command": "python -m unittest discover -s vision/tests -v",
+            "problemMatcher": []
+        },
+        {
+            "label": "Docker: start web + simulated Vision",
+            "type": "shell",
+            "command": "docker compose up -d --build web vision",
+            "problemMatcher": []
         }
     ]
 }

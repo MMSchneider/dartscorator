@@ -18,6 +18,7 @@
 #   --keep-host-services     leave existing host services running (non-Pi default)
 #   --web-port N       web port on the host (default 80)
 #   --keyserver-port N hardware-keypad WebSocket port on the host (default 8080)
+#   --vision-port N    camera Vision HTTP port on the host (default 8001)
 #   --db-port N|off    expose MariaDB on 127.0.0.1:N (default off)
 #   --smtp-port N      outbound mail-server port (default 587; does not bind locally)
 set -euo pipefail
@@ -30,6 +31,7 @@ HOST_OPTION_SET=0
 REPLACE_HOST_SERVICES=auto
 WEB_PORT_ARG=""
 KEYSERVER_PORT_ARG=""
+VISION_PORT_ARG=""
 DB_PORT_ARG=""
 SMTP_PORT_ARG=""
 while [ $# -gt 0 ]; do
@@ -41,12 +43,13 @@ while [ $# -gt 0 ]; do
     --keep-host-services) REPLACE_HOST_SERVICES=0 ;;
     --web-port) WEB_PORT_ARG="${2:?--web-port needs a value}"; shift ;;
     --keyserver-port) KEYSERVER_PORT_ARG="${2:?--keyserver-port needs a value}"; shift ;;
+    --vision-port) VISION_PORT_ARG="${2:?--vision-port needs a value}"; shift ;;
     --db-port) DB_PORT_ARG="${2:?--db-port needs a value}"; shift ;;
     --smtp-port) SMTP_PORT_ARG="${2:?--smtp-port needs a value}"; shift ;;
     --swap) SWAP_MB="${2:?--swap needs a value}"; shift ;;
     --hostname) HOST_ARGS=(--name "${2:?--hostname needs a value}"); HOST_OPTION_SET=1; shift ;;
     --keep-hostname) HOST_ARGS=(--keep); HOST_OPTION_SET=1 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift
@@ -213,6 +216,11 @@ keyserver_port="$(choose_host_port Keypad "$current_keyserver" keyserver 8080 "$
 RESERVED_PORTS="$RESERVED_PORTS $keyserver_port"
 env_set KEYSERVER_PORT "$keyserver_port"
 
+current_vision="$(env_get VISION_PORT)"; current_vision="${current_vision:-8001}"
+vision_port="$(choose_host_port Vision "$current_vision" vision 8001 "$VISION_PORT_ARG" "$ENV_CREATED")"
+RESERVED_PORTS="$RESERVED_PORTS $vision_port"
+env_set VISION_PORT "$vision_port"
+
 current_db="$(env_get DB_HOST_PORT)"
 db_port="${DB_PORT_ARG:-$current_db}"
 case "$db_port" in off|none|0) db_port="" ;; esac
@@ -235,7 +243,7 @@ if [ "$ENV_CREATED" -eq 1 ] && [ -z "$SMTP_PORT_ARG" ] && [ -r /dev/tty ] && [ -
   valid_port "$smtp_port" || { echo "SMTP port '$smtp_port' is invalid; use a number from 1 to 65535." >&2; exit 1; }
 fi
 env_set SMTP_PORT "$smtp_port"
-echo "Web: $web_port   Keypad: $keyserver_port   Database host access: ${db_port:-off}   SMTP destination: $smtp_port"
+echo "Web: $web_port   Keypad: $keyserver_port   Vision: $vision_port   Database host access: ${db_port:-off}   SMTP destination: $smtp_port"
 
 compose_files="docker-compose.pi.yml"
 if [ ! -e /dev/snd ]; then

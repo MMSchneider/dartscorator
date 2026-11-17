@@ -444,6 +444,223 @@ body {
   }
 }
 
+/* Settings > Vision */
+.vision-camera-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.vision-camera-card {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.vision-camera-head,
+.vision-camera-meta,
+.vision-camera-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+}
+
+.vision-camera-head {
+  border-bottom: 1px solid var(--border);
+}
+
+.vision-camera-head h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.vision-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #ff8b8b;
+  font-size: 0.9rem;
+}
+
+.vision-status::before {
+  content: "";
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.vision-status.connected {
+  color: #35c46a;
+}
+
+.vision-stream {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #07090c;
+}
+
+.vision-camera-meta {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.vision-camera-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding: 0.8rem 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.vision-camera-form label {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.vision-camera-form .form-control,
+.vision-camera-form .form-select {
+  min-height: 2.5rem;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.95rem;
+}
+
+.vision-camera-form .vision-device-field {
+  grid-column: 1 / -1;
+}
+
+.vision-camera-actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--border);
+}
+
+.vision-camera-actions .btn {
+  padding: 0.45rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+.vision-calibration-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.vision-calibration-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+}
+
+.vision-calibration-toolbar input[type="range"] {
+  width: 8rem;
+}
+
+.vision-calibration-toolbar input[type="number"] {
+  width: 5rem;
+  min-height: 2.4rem;
+}
+
+.vision-calibration-scroll {
+  max-height: 72vh;
+  overflow: auto;
+  padding: 0.5rem;
+  background: #07090c;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.vision-calibration-stage {
+  position: relative;
+  width: 100%;
+  min-width: 320px;
+  transform-origin: top left;
+}
+
+.vision-calibration-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 240px;
+  object-fit: contain;
+  background: #050608;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+#vision-calibration-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  touch-action: none;
+  cursor: move;
+}
+
+.vision-wire {
+  fill: none;
+  stroke: #eaf0ff;
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.vision-sector-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: none;
+}
+
+.vision-sector-hit.highlight {
+  fill: rgba(255, 193, 7, 0.55);
+}
+
+.vision-handle {
+  fill: #4c9aff;
+  stroke: #fff;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+}
+
+.vision-calibration-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.vision-test-result {
+  flex: 1 1 18rem;
+  color: var(--muted);
+}
+
+.vision-test-result.has-score {
+  color: #ffd166;
+}
+
+@media (max-width: 1050px) {
+  .vision-camera-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 575.98px) {
+  .vision-camera-form { grid-template-columns: 1fr; }
+  .vision-camera-form .vision-device-field { grid-column: auto; }
+}
+
 /* Players modal: everybody who is not in the game yet (rows are rendered by js/settings.js) */
 .players-count {
   margin-left: 0.4rem;

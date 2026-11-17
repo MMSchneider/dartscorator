@@ -6,6 +6,8 @@ services:
       target: dev
     ports:
       - "${WEB_PORT:-80}:80"
+    environment:
+      VISION_PORT: ${VISION_PORT:-8001}
     volumes:
       - .:/var/www/html
       - ./docker/config.php:/var/www/html/php/config.php:ro
@@ -55,5 +57,22 @@ services:
     ports:
       - "127.0.0.1:8025:8025"
 
+  # Camera-independent development service. Set VISION_SIMULATION=false and add
+  # the Linux device mapping used by docker-compose.pi.yml to test real cameras.
+  vision:
+    build:
+      context: .
+      dockerfile: vision/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${VISION_PORT:-8001}:8001"
+    environment:
+      VISION_SIMULATION: ${VISION_SIMULATION:-true}
+      VISION_RELOAD: ${VISION_RELOAD:-false}
+    volumes:
+      - ./vision/app:/app/app:ro
+      - visiondata:/data
+
 volumes:
   dbdata:
+  visiondata:

@@ -4,7 +4,7 @@
 
 Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and let Dart Scorator keep the scores, suggest finishes and follow the competition. Run a quick match with friends or a tournament across up to four boards, with a live audience view on a TV or projector.
 
-[How to play](docs/playing.md) · [Install on Raspberry Pi](docs/install.md) · [Install on Linux](docs/linux-install.md) · [Tournament guide](docs/playing.md#tournaments) · [UX findings](ux.md)
+[How to play](docs/playing.md) · [Install on Raspberry Pi](docs/install.md) · [Install on Linux](docs/linux-install.md) · [Vision setup](docs/vision-install.md) · [Tournament guide](docs/playing.md#tournaments) · [UX findings](ux.md)
 
 ![Real 501 scoring screen with Alex and Jamie playing](docs/images/x01-scoring.png)
 
@@ -77,6 +77,7 @@ A browser-based display works on another computer or suitable TV device. An opti
 | Install on Ubuntu, Linux Mint or Debian | [Linux installation](docs/linux-install.md) |
 | Update or check backups | [Installation and maintenance](docs/install.md#updates-and-backups) |
 | Use a phone or TV | [Keypads](docs/playing.md#phone-and-hardware-keypads) and [Live Display](docs/playing.md#live-view-on-a-tv-or-projector) |
+| Configure and calibrate cameras | [Vision Phase 1](docs/vision-install.md) |
 | Investigate a more technical Pi problem | [Pi installation reference](docs/raspberry-pi-install.md) and [Docker reference](docs/raspberry-pi-docker.md) |
 | Understand or improve usability | [UX findings and observation log](ux.md) |
 

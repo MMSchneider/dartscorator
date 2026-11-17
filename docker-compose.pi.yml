@@ -16,6 +16,7 @@ services:
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       KEYSERVER_PORT: ${KEYSERVER_PORT:-8080}
+      VISION_PORT: ${VISION_PORT:-8001}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-tls}
@@ -95,6 +96,25 @@ services:
     device_cgroup_rules:
       - "c 188:* rmw"
       - "c 166:* rmw"
+
+  # Independent OpenCV/V4L2 camera and calibration service. Mapping /dev with
+  # the video4linux cgroup rule allows cameras to reconnect without editing Compose.
+  vision:
+    image: dartscorator-vision:pi
+    build:
+      context: .
+      dockerfile: vision/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${VISION_PORT:-8001}:8001"
+    environment:
+      VISION_SIMULATION: ${VISION_SIMULATION:-false}
+      VISION_DEVICE_ROOT: /host/dev
+    volumes:
+      - /dev:/host/dev
+      - /var/lib/dartscorator/vision:/data
+    device_cgroup_rules:
+      - "c 81:* rmw"
 
 volumes:
   dbdata:

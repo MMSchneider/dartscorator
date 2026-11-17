@@ -7,9 +7,23 @@
         {
             "type": "chrome",
             "request": "launch",
-            "name": "Launch Chrome against localhost",
-            "url": "http://localhost:8080",
+            "name": "Dart Scorator web",
+            "url": "http://localhost/settings.html",
             "webRoot": "${workspaceFolder}"
+        },
+        {
+            "name": "Vision FastAPI (simulation)",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "uvicorn",
+            "args": ["app.api:app", "--host", "0.0.0.0", "--port", "8001", "--reload"],
+            "cwd": "${workspaceFolder}/vision",
+            "env": {
+                "VISION_SIMULATION": "true",
+                "VISION_CONFIG": "${workspaceFolder}/vision/data/config.json",
+                "VISION_SNAPSHOT_DIR": "${workspaceFolder}/vision/data/snapshots"
+            },
+            "console": "integratedTerminal"
         }
     ]
 }

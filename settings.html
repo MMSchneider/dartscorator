@@ -95,6 +95,18 @@
         <li class="nav-item" role="presentation">
           <button
             class="nav-link"
+            id="tab-vision"
+            data-bs-toggle="tab"
+            data-bs-target="#pane-vision"
+            type="button"
+            role="tab"
+          >
+            <i class="fas fa-camera me-2"></i>Vision
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button
+            class="nav-link"
             id="tab-advanced"
             data-bs-toggle="tab"
             data-bs-target="#pane-advanced"
@@ -335,6 +347,51 @@
           </section>
         </div>
 
+        <!-- Vision -->
+        <div class="tab-pane fade" id="pane-vision" role="tabpanel">
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Dartboard cameras</h2>
+                <p class="panel-hint mb-0">Three synchronized views for camera setup and geometric calibration. Automatic dart detection is not enabled in Phase 1.</p>
+              </div>
+              <button type="button" class="btn btn-outline-primary" id="vision-refresh"><i class="fas fa-rotate me-2"></i>Refresh</button>
+            </div>
+            <div id="vision-message" class="alert d-none" role="alert"></div>
+            <div id="vision-cameras" class="vision-camera-grid" aria-live="polite"></div>
+          </section>
+
+          <section class="panel d-none" id="vision-calibration-panel">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title" id="vision-calibration-title">Camera calibration</h2>
+                <p class="panel-hint mb-0">Drag the four corner handles to match the board plane. Drag inside the grid to move it; use rotation and scale for coarse alignment.</p>
+              </div>
+              <button type="button" class="btn btn-outline-secondary" id="vision-calibration-close">Close</button>
+            </div>
+            <div class="vision-calibration-toolbar">
+              <label>Scale <input type="range" id="vision-scale" min="60" max="140" value="100" /></label>
+              <label>Rotate <input type="range" id="vision-rotate" min="-45" max="45" value="0" /></label>
+              <label>Opacity <input type="range" id="vision-opacity" min="10" max="100" value="72" /></label>
+              <label>Zoom <input type="range" id="vision-zoom" min="50" max="200" value="100" /></label>
+              <label>Tolerance <input type="number" id="vision-tolerance" class="form-control" min="0" max="10" step="0.1" value="1" /> mm</label>
+              <label class="form-check"><input type="checkbox" class="form-check-input" id="vision-test-mode" /> Click-to-test</label>
+            </div>
+            <div class="vision-calibration-scroll" id="vision-calibration-scroll">
+              <div class="vision-calibration-stage" id="vision-calibration-stage">
+                <img id="vision-calibration-image" alt="Selected camera stream" />
+                <svg id="vision-calibration-overlay" aria-label="Perspective dartboard calibration overlay"></svg>
+              </div>
+            </div>
+            <div class="vision-calibration-actions">
+              <button type="button" class="btn btn-outline-secondary" id="vision-calibration-reset">Reset</button>
+              <button type="button" class="btn btn-outline-primary" id="vision-calibration-load">Load</button>
+              <button type="button" class="btn btn-primary" id="vision-calibration-save">Save calibration</button>
+              <strong id="vision-test-result" class="vision-test-result" aria-live="polite">Enable click-to-test to verify scoring.</strong>
+            </div>
+          </section>
+        </div>
+
         <!-- Mail -->
         <div class="tab-pane fade" id="pane-mail" role="tabpanel">
           <div id="mail-message" class="alert d-none" role="alert"></div>
@@ -390,6 +447,7 @@
     <script src="./js/displaySettings.js"></script>
     <script src="./js/slideSettings.js"></script>
     <script src="./js/keypadSettings.js"></script>
+    <script src="./js/visionSettings.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
     <script src="./js/osUpdateSettings.js"></script>

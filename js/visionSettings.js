@@ -1,0 +1,328 @@
+// Three-camera live view, configuration, perspective calibration and score testing.
+(function () {
+  "use strict";
+
+  const root = document.getElementById("vision-cameras");
+  if (!root) return;
+  const configuredPort = window.DartScoratorConfig?.visionPort || 8001;
+  const service = new URL(location.href);
+  service.port = configuredPort;
+  service.pathname = "/api/";
+  service.search = "";
+  service.hash = "";
+  const apiBase = service.href;
+  const message = document.getElementById("vision-message");
+  const calibrationPanel = document.getElementById("vision-calibration-panel");
+  const stage = document.getElementById("vision-calibration-stage");
+  const image = document.getElementById("vision-calibration-image");
+  const overlay = document.getElementById("vision-calibration-overlay");
+  const resultBox = document.getElementById("vision-test-result");
+  const defaultCalibration = { points: [[0.18, 0.12], [0.82, 0.12], [0.82, 0.88], [0.18, 0.88]], opacity: 0.72, tolerance_mm: 1 };
+  let devices = [];
+  let cameras = [];
+  let geometry = null;
+  let activeCamera = null;
+  let calibration = structuredClone(defaultCalibration);
+  let transformBase = null;
+  let drag = null;
+  let pollTimer = null;
+
+  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])
+  );
+
+  function showMessage(text, type = "danger") {
+    message.textContent = text;
+    message.className = `alert alert-${type}`;
+  }
+
+  function clearMessage() {
+    message.className = "alert d-none";
+    message.textContent = "";
+  }
+
+  async function api(path, options = {}) {
+    const response = await fetch(new URL(path, apiBase), { cache: "no-store", ...options });
+    const text = await response.text();
+    let body = {};
+    try { body = text ? JSON.parse(text) : {}; } catch (_) { throw new Error(`Vision service returned an invalid response (${response.status})`); }
+    if (!response.ok) throw new Error(body.detail || body.error || `Vision service error ${response.status}`);
+    return body;
+  }
+
+  function streamUrl(id) {
+    return new URL(`cameras/${id}/stream?session=${Date.now()}`, apiBase).href;
+  }
+
+  function deviceOptions(selected) {
+    const options = [{ path: "auto", name: "Automatic assignment" }, ...devices];
+    if (selected && !options.some((item) => item.path === selected)) options.push({ path: selected, name: `${selected} (unavailable)` });
+    return options.map((item) => `<option value="${escapeHtml(item.path)}" ${item.path === selected ? "selected" : ""}>${escapeHtml(item.name || item.path)}</option>`).join("");
+  }
+
+  function renderCards() {
+    root.innerHTML = cameras.map((camera) => `
+      <article class="vision-camera-card" data-camera="${camera.id}">
+        <div class="vision-camera-head"><h3>Camera ${camera.id}</h3><span class="vision-status ${camera.connected ? "connected" : ""}" data-role="status">${escapeHtml(camera.status)}</span></div>
+        <img class="vision-stream" data-role="stream" src="${streamUrl(camera.id)}" alt="Live stream from camera ${camera.id}" />
+        <div class="vision-camera-meta"><span data-role="resolution">${camera.width} × ${camera.height}</span><span data-role="fps">${camera.measured_fps || 0} FPS</span></div>
+        <div class="vision-camera-form">
+          <label class="vision-device-field">Device<select class="form-select" data-field="device">${deviceOptions(camera.configured_device || "auto")}</select></label>
+          <label>Width<input class="form-control" type="number" min="160" max="7680" data-field="width" value="${camera.width || 1280}" /></label>
+          <label>Height<input class="form-control" type="number" min="120" max="4320" data-field="height" value="${camera.height || 720}" /></label>
+          <label>Requested FPS<input class="form-control" type="number" min="1" max="120" data-field="fps" value="${camera.configured_fps || 30}" /></label>
+          <label>Exposure<input class="form-control" type="number" step="1" data-field="exposure" value="${camera.exposure ?? ""}" placeholder="Auto" /></label>
+        </div>
+        <div class="vision-camera-actions">
+          <button class="btn btn-outline-secondary" data-action="save"><i class="fas fa-floppy-disk me-1"></i>Save</button>
+          <button class="btn btn-outline-secondary" data-action="snapshot"><i class="fas fa-camera me-1"></i>Snapshot</button>
+          <button class="btn btn-primary" data-action="calibrate"><i class="fas fa-crosshairs me-1"></i>Calibrate</button>
+        </div>
+      </article>`).join("");
+  }
+
+  function updateCards() {
+    cameras.forEach((camera) => {
+      const card = root.querySelector(`[data-camera="${camera.id}"]`);
+      if (!card) return;
+      const status = card.querySelector('[data-role="status"]');
+      status.textContent = camera.error || camera.status;
+      status.classList.toggle("connected", camera.connected);
+      card.querySelector('[data-role="resolution"]').textContent = `${camera.width} × ${camera.height}`;
+      card.querySelector('[data-role="fps"]').textContent = `${Number(camera.measured_fps || 0).toFixed(1)} FPS`;
+    });
+  }
+
+  async function load(render = false) {
+    try {
+      const [cameraData, deviceData, geometryData] = await Promise.all([
+        api("cameras"), api("devices"), geometry ? Promise.resolve(geometry) : api("geometry")
+      ]);
+      cameras = cameraData.cameras;
+      devices = deviceData.devices;
+      geometry = geometryData;
+      clearMessage();
+      if (render || !root.children.length) renderCards(); else updateCards();
+    } catch (error) {
+      showMessage(`${error.message}. Start the Vision service or enable simulation mode.`);
+    }
+  }
+
+  async function saveCamera(card) {
+    const id = Number(card.dataset.camera);
+    const field = (name) => card.querySelector(`[data-field="${name}"]`).value;
+    const payload = {
+      device: field("device"), width: Number(field("width")), height: Number(field("height")),
+      fps: Number(field("fps")), exposure: field("exposure") === "" ? null : Number(field("exposure"))
+    };
+    await api(`cameras/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const stream = card.querySelector('[data-role="stream"]');
+    stream.src = streamUrl(id);
+    showMessage(`Camera ${id} settings saved.`, "success");
+    await load(false);
+  }
+
+  async function snapshot(id) {
+    const data = await api(`cameras/${id}/snapshot`, { method: "POST" });
+    const url = new URL(data.url, service.origin).href;
+    window.open(url, "_blank", "noopener");
+    showMessage(`Snapshot captured for Camera ${id}.`, "success");
+  }
+
+  // Solve the eight homography coefficients for board millimetres -> normalized image coordinates.
+  function solveHomography(points) {
+    const source = geometry.board_corners_mm;
+    const matrix = [];
+    source.forEach(([x, y], index) => {
+      const [u, v] = points[index];
+      matrix.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+      matrix.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+    });
+    for (let column = 0; column < 8; column += 1) {
+      let pivot = column;
+      for (let row = column + 1; row < 8; row += 1) if (Math.abs(matrix[row][column]) > Math.abs(matrix[pivot][column])) pivot = row;
+      [matrix[column], matrix[pivot]] = [matrix[pivot], matrix[column]];
+      const divisor = matrix[column][column];
+      if (Math.abs(divisor) < 1e-12) throw new Error("The calibration points form an invalid perspective");
+      for (let item = column; item < 9; item += 1) matrix[column][item] /= divisor;
+      for (let row = 0; row < 8; row += 1) {
+        if (row === column) continue;
+        const factor = matrix[row][column];
+        for (let item = column; item < 9; item += 1) matrix[row][item] -= factor * matrix[column][item];
+      }
+    }
+    return [...matrix.map((row) => row[8]), 1];
+  }
+
+  function projector() {
+    const h = solveHomography(calibration.points);
+    return (x, y) => {
+      const denominator = h[6] * x + h[7] * y + h[8];
+      return [(h[0] * x + h[1] * y + h[2]) / denominator, (h[3] * x + h[4] * y + h[5]) / denominator];
+    };
+  }
+
+  const pointString = (points) => points.map(([x, y]) => `${x.toFixed(6)},${y.toFixed(6)}`).join(" ");
+  function polar(radius, angleDegrees) {
+    const angle = angleDegrees * Math.PI / 180;
+    return [Math.sin(angle) * radius, -Math.cos(angle) * radius];
+  }
+  function arc(radius, start, end, steps = 8) {
+    return Array.from({ length: steps + 1 }, (_, index) => polar(radius, start + (end - start) * index / steps));
+  }
+  function ringSector(project, inner, outer, center) {
+    return [...arc(outer, center - 9, center + 9), ...arc(inner, center + 9, center - 9)].map(([x, y]) => project(x, y));
+  }
+  function circle(project, radius, steps = 120) {
+    return arc(radius, 0, 360, steps).map(([x, y]) => project(x, y));
+  }
+
+  function renderOverlay() {
+    if (!geometry) return;
+    let project;
+    try { project = projector(); } catch (error) { showMessage(error.message); return; }
+    const order = geometry.sector_order;
+    const rings = [geometry.inner_bull_radius_mm, geometry.outer_bull_radius_mm, geometry.triple_inner_radius_mm,
+      geometry.triple_outer_radius_mm, geometry.double_inner_radius_mm, geometry.double_outer_radius_mm];
+    const hits = [];
+    order.forEach((sector, index) => {
+      const center = index * 18;
+      hits.push(`<polygon class="vision-sector-hit" data-score="S${sector}" points="${pointString(ringSector(project, geometry.outer_bull_radius_mm, geometry.triple_inner_radius_mm, center))}" />`);
+      hits.push(`<polygon class="vision-sector-hit" data-score="T${sector}" points="${pointString(ringSector(project, geometry.triple_inner_radius_mm, geometry.triple_outer_radius_mm, center))}" />`);
+      hits.push(`<polygon class="vision-sector-hit" data-score="S${sector}" points="${pointString(ringSector(project, geometry.triple_outer_radius_mm, geometry.double_inner_radius_mm, center))}" />`);
+      hits.push(`<polygon class="vision-sector-hit" data-score="D${sector}" points="${pointString(ringSector(project, geometry.double_inner_radius_mm, geometry.double_outer_radius_mm, center))}" />`);
+    });
+    hits.push(`<polygon class="vision-sector-hit" data-score="Outer Bull" points="${pointString(circle(project, geometry.outer_bull_radius_mm))}" />`);
+    hits.push(`<polygon class="vision-sector-hit" data-score="Bull" points="${pointString(circle(project, geometry.inner_bull_radius_mm))}" />`);
+    const wires = rings.map((radius) => `<polyline class="vision-wire" points="${pointString(circle(project, radius))}" />`);
+    order.forEach((sector, index) => {
+      const angle = index * 18 - 9;
+      wires.push(`<polyline class="vision-wire" points="${pointString([project(...polar(geometry.outer_bull_radius_mm, angle)), project(...polar(geometry.double_outer_radius_mm, angle))])}" />`);
+      const [x, y] = project(...polar(145, index * 18));
+      wires.push(`<text x="${x}" y="${y}" fill="#fff" font-size="0.023" text-anchor="middle" dominant-baseline="central" pointer-events="none">${sector}</text>`);
+    });
+    const handles = calibration.points.map(([x, y], index) => `<circle class="vision-handle" data-handle="${index}" cx="${x}" cy="${y}" r="0.012" />`);
+    overlay.setAttribute("viewBox", "0 0 1 1");
+    overlay.setAttribute("preserveAspectRatio", "none");
+    overlay.style.opacity = calibration.opacity;
+    overlay.innerHTML = `${hits.join("")}<g>${wires.join("")}</g>${handles.join("")}`;
+  }
+
+  function resetTransformControls() {
+    transformBase = calibration.points.map((point) => [...point]);
+    document.getElementById("vision-scale").value = 100;
+    document.getElementById("vision-rotate").value = 0;
+  }
+
+  async function openCalibration(id) {
+    activeCamera = id;
+    const data = await api(`cameras/${id}/calibration`);
+    calibration = structuredClone(data.calibration);
+    document.getElementById("vision-calibration-title").textContent = `Camera ${id} calibration`;
+    document.getElementById("vision-opacity").value = Math.round(calibration.opacity * 100);
+    document.getElementById("vision-tolerance").value = calibration.tolerance_mm;
+    document.getElementById("vision-zoom").value = 100;
+    document.getElementById("vision-test-mode").checked = false;
+    resultBox.textContent = "Enable click-to-test to verify scoring.";
+    resultBox.classList.remove("has-score");
+    stage.style.width = "100%";
+    image.src = streamUrl(id);
+    calibrationPanel.classList.remove("d-none");
+    resetTransformControls();
+    renderOverlay();
+    calibrationPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function normalizedPointer(event) {
+    const rectangle = overlay.getBoundingClientRect();
+    return [(event.clientX - rectangle.left) / rectangle.width, (event.clientY - rectangle.top) / rectangle.height];
+  }
+  const clamp = (value) => Math.max(0, Math.min(1, value));
+
+  overlay.addEventListener("pointerdown", (event) => {
+    if (document.getElementById("vision-test-mode").checked) return;
+    const handle = event.target.closest("[data-handle]");
+    drag = { kind: handle ? "handle" : "move", index: handle ? Number(handle.dataset.handle) : -1, start: normalizedPointer(event), points: calibration.points.map((point) => [...point]) };
+    overlay.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  overlay.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    const current = normalizedPointer(event);
+    const dx = current[0] - drag.start[0], dy = current[1] - drag.start[1];
+    if (drag.kind === "handle") calibration.points[drag.index] = [clamp(drag.points[drag.index][0] + dx), clamp(drag.points[drag.index][1] + dy)];
+    else calibration.points = drag.points.map(([x, y]) => [clamp(x + dx), clamp(y + dy)]);
+    renderOverlay();
+  });
+  overlay.addEventListener("pointerup", () => { if (drag) resetTransformControls(); drag = null; });
+
+  function applyScaleRotation() {
+    if (!transformBase) return;
+    const scale = Number(document.getElementById("vision-scale").value) / 100;
+    const angle = Number(document.getElementById("vision-rotate").value) * Math.PI / 180;
+    const center = transformBase.reduce((sum, point) => [sum[0] + point[0] / 4, sum[1] + point[1] / 4], [0, 0]);
+    calibration.points = transformBase.map(([x, y]) => {
+      const dx = (x - center[0]) * scale, dy = (y - center[1]) * scale;
+      return [clamp(center[0] + dx * Math.cos(angle) - dy * Math.sin(angle)), clamp(center[1] + dx * Math.sin(angle) + dy * Math.cos(angle))];
+    });
+    renderOverlay();
+  }
+
+  async function testPoint(event) {
+    if (!activeCamera || !document.getElementById("vision-test-mode").checked) return;
+    const rectangle = image.getBoundingClientRect();
+    const x = (event.clientX - rectangle.left) / rectangle.width * image.naturalWidth;
+    const y = (event.clientY - rectangle.top) / rectangle.height * image.naturalHeight;
+    const result = await api(`cameras/${activeCamera}/score`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        x, y, width: image.naturalWidth, height: image.naturalHeight,
+        points: calibration.points,
+        tolerance_mm: Number(document.getElementById("vision-tolerance").value)
+      })
+    });
+    overlay.querySelectorAll(".highlight").forEach((item) => item.classList.remove("highlight"));
+    overlay.querySelectorAll(`[data-score="${CSS.escape(result.code)}"]`).forEach((item) => item.classList.add("highlight"));
+    resultBox.textContent = `${result.code} = ${result.score} — pixel (${result.camera_x}, ${result.camera_y}), board (${result.board_x_mm}, ${result.board_y_mm}) mm${result.uncertain ? " — near a wire" : ""}`;
+    resultBox.classList.add("has-score");
+  }
+
+  root.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+    const card = button.closest("[data-camera]");
+    try {
+      button.disabled = true;
+      if (button.dataset.action === "save") await saveCamera(card);
+      if (button.dataset.action === "snapshot") await snapshot(Number(card.dataset.camera));
+      if (button.dataset.action === "calibrate") await openCalibration(Number(card.dataset.camera));
+    } catch (error) { showMessage(error.message); }
+    finally { button.disabled = false; }
+  });
+
+  document.getElementById("vision-refresh").addEventListener("click", () => load(true));
+  document.getElementById("vision-calibration-close").addEventListener("click", () => calibrationPanel.classList.add("d-none"));
+  document.getElementById("vision-scale").addEventListener("input", applyScaleRotation);
+  document.getElementById("vision-rotate").addEventListener("input", applyScaleRotation);
+  document.getElementById("vision-opacity").addEventListener("input", (event) => { calibration.opacity = Number(event.target.value) / 100; overlay.style.opacity = calibration.opacity; });
+  document.getElementById("vision-zoom").addEventListener("input", (event) => { stage.style.width = `${event.target.value}%`; });
+  overlay.addEventListener("click", (event) => testPoint(event).catch((error) => showMessage(error.message)));
+  document.getElementById("vision-calibration-reset").addEventListener("click", () => {
+    calibration = structuredClone(defaultCalibration);
+    document.getElementById("vision-opacity").value = 72;
+    document.getElementById("vision-tolerance").value = 1;
+    resetTransformControls(); renderOverlay();
+  });
+  document.getElementById("vision-calibration-load").addEventListener("click", () => openCalibration(activeCamera).catch((error) => showMessage(error.message)));
+  document.getElementById("vision-calibration-save").addEventListener("click", async () => {
+    calibration.tolerance_mm = Number(document.getElementById("vision-tolerance").value);
+    try {
+      await api(`cameras/${activeCamera}/calibration`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(calibration) });
+      showMessage(`Camera ${activeCamera} calibration saved.`, "success");
+    } catch (error) { showMessage(error.message); }
+  });
+
+  load(true);
+  pollTimer = setInterval(() => load(false), 3000);
+  window.addEventListener("beforeunload", () => clearInterval(pollTimer));
+})();
