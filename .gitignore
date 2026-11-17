@@ -34,3 +34,9 @@ data/display_slides.json
 
 # Optional documentation build environment
 .venv-docs/
+
+# Vision development artifacts remain on disk when switching back to main.
+vision/.venv/
+vision/data/
+vision/**/__pycache__/
+vision/**/*.py[cod]
