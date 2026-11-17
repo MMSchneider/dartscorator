@@ -12,30 +12,54 @@ from typing import Callable
 from .config import ConfigStore
 
 
+_NON_CAMERA_DEVICE_NAMES = (
+    "codec",
+    "decoder",
+    "encoder",
+    "hevc",
+    "isp",
+    "metadata",
+    "pisp",
+)
+
+
+def _is_camera_capture_node(name: str) -> bool:
+    """Reject V4L2 processing nodes which OpenCV cannot use as cameras."""
+    normalized = name.casefold()
+    return not any(token in normalized for token in _NON_CAMERA_DEVICE_NAMES)
+
+
 def discover_devices() -> list[dict]:
     """Return stable V4L2 device paths where possible, without duplicate nodes."""
     device_root = Path(os.getenv("VISION_DEVICE_ROOT", "/dev"))
-    stable = sorted(glob.glob(str(device_root / "v4l/by-id/*video-index0")))
-    if not stable:
-        stable = sorted(glob.glob(str(device_root / "v4l/by-path/*video-index0")))
-    candidates = stable or sorted(glob.glob(str(device_root / "video*")))
-    found: list[dict] = []
-    seen: set[str] = set()
-    for candidate in candidates:
-        try:
-            real = os.path.realpath(candidate)
-        except OSError:
-            continue
-        if real in seen or not Path(real).exists():
-            continue
-        seen.add(real)
-        sysfs_name = Path("/sys/class/video4linux") / Path(real).name / "name"
-        try:
-            name = sysfs_name.read_text(encoding="utf-8").strip()
-        except OSError:
-            name = Path(candidate).name
-        found.append({"path": candidate, "name": name, "real_path": real})
-    return found
+    tiers = (
+        sorted(glob.glob(str(device_root / "v4l/by-id/*video-index0"))),
+        sorted(glob.glob(str(device_root / "v4l/by-path/*video-index0"))),
+        sorted(glob.glob(str(device_root / "video*"))),
+    )
+
+    for candidates in tiers:
+        found: list[dict] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            try:
+                real = os.path.realpath(candidate)
+            except OSError:
+                continue
+            if real in seen or not Path(real).exists():
+                continue
+            seen.add(real)
+            sysfs_name = Path("/sys/class/video4linux") / Path(real).name / "name"
+            try:
+                name = sysfs_name.read_text(encoding="utf-8").strip()
+            except OSError:
+                name = Path(candidate).name
+            if not _is_camera_capture_node(name):
+                continue
+            found.append({"path": candidate, "name": name, "real_path": real})
+        if found:
+            return found
+    return []
 
 
 class CameraWorker:
