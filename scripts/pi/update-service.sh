@@ -5,6 +5,7 @@
 #   check             git fetch and write the result (current version, new commits) to status.txt
 #   install           run scripts/pi/update-pi.sh, then check again
 #   install-release:X select tag X, run scripts/pi/update-pi.sh, then check again
+#   install-branch:X  switch to an allowed update channel branch
 #
 # Shared folder (mounted into the web container as data/update): request (written by the web app),
 # status.txt and update.log (written here, read by the web app).
@@ -53,16 +54,21 @@ do_check() {
   branch="$(git_ rev-parse --abbrev-ref HEAD)"
   current="$(git_ log -1 --format='%h %cs %s' HEAD)"
   app_version="$(git_ show HEAD:VERSION 2>/dev/null | tr -d '\r\n' || true)"
-  local releases=()
+  local releases=() channels=("channel=main|Stable channel")
   while IFS=$'\t' read -r tag date subject; do
     [ -n "$tag" ] || continue
     releases+=("release=$tag|$date|$subject")
-  done < <(git_ for-each-ref --sort=-version:refname --format='%(refname:short)\t%(creatordate:short)\t%(subject)' refs/tags/v* | head -n 20)
+  done < <(git_ for-each-ref --sort=-version:refname --format='%(refname:short)%09%(creatordate:short)%09%(subject)' refs/tags/v* | head -n 20)
+  while IFS= read -r channel_branch; do
+    [ -n "$channel_branch" ] || continue
+    channel_branch="${channel_branch#origin/}"
+    channels+=("channel=$channel_branch|Vision preview")
+  done < <(git_ for-each-ref --sort=refname --format='%(refname:short)' 'refs/remotes/origin/feature/vision-*')
   if [ "$branch" = HEAD ]; then
     local current_release
     current_release="$(git_ describe --tags --exact-match --match 'v*' HEAD 2>/dev/null || true)"
     write_status idle "$success_message" "branch=detached" "current=$current" "app_version=$app_version" "current_release=$current_release" \
-      "remote=$current" "behind=0" "ahead=0" "${releases[@]}"
+      "remote=$current" "behind=0" "ahead=0" "${channels[@]}" "${releases[@]}"
     return
   fi
   if ! git_ rev-parse --verify -q "origin/$branch" >/dev/null; then
@@ -75,7 +81,7 @@ do_check() {
   while IFS= read -r line; do commits+=("commit=$line"); done \
     < <(git_ log "HEAD..origin/$branch" -n 15 --format='%h %cs %s')
   write_status idle "$success_message" "branch=$branch" "current=$current" "app_version=$app_version" "remote=$remote" \
-    "behind=$behind" "ahead=$ahead" "${releases[@]}" "${commits[@]}"
+    "behind=$behind" "ahead=$ahead" "${channels[@]}" "${releases[@]}" "${commits[@]}"
 }
 
 case "$action" in
@@ -103,6 +109,24 @@ case "$action" in
         do_check "Release $tag installed."
       else
         write_status error "The release update failed, see the log below"
+      fi
+      chmod 644 "$LOG" 2>/dev/null || true
+    fi
+    ;;
+  install-branch:*)
+    target_branch="${action#install-branch:}"
+    case "$target_branch" in
+      main|feature/vision-*) ;;
+      *) write_status error "Invalid update channel '$target_branch'"; exit 0 ;;
+    esac
+    if ! git_ rev-parse --verify -q "origin/$target_branch" >/dev/null; then
+      write_status error "Update channel '$target_branch' does not exist on GitHub"
+    else
+      write_status updating "Switching to update channel $target_branch. The app restarts; do not switch the Linux system off."
+      if DARTSCORATOR_TARGET_BRANCH="$target_branch" bash "$REPO/scripts/pi/update-pi.sh" > "$LOG" 2>&1; then
+        do_check "Update channel $target_branch installed."
+      else
+        write_status error "The update-channel switch failed, see the log below"
       fi
       chmod 644 "$LOG" 2>/dev/null || true
     fi

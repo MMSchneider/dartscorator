@@ -26,7 +26,16 @@ if [ "$BACKUP" -eq 1 ] && "${DOCKER[@]}" compose ps --status running --services 
   if [ "$(id -u)" -eq 0 ]; then chown -R "$OWNER": "$HOME_DIR/dartscorator-backups"; fi
 fi
 
-if [ -n "${DARTSCORATOR_TARGET_REF:-}" ]; then
+if [ -n "${DARTSCORATOR_TARGET_BRANCH:-}" ]; then
+  echo "==> Switching to update channel ${DARTSCORATOR_TARGET_BRANCH}"
+  "${AS_OWNER[@]}" git fetch --quiet origin "$DARTSCORATOR_TARGET_BRANCH"
+  if "${AS_OWNER[@]}" git show-ref --verify --quiet "refs/heads/$DARTSCORATOR_TARGET_BRANCH"; then
+    "${AS_OWNER[@]}" git switch "$DARTSCORATOR_TARGET_BRANCH"
+  else
+    "${AS_OWNER[@]}" git switch --track -c "$DARTSCORATOR_TARGET_BRANCH" "origin/$DARTSCORATOR_TARGET_BRANCH"
+  fi
+  "${AS_OWNER[@]}" git merge --ff-only "origin/$DARTSCORATOR_TARGET_BRANCH"
+elif [ -n "${DARTSCORATOR_TARGET_REF:-}" ]; then
   echo "==> Selecting release ${DARTSCORATOR_TARGET_REF}"
   "${AS_OWNER[@]}" git fetch --quiet --tags origin
   "${AS_OWNER[@]}" git switch --detach "$DARTSCORATOR_TARGET_REF"

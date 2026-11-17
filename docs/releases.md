@@ -51,4 +51,13 @@ The script requires a clean `main` branch, verifies that it is not behind GitHub
 
 The Pi update service fetches tags over the existing SSH deploy key, shows the newest tagged releases in Settings, and refuses to install a tag unless its `VERSION` file matches the tag exactly. A release is installed as a detached, immutable checkout; selecting another release switches to that release.
 
+## Update channels
+
+Settings also exposes a deliberately restricted update-channel selector:
+
+- **Stable channel** follows `main`.
+- **Vision preview** follows branches named `feature/vision-*`.
+
+The host service rejects every other branch name. Preview channels are useful for hardware testing before a release; select a tagged release at any time to return to an immutable version.
+
 Do not use a tag such as `v1.0` or `release-1.0.0`; only `vMAJOR.MINOR.PATCH` tags are accepted. Major Linux distribution upgrades remain a manual operating-system task.
