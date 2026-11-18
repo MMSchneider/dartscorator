@@ -1,0 +1,76 @@
+# Vision Phase 2: setup and operation
+
+## Before starting detection
+
+1. Connect the cameras and wait until all required camera cards show
+   **connected**.
+2. Keep the dartboard empty and still. Remove darts, hands and obstructions
+   from every view.
+3. Calibrate each camera separately. Open **Calibrate**, move the four corner
+   handles so the rectangle follows the physical board plane, then click
+   **Save calibration**. The indicator must read **Saved**.
+4. Use **Click-to-test** and click known locations such as the centre of T20,
+   D20 and Bull. Correct the calibration until the displayed scores are right.
+5. Close calibration and click **Clear board / reset**. This captures the
+   current empty-board reference images.
+
+The calibration overlay is independent for each camera. Saving Camera 1 does
+not save Camera 2 or Camera 3. A camera that is connected but badly calibrated
+can still produce a connected status while producing incorrect scores.
+
+## Starting detection
+
+Open Settings → Vision and enable **Debug mode** while setting up. Click
+**Start**, then expand **Detection service log**. A healthy detector shows a
+growing frame count, a recent `last cycle`, and references for the cameras that
+were available when Start was pressed:
+
+```text
+running; cameras C1:connected C2:connected C3:connected;
+refs 1,2,3; frames 120; motion 0.0; last cycle 16:35:45
+```
+
+With an empty, stable board, motion should normally remain close to zero. A
+large continuous value usually means camera exposure/auto-focus is changing,
+the camera is shaking, the view is obstructed, or the reference was captured
+while something was moving. Stop detection, restore a stable empty board, and
+press **Clear board / reset**.
+
+After a dart impact, the detector waits for the image to stabilize and then
+shows a proposal. The dashboard displays the proposed score, per-camera
+results and confidence. The board diagram marks each camera's transformed
+board coordinate with a different colour. Debug mode additionally shows
+before/after images, the difference mask and an annotated shaft/tip image.
+
+## Interpreting proposals
+
+- **Confirmed**: at least two cameras agree.
+- **Uncertain**: only one camera produced a usable result.
+- **Disputed**: cameras disagree; inspect the debug images and calibration.
+- **Near a wire**: the geometry marks the score uncertain even when cameras
+  agree.
+
+Preview mode does not submit scores to a game. Accept/Reject/Correct currently
+records the review decision. Manual coordinate correction and game-backend
+submission are not yet implemented.
+
+## Debug files
+
+When Debug mode or Record dataset is enabled, events are stored outside Git:
+
+```text
+/data/datasets/<event-id>/
+```
+
+The Raspberry Pi deployment maps this to
+`/var/lib/dartscorator/vision/datasets/`. Files include `event.json`, before
+and after images, a difference mask, and an annotated image for each camera
+that supplied a frame.
+
+## Current Phase 2 limits
+
+The current implementation is a model-free prototype. It does not yet include
+robust lighting/camera-motion rejection, shaft-parallax correction, replay
+mode, editable coordinate corrections, or automatic game-score submission.
+Use the dashboard proposal and debug evidence for validation before accepting
+throws.

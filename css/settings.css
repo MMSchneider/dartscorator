@@ -610,6 +610,19 @@ body {
 
 .vision-detection-result strong { color: var(--text); }
 
+.vision-detection-board {
+  margin: 0.9rem;
+  min-height: 18rem;
+  text-align: center;
+}
+
+.vision-detection-board svg { max-width: 20rem; width: 100%; height: auto; }
+.vision-board-ring { fill: #1b1d21; stroke: #bfc4ca; stroke-width: 1; }
+.vision-board-wire { fill: none; stroke: #c8c8c8; stroke-width: 1; }
+.vision-board-hit { stroke: #fff; stroke-width: 2; }
+.vision-board-label { fill: #fff; font-size: 10px; text-anchor: middle; dominant-baseline: central; }
+.vision-board-legend { color: var(--muted); font-size: 0.8rem; }
+
 .vision-detection-log {
   margin: 0.9rem;
   border: 1px solid var(--border);

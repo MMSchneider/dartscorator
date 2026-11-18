@@ -30,6 +30,7 @@
   let detectionPollTimer = null;
   let detectionReconnectTimer = null;
   let lastDetectionLog = "";
+  let calibrationDirty = false;
 
   function detectionLog(text) {
     const log = document.getElementById("vision-detection-log");
@@ -40,6 +41,36 @@
     log.appendChild(line);
     while (log.children.length > 100) log.firstElementChild.remove();
     log.scrollTop = log.scrollHeight;
+  }
+
+  function setCalibrationDirty(dirty) {
+    calibrationDirty = dirty;
+    const state = document.getElementById("vision-calibration-save-state");
+    if (!state) return;
+    state.textContent = dirty ? "Unsaved changes" : "Saved";
+    state.classList.toggle("is-dirty", dirty);
+    state.classList.toggle("is-saved", !dirty);
+  }
+
+  function renderHitBoard(event) {
+    const board = document.getElementById("vision-detection-board");
+    if (!board) return;
+    const valid = (event?.camera_results || []).filter((item) => Number.isFinite(Number(item.board_x_mm)) && Number.isFinite(Number(item.board_y_mm)));
+    if (!valid.length) { board.innerHTML = ""; return; }
+    const cx = 150, cy = 150, scale = 125 / 170;
+    const rings = [6.35, 15.9, 99, 107, 162, 170].map((radius) => `<circle class="vision-board-wire" cx="${cx}" cy="${cy}" r="${radius * scale}" />`).join("");
+    const spokes = Array.from({ length: 20 }, (_, index) => {
+      const angle = index * Math.PI / 10;
+      return `<line class="vision-board-wire" x1="${cx}" y1="${cy}" x2="${cx + Math.sin(angle) * 125}" y2="${cy - Math.cos(angle) * 125}" />`;
+    }).join("");
+    const labels = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5].map((sector, index) => {
+      const angle = index * Math.PI / 10;
+      return `<text class="vision-board-label" x="${cx + Math.sin(angle) * 140}" y="${cy - Math.cos(angle) * 140}">${sector}</text>`;
+    }).join("");
+    const colors = ["#ff5c5c", "#56a8ff", "#ffc857"];
+    const hits = valid.map((item, index) => `<circle class="vision-board-hit" fill="${colors[index % colors.length]}" cx="${cx + Number(item.board_x_mm) * scale}" cy="${cy + Number(item.board_y_mm) * scale}" r="6"><title>Camera ${item.camera_id}: ${item.code || "unknown"}</title></circle>`).join("");
+    const legend = valid.map((item, index) => `<span style="color:${colors[index % colors.length]}">● Camera ${item.camera_id}: ${escapeHtml(item.code || "unknown")}</span>`).join(" · ");
+    board.innerHTML = `<svg viewBox="0 0 300 300" role="img" aria-label="Detected dartboard positions"><circle class="vision-board-ring" cx="150" cy="150" r="125" />${rings}${spokes}${labels}${hits}</svg><div class="vision-board-legend">${legend}</div>`;
   }
 
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) =>
@@ -71,9 +102,10 @@
     if (diagnostic !== lastDetectionLog) { detectionLog(diagnostic); lastDetectionLog = diagnostic; }
     if (data.last_error) detectionLog(`ERROR: ${data.last_error}`);
     const event = data.latest;
-    if (!event) { latest.textContent = "No detection yet."; debugPanel?.classList.add("d-none"); return; }
+    if (!event) { latest.textContent = "No detection yet."; debugPanel?.classList.add("d-none"); renderHitBoard(null); return; }
     latest.innerHTML = `<strong>${escapeHtml(event.code)} = ${event.score}</strong> · ${escapeHtml(event.confidence)} · quality ${Math.round(Number(event.quality || 0) * 100)}% <button type="button" class="btn btn-sm btn-success ms-2" data-detection-decision="accept">Accept</button><button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-detection-decision="correct">Correct</button><button type="button" class="btn btn-sm btn-outline-danger ms-1" data-detection-decision="reject">Reject</button>`;
     results.innerHTML = (event.camera_results || []).map((item) => `<span class="vision-detection-result">Camera ${item.camera_id}: <strong>${escapeHtml(item.code || "Rejected")}</strong>${item.rejected ? ` — ${escapeHtml(item.rejected)}` : ` · ${Math.round(Number(item.quality || 0) * 100)}%`}</span>`).join("");
+    renderHitBoard(event);
     const showDebug = document.getElementById("vision-detection-debug")?.checked && event.diagnostics;
     if (!showDebug) { debugPanel?.classList.add("d-none"); return; }
     debugPanel.classList.remove("d-none");
@@ -379,6 +411,7 @@
     activeCamera = id;
     const data = await api(`cameras/${id}/calibration`);
     calibration = structuredClone(data.calibration);
+    setCalibrationDirty(false);
     document.getElementById("vision-calibration-title").textContent = `Camera ${id} calibration`;
     document.getElementById("vision-opacity").value = Math.round(calibration.opacity * 100);
     document.getElementById("vision-tolerance").value = calibration.tolerance_mm;
@@ -413,6 +446,7 @@
     const dx = current[0] - drag.start[0], dy = current[1] - drag.start[1];
     if (drag.kind === "handle") calibration.points[drag.index] = [clamp(drag.points[drag.index][0] + dx), clamp(drag.points[drag.index][1] + dy)];
     else calibration.points = drag.points.map(([x, y]) => [clamp(x + dx), clamp(y + dy)]);
+    setCalibrationDirty(true);
     renderOverlay();
   });
   overlay.addEventListener("pointerup", () => { if (drag) resetTransformControls(); drag = null; });
@@ -426,6 +460,7 @@
       const dx = (x - center[0]) * scale, dy = (y - center[1]) * scale;
       return [clamp(center[0] + dx * Math.cos(angle) - dy * Math.sin(angle)), clamp(center[1] + dx * Math.sin(angle) + dy * Math.cos(angle))];
     });
+    setCalibrationDirty(true);
     renderOverlay();
   }
 
@@ -475,11 +510,13 @@
   document.getElementById("vision-calibration-close").addEventListener("click", () => calibrationPanel.classList.add("d-none"));
   document.getElementById("vision-scale").addEventListener("input", applyScaleRotation);
   document.getElementById("vision-rotate").addEventListener("input", applyScaleRotation);
-  document.getElementById("vision-opacity").addEventListener("input", (event) => { calibration.opacity = Number(event.target.value) / 100; overlay.style.opacity = calibration.opacity; });
+  document.getElementById("vision-tolerance").addEventListener("input", () => setCalibrationDirty(true));
+  document.getElementById("vision-opacity").addEventListener("input", (event) => { calibration.opacity = Number(event.target.value) / 100; setCalibrationDirty(true); overlay.style.opacity = calibration.opacity; });
   document.getElementById("vision-zoom").addEventListener("input", (event) => { stage.style.width = `${event.target.value}%`; });
   overlay.addEventListener("click", (event) => testPoint(event).catch((error) => showMessage(error.message)));
   document.getElementById("vision-calibration-reset").addEventListener("click", () => {
     calibration = structuredClone(defaultCalibration);
+    setCalibrationDirty(true);
     document.getElementById("vision-opacity").value = 72;
     document.getElementById("vision-tolerance").value = 1;
     resetTransformControls(); renderOverlay();
@@ -489,6 +526,7 @@
     calibration.tolerance_mm = Number(document.getElementById("vision-tolerance").value);
     try {
       await api(`cameras/${activeCamera}/calibration`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(calibration) });
+      setCalibrationDirty(false);
       showMessage(`Camera ${activeCamera} calibration saved.`, "success");
     } catch (error) { showMessage(error.message); }
   });
