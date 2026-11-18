@@ -170,6 +170,25 @@ class CameraWorker:
             self._error = ""
             self._frame_ready.notify_all()
 
+    @staticmethod
+    def _orient(frame, settings: dict):
+        import cv2
+
+        rotation = int(settings.get("rotation", 0))
+        if rotation == 90:
+            frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+        elif rotation == 180:
+            frame = cv2.rotate(frame, cv2.ROTATE_180)
+        elif rotation == 270:
+            frame = cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
+        if settings.get("flip_horizontal") and settings.get("flip_vertical"):
+            frame = cv2.flip(frame, -1)
+        elif settings.get("flip_horizontal"):
+            frame = cv2.flip(frame, 1)
+        elif settings.get("flip_vertical"):
+            frame = cv2.flip(frame, 0)
+        return frame
+
     def _simulation_frame(self, width: int, height: int, tick: int):
         import cv2
         import numpy as np
@@ -198,6 +217,7 @@ class CameraWorker:
             settings = self._settings_provider()
             fps = max(1, min(60, int(settings.get("fps", 15))))
             frame = self._simulation_frame(int(settings.get("width", 1280)), int(settings.get("height", 720)), tick)
+            frame = self._orient(frame, settings)
             self._device = f"simulation:{self.camera_id}"
             self._publish(frame, "simulation", timestamps)
             tick += 1
@@ -226,6 +246,13 @@ class CameraWorker:
                 capture.release()
                 self._stop.wait(2.0)
                 continue
+            # Several UVC cameras on a Raspberry Pi USB bus can otherwise
+            # negotiate uncompressed YUYV independently.  That exhausts USB
+            # bandwidth and makes one of the otherwise healthy cameras fail
+            # with VIDIOC_REQBUFS/EBUSY.  Prefer MJPEG before requesting the
+            # configured dimensions and frame rate.
+            capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             capture.set(cv2.CAP_PROP_FRAME_WIDTH, int(settings.get("width", 1280)))
             capture.set(cv2.CAP_PROP_FRAME_HEIGHT, int(settings.get("height", 720)))
             capture.set(cv2.CAP_PROP_FPS, int(settings.get("fps", 30)))
@@ -244,6 +271,7 @@ class CameraWorker:
                     time.sleep(0.05)
                     continue
                 failures = 0
+                frame = self._orient(frame, settings)
                 self._publish(frame, "connected", timestamps)
             capture.release()
             if not self._restart.is_set():

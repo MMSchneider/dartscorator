@@ -4,9 +4,11 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.camera import CameraManager, _device_candidates, _is_camera_capture_node
+from app.camera import CameraManager, CameraWorker, _device_candidates, _is_camera_capture_node
 from app.config import ConfigStore
 
 
@@ -69,6 +71,13 @@ class CameraDiscoveryTests(unittest.TestCase):
             ]
 
             self.assertEqual(manager.assigned_device(1), "/by-path/new-port")
+
+    def test_orientation_rotation_and_flip(self):
+        frame = np.array([[1, 2], [3, 4]], dtype=np.uint8)
+        rotated = CameraWorker._orient(frame, {"rotation": 180})
+        self.assertEqual(rotated.tolist(), [[4, 3], [2, 1]])
+        flipped = CameraWorker._orient(frame, {"flip_horizontal": True})
+        self.assertEqual(flipped.tolist(), [[2, 1], [4, 3]])
 
 
 if __name__ == "__main__":

@@ -22,6 +22,9 @@ def _camera_default(camera_id: int) -> dict:
         "height": 720,
         "fps": 30,
         "exposure": None,
+        "rotation": 0,
+        "flip_horizontal": False,
+        "flip_vertical": False,
         "calibration": deepcopy(DEFAULT_CALIBRATION),
     }
 
@@ -68,7 +71,7 @@ class ConfigStore:
             return deepcopy(self._data["cameras"][camera_id - 1])
 
     def update_camera(self, camera_id: int, changes: dict) -> dict:
-        allowed = {"device", "width", "height", "fps", "exposure"}
+        allowed = {"device", "width", "height", "fps", "exposure", "rotation", "flip_horizontal", "flip_vertical"}
         with self._lock:
             camera = self._data["cameras"][camera_id - 1]
             camera.update({key: value for key, value in changes.items() if key in allowed})

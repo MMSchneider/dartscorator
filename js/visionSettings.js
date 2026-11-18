@@ -199,6 +199,9 @@
           <label>Height<input class="form-control" type="number" min="120" max="4320" data-field="height" value="${camera.height || 720}" /></label>
           <label>Requested FPS<input class="form-control" type="number" min="1" max="120" data-field="fps" value="${camera.configured_fps || 30}" /></label>
           <label>Exposure<input class="form-control" type="number" step="1" data-field="exposure" value="${camera.exposure ?? ""}" placeholder="Auto" /></label>
+          <label>Rotation<select class="form-select" data-field="rotation">${[0, 90, 180, 270].map((value) => `<option value="${value}" ${Number(camera.rotation || 0) === value ? "selected" : ""}>${value}°</option>`).join("")}</select></label>
+          <label class="form-check mt-4"><input class="form-check-input" type="checkbox" data-field="flip_horizontal" ${camera.flip_horizontal ? "checked" : ""} /> Flip horizontally</label>
+          <label class="form-check mt-4"><input class="form-check-input" type="checkbox" data-field="flip_vertical" ${camera.flip_vertical ? "checked" : ""} /> Flip vertically</label>
         </div>
         <div class="vision-camera-actions">
           <span class="vision-save-state is-saved" data-role="save-state" aria-live="polite">Saved</span>
@@ -214,7 +217,9 @@
     const field = (name) => card.querySelector(`[data-field="${name}"]`).value;
     return {
       device: field("device"), width: Number(field("width")), height: Number(field("height")),
-      fps: Number(field("fps")), exposure: field("exposure") === "" ? null : Number(field("exposure"))
+      fps: Number(field("fps")), exposure: field("exposure") === "" ? null : Number(field("exposure")),
+      rotation: Number(field("rotation")), flip_horizontal: card.querySelector('[data-field="flip_horizontal"]').checked,
+      flip_vertical: card.querySelector('[data-field="flip_vertical"]').checked
     };
   }
 
@@ -260,7 +265,7 @@
     if (previous.length !== current.length) return true;
     return current.some((camera) => {
       const old = previous.find((item) => item.id === camera.id);
-      return !old || ["configured_device", "configured_fps", "width", "height", "exposure"].some((key) => old[key] !== camera[key]);
+      return !old || ["configured_device", "configured_fps", "width", "height", "exposure", "rotation", "flip_horizontal", "flip_vertical"].some((key) => old[key] !== camera[key]);
     });
   }
 

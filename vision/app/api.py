@@ -23,6 +23,16 @@ class CameraSettings(BaseModel):
     height: Annotated[int, Field(ge=120, le=4320)] = 720
     fps: Annotated[int, Field(ge=1, le=120)] = 30
     exposure: float | None = None
+    rotation: int = Field(0, description="Clockwise image rotation in degrees")
+    flip_horizontal: bool = False
+    flip_vertical: bool = False
+
+    @field_validator("rotation")
+    @classmethod
+    def validate_rotation(cls, value: int) -> int:
+        if value not in {0, 90, 180, 270}:
+            raise ValueError("Rotation must be 0, 90, 180 or 270 degrees")
+        return value
 
 
 class CalibrationSettings(BaseModel):

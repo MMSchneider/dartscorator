@@ -14,6 +14,12 @@
 5. Close calibration and click **Clear board / reset**. This captures the
    current empty-board reference images.
 
+If a camera is mounted upside down or mirrored, use its Camera card controls:
+set Rotation to `180°` for an upside-down camera, or use the horizontal/
+vertical flip options for a mirrored mount. Click Save, then calibrate that
+camera again; orientation is applied before streaming, calibration and
+detection.
+
 The calibration overlay is independent for each camera. Saving Camera 1 does
 not save Camera 2 or Camera 3. A camera that is connected but badly calibrated
 can still produce a connected status while producing incorrect scores.
