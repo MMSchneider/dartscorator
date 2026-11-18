@@ -6,6 +6,17 @@ from typing import Any
 import cv2
 import numpy as np
 
+from .geometry import (
+    DOUBLE_INNER_RADIUS_MM,
+    DOUBLE_OUTER_RADIUS_MM,
+    INNER_BULL_RADIUS_MM,
+    OUTER_BULL_RADIUS_MM,
+    SECTOR_ORDER,
+    TRIPLE_INNER_RADIUS_MM,
+    TRIPLE_OUTER_RADIUS_MM,
+    homography_from_normalized_points,
+)
+
 
 def _ordered_corners(points: np.ndarray) -> np.ndarray:
     """Return quadrilateral points as top-left, top-right, bottom-right, bottom-left."""
@@ -74,3 +85,35 @@ def auto_calibration(frame: np.ndarray) -> dict[str, Any]:
         "confidence": round(float(np.clip(score, 0.0, 1.0)), 3),
         "ellipse": {"center": [round(float(cx), 1), round(float(cy), 1)], "axes": [round(float(axis_a), 1), round(float(axis_b), 1)], "angle": round(float(angle), 1)},
     }
+
+
+def rectified_frame(frame: np.ndarray, calibration: dict, size: int = 640, draw_grid: bool = True) -> np.ndarray:
+    """Warp a calibrated camera frame to a straight-on canonical board view."""
+    if frame is None or frame.size == 0:
+        raise ValueError("No camera frame is available")
+    height, width = frame.shape[:2]
+    _, pixel_to_board = homography_from_normalized_points(
+        calibration["points"], width, height, calibration.get("source_points_mm")
+    )
+    margin = size * 0.08
+    scale = (size - margin * 2) / (DOUBLE_OUTER_RADIUS_MM * 2)
+    board_to_output = np.asarray([[scale, 0.0, size / 2.0], [0.0, scale, size / 2.0], [0.0, 0.0, 1.0]], dtype=float)
+    transform = board_to_output @ pixel_to_board
+    output = cv2.warpPerspective(frame, transform, (size, size), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    if not draw_grid:
+        return output
+    center = (size // 2, size // 2)
+    for radius in (INNER_BULL_RADIUS_MM, OUTER_BULL_RADIUS_MM, TRIPLE_INNER_RADIUS_MM, TRIPLE_OUTER_RADIUS_MM, DOUBLE_INNER_RADIUS_MM, DOUBLE_OUTER_RADIUS_MM):
+        cv2.circle(output, center, round(radius * scale), (40, 220, 255), 1, cv2.LINE_AA)
+    for index, sector in enumerate(SECTOR_ORDER):
+        angle = np.deg2rad(index * 18.0 - 9.0)
+        inner = OUTER_BULL_RADIUS_MM * scale
+        outer = DOUBLE_OUTER_RADIUS_MM * scale
+        start = (round(center[0] + np.sin(angle) * inner), round(center[1] - np.cos(angle) * inner))
+        end = (round(center[0] + np.sin(angle) * outer), round(center[1] - np.cos(angle) * outer))
+        cv2.line(output, start, end, (40, 220, 255), 1, cv2.LINE_AA)
+        label_angle = np.deg2rad(index * 18.0)
+        label_radius = DOUBLE_OUTER_RADIUS_MM * scale + 16
+        label = (round(center[0] + np.sin(label_angle) * label_radius), round(center[1] - np.cos(label_angle) * label_radius))
+        cv2.putText(output, str(sector), (label[0] - 7, label[1] + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1, cv2.LINE_AA)
+    return output

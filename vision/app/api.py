@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .calibration import auto_calibration
+from .calibration import auto_calibration, rectified_frame
 from .camera import CameraManager
 from .config import ConfigStore, DEFAULT_CALIBRATION
 from .geometry import geometry_payload, score_camera_point
@@ -70,6 +70,7 @@ class ScoreRequest(BaseModel):
     width: Annotated[int, Field(gt=0, le=10000)]
     height: Annotated[int, Field(gt=0, le=10000)]
     points: list[list[float]] | None = None
+    source_points_mm: list[list[float]] | None = None
     tolerance_mm: Annotated[float | None, Field(ge=0.0, le=10.0)] = None
 
     @field_validator("points")
@@ -78,6 +79,11 @@ class ScoreRequest(BaseModel):
         if points is None:
             return None
         return CalibrationSettings.validate_points(points)
+
+    @field_validator("source_points_mm")
+    @classmethod
+    def validate_optional_source_points(cls, points: list[list[float]] | None):
+        return CalibrationSettings.validate_source_points(points)
 
 
 config = ConfigStore()
@@ -187,6 +193,9 @@ def test_score(camera_id: int, request: ScoreRequest) -> dict:
     valid_camera(camera_id)
     calibration = config.calibration(camera_id)
     points = request.points or calibration["points"]
+    source_points = request.source_points_mm or calibration.get("source_points_mm")
+    if source_points is not None and len(source_points) != len(points):
+        raise HTTPException(422, "Image points and board source points must have the same length")
     tolerance = request.tolerance_mm if request.tolerance_mm is not None else calibration.get("tolerance_mm", 1.0)
     try:
         result = score_camera_point(
@@ -196,7 +205,7 @@ def test_score(camera_id: int, request: ScoreRequest) -> dict:
             request.width,
             request.height,
             tolerance,
-            calibration.get("source_points_mm"),
+            source_points,
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -341,3 +350,31 @@ def mjpeg_frames(camera_id: int):
 def stream(camera_id: int):
     valid_camera(camera_id)
     return StreamingResponse(mjpeg_frames(camera_id), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
+def rectified_mjpeg_frames(camera_id: int):
+    import cv2
+
+    worker = manager.workers[camera_id]
+    sequence = -1
+    while True:
+        next_sequence, jpeg = worker.frame(after_sequence=sequence, wait_seconds=2.0)
+        if jpeg and next_sequence > sequence:
+            sequence = next_sequence
+            frame = decode_jpeg(jpeg)
+            try:
+                corrected = rectified_frame(frame, config.calibration(camera_id), draw_grid=True)
+            except (ValueError, RuntimeError):
+                continue
+            ok, encoded = cv2.imencode(".jpg", corrected, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+            if ok:
+                yield b"--frame\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\n\r\n" + encoded.tobytes() + b"\r\n"
+        else:
+            import time
+            time.sleep(0.25)
+
+
+@app.get("/api/cameras/{camera_id}/rectified-stream")
+def rectified_stream(camera_id: int):
+    valid_camera(camera_id)
+    return StreamingResponse(rectified_mjpeg_frames(camera_id), media_type="multipart/x-mixed-replace; boundary=frame")

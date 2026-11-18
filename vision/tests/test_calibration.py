@@ -7,7 +7,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.calibration import auto_calibration
+from app.calibration import auto_calibration, rectified_frame
 
 
 class AutoCalibrationTests(unittest.TestCase):
@@ -25,6 +25,16 @@ class AutoCalibrationTests(unittest.TestCase):
     def test_rejects_empty_frame(self):
         with self.assertRaisesRegex(ValueError, "Could not find"):
             auto_calibration(np.zeros((240, 320, 3), dtype=np.uint8))
+
+    def test_rectified_preview_is_square_and_draws_grid(self):
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        calibration = {
+            "points": [[0.2, 0.1], [0.8, 0.1], [0.85, 0.9], [0.15, 0.9]],
+            "source_points_mm": [[-170, -170], [170, -170], [170, 170], [-170, 170]],
+        }
+        result = rectified_frame(frame, calibration, size=400, draw_grid=True)
+        self.assertEqual(result.shape, (400, 400, 3))
+        self.assertGreater(int(np.count_nonzero(result)), 0)
 
 
 if __name__ == "__main__":

@@ -206,6 +206,10 @@
     return new URL(`cameras/${id}/stream?session=${Date.now()}`, apiBase).href;
   }
 
+  function rectifiedStreamUrl(id) {
+    return new URL(`cameras/${id}/rectified-stream?session=${Date.now()}`, apiBase).href;
+  }
+
   function deviceOptions(selected) {
     const options = [{ path: "auto", name: "Automatic assignment" }, ...devices];
     if (selected && !options.some((item) => item.path === selected)) options.push({ path: selected, name: `${selected} (unavailable)` });
@@ -399,6 +403,7 @@
     ["20/1", 9], ["18/4", 45], ["13/6", 81], ["10/15", 117], ["2/17", 153],
     ["3/19", 189], ["7/16", 225], ["8/11", 261], ["14/9", 297], ["12/5", 333]
   ];
+  const fourWireAnchors = [["20/1", 9], ["6/10", 99], ["3/19", 189], ["11/14", 279]];
   function arc(radius, start, end, steps = 8) {
     return Array.from({ length: steps + 1 }, (_, index) => polar(radius, start + (end - start) * index / steps));
   }
@@ -463,40 +468,36 @@
     resultBox.classList.remove("has-score");
     stage.style.width = "100%";
     image.src = streamUrl(id);
+    document.getElementById("vision-rectified-panel").classList.add("d-none");
+    document.getElementById("vision-rectified-image").removeAttribute("src");
     calibrationPanel.classList.remove("d-none");
     resetTransformControls();
     renderOverlay();
     calibrationPanel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  async function autoCalibrate() {
-    if (!activeCamera) return;
-    const button = document.getElementById("vision-calibration-auto");
-    button.disabled = true;
-    try {
-      const data = await api(`cameras/${activeCamera}/calibration/auto`, { method: "POST" });
-      calibration.points = data.proposal.points;
-      calibration.source_points_mm = structuredClone(defaultCalibration.source_points_mm);
-      calibration.point_labels = [...defaultCalibration.point_labels];
-      resetTransformControls();
-      setCalibrationDirty(true);
-      renderOverlay();
-      showMessage(`Camera ${activeCamera}: board boundary found with ${Math.round(data.proposal.confidence * 100)}% confidence. Refine the overlay and click Save calibration.`, "success");
-    } finally {
-      button.disabled = false;
-    }
-  }
-
-  function useWireAnchors() {
+  function useWireAnchors(anchors) {
     const project = projector();
-    const source = wireAnchors.map(([, angle]) => polar(geometry.double_outer_radius_mm, angle));
+    const source = anchors.map(([, angle]) => polar(geometry.double_outer_radius_mm, angle));
     calibration.points = source.map(([x, y]) => project(x, y));
     calibration.source_points_mm = source;
-    calibration.point_labels = wireAnchors.map(([label]) => label);
+    calibration.point_labels = anchors.map(([label]) => label);
     resetTransformControls();
     setCalibrationDirty(true);
     renderOverlay();
-    showMessage("Ten outer-double wire points are active. Drag every labelled point onto its exact wire intersection, then save.", "success");
+    showMessage(`${anchors.length} outer-double wire points are active. Drag every labelled point onto its exact wire intersection, then save.`, "success");
+  }
+
+  async function saveCalibration(showRectified = false) {
+    calibration.tolerance_mm = Number(document.getElementById("vision-tolerance").value);
+    await api(`cameras/${activeCamera}/calibration`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(calibration) });
+    setCalibrationDirty(false);
+    image.src = streamUrl(activeCamera);
+    if (showRectified) {
+      document.getElementById("vision-rectified-panel").classList.remove("d-none");
+      document.getElementById("vision-rectified-image").src = rectifiedStreamUrl(activeCamera);
+    }
+    showMessage(`Camera ${activeCamera} calibration saved${showRectified ? "; straight-on preview updated" : ""}.`, "success");
   }
 
   function normalizedPointer(event) {
@@ -546,6 +547,7 @@
       body: JSON.stringify({
         x, y, width: image.naturalWidth, height: image.naturalHeight,
         points: calibration.points,
+        source_points_mm: calibration.source_points_mm,
         tolerance_mm: Number(document.getElementById("vision-tolerance").value)
       })
     });
@@ -595,18 +597,11 @@
     document.getElementById("vision-tolerance").value = 1;
     resetTransformControls(); renderOverlay();
   });
-  document.getElementById("vision-calibration-auto").addEventListener("click", () => autoCalibrate().catch((error) => showMessage(error.message)));
-  document.getElementById("vision-calibration-wire-points").addEventListener("click", () => { try { useWireAnchors(); } catch (error) { showMessage(error.message); } });
+  document.getElementById("vision-calibration-four-wire-points").addEventListener("click", () => { try { useWireAnchors(fourWireAnchors); } catch (error) { showMessage(error.message); } });
+  document.getElementById("vision-calibration-wire-points").addEventListener("click", () => { try { useWireAnchors(wireAnchors); } catch (error) { showMessage(error.message); } });
   document.getElementById("vision-calibration-load").addEventListener("click", () => openCalibration(activeCamera).catch((error) => showMessage(error.message)));
-  document.getElementById("vision-calibration-save").addEventListener("click", async () => {
-    calibration.tolerance_mm = Number(document.getElementById("vision-tolerance").value);
-    try {
-      await api(`cameras/${activeCamera}/calibration`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(calibration) });
-      setCalibrationDirty(false);
-      image.src = streamUrl(activeCamera);
-      showMessage(`Camera ${activeCamera} calibration saved.`, "success");
-    } catch (error) { showMessage(error.message); }
-  });
+  document.getElementById("vision-calibration-save").addEventListener("click", () => saveCalibration(false).catch((error) => showMessage(error.message)));
+  document.getElementById("vision-calibration-preview").addEventListener("click", () => saveCalibration(true).catch((error) => showMessage(error.message)));
 
   document.getElementById("vision-detection-start").addEventListener("click", async () => {
     try { await updateDetectionSettings(); await detectionAction("start"); } catch (error) { showMessage(error.message); }

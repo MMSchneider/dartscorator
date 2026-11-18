@@ -24,20 +24,19 @@ The calibration overlay is independent for each camera. Saving Camera 1 does
 not save Camera 2 or Camera 3. A camera that is connected but badly calibrated
 can still produce a connected status while producing incorrect scores.
 
-### Assisted automatic calibration
+### Straight-on calibration workflow
 
-For each camera, open **Calibrate** and click **Auto find board**. The service
-fits the most likely outer-board ellipse in the current frame and proposes a
-four-point perspective overlay. This is intentionally a proposal: it is not
-saved automatically. Check the confidence message, drag the labelled TL, TR,
-BR and BL handles until every double/triple wire follows the video, verify a
-few known beds with Click-to-test, and then click **Save calibration**.
+For each camera, open **Calibrate**, obtain a rough overlay, then click **Use 4
+wire points**. Drag `20/1`, `6/10`, `3/19` and `11/14` onto the corresponding
+outer-double radial-wire intersections. Click **Save & show straight-on
+preview**. The service applies the camera homography to produce a square,
+front-facing video with a fixed geometrically exact wire grid.
 
-Auto calibration works best with an empty board, even lighting, little glare,
-and the complete double ring visible. If it chooses another circular object or
-cannot find the boundary, use Reset and place the four handles manually. The
-automatic boundary fit is a starting point; manual refinement remains the
-authoritative calibration.
+If the fixed grid and video wires do not coincide, return to the camera view,
+refine the points, and update the preview. Once the four-point result is close,
+switch to **Use 10 wire points** for a least-squares fit across the board. This
+manual/rectified workflow is authoritative; automatic ellipse detection is
+not required.
 
 ### Lens distortion and multi-point calibration
 
@@ -47,7 +46,7 @@ camera stream restarts, then reopen calibration and align the overlay. Lens
 correction is applied before snapshots, calibration and detection, so changing
 it invalidates the previous point alignment.
 
-For higher precision, first obtain a reasonable four-point alignment and then
+For higher precision, first obtain a reasonable four-wire-point alignment and then
 click **Use 10 wire points**. The overlay replaces the virtual corner handles
 with ten labelled outer-double wire intersections such as `20/1`, `18/4` and
 `3/19`. Drag each label to the exact intersection of the radial wire and outer
