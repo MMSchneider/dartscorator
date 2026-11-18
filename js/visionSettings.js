@@ -27,6 +27,8 @@
   let drag = null;
   let pollTimer = null;
   let detectionSocket = null;
+  let detectionPollTimer = null;
+  let detectionReconnectTimer = null;
 
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])
@@ -97,7 +99,20 @@
       if (message.type === "status") renderDetection(message.data);
       if (message.type === "detection") renderDetection({ ...message.data, running: true, latest: message.data });
     };
-    detectionSocket.onclose = () => { detectionSocket = null; };
+    detectionSocket.onerror = () => {
+      // Older deployments may not have a WebSocket backend installed.
+      // Polling keeps detection usable while the service is upgraded.
+      detectionSocket?.close();
+    };
+    detectionSocket.onclose = () => {
+      detectionSocket = null;
+      if (!detectionPollTimer) detectionPollTimer = setInterval(loadDetection, 3000);
+      if (!detectionReconnectTimer) detectionReconnectTimer = setTimeout(() => {
+        detectionReconnectTimer = null;
+        if (detectionPollTimer) { clearInterval(detectionPollTimer); detectionPollTimer = null; }
+        connectDetectionSocket();
+      }, 10000);
+    };
   }
 
   async function api(path, options = {}) {
@@ -483,5 +498,10 @@
   loadDetection();
   pollTimer = setInterval(() => load(false), 3000);
   connectDetectionSocket();
-  window.addEventListener("beforeunload", () => { clearInterval(pollTimer); detectionSocket?.close(); });
+  window.addEventListener("beforeunload", () => {
+    clearInterval(pollTimer);
+    if (detectionPollTimer) clearInterval(detectionPollTimer);
+    if (detectionReconnectTimer) clearTimeout(detectionReconnectTimer);
+    detectionSocket?.close();
+  });
 })();
