@@ -52,6 +52,12 @@ def difference_mask(before: np.ndarray, after: np.ndarray, sensitivity: int = 30
     return cv2.morphologyEx(cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel), cv2.MORPH_CLOSE, kernel)
 
 
+def sensitivity_threshold(sensitivity: int) -> int:
+    """Map user-facing sensitivity (100 = most sensitive) to a pixel threshold."""
+    level = max(1, min(100, int(sensitivity)))
+    return max(2, round(43 - level * 0.42))
+
+
 def detect_tip(mask: np.ndarray, min_area: int = 80) -> dict[str, Any] | None:
     """Estimate the board-facing endpoint of the strongest elongated contour."""
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -83,6 +89,37 @@ def choose_tip(candidate: dict[str, Any], width: int, height: int) -> tuple[floa
     return float(point[0]), float(point[1])
 
 
+def debug_frame(
+    frame: np.ndarray,
+    mask: np.ndarray,
+    candidate: dict[str, Any] | None,
+    camera_id: int,
+    reference_motion: float,
+    live_motion: float,
+    threshold: int,
+) -> np.ndarray:
+    """Render a cheap live diagnostic overlay for one camera."""
+    output = frame.copy()
+    changed = mask > 0
+    if np.any(changed):
+        red = np.zeros_like(output)
+        red[:, :, 2] = 255
+        output[changed] = cv2.addWeighted(output, 0.35, red, 0.65, 0)[changed]
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cv2.drawContours(output, contours, -1, (0, 210, 255), 2)
+    state = "CANDIDATE" if candidate else ("CHANGE" if reference_motion > 0.001 else "IDLE")
+    color = (50, 220, 80) if candidate else ((0, 190, 255) if reference_motion > 0.001 else (190, 190, 190))
+    if candidate:
+        endpoints = np.asarray(candidate["endpoints"], dtype=np.int32)
+        cv2.line(output, tuple(endpoints[0]), tuple(endpoints[1]), (255, 180, 0), 3)
+        tip = tuple(int(value) for value in candidate["tip"])
+        cv2.drawMarker(output, tip, (0, 0, 255), cv2.MARKER_CROSS, 30, 3)
+    cv2.rectangle(output, (0, 0), (output.shape[1], 62), (8, 10, 14), -1)
+    cv2.putText(output, f"Camera {camera_id}: {state}", (12, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.65, color, 2)
+    cv2.putText(output, f"reference {reference_motion * 100:.2f}%  live {live_motion * 100:.2f}%  threshold {threshold}  contours {len(contours)}", (12, 51), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (225, 225, 225), 1)
+    return output
+
+
 class DetectionManager:
     def __init__(self, cameras: CameraManager, config: ConfigStore):
         self.cameras = cameras
@@ -103,6 +140,10 @@ class DetectionManager:
         self._last_motion = 0.0
         self._last_cycle = 0.0
         self._last_error = ""
+        self._debug_jpegs: dict[int, bytes] = {}
+        self._debug_sequences: dict[int, int] = {}
+        self._debug_status: dict[int, dict[str, Any]] = {}
+        self._debug_ready = threading.Condition(self._lock)
 
     def settings(self) -> dict:
         with self._lock:
@@ -121,13 +162,14 @@ class DetectionManager:
     def status(self) -> dict:
         with self._lock:
             last = self._last_event
-            return {"running": self._running, "settings": dict(self._settings), "cameras": self.cameras.statuses(), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error}
+            return {"running": self._running, "settings": dict(self._settings), "cameras": self.cameras.statuses(), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error, "debug_cameras": list(self._debug_status.values())}
 
     def start(self) -> dict:
         with self._lock:
             self._references = {camera_id: decode_jpeg(worker.jpeg(0.2)) for camera_id, worker in self.cameras.workers.items()}
             self._references = {key: value for key, value in self._references.items() if value is not None}
             self._last_frames.clear()
+            self._debug_status.clear()
             self._motion_started = None
             self._last_error = ""
             self._running = True
@@ -153,7 +195,27 @@ class DetectionManager:
             self._references = {key: value for key, value in self._references.items() if value is not None}
             self._motion_started = None
             self._last_error = ""
+            self._last_frames.clear()
             return self.status()
+
+    def debug_image(self, camera_id: int, after_sequence: int | None = None, wait_seconds: float = 2.0) -> tuple[int, bytes | None]:
+        with self._debug_ready:
+            if camera_id not in self._debug_jpegs or (after_sequence is not None and self._debug_sequences.get(camera_id, 0) <= after_sequence):
+                self._debug_ready.wait_for(
+                    lambda: camera_id in self._debug_jpegs and (after_sequence is None or self._debug_sequences.get(camera_id, 0) > after_sequence),
+                    timeout=wait_seconds,
+                )
+            return self._debug_sequences.get(camera_id, 0), self._debug_jpegs.get(camera_id)
+
+    def _publish_debug(self, camera_id: int, frame: np.ndarray, status: dict[str, Any]) -> None:
+        ok, encoded = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
+        if not ok:
+            return
+        with self._debug_ready:
+            self._debug_jpegs[camera_id] = encoded.tobytes()
+            self._debug_sequences[camera_id] = self._debug_sequences.get(camera_id, 0) + 1
+            self._debug_status[camera_id] = status
+            self._debug_ready.notify_all()
 
     def subscribe(self, queue: Any) -> None:
         with self._lock:
@@ -198,7 +260,9 @@ class DetectionManager:
             current: dict[int, np.ndarray] = {}
             masks: dict[int, np.ndarray] = {}
             candidates: dict[int, dict[str, Any]] = {}
-            motion = 0.0
+            reference_motion = 0.0
+            live_motion = 0.0
+            threshold = sensitivity_threshold(int(settings["sensitivity"]))
             for camera_id, worker in self.cameras.workers.items():
                 frame = decode_jpeg(worker.jpeg(0.05))
                 if frame is None:
@@ -209,27 +273,38 @@ class DetectionManager:
                     with self._lock:
                         self._references[camera_id] = frame
                     continue
-                mask = difference_mask(previous, frame, int(settings["sensitivity"]))
+                mask = difference_mask(previous, frame, threshold)
                 masks[camera_id] = mask
-                motion = max(motion, float(np.count_nonzero(mask)) / mask.size)
+                camera_reference_motion = float(np.count_nonzero(mask)) / mask.size
+                reference_motion = max(reference_motion, camera_reference_motion)
+                last_frame = self._last_frames.get(camera_id)
+                camera_live_motion = 0.0
+                if last_frame is not None:
+                    live_mask = difference_mask(last_frame, frame, threshold)
+                    camera_live_motion = float(np.count_nonzero(live_mask)) / live_mask.size
+                    live_motion = max(live_motion, camera_live_motion)
                 candidate = detect_tip(mask, int(settings["min_area"]))
                 if candidate:
                     candidate["tip"] = choose_tip(candidate, frame.shape[1], frame.shape[0])
                     candidates[camera_id] = candidate
+                if settings["debug"]:
+                    status = {"camera_id": camera_id, "candidate": candidate is not None, "reference_motion": round(camera_reference_motion, 5), "live_motion": round(camera_live_motion, 5), "mask_pixels": int(np.count_nonzero(mask)), "threshold": threshold, "contours": len(cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0])}
+                    self._publish_debug(camera_id, debug_frame(frame, mask, candidate, camera_id, camera_reference_motion, camera_live_motion, threshold), status)
             with self._lock:
+                self._last_frames.update(current)
                 self._frames_processed += len(current)
-                self._last_motion = motion
+                self._last_motion = live_motion
                 self._last_cycle = time.time()
             now = time.monotonic()
-            if motion > 0.003:
-                self._motion_started = self._motion_started or now
+            if live_motion > 0.003:
+                self._motion_started = now
             elif self._motion_started and now - self._motion_started >= float(settings["stabilization_seconds"]):
                 if candidates:
                     self._emit_event(self._score_candidates(candidates, current, masks), current, references, masks)
                 with self._lock:
                     self._references.update(current)
                     self._motion_started = None
-            if motion < 0.001 and current and not candidates:
+            if reference_motion < 0.001 and current and not candidates:
                 with self._lock:
                     self._references.update({key: value for key, value in current.items() if key not in self._references})
 

@@ -263,6 +263,24 @@ async def detection_websocket(websocket: WebSocket):
         detection.unsubscribe(queue)
 
 
+def detection_debug_frames(camera_id: int):
+    sequence = -1
+    while True:
+        next_sequence, jpeg = detection.debug_image(camera_id, after_sequence=sequence, wait_seconds=2.0)
+        if jpeg and next_sequence > sequence:
+            sequence = next_sequence
+            yield b"--frame\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\n\r\n" + jpeg + b"\r\n"
+        else:
+            import time
+            time.sleep(0.25)
+
+
+@app.get("/api/detection/debug/{camera_id}/stream")
+def detection_debug_stream(camera_id: int):
+    valid_camera(camera_id)
+    return StreamingResponse(detection_debug_frames(camera_id), media_type="multipart/x-mixed-replace; boundary=frame")
+
+
 @app.get("/api/snapshots/{filename}")
 def snapshot_file(filename: str):
     safe_name = Path(filename).name

@@ -46,7 +46,20 @@ After a dart impact, the detector waits for the image to stabilize and then
 shows a proposal. The dashboard displays the proposed score, per-camera
 results and confidence. The board diagram marks each camera's transformed
 board coordinate with a different colour. Debug mode additionally shows
-before/after images, the difference mask and an annotated shaft/tip image.
+three live annotated camera streams. Red pixels differ from the reference,
+yellow outlines are changed contours, and a blue shaft/red cross marks an
+accepted dart candidate. Each stream reports reference motion, frame-to-frame
+motion and contour count. Completed events also retain before/after images,
+the difference mask and an annotated shaft/tip image.
+
+Sensitivity is user-facing: `100` is most sensitive and uses the lowest pixel
+difference threshold. If the live stream shows red noise over most of the
+image, lower sensitivity. If a visible dart produces no red mask, increase it.
+
+Detection only recognizes a dart added after Start or Clear board / reset. A
+dart already present when the reference is captured becomes part of the
+reference and is intentionally not reported. To test, remove every dart,
+press Clear board / reset, wait for a stable IDLE view, then throw one dart.
 
 ## Interpreting proposals
 

@@ -661,6 +661,23 @@ body {
   font-size: 1rem;
 }
 
+.vision-debug-live {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.vision-debug-live-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #07090c;
+}
+
+.vision-debug-live-card img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; }
+.vision-debug-live-state { padding: 0.45rem 0.55rem; color: var(--muted); font-size: 0.78rem; }
+.vision-debug-live-state.has-candidate { color: #35c46a; font-weight: 600; }
+
 .vision-debug-camera {
   margin-top: 0.8rem;
   padding-top: 0.7rem;
@@ -681,6 +698,7 @@ body {
 
 @media (max-width: 900px) {
   .vision-debug-images { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vision-debug-live { grid-template-columns: 1fr; }
 }
 
 .vision-calibration-toolbar {

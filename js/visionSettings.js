@@ -73,6 +73,26 @@
     board.innerHTML = `<svg viewBox="0 0 300 300" role="img" aria-label="Detected dartboard positions"><circle class="vision-board-ring" cx="150" cy="150" r="125" />${rings}${spokes}${labels}${hits}</svg><div class="vision-board-legend">${legend}</div>`;
   }
 
+  function renderLiveDebug(data) {
+    const panel = document.getElementById("vision-detection-debug-panel");
+    const live = document.getElementById("vision-detection-debug-live");
+    const enabled = document.getElementById("vision-detection-debug")?.checked;
+    if (!panel || !live) return;
+    panel.classList.toggle("d-none", !enabled);
+    if (!enabled) { live.innerHTML = ""; return; }
+    if (!live.children.length) {
+      live.innerHTML = [1, 2, 3].map((cameraId) => `<article class="vision-debug-live-card" data-debug-camera="${cameraId}"><img src="${new URL(`detection/debug/${cameraId}/stream?session=${Date.now()}`, apiBase).href}" alt="Live detection diagnostics for camera ${cameraId}" /><div class="vision-debug-live-state">Camera ${cameraId}: waiting for debug frame…</div></article>`).join("");
+    }
+    const statuses = new Map((data.debug_cameras || []).map((item) => [Number(item.camera_id), item]));
+    [1, 2, 3].forEach((cameraId) => {
+      const state = live.querySelector(`[data-debug-camera="${cameraId}"] .vision-debug-live-state`);
+      const item = statuses.get(cameraId);
+      if (!state || !item) return;
+      state.textContent = `Camera ${cameraId}: ${item.candidate ? "candidate detected" : "no candidate"} · reference ${(item.reference_motion * 100).toFixed(2)}% · live ${(item.live_motion * 100).toFixed(2)}% · ${item.contours} contours`;
+      state.classList.toggle("has-candidate", item.candidate);
+    });
+  }
+
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])
   );
@@ -101,14 +121,14 @@
     const diagnostic = `${data.running ? "running" : "stopped"}; cameras ${cameraSummary || "unknown"}; refs ${(data.references || []).join(",") || "none"}; frames ${data.frames_processed ?? 0}; motion ${data.last_motion ?? 0}; last cycle ${heartbeat}`;
     if (diagnostic !== lastDetectionLog) { detectionLog(diagnostic); lastDetectionLog = diagnostic; }
     if (data.last_error) detectionLog(`ERROR: ${data.last_error}`);
+    renderLiveDebug(data);
     const event = data.latest;
-    if (!event) { latest.textContent = "No detection yet."; debugPanel?.classList.add("d-none"); renderHitBoard(null); return; }
+    if (!event) { latest.textContent = "No detection yet."; if (debugEvents) debugEvents.innerHTML = ""; renderHitBoard(null); return; }
     latest.innerHTML = `<strong>${escapeHtml(event.code)} = ${event.score}</strong> · ${escapeHtml(event.confidence)} · quality ${Math.round(Number(event.quality || 0) * 100)}% <button type="button" class="btn btn-sm btn-success ms-2" data-detection-decision="accept">Accept</button><button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-detection-decision="correct">Correct</button><button type="button" class="btn btn-sm btn-outline-danger ms-1" data-detection-decision="reject">Reject</button>`;
     results.innerHTML = (event.camera_results || []).map((item) => `<span class="vision-detection-result">Camera ${item.camera_id}: <strong>${escapeHtml(item.code || "Rejected")}</strong>${item.rejected ? ` — ${escapeHtml(item.rejected)}` : ` · ${Math.round(Number(item.quality || 0) * 100)}%`}</span>`).join("");
     renderHitBoard(event);
     const showDebug = document.getElementById("vision-detection-debug")?.checked && event.diagnostics;
-    if (!showDebug) { debugPanel?.classList.add("d-none"); return; }
-    debugPanel.classList.remove("d-none");
+    if (!showDebug) { if (debugEvents) debugEvents.innerHTML = ""; return; }
     debugEvents.innerHTML = (event.camera_results || []).map((item) => {
       const files = event.diagnostics[String(item.camera_id)];
       if (!files) return "";
