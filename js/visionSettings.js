@@ -29,6 +29,18 @@
   let detectionSocket = null;
   let detectionPollTimer = null;
   let detectionReconnectTimer = null;
+  let lastDetectionLog = "";
+
+  function detectionLog(text) {
+    const log = document.getElementById("vision-detection-log");
+    if (!log) return;
+    const line = document.createElement("div");
+    line.className = "vision-detection-log-entry";
+    line.textContent = `${new Date().toLocaleTimeString()}  ${text}`;
+    log.appendChild(line);
+    while (log.children.length > 100) log.firstElementChild.remove();
+    log.scrollTop = log.scrollHeight;
+  }
 
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])
@@ -53,6 +65,11 @@
     if (!status || !latest || !results) return;
     status.textContent = data.running ? "Running" : "Stopped";
     status.classList.toggle("connected", data.running);
+    const cameraSummary = (data.cameras || []).map((camera) => `C${camera.id}:${camera.connected ? "connected" : "offline"}`).join(" ");
+    const heartbeat = data.last_cycle ? new Date(data.last_cycle * 1000).toLocaleTimeString() : "never";
+    const diagnostic = `${data.running ? "running" : "stopped"}; cameras ${cameraSummary || "unknown"}; refs ${(data.references || []).join(",") || "none"}; frames ${data.frames_processed ?? 0}; motion ${data.last_motion ?? 0}; last cycle ${heartbeat}`;
+    if (diagnostic !== lastDetectionLog) { detectionLog(diagnostic); lastDetectionLog = diagnostic; }
+    if (data.last_error) detectionLog(`ERROR: ${data.last_error}`);
     const event = data.latest;
     if (!event) { latest.textContent = "No detection yet."; debugPanel?.classList.add("d-none"); return; }
     latest.innerHTML = `<strong>${escapeHtml(event.code)} = ${event.score}</strong> · ${escapeHtml(event.confidence)} · quality ${Math.round(Number(event.quality || 0) * 100)}% <button type="button" class="btn btn-sm btn-success ms-2" data-detection-decision="accept">Accept</button><button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-detection-decision="correct">Correct</button><button type="button" class="btn btn-sm btn-outline-danger ms-1" data-detection-decision="reject">Reject</button>`;
@@ -70,12 +87,15 @@
   }
 
   async function loadDetection() {
-    try { renderDetection(await api("detection")); } catch (_) { /* Vision service status is shown by the camera loader. */ }
+    try { renderDetection(await api("detection")); }
+    catch (error) { detectionLog(`ERROR: unable to read detection status: ${error.message}`); }
   }
 
   async function detectionAction(action) {
+    detectionLog(`Requesting ${action}…`);
     const data = await api(`detection/${action}`, { method: "POST" });
     renderDetection(data);
+    detectionLog(`${action} completed`);
   }
 
   async function updateDetectionSettings() {
@@ -88,6 +108,7 @@
         record_dataset: document.getElementById("vision-detection-record").checked
       })
     });
+    detectionLog(`Settings updated: sensitivity ${data.settings.sensitivity}, stabilization ${data.settings.stabilization_seconds}s`);
     return data.settings;
   }
 
@@ -97,15 +118,17 @@
     detectionSocket.onmessage = (event) => {
       const message = JSON.parse(event.data);
       if (message.type === "status") renderDetection(message.data);
-      if (message.type === "detection") renderDetection({ ...message.data, running: true, latest: message.data });
+      if (message.type === "detection") { detectionLog(`Detection event: ${message.data.code} = ${message.data.score} (${message.data.confidence})`); renderDetection({ ...message.data, running: true, latest: message.data }); }
     };
     detectionSocket.onerror = () => {
       // Older deployments may not have a WebSocket backend installed.
       // Polling keeps detection usable while the service is upgraded.
+      detectionLog("WebSocket connection failed; switching to polling");
       detectionSocket?.close();
     };
     detectionSocket.onclose = () => {
       detectionSocket = null;
+      detectionLog("WebSocket disconnected; using status polling");
       if (!detectionPollTimer) detectionPollTimer = setInterval(loadDetection, 3000);
       if (!detectionReconnectTimer) detectionReconnectTimer = setTimeout(() => {
         detectionReconnectTimer = null;

@@ -99,6 +99,10 @@ class DetectionManager:
         self._last_event: dict[str, Any] | None = None
         self._history: deque[dict[str, Any]] = deque(maxlen=20)
         self._subscribers: set[Any] = set()
+        self._frames_processed = 0
+        self._last_motion = 0.0
+        self._last_cycle = 0.0
+        self._last_error = ""
 
     def settings(self) -> dict:
         with self._lock:
@@ -117,7 +121,7 @@ class DetectionManager:
     def status(self) -> dict:
         with self._lock:
             last = self._last_event
-            return {"running": self._running, "settings": dict(self._settings), "cameras": self.cameras.statuses(), "latest": last, "history_count": len(self._history)}
+            return {"running": self._running, "settings": dict(self._settings), "cameras": self.cameras.statuses(), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error}
 
     def start(self) -> dict:
         with self._lock:
@@ -125,6 +129,7 @@ class DetectionManager:
             self._references = {key: value for key, value in self._references.items() if value is not None}
             self._last_frames.clear()
             self._motion_started = None
+            self._last_error = ""
             self._running = True
             if not self._thread or not self._thread.is_alive():
                 self._stop.clear()
@@ -147,6 +152,7 @@ class DetectionManager:
             self._references = {camera_id: decode_jpeg(worker.jpeg(0.2)) for camera_id, worker in self.cameras.workers.items()}
             self._references = {key: value for key, value in self._references.items() if value is not None}
             self._motion_started = None
+            self._last_error = ""
             return self.status()
 
     def subscribe(self, queue: Any) -> None:
@@ -200,6 +206,10 @@ class DetectionManager:
                 if candidate:
                     candidate["tip"] = choose_tip(candidate, frame.shape[1], frame.shape[0])
                     candidates[camera_id] = candidate
+            with self._lock:
+                self._frames_processed += len(current)
+                self._last_motion = motion
+                self._last_cycle = time.time()
             now = time.monotonic()
             if motion > 0.003:
                 self._motion_started = self._motion_started or now

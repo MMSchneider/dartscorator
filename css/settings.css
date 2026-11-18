@@ -610,6 +610,32 @@ body {
 
 .vision-detection-result strong { color: var(--text); }
 
+.vision-detection-log {
+  margin: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #0b0e13;
+}
+
+.vision-detection-log summary {
+  padding: 0.55rem 0.75rem;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.vision-detection-log > div {
+  max-height: 12rem;
+  overflow: auto;
+  padding: 0.55rem 0.75rem;
+  border-top: 1px solid var(--border);
+  color: #b9c3d0;
+  font: 0.78rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+.vision-detection-log-entry { margin: 0; }
+
 .vision-debug-panel {
   margin: 0.9rem;
   padding: 0.8rem;
