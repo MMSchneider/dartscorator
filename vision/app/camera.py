@@ -29,37 +29,44 @@ def _is_camera_capture_node(name: str) -> bool:
     return not any(token in normalized for token in _NON_CAMERA_DEVICE_NAMES)
 
 
-def discover_devices() -> list[dict]:
-    """Return stable V4L2 device paths where possible, without duplicate nodes."""
-    device_root = Path(os.getenv("VISION_DEVICE_ROOT", "/dev"))
+def _device_candidates(device_root: Path) -> list[str]:
+    """Return camera candidates in stable-preference order.
+
+    Some inexpensive UVC cameras all report the same USB serial number.  In
+    that case udev can expose only one ``by-id`` symlink even though multiple
+    video devices exist.  Keep the by-id preference, but merge in by-path and
+    numeric video nodes so those additional cameras remain discoverable.
+    """
     tiers = (
         sorted(glob.glob(str(device_root / "v4l/by-id/*video-index0"))),
         sorted(glob.glob(str(device_root / "v4l/by-path/*video-index0"))),
         sorted(glob.glob(str(device_root / "video*"))),
     )
+    return [candidate for tier in tiers for candidate in tier]
 
-    for candidates in tiers:
-        found: list[dict] = []
-        seen: set[str] = set()
-        for candidate in candidates:
-            try:
-                real = os.path.realpath(candidate)
-            except OSError:
-                continue
-            if real in seen or not Path(real).exists():
-                continue
-            seen.add(real)
-            sysfs_name = Path("/sys/class/video4linux") / Path(real).name / "name"
-            try:
-                name = sysfs_name.read_text(encoding="utf-8").strip()
-            except OSError:
-                name = Path(candidate).name
-            if not _is_camera_capture_node(name):
-                continue
-            found.append({"path": candidate, "name": name, "real_path": real})
-        if found:
-            return found
-    return []
+
+def discover_devices() -> list[dict]:
+    """Return stable V4L2 device paths where possible, without duplicate nodes."""
+    device_root = Path(os.getenv("VISION_DEVICE_ROOT", "/dev"))
+    found: list[dict] = []
+    seen: set[str] = set()
+    for candidate in _device_candidates(device_root):
+        try:
+            real = os.path.realpath(candidate)
+        except OSError:
+            continue
+        if real in seen or not Path(real).exists():
+            continue
+        seen.add(real)
+        sysfs_name = Path("/sys/class/video4linux") / Path(real).name / "name"
+        try:
+            name = sysfs_name.read_text(encoding="utf-8").strip()
+        except OSError:
+            name = Path(candidate).name
+        if not _is_camera_capture_node(name):
+            continue
+        found.append({"path": candidate, "name": name, "real_path": real})
+    return found
 
 
 class CameraWorker:
