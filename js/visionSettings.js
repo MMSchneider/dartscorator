@@ -36,6 +36,7 @@
   let detectionReconnectTimer = null;
   let lastDetectionLog = "";
   let calibrationDirty = false;
+  let rectifiedDrag = null;
 
   function detectionLog(text) {
     const log = document.getElementById("vision-detection-log");
@@ -207,7 +208,11 @@
   }
 
   function rectifiedStreamUrl(id) {
-    return new URL(`cameras/${id}/rectified-stream?session=${Date.now()}`, apiBase).href;
+    const url = new URL(`cameras/${id}/rectified-stream`, apiBase);
+    url.searchParams.set("image_points", JSON.stringify(calibration.points));
+    url.searchParams.set("board_points", JSON.stringify(calibration.source_points_mm || geometry.board_corners_mm));
+    url.searchParams.set("session", Date.now());
+    return url.href;
   }
 
   function deviceOptions(selected) {
@@ -446,6 +451,41 @@
     overlay.innerHTML = `${hits.join("")}<g>${wires.join("")}</g>${handles.join("")}`;
   }
 
+  function canonicalProject(x, y) {
+    const scale = 0.42 / geometry.double_outer_radius_mm;
+    return [0.5 + x * scale, 0.5 + y * scale];
+  }
+
+  function renderRectifiedOverlay() {
+    const rectifiedOverlay = document.getElementById("vision-rectified-overlay");
+    if (!geometry || !calibration || !rectifiedOverlay) return;
+    const rings = [geometry.inner_bull_radius_mm, geometry.outer_bull_radius_mm, geometry.triple_inner_radius_mm,
+      geometry.triple_outer_radius_mm, geometry.double_inner_radius_mm, geometry.double_outer_radius_mm]
+      .map((radius) => `<polyline class="vision-wire" points="${pointString(circle(canonicalProject, radius))}" />`);
+    geometry.sector_order.forEach((sector, index) => {
+      const angle = index * 18 - 9;
+      rings.push(`<polyline class="vision-wire" points="${pointString([canonicalProject(...polar(geometry.outer_bull_radius_mm, angle)), canonicalProject(...polar(geometry.double_outer_radius_mm, angle))])}" />`);
+      const [x, y] = canonicalProject(...polar(190, index * 18));
+      rings.push(`<text x="${x}" y="${y}" fill="#fff" font-size="0.025" text-anchor="middle" dominant-baseline="central" pointer-events="none">${sector}</text>`);
+    });
+    const source = calibration.source_points_mm || geometry.board_corners_mm;
+    const labels = calibration.point_labels || source.map((_, index) => String(index + 1));
+    const handles = source.map(([x, y], index) => {
+      const [u, v] = canonicalProject(x, y);
+      return `<g><circle class="vision-rectified-handle" data-rectified-handle="${index}" cx="${u}" cy="${v}" r="0.014" /><text class="vision-handle-label" x="${u}" y="${v - 0.023}">${escapeHtml(labels[index] || String(index + 1))}</text></g>`;
+    });
+    rectifiedOverlay.setAttribute("viewBox", "0 0 1 1");
+    rectifiedOverlay.setAttribute("preserveAspectRatio", "none");
+    rectifiedOverlay.innerHTML = `${rings.join("")}${handles.join("")}`;
+  }
+
+  function refreshRectifiedPreview() {
+    const panel = document.getElementById("vision-rectified-panel");
+    if (panel.classList.contains("d-none")) return;
+    renderRectifiedOverlay();
+    document.getElementById("vision-rectified-image").src = rectifiedStreamUrl(activeCamera);
+  }
+
   function resetTransformControls() {
     transformBase = calibration.points.map((point) => [...point]);
     document.getElementById("vision-scale").value = 100;
@@ -485,6 +525,7 @@
     resetTransformControls();
     setCalibrationDirty(true);
     renderOverlay();
+    refreshRectifiedPreview();
     showMessage(`${anchors.length} outer-double wire points are active. Drag every labelled point onto its exact wire intersection, then save.`, "success");
   }
 
@@ -495,7 +536,7 @@
     image.src = streamUrl(activeCamera);
     if (showRectified) {
       document.getElementById("vision-rectified-panel").classList.remove("d-none");
-      document.getElementById("vision-rectified-image").src = rectifiedStreamUrl(activeCamera);
+      refreshRectifiedPreview();
     }
     showMessage(`Camera ${activeCamera} calibration saved${showRectified ? "; straight-on preview updated" : ""}.`, "success");
   }
@@ -522,7 +563,40 @@
     setCalibrationDirty(true);
     renderOverlay();
   });
-  overlay.addEventListener("pointerup", () => { if (drag) resetTransformControls(); drag = null; });
+  overlay.addEventListener("pointerup", () => { if (drag) { resetTransformControls(); refreshRectifiedPreview(); } drag = null; });
+
+  const rectifiedOverlay = document.getElementById("vision-rectified-overlay");
+  const normalizedRectifiedPointer = (event) => {
+    const rectangle = rectifiedOverlay.getBoundingClientRect();
+    return [clamp((event.clientX - rectangle.left) / rectangle.width), clamp((event.clientY - rectangle.top) / rectangle.height)];
+  };
+  rectifiedOverlay.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest("[data-rectified-handle]");
+    if (!handle) return;
+    rectifiedDrag = { index: Number(handle.dataset.rectifiedHandle) };
+    rectifiedOverlay.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  rectifiedOverlay.addEventListener("pointermove", (event) => {
+    if (!rectifiedDrag) return;
+    const [x, y] = normalizedRectifiedPointer(event);
+    const handle = rectifiedOverlay.querySelector(`[data-rectified-handle="${rectifiedDrag.index}"]`);
+    handle.setAttribute("cx", x);
+    handle.setAttribute("cy", y);
+  });
+  rectifiedOverlay.addEventListener("pointerup", (event) => {
+    if (!rectifiedDrag) return;
+    const [u, v] = normalizedRectifiedPointer(event);
+    const canonicalScale = 0.42 / geometry.double_outer_radius_mm;
+    const boardPoint = [(u - 0.5) / canonicalScale, (v - 0.5) / canonicalScale];
+    const originalPoint = projector()(...boardPoint);
+    calibration.points[rectifiedDrag.index] = [clamp(originalPoint[0]), clamp(originalPoint[1])];
+    rectifiedDrag = null;
+    resetTransformControls();
+    setCalibrationDirty(true);
+    renderOverlay();
+    refreshRectifiedPreview();
+  });
 
   function applyScaleRotation() {
     if (!transformBase) return;

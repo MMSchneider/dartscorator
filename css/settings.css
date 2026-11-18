@@ -819,7 +819,11 @@ body {
 }
 
 .vision-rectified-panel h3 { margin: 0 0 0.35rem; font-size: 1.05rem; }
-.vision-rectified-panel img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #07090c; border-radius: 8px; }
+.vision-rectified-stage { position: relative; width: 100%; aspect-ratio: 1; background: #07090c; border-radius: 8px; overflow: hidden; }
+.vision-rectified-panel img { display: block; width: 100%; height: 100%; object-fit: contain; }
+#vision-rectified-overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.vision-rectified-handle { fill: #ffb020; stroke: #fff; stroke-width: 0.004; cursor: grab; }
+.vision-rectified-handle:active { cursor: grabbing; }
 
 @media (max-width: 800px) {
   .vision-rectified-panel { grid-template-columns: 1fr; }

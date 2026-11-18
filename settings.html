@@ -421,7 +421,10 @@
                 <h3>Straight-on calibration preview</h3>
                 <p class="panel-hint mb-0">This perspective-corrected view uses the saved calibration. Refine the points until the fixed grid follows the board wires everywhere.</p>
               </div>
-              <img id="vision-rectified-image" alt="Perspective-corrected straight-on dartboard view" />
+              <div class="vision-rectified-stage" id="vision-rectified-stage">
+                <img id="vision-rectified-image" alt="Perspective-corrected straight-on dartboard view" />
+                <svg id="vision-rectified-overlay" aria-label="Interactive straight-on dartboard calibration overlay"></svg>
+              </div>
             </section>
             <div class="vision-calibration-actions">
               <button type="button" class="btn btn-outline-primary" id="vision-calibration-four-wire-points">Use 4 wire points</button>

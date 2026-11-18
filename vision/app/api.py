@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -352,7 +353,7 @@ def stream(camera_id: int):
     return StreamingResponse(mjpeg_frames(camera_id), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
-def rectified_mjpeg_frames(camera_id: int):
+def rectified_mjpeg_frames(camera_id: int, calibration: dict):
     import cv2
 
     worker = manager.workers[camera_id]
@@ -363,7 +364,7 @@ def rectified_mjpeg_frames(camera_id: int):
             sequence = next_sequence
             frame = decode_jpeg(jpeg)
             try:
-                corrected = rectified_frame(frame, config.calibration(camera_id), draw_grid=True)
+                corrected = rectified_frame(frame, calibration, draw_grid=False)
             except (ValueError, RuntimeError):
                 continue
             ok, encoded = cv2.imencode(".jpg", corrected, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
@@ -375,6 +376,16 @@ def rectified_mjpeg_frames(camera_id: int):
 
 
 @app.get("/api/cameras/{camera_id}/rectified-stream")
-def rectified_stream(camera_id: int):
+def rectified_stream(camera_id: int, image_points: str | None = None, board_points: str | None = None):
     valid_camera(camera_id)
-    return StreamingResponse(rectified_mjpeg_frames(camera_id), media_type="multipart/x-mixed-replace; boundary=frame")
+    calibration = config.calibration(camera_id)
+    try:
+        if image_points is not None:
+            calibration["points"] = CalibrationSettings.validate_points(json.loads(image_points))
+        if board_points is not None:
+            calibration["source_points_mm"] = CalibrationSettings.validate_source_points(json.loads(board_points))
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(422, f"Invalid temporary calibration: {exc}") from exc
+    if len(calibration["points"]) != len(calibration.get("source_points_mm", [])):
+        raise HTTPException(422, "Image points and board source points must have the same length")
+    return StreamingResponse(rectified_mjpeg_frames(camera_id, calibration), media_type="multipart/x-mixed-replace; boundary=frame")

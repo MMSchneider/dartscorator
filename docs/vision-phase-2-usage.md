@@ -33,10 +33,14 @@ preview**. The service applies the camera homography to produce a square,
 front-facing video with a fixed geometrically exact wire grid.
 
 If the fixed grid and video wires do not coincide, return to the camera view,
-refine the points, and update the preview. Once the four-point result is close,
-switch to **Use 10 wire points** for a least-squares fit across the board. This
-manual/rectified workflow is authoritative; automatic ellipse detection is
-not required.
+either refine the points in the original view or drag a labelled point directly
+in the straight-on preview from its fixed grid position onto the corresponding
+video wire. A rectified-view drag is transformed back into the original camera
+coordinate automatically; the original overlay updates immediately and the
+preview is recalculated without saving. Once the four-point result is close,
+switch to **Use 10 wire points** for a least-squares fit across the board. Save
+only after both views align. This manual/rectified workflow is authoritative;
+automatic ellipse detection is not required.
 
 ### Lens distortion and multi-point calibration
 
