@@ -129,10 +129,8 @@
     detectionSocket.onclose = () => {
       detectionSocket = null;
       detectionLog("WebSocket disconnected; using status polling");
-      if (!detectionPollTimer) detectionPollTimer = setInterval(loadDetection, 3000);
       if (!detectionReconnectTimer) detectionReconnectTimer = setTimeout(() => {
         detectionReconnectTimer = null;
-        if (detectionPollTimer) { clearInterval(detectionPollTimer); detectionPollTimer = null; }
         connectDetectionSocket();
       }, 10000);
     };
@@ -520,6 +518,7 @@
   load(true);
   loadDetection();
   pollTimer = setInterval(() => load(false), 3000);
+  detectionPollTimer = setInterval(loadDetection, 3000);
   connectDetectionSocket();
   window.addEventListener("beforeunload", () => {
     clearInterval(pollTimer);

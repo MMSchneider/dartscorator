@@ -179,6 +179,16 @@ class DetectionManager:
             return event
 
     def _run(self) -> None:
+        """Keep the detector alive and expose worker exceptions to the UI."""
+        while not self._stop.is_set():
+            try:
+                self._run_loop()
+            except Exception as exc:  # detector errors must not fail silently
+                with self._lock:
+                    self._last_error = f"{type(exc).__name__}: {exc}"
+                self._stop.wait(1.0)
+
+    def _run_loop(self) -> None:
         while not self._stop.wait(float(self._settings["poll_seconds"])):
             with self._lock:
                 if not self._running:
