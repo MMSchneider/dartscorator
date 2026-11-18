@@ -46,13 +46,25 @@
     const status = document.getElementById("vision-detection-status");
     const latest = document.getElementById("vision-detection-latest");
     const results = document.getElementById("vision-detection-results");
+    const debugPanel = document.getElementById("vision-detection-debug-panel");
+    const debugEvents = document.getElementById("vision-detection-debug-events");
     if (!status || !latest || !results) return;
     status.textContent = data.running ? "Running" : "Stopped";
     status.classList.toggle("connected", data.running);
     const event = data.latest;
-    if (!event) { latest.textContent = "No detection yet."; return; }
+    if (!event) { latest.textContent = "No detection yet."; debugPanel?.classList.add("d-none"); return; }
     latest.innerHTML = `<strong>${escapeHtml(event.code)} = ${event.score}</strong> · ${escapeHtml(event.confidence)} · quality ${Math.round(Number(event.quality || 0) * 100)}% <button type="button" class="btn btn-sm btn-success ms-2" data-detection-decision="accept">Accept</button><button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-detection-decision="correct">Correct</button><button type="button" class="btn btn-sm btn-outline-danger ms-1" data-detection-decision="reject">Reject</button>`;
     results.innerHTML = (event.camera_results || []).map((item) => `<span class="vision-detection-result">Camera ${item.camera_id}: <strong>${escapeHtml(item.code || "Rejected")}</strong>${item.rejected ? ` — ${escapeHtml(item.rejected)}` : ` · ${Math.round(Number(item.quality || 0) * 100)}%`}</span>`).join("");
+    const showDebug = document.getElementById("vision-detection-debug")?.checked && event.diagnostics;
+    if (!showDebug) { debugPanel?.classList.add("d-none"); return; }
+    debugPanel.classList.remove("d-none");
+    debugEvents.innerHTML = (event.camera_results || []).map((item) => {
+      const files = event.diagnostics[String(item.camera_id)];
+      if (!files) return "";
+      const image = (filename) => new URL(`detection/events/${event.id}/diagnostics/${filename}`, apiBase).href;
+      const coordinates = item.tip ? `Pixel (${item.tip[0]}, ${item.tip[1]}) · Board (${item.board_x_mm ?? "?"}, ${item.board_y_mm ?? "?"}) mm · ${item.code || "rejected"}` : "No tip estimated";
+      return `<article class="vision-debug-camera"><strong>Camera ${item.camera_id} · ${escapeHtml(item.code || "Rejected")}</strong><div class="vision-debug-images"><figure><img src="${escapeHtml(image(files.before))}" alt="Camera ${item.camera_id} before detection" loading="lazy" /><figcaption>Before</figcaption></figure><figure><img src="${escapeHtml(image(files.after))}" alt="Camera ${item.camera_id} after detection" loading="lazy" /><figcaption>After</figcaption></figure><figure><img src="${escapeHtml(image(files.mask))}" alt="Camera ${item.camera_id} difference mask" loading="lazy" /><figcaption>Difference mask</figcaption></figure><figure><img src="${escapeHtml(image(files.annotated))}" alt="Camera ${item.camera_id} annotated detection" loading="lazy" /><figcaption>Tip and shaft</figcaption></figure></div><div class="vision-debug-coordinates">${escapeHtml(coordinates)} · <a href="${escapeHtml(image(files.annotated))}" download>Download annotated image</a></div></article>`;
+    }).join("");
   }
 
   async function loadDetection() {
@@ -462,7 +474,9 @@
     } catch (error) { showMessage(error.message); }
   });
   ["vision-detection-sensitivity", "vision-detection-stabilization", "vision-detection-debug", "vision-detection-record"].forEach((id) => {
-    document.getElementById(id).addEventListener("change", () => updateDetectionSettings().catch((error) => showMessage(error.message)));
+    document.getElementById(id).addEventListener("change", () => {
+      updateDetectionSettings().then(() => loadDetection()).catch((error) => showMessage(error.message));
+    });
   });
 
   load(true);

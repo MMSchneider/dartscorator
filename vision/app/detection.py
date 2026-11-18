@@ -221,7 +221,7 @@ class DetectionManager:
             x, y = candidate["tip"]
             try:
                 result = score_camera_point(x, y, calibration["points"], frame.shape[1], frame.shape[0], calibration.get("tolerance_mm", 1.0))
-                item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "quality": min(1.0, candidate["elongation"] / 8.0), "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict()}
+                item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "axis": candidate["axis"], "endpoints": candidate["endpoints"], "quality": min(1.0, candidate["elongation"] / 8.0), "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict()}
             except (ValueError, RuntimeError) as exc:
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "quality": 0.0, "rejected": str(exc)}
             results.append(item)
@@ -254,11 +254,26 @@ class DetectionManager:
             return
         directory = self.dataset_dir / str(event["id"])
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "event.json").write_text(json.dumps(event, indent=2) + "\n", encoding="utf-8")
+        diagnostics = event.setdefault("diagnostics", {})
         if frames and references and masks:
             for camera_id, frame in frames.items():
+                after_name = f"camera-{camera_id}-after.jpg"
+                before_name = f"camera-{camera_id}-before.jpg"
+                mask_name = f"camera-{camera_id}-mask.png"
+                annotated_name = f"camera-{camera_id}-annotated.jpg"
                 cv2.imwrite(str(directory / f"camera-{camera_id}-after.jpg"), frame)
                 if camera_id in references:
                     cv2.imwrite(str(directory / f"camera-{camera_id}-before.jpg"), references[camera_id])
                 if camera_id in masks:
                     cv2.imwrite(str(directory / f"camera-{camera_id}-mask.png"), masks[camera_id])
+                annotated = frame.copy()
+                result = next((item for item in event.get("camera_results", []) if item.get("camera_id") == camera_id), None)
+                if result and result.get("endpoints"):
+                    endpoints = np.asarray(result["endpoints"], dtype=np.int32)
+                    cv2.line(annotated, tuple(endpoints[0]), tuple(endpoints[1]), (0, 180, 255), 3)
+                    tip = tuple(int(value) for value in result["tip"])
+                    cv2.drawMarker(annotated, tip, (0, 0, 255), cv2.MARKER_CROSS, 32, 3)
+                    cv2.putText(annotated, f"tip {tip[0]}, {tip[1]}", (tip[0] + 12, tip[1] - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2)
+                cv2.imwrite(str(directory / annotated_name), annotated)
+                diagnostics[str(camera_id)] = {"before": before_name, "after": after_name, "mask": mask_name, "annotated": annotated_name}
+        (directory / "event.json").write_text(json.dumps(event, indent=2) + "\n", encoding="utf-8")
