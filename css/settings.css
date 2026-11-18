@@ -543,6 +543,25 @@ body {
   border-top: 1px solid var(--border);
 }
 
+.vision-camera-card.is-dirty {
+  border-color: #d9a441;
+}
+
+.vision-save-state {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.vision-save-state.is-saved {
+  color: #35c46a;
+}
+
+.vision-save-state.is-dirty {
+  color: #d9a441;
+  font-weight: 600;
+}
+
 .vision-camera-actions .btn {
   padding: 0.45rem 0.7rem;
   font-size: 0.9rem;

@@ -74,27 +74,92 @@
           <label>Exposure<input class="form-control" type="number" step="1" data-field="exposure" value="${camera.exposure ?? ""}" placeholder="Auto" /></label>
         </div>
         <div class="vision-camera-actions">
-          <button class="btn btn-outline-secondary" data-action="save"><i class="fas fa-floppy-disk me-1"></i>Save</button>
+          <span class="vision-save-state is-saved" data-role="save-state" aria-live="polite">Saved</span>
+          <button class="btn btn-outline-secondary" data-action="save" disabled><i class="fas fa-floppy-disk me-1"></i>Save</button>
           <button class="btn btn-outline-secondary" data-action="snapshot"><i class="fas fa-camera me-1"></i>Snapshot</button>
           <button class="btn btn-primary" data-action="calibrate"><i class="fas fa-crosshairs me-1"></i>Calibrate</button>
         </div>
       </article>`).join("");
+    root.querySelectorAll("[data-camera]").forEach((card) => rememberSavedState(card));
   }
 
-  function updateCards() {
+  function cardValues(card) {
+    const field = (name) => card.querySelector(`[data-field="${name}"]`).value;
+    return {
+      device: field("device"), width: Number(field("width")), height: Number(field("height")),
+      fps: Number(field("fps")), exposure: field("exposure") === "" ? null : Number(field("exposure"))
+    };
+  }
+
+  function setSavedState(card, dirty) {
+    card.classList.toggle("is-dirty", dirty);
+    const state = card.querySelector('[data-role="save-state"]');
+    const save = card.querySelector('[data-action="save"]');
+    state.textContent = dirty ? "Unsaved changes" : "Saved";
+    state.classList.toggle("is-dirty", dirty);
+    state.classList.toggle("is-saved", !dirty);
+    save.disabled = !dirty;
+    save.setAttribute("aria-disabled", String(!dirty));
+  }
+
+  function rememberSavedState(card) {
+    card.dataset.savedSettings = JSON.stringify(cardValues(card));
+    setSavedState(card, false);
+  }
+
+  function markDirty(card) {
+    if (!card) return;
+    setSavedState(card, card.dataset.savedSettings !== JSON.stringify(cardValues(card)));
+  }
+
+  function updateCards(previous = cameras) {
+    const previousCameras = new Map(previous.map((camera) => [camera.id, camera]));
     cameras.forEach((camera) => {
       const card = root.querySelector(`[data-camera="${camera.id}"]`);
       if (!card) return;
+      const previous = previousCameras.get(camera.id);
       const status = card.querySelector('[data-role="status"]');
       status.textContent = camera.error || camera.status;
       status.classList.toggle("connected", camera.connected);
       card.querySelector('[data-role="resolution"]').textContent = `${camera.width} × ${camera.height}`;
       card.querySelector('[data-role="fps"]').textContent = `${Number(camera.measured_fps || 0).toFixed(1)} FPS`;
+      if (previous && previous.connected !== camera.connected) {
+        card.querySelector('[data-role="stream"]').src = streamUrl(camera.id);
+      }
+    });
+  }
+
+  function cameraConfigurationChanged(previous, current) {
+    if (previous.length !== current.length) return true;
+    return current.some((camera) => {
+      const old = previous.find((item) => item.id === camera.id);
+      return !old || ["configured_device", "configured_fps", "width", "height", "exposure"].some((key) => old[key] !== camera[key]);
+    });
+  }
+
+  function deviceListChanged(previous, current) {
+    if (previous.length !== current.length) return true;
+    return current.some((device, index) => {
+      const old = previous[index];
+      return !old || old.path !== device.path || old.name !== device.name;
+    });
+  }
+
+  function hasDirtyCards() {
+    return [...root.querySelectorAll("[data-camera].is-dirty")].length > 0;
+  }
+
+  function refreshDeviceSelectors() {
+    root.querySelectorAll('[data-field="device"]').forEach((select) => {
+      const selected = select.value;
+      select.innerHTML = deviceOptions(selected);
     });
   }
 
   async function load(render = false) {
     try {
+      const previousCameras = cameras;
+      const previousDevices = devices;
       const [cameraData, deviceData, geometryData] = await Promise.all([
         api("cameras"), api("devices"), geometry ? Promise.resolve(geometry) : api("geometry")
       ]);
@@ -102,7 +167,11 @@
       devices = deviceData.devices;
       geometry = geometryData;
       clearMessage();
-      if (render || !root.children.length) renderCards(); else updateCards();
+      const dataChanged = cameraConfigurationChanged(previousCameras, cameras) || deviceListChanged(previousDevices, devices);
+      const needsRender = render || !root.children.length ||
+        dataChanged && !hasDirtyCards();
+      if (dataChanged && hasDirtyCards()) refreshDeviceSelectors();
+      if (needsRender) renderCards(); else updateCards(previousCameras);
     } catch (error) {
       showMessage(`${error.message}. Start the Vision service or enable simulation mode.`);
     }
@@ -110,12 +179,9 @@
 
   async function saveCamera(card) {
     const id = Number(card.dataset.camera);
-    const field = (name) => card.querySelector(`[data-field="${name}"]`).value;
-    const payload = {
-      device: field("device"), width: Number(field("width")), height: Number(field("height")),
-      fps: Number(field("fps")), exposure: field("exposure") === "" ? null : Number(field("exposure"))
-    };
+    const payload = cardValues(card);
     await api(`cameras/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    rememberSavedState(card);
     const stream = card.querySelector('[data-role="stream"]');
     stream.src = streamUrl(id);
     showMessage(`Camera ${id} settings saved.`, "success");
@@ -297,8 +363,18 @@
       if (button.dataset.action === "snapshot") await snapshot(Number(card.dataset.camera));
       if (button.dataset.action === "calibrate") await openCalibration(Number(card.dataset.camera));
     } catch (error) { showMessage(error.message); }
-    finally { button.disabled = false; }
+    finally {
+      if (button.dataset.action === "save") markDirty(card);
+      else button.disabled = false;
+    }
   });
+
+  const markFieldChange = (event) => {
+    const field = event.target.closest("[data-field]");
+    if (field) markDirty(field.closest("[data-camera]"));
+  };
+  root.addEventListener("input", markFieldChange);
+  root.addEventListener("change", markFieldChange);
 
   document.getElementById("vision-refresh").addEventListener("click", () => load(true));
   document.getElementById("vision-calibration-close").addEventListener("click", () => calibrationPanel.classList.add("d-none"));
