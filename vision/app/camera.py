@@ -94,6 +94,8 @@ class CameraWorker:
         self._width = 0
         self._height = 0
         self._device: str | None = None
+        self._undistort_key: tuple | None = None
+        self._undistort_maps = None
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -189,6 +191,25 @@ class CameraWorker:
             frame = cv2.flip(frame, 0)
         return frame
 
+    def _correct_lens(self, frame, settings: dict):
+        import cv2
+        import numpy as np
+
+        calibration = settings.get("calibration", {})
+        k1 = float(calibration.get("distortion_k1", 0.0))
+        k2 = float(calibration.get("distortion_k2", 0.0))
+        if abs(k1) < 1e-8 and abs(k2) < 1e-8:
+            return frame
+        height, width = frame.shape[:2]
+        key = (width, height, round(k1, 6), round(k2, 6))
+        if key != self._undistort_key:
+            focal = float(max(width, height))
+            matrix = np.asarray([[focal, 0.0, width / 2.0], [0.0, focal, height / 2.0], [0.0, 0.0, 1.0]], dtype=np.float32)
+            distortion = np.asarray([k1, k2, 0.0, 0.0, 0.0], dtype=np.float32)
+            self._undistort_maps = cv2.initUndistortRectifyMap(matrix, distortion, None, matrix, (width, height), cv2.CV_32FC1)
+            self._undistort_key = key
+        return cv2.remap(frame, self._undistort_maps[0], self._undistort_maps[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+
     def _simulation_frame(self, width: int, height: int, tick: int):
         import cv2
         import numpy as np
@@ -217,6 +238,7 @@ class CameraWorker:
             settings = self._settings_provider()
             fps = max(1, min(60, int(settings.get("fps", 15))))
             frame = self._simulation_frame(int(settings.get("width", 1280)), int(settings.get("height", 720)), tick)
+            frame = self._correct_lens(frame, settings)
             frame = self._orient(frame, settings)
             self._device = f"simulation:{self.camera_id}"
             self._publish(frame, "simulation", timestamps)
@@ -271,6 +293,7 @@ class CameraWorker:
                     time.sleep(0.05)
                     continue
                 failures = 0
+                frame = self._correct_lens(frame, settings)
                 frame = self._orient(frame, settings)
                 self._publish(frame, "connected", timestamps)
             capture.release()

@@ -9,8 +9,12 @@ from pathlib import Path
 
 DEFAULT_CALIBRATION = {
     "points": [[0.18, 0.12], [0.82, 0.12], [0.82, 0.88], [0.18, 0.88]],
+    "source_points_mm": [[-170.0, -170.0], [170.0, -170.0], [170.0, 170.0], [-170.0, 170.0]],
+    "point_labels": ["TL", "TR", "BR", "BL"],
     "opacity": 0.72,
     "tolerance_mm": 1.0,
+    "distortion_k1": 0.0,
+    "distortion_k2": 0.0,
 }
 
 

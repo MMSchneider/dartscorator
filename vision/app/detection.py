@@ -315,7 +315,7 @@ class DetectionManager:
             calibration = self.config.calibration(camera_id)
             x, y = candidate["tip"]
             try:
-                result = score_camera_point(x, y, calibration["points"], frame.shape[1], frame.shape[0], calibration.get("tolerance_mm", 1.0))
+                result = score_camera_point(x, y, calibration["points"], frame.shape[1], frame.shape[0], calibration.get("tolerance_mm", 1.0), calibration.get("source_points_mm"))
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "axis": candidate["axis"], "endpoints": candidate["endpoints"], "quality": min(1.0, candidate["elongation"] / 8.0), "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict()}
             except (ValueError, RuntimeError) as exc:
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "quality": 0.0, "rejected": str(exc)}

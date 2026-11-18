@@ -11,10 +11,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
+from .calibration import auto_calibration
 from .camera import CameraManager
 from .config import ConfigStore, DEFAULT_CALIBRATION
 from .geometry import geometry_payload, score_camera_point
-from .detection import DetectionManager
+from .detection import DetectionManager, decode_jpeg
 
 
 class CameraSettings(BaseModel):
@@ -37,16 +38,29 @@ class CameraSettings(BaseModel):
 
 class CalibrationSettings(BaseModel):
     points: list[list[float]]
+    source_points_mm: list[list[float]] | None = None
+    point_labels: list[str] | None = None
     opacity: Annotated[float, Field(ge=0.05, le=1.0)] = 0.72
     tolerance_mm: Annotated[float, Field(ge=0.0, le=10.0)] = 1.0
+    distortion_k1: Annotated[float, Field(ge=-1.0, le=1.0)] = 0.0
+    distortion_k2: Annotated[float, Field(ge=-1.0, le=1.0)] = 0.0
 
     @field_validator("points")
     @classmethod
     def validate_points(cls, points: list[list[float]]) -> list[list[float]]:
-        if len(points) != 4 or any(len(point) != 2 for point in points):
-            raise ValueError("Exactly four [x, y] perspective points are required")
+        if not 4 <= len(points) <= 20 or any(len(point) != 2 for point in points):
+            raise ValueError("Between four and twenty [x, y] perspective points are required")
         if any(not 0.0 <= float(value) <= 1.0 for point in points for value in point):
             raise ValueError("Calibration points must use normalized coordinates from 0 to 1")
+        return [[float(value) for value in point] for point in points]
+
+    @field_validator("source_points_mm")
+    @classmethod
+    def validate_source_points(cls, points: list[list[float]] | None):
+        if points is None:
+            return None
+        if not 4 <= len(points) <= 20 or any(len(point) != 2 for point in points):
+            raise ValueError("Source points must contain four to twenty [x, y] board coordinates")
         return [[float(value) for value in point] for point in points]
 
 
@@ -139,7 +153,13 @@ def get_calibration(camera_id: int) -> dict:
 @app.put("/api/cameras/{camera_id}/calibration")
 def save_calibration(camera_id: int, calibration: CalibrationSettings) -> dict:
     valid_camera(camera_id)
-    saved = config.update_calibration(camera_id, calibration.model_dump())
+    payload = calibration.model_dump(exclude_none=True)
+    if payload.get("source_points_mm") is not None and len(payload["source_points_mm"]) != len(payload["points"]):
+        raise HTTPException(422, "Image points and board source points must have the same length")
+    if payload.get("point_labels") is not None and len(payload["point_labels"]) != len(payload["points"]):
+        raise HTTPException(422, "Point labels and image points must have the same length")
+    saved = config.update_calibration(camera_id, payload)
+    manager.reconfigure(camera_id)
     return {"camera_id": camera_id, "calibration": saved}
 
 
@@ -147,7 +167,19 @@ def save_calibration(camera_id: int, calibration: CalibrationSettings) -> dict:
 def reset_calibration(camera_id: int) -> dict:
     valid_camera(camera_id)
     saved = config.update_calibration(camera_id, DEFAULT_CALIBRATION)
+    manager.reconfigure(camera_id)
     return {"camera_id": camera_id, "calibration": saved}
+
+
+@app.post("/api/cameras/{camera_id}/calibration/auto")
+def propose_auto_calibration(camera_id: int) -> dict:
+    valid_camera(camera_id)
+    frame = decode_jpeg(manager.workers[camera_id].jpeg(1.0))
+    try:
+        proposal = auto_calibration(frame)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"camera_id": camera_id, "proposal": proposal}
 
 
 @app.post("/api/cameras/{camera_id}/score")
@@ -164,6 +196,7 @@ def test_score(camera_id: int, request: ScoreRequest) -> dict:
             request.width,
             request.height,
             tolerance,
+            calibration.get("source_points_mm"),
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(422, str(exc)) from exc

@@ -788,6 +788,17 @@ body {
   cursor: grab;
 }
 
+.vision-handle-label {
+  fill: #fff;
+  font-size: 0.022px;
+  font-weight: 700;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #111;
+  stroke-width: 0.004px;
+  pointer-events: none;
+}
+
 .vision-calibration-actions {
   display: flex;
   align-items: center;

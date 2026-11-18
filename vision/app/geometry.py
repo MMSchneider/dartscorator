@@ -85,22 +85,28 @@ def score_board_point(x_mm: float, y_mm: float, tolerance_mm: float = 1.0) -> Sc
 
 
 def homography_from_normalized_points(
-    normalized_points: Sequence[Sequence[float]], width: int, height: int
+    normalized_points: Sequence[Sequence[float]], width: int, height: int,
+    source_points_mm: Sequence[Sequence[float]] | None = None,
 ):
     """Return board->pixel and pixel->board homographies using OpenCV."""
-    if len(normalized_points) != 4:
-        raise ValueError("Calibration requires exactly four perspective points")
+    if len(normalized_points) < 4:
+        raise ValueError("Calibration requires at least four perspective points")
     try:
         import cv2
         import numpy as np
     except ImportError as exc:  # pragma: no cover - exercised in the container
         raise RuntimeError("OpenCV and NumPy are required for homography operations") from exc
-    source = np.asarray(BOARD_CORNERS_MM, dtype=np.float32)
+    source_values = source_points_mm or BOARD_CORNERS_MM
+    if len(source_values) != len(normalized_points):
+        raise ValueError("Calibration source and image point counts differ")
+    source = np.asarray(source_values, dtype=np.float32)
     destination = np.asarray(
         [[float(point[0]) * width, float(point[1]) * height] for point in normalized_points],
         dtype=np.float32,
     )
-    board_to_pixel = cv2.getPerspectiveTransform(source, destination)
+    board_to_pixel, _ = cv2.findHomography(source, destination, method=0)
+    if board_to_pixel is None:
+        raise ValueError("Calibration points cannot produce a homography")
     pixel_to_board = np.linalg.inv(board_to_pixel)
     return board_to_pixel, pixel_to_board
 
@@ -123,8 +129,9 @@ def score_camera_point(
     width: int,
     height: int,
     tolerance_mm: float = 1.0,
+    source_points_mm: Sequence[Sequence[float]] | None = None,
 ) -> ScoreResult:
-    _, inverse = homography_from_normalized_points(normalized_points, width, height)
+    _, inverse = homography_from_normalized_points(normalized_points, width, height, source_points_mm)
     board_x, board_y = transform_point(inverse, x_px, y_px)
     return score_board_point(board_x, board_y, tolerance_mm)
 

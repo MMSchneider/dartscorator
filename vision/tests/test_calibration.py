@@ -1,0 +1,31 @@
+import unittest
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.calibration import auto_calibration
+
+
+class AutoCalibrationTests(unittest.TestCase):
+    def test_finds_synthetic_board_ellipse(self):
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        cv2.ellipse(frame, (320, 240), (180, 150), 8, 0, 360, (255, 255, 255), 6)
+        proposal = auto_calibration(frame)
+        self.assertEqual(len(proposal["points"]), 4)
+        self.assertGreater(proposal["confidence"], 0.3)
+        centre_x = sum(point[0] for point in proposal["points"]) / 4
+        centre_y = sum(point[1] for point in proposal["points"]) / 4
+        self.assertAlmostEqual(centre_x, 0.5, delta=0.08)
+        self.assertAlmostEqual(centre_y, 0.5, delta=0.08)
+
+    def test_rejects_empty_frame(self):
+        with self.assertRaisesRegex(ValueError, "Could not find"):
+            auto_calibration(np.zeros((240, 320, 3), dtype=np.uint8))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,7 +17,12 @@
   const image = document.getElementById("vision-calibration-image");
   const overlay = document.getElementById("vision-calibration-overlay");
   const resultBox = document.getElementById("vision-test-result");
-  const defaultCalibration = { points: [[0.18, 0.12], [0.82, 0.12], [0.82, 0.88], [0.18, 0.88]], opacity: 0.72, tolerance_mm: 1 };
+  const defaultCalibration = {
+    points: [[0.18, 0.12], [0.82, 0.12], [0.82, 0.88], [0.18, 0.88]],
+    source_points_mm: [[-170, -170], [170, -170], [170, 170], [-170, 170]],
+    point_labels: ["TL", "TR", "BR", "BL"], opacity: 0.72, tolerance_mm: 1,
+    distortion_k1: 0, distortion_k2: 0
+  };
   let devices = [];
   let cameras = [];
   let geometry = null;
@@ -349,13 +354,18 @@
 
   // Solve the eight homography coefficients for board millimetres -> normalized image coordinates.
   function solveHomography(points) {
-    const source = geometry.board_corners_mm;
-    const matrix = [];
+    const source = calibration.source_points_mm || geometry.board_corners_mm;
+    if (source.length !== points.length || points.length < 4) throw new Error("Calibration needs matching board and image points");
+    const rows = [], targets = [];
     source.forEach(([x, y], index) => {
       const [u, v] = points[index];
-      matrix.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
-      matrix.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+      rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); targets.push(u);
+      rows.push([0, 0, 0, x, y, 1, -v * x, -v * y]); targets.push(v);
     });
+    const matrix = Array.from({ length: 8 }, (_, row) => [
+      ...Array.from({ length: 8 }, (_, column) => rows.reduce((sum, values) => sum + values[row] * values[column], 0)),
+      rows.reduce((sum, values, index) => sum + values[row] * targets[index], 0)
+    ]);
     for (let column = 0; column < 8; column += 1) {
       let pivot = column;
       for (let row = column + 1; row < 8; row += 1) if (Math.abs(matrix[row][column]) > Math.abs(matrix[pivot][column])) pivot = row;
@@ -385,6 +395,10 @@
     const angle = angleDegrees * Math.PI / 180;
     return [Math.sin(angle) * radius, -Math.cos(angle) * radius];
   }
+  const wireAnchors = [
+    ["20/1", 9], ["18/4", 45], ["13/6", 81], ["10/15", 117], ["2/17", 153],
+    ["3/19", 189], ["7/16", 225], ["8/11", 261], ["14/9", 297], ["12/5", 333]
+  ];
   function arc(radius, start, end, steps = 8) {
     return Array.from({ length: steps + 1 }, (_, index) => polar(radius, start + (end - start) * index / steps));
   }
@@ -419,7 +433,8 @@
       const [x, y] = project(...polar(145, index * 18));
       wires.push(`<text x="${x}" y="${y}" fill="#fff" font-size="0.023" text-anchor="middle" dominant-baseline="central" pointer-events="none">${sector}</text>`);
     });
-    const handles = calibration.points.map(([x, y], index) => `<circle class="vision-handle" data-handle="${index}" cx="${x}" cy="${y}" r="0.012" />`);
+    const handleNames = calibration.point_labels || (calibration.points.length === 4 ? defaultCalibration.point_labels : calibration.points.map((_, index) => String(index + 1)));
+    const handles = calibration.points.map(([x, y], index) => `<g><circle class="vision-handle" data-handle="${index}" cx="${x}" cy="${y}" r="0.012" /><text class="vision-handle-label" x="${x}" y="${y - 0.022}">${escapeHtml(handleNames[index] || String(index + 1))}</text></g>`);
     overlay.setAttribute("viewBox", "0 0 1 1");
     overlay.setAttribute("preserveAspectRatio", "none");
     overlay.style.opacity = calibration.opacity;
@@ -440,6 +455,8 @@
     document.getElementById("vision-calibration-title").textContent = `Camera ${id} calibration`;
     document.getElementById("vision-opacity").value = Math.round(calibration.opacity * 100);
     document.getElementById("vision-tolerance").value = calibration.tolerance_mm;
+    document.getElementById("vision-distortion-k1").value = Math.round(Number(calibration.distortion_k1 || 0) * 100);
+    document.getElementById("vision-distortion-k2").value = Math.round(Number(calibration.distortion_k2 || 0) * 100);
     document.getElementById("vision-zoom").value = 100;
     document.getElementById("vision-test-mode").checked = false;
     resultBox.textContent = "Enable click-to-test to verify scoring.";
@@ -450,6 +467,36 @@
     resetTransformControls();
     renderOverlay();
     calibrationPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  async function autoCalibrate() {
+    if (!activeCamera) return;
+    const button = document.getElementById("vision-calibration-auto");
+    button.disabled = true;
+    try {
+      const data = await api(`cameras/${activeCamera}/calibration/auto`, { method: "POST" });
+      calibration.points = data.proposal.points;
+      calibration.source_points_mm = structuredClone(defaultCalibration.source_points_mm);
+      calibration.point_labels = [...defaultCalibration.point_labels];
+      resetTransformControls();
+      setCalibrationDirty(true);
+      renderOverlay();
+      showMessage(`Camera ${activeCamera}: board boundary found with ${Math.round(data.proposal.confidence * 100)}% confidence. Refine the overlay and click Save calibration.`, "success");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function useWireAnchors() {
+    const project = projector();
+    const source = wireAnchors.map(([, angle]) => polar(geometry.double_outer_radius_mm, angle));
+    calibration.points = source.map(([x, y]) => project(x, y));
+    calibration.source_points_mm = source;
+    calibration.point_labels = wireAnchors.map(([label]) => label);
+    resetTransformControls();
+    setCalibrationDirty(true);
+    renderOverlay();
+    showMessage("Ten outer-double wire points are active. Drag every labelled point onto its exact wire intersection, then save.", "success");
   }
 
   function normalizedPointer(event) {
@@ -536,6 +583,8 @@
   document.getElementById("vision-scale").addEventListener("input", applyScaleRotation);
   document.getElementById("vision-rotate").addEventListener("input", applyScaleRotation);
   document.getElementById("vision-tolerance").addEventListener("input", () => setCalibrationDirty(true));
+  document.getElementById("vision-distortion-k1").addEventListener("input", (event) => { calibration.distortion_k1 = Number(event.target.value) / 100; setCalibrationDirty(true); });
+  document.getElementById("vision-distortion-k2").addEventListener("input", (event) => { calibration.distortion_k2 = Number(event.target.value) / 100; setCalibrationDirty(true); });
   document.getElementById("vision-opacity").addEventListener("input", (event) => { calibration.opacity = Number(event.target.value) / 100; setCalibrationDirty(true); overlay.style.opacity = calibration.opacity; });
   document.getElementById("vision-zoom").addEventListener("input", (event) => { stage.style.width = `${event.target.value}%`; });
   overlay.addEventListener("click", (event) => testPoint(event).catch((error) => showMessage(error.message)));
@@ -546,12 +595,15 @@
     document.getElementById("vision-tolerance").value = 1;
     resetTransformControls(); renderOverlay();
   });
+  document.getElementById("vision-calibration-auto").addEventListener("click", () => autoCalibrate().catch((error) => showMessage(error.message)));
+  document.getElementById("vision-calibration-wire-points").addEventListener("click", () => { try { useWireAnchors(); } catch (error) { showMessage(error.message); } });
   document.getElementById("vision-calibration-load").addEventListener("click", () => openCalibration(activeCamera).catch((error) => showMessage(error.message)));
   document.getElementById("vision-calibration-save").addEventListener("click", async () => {
     calibration.tolerance_mm = Number(document.getElementById("vision-tolerance").value);
     try {
       await api(`cameras/${activeCamera}/calibration`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(calibration) });
       setCalibrationDirty(false);
+      image.src = streamUrl(activeCamera);
       showMessage(`Camera ${activeCamera} calibration saved.`, "success");
     } catch (error) { showMessage(error.message); }
   });

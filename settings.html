@@ -406,6 +406,8 @@
               <label>Opacity <input type="range" id="vision-opacity" min="10" max="100" value="72" /></label>
               <label>Zoom <input type="range" id="vision-zoom" min="50" max="200" value="100" /></label>
               <label>Tolerance <input type="number" id="vision-tolerance" class="form-control" min="0" max="10" step="0.1" value="1" /> mm</label>
+              <label>Lens K1 <input type="range" id="vision-distortion-k1" min="-50" max="50" value="0" /></label>
+              <label>Lens K2 <input type="range" id="vision-distortion-k2" min="-50" max="50" value="0" /></label>
               <label class="form-check"><input type="checkbox" class="form-check-input" id="vision-test-mode" /> Click-to-test</label>
             </div>
             <div class="vision-calibration-scroll" id="vision-calibration-scroll">
@@ -415,6 +417,8 @@
               </div>
             </div>
             <div class="vision-calibration-actions">
+              <button type="button" class="btn btn-outline-primary" id="vision-calibration-auto"><i class="fas fa-wand-magic-sparkles me-1"></i>Auto find board</button>
+              <button type="button" class="btn btn-outline-primary" id="vision-calibration-wire-points">Use 10 wire points</button>
               <button type="button" class="btn btn-outline-secondary" id="vision-calibration-reset">Reset</button>
               <button type="button" class="btn btn-outline-primary" id="vision-calibration-load">Load</button>
               <button type="button" class="btn btn-primary" id="vision-calibration-save">Save calibration</button>
