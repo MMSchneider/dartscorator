@@ -1,4 +1,36 @@
-# DartScorator Vision – Phase 1 Implementation
+# DartScorator Vision – Phase 1 and Phase 2 Implementation
+
+## Phase 2 automatic detection
+
+The Vision service now includes a lightweight OpenCV detector. It can be used
+without a game backend in Preview mode and exposes the following endpoints:
+
+- `GET /api/detection` – status, settings and latest event.
+- `PUT /api/detection/settings` – sensitivity, stabilization, debug and dataset recording.
+- `POST /api/detection/start`, `/stop` and `/reset` – control reference capture.
+- `GET /api/detection/events` – recent detection history.
+- `POST /api/detection/events/{id}` – accept, correct or reject a proposal.
+- `WS /api/detection/ws` – live status and detection events.
+
+Detection keeps a per-camera reference frame, uses a cleaned frame-difference
+mask, estimates elongated dart axes/endpoints, transforms each endpoint through
+the existing calibration, and scores it with the existing standard geometry.
+Two consistent cameras produce a confirmed proposal; one camera is marked
+uncertain and disagreements are marked disputed. The dashboard provides Start,
+Stop, board reset, sensitivity/stabilization controls, debug mode and optional
+dataset recording.
+
+Debug images and recorded datasets are written below `/data/datasets` by
+default and are intentionally outside the repository. Set
+`VISION_DATASET_DIR` to move them. Dataset recording is disabled by default.
+
+For hardware testing, calibrate all connected cameras first, open Settings →
+Vision, enable Preview mode, press Start, and throw one dart after the status
+shows Running. Verify the per-camera proposals before accepting them. Remove
+or cover one camera to verify the two-camera uncertain/confirmed behavior, and
+use Clear board / reset after removing all darts. Use Debug mode and dataset
+recording only while diagnosing a setup because they write additional image
+files.
 
 Extend the existing DartScorator application with a basic three-camera vision system as the foundation for future automatic dart scoring.
 

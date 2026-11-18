@@ -567,6 +567,49 @@ body {
   font-size: 0.9rem;
 }
 
+.vision-detection {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.vision-detection-controls,
+.vision-detection-results {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  padding: 0.8rem 0.9rem;
+}
+
+.vision-detection-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.vision-detection-controls input[type="range"] { width: 8rem; }
+.vision-detection-controls input[type="number"] { width: 5rem; min-height: 2.25rem; }
+
+.vision-detection-latest {
+  margin: 0 0.9rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-1);
+  font-size: 1.05rem;
+}
+
+.vision-detection-result {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.vision-detection-result strong { color: var(--text); }
+
 .vision-calibration-toolbar {
   display: flex;
   align-items: center;

@@ -26,6 +26,7 @@
   let transformBase = null;
   let drag = null;
   let pollTimer = null;
+  let detectionSocket = null;
 
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])
@@ -39,6 +40,52 @@
   function clearMessage() {
     message.className = "alert d-none";
     message.textContent = "";
+  }
+
+  function renderDetection(data) {
+    const status = document.getElementById("vision-detection-status");
+    const latest = document.getElementById("vision-detection-latest");
+    const results = document.getElementById("vision-detection-results");
+    if (!status || !latest || !results) return;
+    status.textContent = data.running ? "Running" : "Stopped";
+    status.classList.toggle("connected", data.running);
+    const event = data.latest;
+    if (!event) { latest.textContent = "No detection yet."; return; }
+    latest.innerHTML = `<strong>${escapeHtml(event.code)} = ${event.score}</strong> · ${escapeHtml(event.confidence)} · quality ${Math.round(Number(event.quality || 0) * 100)}% <button type="button" class="btn btn-sm btn-success ms-2" data-detection-decision="accept">Accept</button><button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-detection-decision="correct">Correct</button><button type="button" class="btn btn-sm btn-outline-danger ms-1" data-detection-decision="reject">Reject</button>`;
+    results.innerHTML = (event.camera_results || []).map((item) => `<span class="vision-detection-result">Camera ${item.camera_id}: <strong>${escapeHtml(item.code || "Rejected")}</strong>${item.rejected ? ` — ${escapeHtml(item.rejected)}` : ` · ${Math.round(Number(item.quality || 0) * 100)}%`}</span>`).join("");
+  }
+
+  async function loadDetection() {
+    try { renderDetection(await api("detection")); } catch (_) { /* Vision service status is shown by the camera loader. */ }
+  }
+
+  async function detectionAction(action) {
+    const data = await api(`detection/${action}`, { method: "POST" });
+    renderDetection(data);
+  }
+
+  async function updateDetectionSettings() {
+    const data = await api("detection/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sensitivity: Number(document.getElementById("vision-detection-sensitivity").value),
+        stabilization_seconds: Number(document.getElementById("vision-detection-stabilization").value),
+        debug: document.getElementById("vision-detection-debug").checked,
+        record_dataset: document.getElementById("vision-detection-record").checked
+      })
+    });
+    return data.settings;
+  }
+
+  function connectDetectionSocket() {
+    const protocol = service.protocol === "https:" ? "wss:" : "ws:";
+    detectionSocket = new WebSocket(`${protocol}//${service.host}/api/detection/ws`);
+    detectionSocket.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      if (message.type === "status") renderDetection(message.data);
+      if (message.type === "detection") renderDetection({ ...message.data, running: true, latest: message.data });
+    };
+    detectionSocket.onclose = () => { detectionSocket = null; };
   }
 
   async function api(path, options = {}) {
@@ -398,7 +445,29 @@
     } catch (error) { showMessage(error.message); }
   });
 
+  document.getElementById("vision-detection-start").addEventListener("click", async () => {
+    try { await updateDetectionSettings(); await detectionAction("start"); } catch (error) { showMessage(error.message); }
+  });
+  document.getElementById("vision-detection-stop").addEventListener("click", () => detectionAction("stop").catch((error) => showMessage(error.message)));
+  document.getElementById("vision-detection-reset").addEventListener("click", () => detectionAction("reset").catch((error) => showMessage(error.message)));
+  document.getElementById("vision-detection-latest").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-detection-decision]");
+    if (!button) return;
+    try {
+      const current = (await api("detection")).latest;
+      if (current) {
+        const response = await api(`detection/events/${current.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: button.dataset.detectionDecision }) });
+        renderDetection({ running: true, latest: response.event });
+      }
+    } catch (error) { showMessage(error.message); }
+  });
+  ["vision-detection-sensitivity", "vision-detection-stabilization", "vision-detection-debug", "vision-detection-record"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", () => updateDetectionSettings().catch((error) => showMessage(error.message)));
+  });
+
   load(true);
+  loadDetection();
   pollTimer = setInterval(() => load(false), 3000);
-  window.addEventListener("beforeunload", () => clearInterval(pollTimer));
+  connectDetectionSocket();
+  window.addEventListener("beforeunload", () => { clearInterval(pollTimer); detectionSocket?.close(); });
 })();

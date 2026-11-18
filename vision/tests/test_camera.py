@@ -1,11 +1,13 @@
 import unittest
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.camera import _device_candidates, _is_camera_capture_node
+from app.camera import CameraManager, _device_candidates, _is_camera_capture_node
+from app.config import ConfigStore
 
 
 class CameraDiscoveryTests(unittest.TestCase):
@@ -39,6 +41,34 @@ class CameraDiscoveryTests(unittest.TestCase):
                 "/dev/video2",
             ],
         )
+
+    @patch.object(CameraManager, "devices")
+    def test_auto_assignment_releases_path_moved_to_another_usb_port(self, devices):
+        with TemporaryDirectory() as directory:
+            config = ConfigStore(Path(directory) / "config.json")
+            manager = CameraManager(config)
+            devices.side_effect = [
+                [{"path": "/by-path/port-a"}, {"path": "/by-path/port-b"}],
+                [{"path": "/by-path/port-b"}, {"path": "/by-path/port-c"}],
+                [{"path": "/by-path/port-b"}, {"path": "/by-path/port-c"}],
+            ]
+
+            self.assertEqual(manager.assigned_device(1), "/by-path/port-a")
+            self.assertEqual(manager.assigned_device(2), "/by-path/port-b")
+            self.assertEqual(manager.assigned_device(1), "/by-path/port-c")
+
+    @patch.object(CameraManager, "devices")
+    def test_missing_explicit_path_falls_back_to_available_camera(self, devices):
+        with TemporaryDirectory() as directory:
+            config = ConfigStore(Path(directory) / "config.json")
+            config.update_camera(1, {"device": "/by-path/old-port"})
+            manager = CameraManager(config)
+            devices.side_effect = [
+                [{"path": "/by-path/new-port"}],
+                [{"path": "/by-path/new-port"}],
+            ]
+
+            self.assertEqual(manager.assigned_device(1), "/by-path/new-port")
 
 
 if __name__ == "__main__":

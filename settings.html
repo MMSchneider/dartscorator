@@ -353,12 +353,32 @@
             <div class="panel-head">
               <div>
                 <h2 class="panel-title">Dartboard cameras</h2>
-                <p class="panel-hint mb-0">Three synchronized views for camera setup and geometric calibration. Automatic dart detection is not enabled in Phase 1.</p>
+                <p class="panel-hint mb-0">Three synchronized views for camera setup, calibration and automatic dart detection.</p>
               </div>
               <button type="button" class="btn btn-outline-primary" id="vision-refresh"><i class="fas fa-rotate me-2"></i>Refresh</button>
             </div>
             <div id="vision-message" class="alert d-none" role="alert"></div>
             <div id="vision-cameras" class="vision-camera-grid" aria-live="polite"></div>
+            <section class="vision-detection" aria-labelledby="vision-detection-title">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title" id="vision-detection-title">Automatic detection</h3>
+                  <p class="panel-hint mb-0">Preview mode never changes a game score. Review each proposed throw before accepting it.</p>
+                </div>
+                <span id="vision-detection-status" class="vision-status">Stopped</span>
+              </div>
+              <div class="vision-detection-controls">
+                <button type="button" class="btn btn-primary" id="vision-detection-start">Start</button>
+                <button type="button" class="btn btn-outline-secondary" id="vision-detection-stop">Stop</button>
+                <button type="button" class="btn btn-outline-secondary" id="vision-detection-reset">Clear board / reset</button>
+                <label>Sensitivity <input type="range" id="vision-detection-sensitivity" min="5" max="100" value="30" /></label>
+                <label>Stabilization <input type="number" id="vision-detection-stabilization" class="form-control" min="0.1" max="5" step="0.1" value="0.65" /> s</label>
+                <label class="form-check"><input type="checkbox" class="form-check-input" id="vision-detection-debug" /> Debug mode</label>
+                <label class="form-check"><input type="checkbox" class="form-check-input" id="vision-detection-record" /> Record dataset</label>
+              </div>
+              <div id="vision-detection-latest" class="vision-detection-latest" aria-live="polite">No detection yet.</div>
+              <div id="vision-detection-results" class="vision-detection-results"></div>
+            </section>
           </section>
 
           <section class="panel d-none" id="vision-calibration-panel">

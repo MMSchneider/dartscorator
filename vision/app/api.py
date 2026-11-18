@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from .camera import CameraManager
 from .config import ConfigStore, DEFAULT_CALIBRATION
 from .geometry import geometry_payload, score_camera_point
+from .detection import DetectionManager
 
 
 class CameraSettings(BaseModel):
@@ -57,12 +58,14 @@ class ScoreRequest(BaseModel):
 
 config = ConfigStore()
 manager = CameraManager(config)
+detection = DetectionManager(manager, config)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     manager.start()
     yield
+    detection.stop()
     manager.stop()
 
 
@@ -167,6 +170,87 @@ def snapshot(camera_id: int) -> dict:
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {"filename": path.name, "url": f"/api/snapshots/{path.name}"}
+
+
+class DetectionSettings(BaseModel):
+    sensitivity: Annotated[int, Field(ge=1, le=255)] | None = None
+    stabilization_seconds: Annotated[float, Field(ge=0.1, le=5.0)] | None = None
+    poll_seconds: Annotated[float, Field(ge=0.05, le=1.0)] | None = None
+    min_area: Annotated[int, Field(ge=10, le=100000)] | None = None
+    debug: bool | None = None
+    record_dataset: bool | None = None
+    mode: str | None = None
+
+
+@app.get("/api/detection")
+def detection_status() -> dict:
+    return detection.status()
+
+
+@app.put("/api/detection/settings")
+def detection_settings(settings: DetectionSettings) -> dict:
+    return {"settings": detection.update_settings(settings.model_dump(exclude_none=True))}
+
+
+@app.post("/api/detection/start")
+def detection_start() -> dict:
+    return detection.start()
+
+
+@app.post("/api/detection/stop")
+def detection_stop() -> dict:
+    return detection.stop()
+
+
+@app.post("/api/detection/reset")
+def detection_reset() -> dict:
+    return detection.reset()
+
+
+@app.get("/api/detection/events")
+def detection_events() -> dict:
+    return {"events": detection.events()}
+
+
+class DetectionAction(BaseModel):
+    action: str
+    correction: dict | None = None
+
+
+@app.post("/api/detection/events/{event_id}")
+def detection_event_action(event_id: str, action: DetectionAction) -> dict:
+    if action.action not in {"accept", "correct", "reject"}:
+        raise HTTPException(422, "Action must be accept, correct or reject")
+    try:
+        return {"event": detection.event_action(event_id, action.action, action.correction)}
+    except KeyError as exc:
+        raise HTTPException(404, "Detection event not found") from exc
+
+
+@app.get("/api/detection/events/{event_id}/diagnostics/{filename}")
+def detection_diagnostic(event_id: str, filename: str):
+    safe_name = Path(filename).name
+    path = detection.dataset_dir / event_id / safe_name
+    if safe_name != filename or not path.is_file():
+        raise HTTPException(404, "Diagnostic image not found")
+    media_type = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+    return FileResponse(path, media_type=media_type, filename=safe_name)
+
+
+@app.websocket("/api/detection/ws")
+async def detection_websocket(websocket: WebSocket):
+    await websocket.accept()
+    queue: asyncio.Queue = asyncio.Queue(maxsize=8)
+    detection.subscribe(queue)
+    try:
+        await websocket.send_json({"type": "status", "data": detection.status()})
+        while True:
+            event = await queue.get()
+            await websocket.send_json({"type": "detection", "data": event})
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        detection.unsubscribe(queue)
 
 
 @app.get("/api/snapshots/{filename}")

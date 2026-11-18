@@ -287,20 +287,27 @@ class CameraManager:
         configured = self.config.camera(camera_id).get("device", "auto")
         if self.simulation:
             return f"simulation:{camera_id}"
-        if configured and configured != "auto":
-            with self._assignment_lock:
-                self._auto_assignments.pop(camera_id, None)
-            return configured
         with self._assignment_lock:
-            # Keep a stable assignment even while its node is temporarily absent, so
-            # unplugging Camera 1 does not silently renumber Cameras 2 and 3.
+            devices = [item["path"] for item in self.devices()]
+            available_paths = set(devices)
+            if configured and configured != "auto" and configured in available_paths:
+                self._auto_assignments.pop(camera_id, None)
+                return configured
+            # A by-path identifier is tied to the physical USB port.  If a
+            # camera is unplugged and moved to another port, retaining its old
+            # cached path leaves the slot permanently disconnected.  Preserve
+            # assignments that still exist, but release paths that disappeared.
+            self._auto_assignments = {
+                assigned_camera: path
+                for assigned_camera, path in self._auto_assignments.items()
+                if path in available_paths
+            }
             if camera_id in self._auto_assignments:
                 return self._auto_assignments[camera_id]
-            devices = [item["path"] for item in self.devices()]
             explicitly_used = {
                 self.config.camera(other).get("device")
                 for other in range(1, 4)
-                if self.config.camera(other).get("device") not in {None, "", "auto"}
+                if self.config.camera(other).get("device") in available_paths
             }
             used = explicitly_used | set(self._auto_assignments.values())
             available = next((path for path in devices if path not in used), None)
