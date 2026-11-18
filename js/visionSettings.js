@@ -23,6 +23,7 @@
     point_labels: ["TL", "TR", "BR", "BL"], opacity: 0.72, tolerance_mm: 1,
     distortion_k1: 0, distortion_k2: 0
   };
+  const canonicalGridPoints = [[0.08, 0.08], [0.92, 0.08], [0.92, 0.92], [0.08, 0.92]];
   let devices = [];
   let cameras = [];
   let geometry = null;
@@ -37,6 +38,8 @@
   let lastDetectionLog = "";
   let calibrationDirty = false;
   let rectifiedDrag = null;
+  let rectificationBase = null;
+  let rectifiedGridPoints = null;
 
   function detectionLog(text) {
     const log = document.getElementById("vision-detection-log");
@@ -208,9 +211,10 @@
   }
 
   function rectifiedStreamUrl(id) {
+    const base = rectificationBase || calibration;
     const url = new URL(`cameras/${id}/rectified-stream`, apiBase);
-    url.searchParams.set("image_points", JSON.stringify(calibration.points));
-    url.searchParams.set("board_points", JSON.stringify(calibration.source_points_mm || geometry.board_corners_mm));
+    url.searchParams.set("image_points", JSON.stringify(base.points));
+    url.searchParams.set("board_points", JSON.stringify(base.source_points_mm || geometry.board_corners_mm));
     url.searchParams.set("session", Date.now());
     return url.href;
   }
@@ -362,8 +366,8 @@
   }
 
   // Solve the eight homography coefficients for board millimetres -> normalized image coordinates.
-  function solveHomography(points) {
-    const source = calibration.source_points_mm || geometry.board_corners_mm;
+  function solveHomography(points, sourcePoints = null) {
+    const source = sourcePoints || calibration.source_points_mm || geometry.board_corners_mm;
     if (source.length !== points.length || points.length < 4) throw new Error("Calibration needs matching board and image points");
     const rows = [], targets = [];
     source.forEach(([x, y], index) => {
@@ -391,8 +395,8 @@
     return [...matrix.map((row) => row[8]), 1];
   }
 
-  function projector() {
-    const h = solveHomography(calibration.points);
+  function projector(points = calibration.points, sourcePoints = null) {
+    const h = solveHomography(points, sourcePoints);
     return (x, y) => {
       const denominator = h[6] * x + h[7] * y + h[8];
       return [(h[0] * x + h[1] * y + h[2]) / denominator, (h[3] * x + h[4] * y + h[5]) / denominator];
@@ -458,32 +462,30 @@
 
   function renderRectifiedOverlay() {
     const rectifiedOverlay = document.getElementById("vision-rectified-overlay");
-    if (!geometry || !calibration || !rectifiedOverlay) return;
+    if (!geometry || !calibration || !rectifiedOverlay || !rectifiedGridPoints) return;
+    const gridProject = projector(rectifiedGridPoints, geometry.board_corners_mm);
     const rings = [geometry.inner_bull_radius_mm, geometry.outer_bull_radius_mm, geometry.triple_inner_radius_mm,
       geometry.triple_outer_radius_mm, geometry.double_inner_radius_mm, geometry.double_outer_radius_mm]
-      .map((radius) => `<polyline class="vision-wire" points="${pointString(circle(canonicalProject, radius))}" />`);
+      .map((radius) => `<polyline class="vision-wire" points="${pointString(circle(gridProject, radius))}" />`);
     geometry.sector_order.forEach((sector, index) => {
       const angle = index * 18 - 9;
-      rings.push(`<polyline class="vision-wire" points="${pointString([canonicalProject(...polar(geometry.outer_bull_radius_mm, angle)), canonicalProject(...polar(geometry.double_outer_radius_mm, angle))])}" />`);
-      const [x, y] = canonicalProject(...polar(190, index * 18));
+      rings.push(`<polyline class="vision-wire" points="${pointString([gridProject(...polar(geometry.outer_bull_radius_mm, angle)), gridProject(...polar(geometry.double_outer_radius_mm, angle))])}" />`);
+      const [x, y] = gridProject(...polar(190, index * 18));
       rings.push(`<text x="${x}" y="${y}" fill="#fff" font-size="0.025" text-anchor="middle" dominant-baseline="central" pointer-events="none">${sector}</text>`);
     });
-    const source = calibration.source_points_mm || geometry.board_corners_mm;
-    const labels = calibration.point_labels || source.map((_, index) => String(index + 1));
-    const handles = source.map(([x, y], index) => {
-      const [u, v] = canonicalProject(x, y);
-      return `<g><circle class="vision-rectified-handle" data-rectified-handle="${index}" cx="${u}" cy="${v}" r="0.014" /><text class="vision-handle-label" x="${u}" y="${v - 0.023}">${escapeHtml(labels[index] || String(index + 1))}</text></g>`;
-    });
+    const labels = ["TL", "TR", "BR", "BL"];
+    const handles = rectifiedGridPoints.map(([u, v], index) => `<g><circle class="vision-rectified-handle" data-rectified-handle="${index}" cx="${u}" cy="${v}" r="0.014" /><text class="vision-handle-label" x="${u}" y="${v - 0.023}">${labels[index]}</text></g>`);
     rectifiedOverlay.setAttribute("viewBox", "0 0 1 1");
     rectifiedOverlay.setAttribute("preserveAspectRatio", "none");
     rectifiedOverlay.innerHTML = `${rings.join("")}${handles.join("")}`;
   }
 
-  function refreshRectifiedPreview() {
+  function refreshRectifiedPreview(reloadVideo = false) {
     const panel = document.getElementById("vision-rectified-panel");
     if (panel.classList.contains("d-none")) return;
     renderRectifiedOverlay();
-    document.getElementById("vision-rectified-image").src = rectifiedStreamUrl(activeCamera);
+    const preview = document.getElementById("vision-rectified-image");
+    if (reloadVideo || !preview.getAttribute("src")) preview.src = rectifiedStreamUrl(activeCamera);
   }
 
   function resetTransformControls() {
@@ -510,6 +512,8 @@
     image.src = streamUrl(id);
     document.getElementById("vision-rectified-panel").classList.add("d-none");
     document.getElementById("vision-rectified-image").removeAttribute("src");
+    rectificationBase = null;
+    rectifiedGridPoints = null;
     calibrationPanel.classList.remove("d-none");
     resetTransformControls();
     renderOverlay();
@@ -535,8 +539,10 @@
     setCalibrationDirty(false);
     image.src = streamUrl(activeCamera);
     if (showRectified) {
+      rectificationBase = structuredClone(calibration);
+      rectifiedGridPoints = structuredClone(canonicalGridPoints);
       document.getElementById("vision-rectified-panel").classList.remove("d-none");
-      refreshRectifiedPreview();
+      refreshRectifiedPreview(true);
     }
     showMessage(`Camera ${activeCamera} calibration saved${showRectified ? "; straight-on preview updated" : ""}.`, "success");
   }
@@ -570,32 +576,48 @@
     const rectangle = rectifiedOverlay.getBoundingClientRect();
     return [clamp((event.clientX - rectangle.left) / rectangle.width), clamp((event.clientY - rectangle.top) / rectangle.height)];
   };
+  function applyRectifiedGridToOriginal() {
+    if (!rectificationBase || !rectifiedGridPoints) return;
+    const gridProject = projector(rectifiedGridPoints, geometry.board_corners_mm);
+    const baseProject = projector(rectificationBase.points, rectificationBase.source_points_mm || geometry.board_corners_mm);
+    const canonicalScale = 0.42 / geometry.double_outer_radius_mm;
+    const source = calibration.source_points_mm || geometry.board_corners_mm;
+    calibration.points = source.map(([x, y]) => {
+      const [u, v] = gridProject(x, y);
+      const rectifiedBoardPoint = [(u - 0.5) / canonicalScale, (v - 0.5) / canonicalScale];
+      const [originalX, originalY] = baseProject(...rectifiedBoardPoint);
+      return [clamp(originalX), clamp(originalY)];
+    });
+    resetTransformControls();
+    setCalibrationDirty(true);
+    renderOverlay();
+  }
   rectifiedOverlay.addEventListener("pointerdown", (event) => {
     const handle = event.target.closest("[data-rectified-handle]");
-    if (!handle) return;
-    rectifiedDrag = { index: Number(handle.dataset.rectifiedHandle) };
+    rectifiedDrag = {
+      kind: handle ? "handle" : "move",
+      index: handle ? Number(handle.dataset.rectifiedHandle) : -1,
+      start: normalizedRectifiedPointer(event),
+      points: rectifiedGridPoints.map((point) => [...point])
+    };
     rectifiedOverlay.setPointerCapture(event.pointerId);
     event.preventDefault();
   });
   rectifiedOverlay.addEventListener("pointermove", (event) => {
     if (!rectifiedDrag) return;
-    const [x, y] = normalizedRectifiedPointer(event);
-    const handle = rectifiedOverlay.querySelector(`[data-rectified-handle="${rectifiedDrag.index}"]`);
-    handle.setAttribute("cx", x);
-    handle.setAttribute("cy", y);
+    const current = normalizedRectifiedPointer(event);
+    const dx = current[0] - rectifiedDrag.start[0], dy = current[1] - rectifiedDrag.start[1];
+    if (rectifiedDrag.kind === "handle") {
+      rectifiedGridPoints[rectifiedDrag.index] = [clamp(rectifiedDrag.points[rectifiedDrag.index][0] + dx), clamp(rectifiedDrag.points[rectifiedDrag.index][1] + dy)];
+    } else {
+      rectifiedGridPoints = rectifiedDrag.points.map(([x, y]) => [clamp(x + dx), clamp(y + dy)]);
+    }
+    renderRectifiedOverlay();
+    applyRectifiedGridToOriginal();
   });
-  rectifiedOverlay.addEventListener("pointerup", (event) => {
+  rectifiedOverlay.addEventListener("pointerup", () => {
     if (!rectifiedDrag) return;
-    const [u, v] = normalizedRectifiedPointer(event);
-    const canonicalScale = 0.42 / geometry.double_outer_radius_mm;
-    const boardPoint = [(u - 0.5) / canonicalScale, (v - 0.5) / canonicalScale];
-    const originalPoint = projector()(...boardPoint);
-    calibration.points[rectifiedDrag.index] = [clamp(originalPoint[0]), clamp(originalPoint[1])];
     rectifiedDrag = null;
-    resetTransformControls();
-    setCalibrationDirty(true);
-    renderOverlay();
-    refreshRectifiedPreview();
   });
 
   function applyScaleRotation() {
