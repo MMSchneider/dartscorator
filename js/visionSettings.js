@@ -533,18 +533,22 @@
     showMessage(`${anchors.length} outer-double wire points are active. Drag every labelled point onto its exact wire intersection, then save.`, "success");
   }
 
-  async function saveCalibration(showRectified = false) {
+  async function saveCalibration() {
     calibration.tolerance_mm = Number(document.getElementById("vision-tolerance").value);
     await api(`cameras/${activeCamera}/calibration`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(calibration) });
     setCalibrationDirty(false);
     image.src = streamUrl(activeCamera);
-    if (showRectified) {
-      rectificationBase = structuredClone(calibration);
-      rectifiedGridPoints = structuredClone(canonicalGridPoints);
-      document.getElementById("vision-rectified-panel").classList.remove("d-none");
-      refreshRectifiedPreview(true);
-    }
-    showMessage(`Camera ${activeCamera} calibration saved${showRectified ? "; straight-on preview updated" : ""}.`, "success");
+    showMessage(`Camera ${activeCamera} calibration saved.`, "success");
+  }
+
+  function showRectifiedPreview() {
+    // Freeze an independent copy for the video warp. Subsequent grid edits
+    // update `calibration`, never this base or the video stream URL.
+    rectificationBase = structuredClone(calibration);
+    rectifiedGridPoints = structuredClone(canonicalGridPoints);
+    document.getElementById("vision-rectified-panel").classList.remove("d-none");
+    refreshRectifiedPreview(true);
+    showMessage("Straight-on preview opened without saving. Move only the grid, then use Save calibration when satisfied.", "success");
   }
 
   function normalizedPointer(event) {
@@ -696,8 +700,8 @@
   document.getElementById("vision-calibration-four-wire-points").addEventListener("click", () => { try { useWireAnchors(fourWireAnchors); } catch (error) { showMessage(error.message); } });
   document.getElementById("vision-calibration-wire-points").addEventListener("click", () => { try { useWireAnchors(wireAnchors); } catch (error) { showMessage(error.message); } });
   document.getElementById("vision-calibration-load").addEventListener("click", () => openCalibration(activeCamera).catch((error) => showMessage(error.message)));
-  document.getElementById("vision-calibration-save").addEventListener("click", () => saveCalibration(false).catch((error) => showMessage(error.message)));
-  document.getElementById("vision-calibration-preview").addEventListener("click", () => saveCalibration(true).catch((error) => showMessage(error.message)));
+  document.getElementById("vision-calibration-save").addEventListener("click", () => saveCalibration().catch((error) => showMessage(error.message)));
+  document.getElementById("vision-calibration-preview").addEventListener("click", () => { try { showRectifiedPreview(); } catch (error) { showMessage(error.message); } });
 
   document.getElementById("vision-detection-start").addEventListener("click", async () => {
     try { await updateDetectionSettings(); await detectionAction("start"); } catch (error) { showMessage(error.message); }

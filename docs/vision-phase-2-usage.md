@@ -28,8 +28,8 @@ can still produce a connected status while producing incorrect scores.
 
 For each camera, open **Calibrate**, obtain a rough overlay, then click **Use 4
 wire points**. Drag `20/1`, `6/10`, `3/19` and `11/14` onto the corresponding
-outer-double radial-wire intersections. Click **Save & show straight-on
-preview**. The service applies the camera homography to produce a square,
+outer-double radial-wire intersections. Click **Show straight-on view**. This
+does not save anything. The service applies the current camera homography to produce a square,
 front-facing video with a fixed geometrically exact wire grid.
 
 If the fixed grid and video wires do not coincide, return to the camera view,
