@@ -19,7 +19,8 @@ import numpy as np
 
 from .camera import CameraManager
 from .config import ConfigStore
-from .geometry import score_camera_point
+from .diagnostics import log
+from .geometry import homography_from_normalized_points, score_board_point, score_camera_point, transform_point
 
 
 DEFAULT_SETTINGS = {
@@ -72,18 +73,21 @@ def detect_tip(mask: np.ndarray, min_area: int = 80) -> dict[str, Any] | None:
         if short_side < 2 or long_side / short_side < 2.2:
             continue
         vx, vy, x0, y0 = cv2.fitLine(contour, cv2.DIST_L2, 0, 0.01, 0.01).flatten()
-        projection = contour.reshape(-1, 2) @ np.array([vx, vy])
-        ends = [contour.reshape(-1, 2)[int(np.argmin(projection))], contour.reshape(-1, 2)[int(np.argmax(projection))]]
-        # The endpoint is refined later using the calibrated board centre.
-        candidates.append({"area": float(area), "elongation": round(float(long_side / short_side), 2), "axis": [round(float(vx), 5), round(float(vy), 5)], "endpoints": [[int(p[0]), int(p[1])] for p in ends]})
+        direction = np.array([vx, vy])
+        origin = np.array([x0, y0])
+        projection = (contour.reshape(-1, 2) - origin) @ direction
+        ends = [origin + direction * value for value in (projection.min(), projection.max())]
+        candidates.append({"area": float(area), "elongation": round(float(long_side / short_side), 2),
+                           "axis": [round(float(vx), 5), round(float(vy), 5)],
+                           "endpoints": [np.round(point, 2).tolist() for point in ends]})
     if not candidates:
         return None
     return max(candidates, key=lambda item: item["area"])
 
 
-def choose_tip(candidate: dict[str, Any], width: int, height: int) -> tuple[float, float]:
+def choose_tip(candidate: dict[str, Any], width: int, height: int, centre=None) -> tuple[float, float]:
     """Choose the endpoint nearest the calibrated board centre (image centre fallback)."""
-    centre = np.array([width / 2.0, height / 2.0])
+    centre = np.asarray(centre if centre is not None else [width / 2.0, height / 2.0])
     endpoints = [np.array(point, dtype=float) for point in candidate["endpoints"]]
     point = min(endpoints, key=lambda item: float(np.linalg.norm(item - centre)))
     return float(point[0]), float(point[1])
@@ -131,6 +135,12 @@ class DetectionManager:
         self._running = False
         self._settings = dict(DEFAULT_SETTINGS)
         self._references: dict[int, np.ndarray] = {}
+        self._camera_tokens = {}
+        self._event_tokens = {}
+        self._event_evidence = {}
+        self._turn_id = uuid.uuid4().hex
+        self._throw_number = 0
+        self._metrics = {"processing_fps": 0.0, "processing_cycles": 0.0, "latency_ms": 0.0}
         self._last_frames: dict[int, np.ndarray] = {}
         self._motion_started: float | None = None
         self._last_event: dict[str, Any] | None = None
@@ -156,19 +166,21 @@ class DetectionManager:
                     continue
                 if key == "mode" and value not in {"preview", "game"}:
                     continue
+                if key == "debug" and value != self._settings[key]:
+                    log("DEBUG" if value else "INFO", "detection", "Debug mode enabled" if value else "Debug mode disabled")
                 self._settings[key] = value
             return dict(self._settings)
 
     def status(self) -> dict:
         with self._lock:
             last = self._last_event
-            return {"running": self._running, "settings": dict(self._settings), "cameras": self.cameras.statuses(), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error, "debug_cameras": list(self._debug_status.values())}
+            return {"running": self._running, "settings": dict(self._settings), "cameras": self.cameras.statuses(), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error, "debug_cameras": list(self._debug_status.values()), "turn_id": self._turn_id, **self._metrics}
 
     def start(self) -> dict:
         with self._lock:
-            self._references = {camera_id: decode_jpeg(worker.jpeg(0.2)) for camera_id, worker in self.cameras.workers.items()}
-            self._references = {key: value for key, value in self._references.items() if value is not None}
-            self._last_frames.clear()
+            if self._running:
+                return self.status()
+            self.reset()
             self._debug_status.clear()
             self._motion_started = None
             self._last_error = ""
@@ -191,12 +203,19 @@ class DetectionManager:
 
     def reset(self) -> dict:
         with self._lock:
-            self._references = {camera_id: decode_jpeg(worker.jpeg(0.2)) for camera_id, worker in self.cameras.workers.items()}
-            self._references = {key: value for key, value in self._references.items() if value is not None}
+            self._turn_id = uuid.uuid4().hex
+            self._throw_number = 0
+            self._references.clear()
+            self._camera_tokens.clear()
+            self._last_event = None
             self._motion_started = None
             self._last_error = ""
             self._last_frames.clear()
             return self.status()
+
+    def diagnostic_frames(self, camera_id):
+        with self._lock:
+            return self._references.get(camera_id), self._last_frames.get(camera_id)
 
     def debug_image(self, camera_id: int, after_sequence: int | None = None, wait_seconds: float = 2.0) -> tuple[int, bytes | None]:
         with self._debug_ready:
@@ -229,16 +248,38 @@ class DetectionManager:
         with self._lock:
             return list(self._history)
 
+    def event_image(self, event_id, filename):
+        with self._lock:
+            return self._event_evidence.get(event_id, {}).get(filename)
+
     def event_action(self, event_id: str, action: str, correction: dict | None = None) -> dict:
         with self._lock:
             event = next((item for item in self._history if item["id"] == event_id), None)
             if not event:
                 raise KeyError(event_id)
-            event["decision"] = action
+            if event["decision"] != "pending":
+                if event["decision"] == action:
+                    return event
+                raise ValueError("This detection was already reviewed")
+            if action == "accept":
+                for camera_id, token in self._event_tokens[event_id].items():
+                    status, jpeg = self.cameras.workers[camera_id].capture_snapshot()
+                    if self.cameras.verification.token(camera_id) != token or not self.cameras.verification.validate_frame(camera_id, status, decode_jpeg(jpeg)):
+                        raise ValueError("A contributing camera changed since detection. Correct the hit manually or reject it.")
+            if action == "correct":
+                try:
+                    x, y = (float(correction[key]) for key in ("board_x_mm", "board_y_mm"))
+                    if not np.isfinite([x, y]).all() or max(abs(x), abs(y)) > 1000:
+                        raise ValueError
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError("Enter finite board coordinates in millimeters") from exc
+                correction = score_board_point(x, y).as_dict()
+            reviewed = {**event, "decision": action}
             if correction:
-                event["correction"] = correction
-            self._persist_dataset(event)
-            return event
+                reviewed["correction"] = correction
+            self._persist_dataset(reviewed)
+            event.update(reviewed)
+            return reviewed
 
     def _run(self) -> None:
         """Keep the detector alive and expose worker exceptions to the UI."""
@@ -248,76 +289,129 @@ class DetectionManager:
             except Exception as exc:  # detector errors must not fail silently
                 with self._lock:
                     self._last_error = f"{type(exc).__name__}: {exc}"
+                log("ERROR", "detection", self._last_error)
                 self._stop.wait(1.0)
 
     def _run_loop(self) -> None:
+        previous_cycle = time.monotonic()
         while not self._stop.wait(float(self._settings["poll_seconds"])):
+            cycle = time.monotonic()
             with self._lock:
                 if not self._running:
                     continue
                 settings = dict(self._settings)
                 references = dict(self._references)
+                turn_id = self._turn_id
+                old_tokens = dict(self._camera_tokens)
+                last_frames = dict(self._last_frames)
             current: dict[int, np.ndarray] = {}
             masks: dict[int, np.ndarray] = {}
             candidates: dict[int, dict[str, Any]] = {}
-            reference_motion = 0.0
+            tokens = {}
+            captures = {}
             live_motion = 0.0
             threshold = sensitivity_threshold(int(settings["sensitivity"]))
             for camera_id, worker in self.cameras.workers.items():
-                frame = decode_jpeg(worker.jpeg(0.05))
+                token = self.cameras.verification.token(camera_id)
+                capture, jpeg = worker.capture_snapshot()
+                frame = decode_jpeg(jpeg) if token or settings["debug"] else None
                 if frame is None:
                     continue
                 current[camera_id] = frame
-                previous = references.get(camera_id)
+                tokens[camera_id] = token
+                captures[camera_id] = capture
+                previous = references.get(camera_id) if camera_id in old_tokens and token == old_tokens[camera_id] else None
                 if previous is None:
-                    with self._lock:
-                        self._references[camera_id] = frame
+                    references[camera_id] = frame
                     continue
                 mask = difference_mask(previous, frame, threshold)
                 masks[camera_id] = mask
                 camera_reference_motion = float(np.count_nonzero(mask)) / mask.size
-                reference_motion = max(reference_motion, camera_reference_motion)
-                last_frame = self._last_frames.get(camera_id)
+                last_frame = last_frames.get(camera_id)
                 camera_live_motion = 0.0
                 if last_frame is not None:
                     live_mask = difference_mask(last_frame, frame, threshold)
                     camera_live_motion = float(np.count_nonzero(live_mask)) / live_mask.size
-                    live_motion = max(live_motion, camera_live_motion)
+                    if token:
+                        live_motion = max(live_motion, camera_live_motion)
                 candidate = detect_tip(mask, int(settings["min_area"]))
                 if candidate:
-                    candidate["tip"] = choose_tip(candidate, frame.shape[1], frame.shape[0])
-                    candidates[camera_id] = candidate
+                    centre = None
+                    if token:
+                        calibration = self.config.calibration(camera_id)
+                        matrix, _ = homography_from_normalized_points(calibration["points"], frame.shape[1], frame.shape[0], calibration["source_points_mm"])
+                        centre = transform_point(matrix, 0, 0)
+                    candidate["tip"] = choose_tip(candidate, frame.shape[1], frame.shape[0], centre)
+                    if token:
+                        candidates[camera_id] = candidate
                 if settings["debug"]:
                     status = {"camera_id": camera_id, "candidate": candidate is not None, "reference_motion": round(camera_reference_motion, 5), "live_motion": round(camera_live_motion, 5), "mask_pixels": int(np.count_nonzero(mask)), "threshold": threshold, "contours": len(cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0])}
                     self._publish_debug(camera_id, debug_frame(frame, mask, candidate, camera_id, camera_reference_motion, camera_live_motion, threshold), status)
             with self._lock:
-                self._last_frames.update(current)
+                if turn_id != self._turn_id or not self._running:
+                    continue
+                self._last_frames = current
+                self._camera_tokens = tokens
+                self._references = {key: references[key] for key in current}
                 self._frames_processed += len(current)
                 self._last_motion = live_motion
                 self._last_cycle = time.time()
-            now = time.monotonic()
-            if live_motion > 0.003:
-                self._motion_started = now
-            elif self._motion_started and now - self._motion_started >= float(settings["stabilization_seconds"]):
+                elapsed = max(.001, cycle - previous_cycle)
+                self._metrics = {"processing_fps": round(len(current) / elapsed, 2), "processing_cycles": round(1 / elapsed, 2),
+                                 "latency_ms": round((time.monotonic() - cycle) * 1000, 1)}
+                previous_cycle = cycle
+                now = time.monotonic()
+                if live_motion > 0.003:
+                    self._motion_started = now
+                settled = self._motion_started and now - self._motion_started >= float(settings["stabilization_seconds"])
+            if settled:
                 if candidates:
-                    self._emit_event(self._score_candidates(candidates, current, masks), current, references, masks)
+                    eligible = {key: item for key, item in candidates.items()
+                                if self.cameras.verification.token(key) == tokens[key]
+                                and self.cameras.verification.validate_frame(key, captures[key], current[key])}
+                    event = self._score_candidates(eligible, current, masks)
+                    if event["camera_ids"]:
+                        self._emit_event(event, current, references, masks, turn_id, tokens)
                 with self._lock:
-                    self._references.update(current)
-                    self._motion_started = None
-            if reference_motion < 0.001 and current and not candidates:
-                with self._lock:
-                    self._references.update({key: value for key, value in current.items() if key not in self._references})
+                    if turn_id == self._turn_id:
+                        self._references.update(current)
+                        self._motion_started = None
 
     def _score_candidates(self, candidates: dict[int, dict[str, Any]], frames: dict[int, np.ndarray], masks: dict[int, np.ndarray]) -> dict[str, Any]:
+        # A true contact point projects to the same board position in each
+        # view. The opposite shaft endpoint is physically in front of it.
+        observations = {}
+        for camera_id, candidate in candidates.items():
+            frame = frames[camera_id]
+            calibration = self.config.calibration(camera_id)
+            try:
+                _, inverse = homography_from_normalized_points(calibration["points"], frame.shape[1], frame.shape[0], calibration["source_points_mm"])
+                observations[camera_id] = [(point, np.array(transform_point(inverse, *point))) for point in candidate["endpoints"]]
+            except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError):
+                continue
+        best = (1, 0.0)
+        agreed_tips = {}
+        for choices in observations.values():
+            for _, board_position in choices:
+                agreement, spread = {}, 0.0
+                for camera_id, alternatives in observations.items():
+                    point, distance = min(((image, float(np.linalg.norm(board - board_position)))
+                                           for image, board in alternatives), key=lambda pair: pair[1])
+                    if distance <= 8:
+                        agreement[camera_id] = point
+                        spread += distance
+                merit = len(agreement), -spread
+                if merit > best:
+                    best, agreed_tips = merit, agreement
         results = []
         for camera_id, candidate in candidates.items():
             frame = frames[camera_id]
             calibration = self.config.calibration(camera_id)
-            x, y = candidate["tip"]
+            x, y = agreed_tips.get(camera_id, candidate["tip"])
             try:
                 result = score_camera_point(x, y, calibration["points"], frame.shape[1], frame.shape[0], calibration.get("tolerance_mm", 1.0), calibration.get("source_points_mm"))
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "axis": candidate["axis"], "endpoints": candidate["endpoints"], "quality": min(1.0, candidate["elongation"] / 8.0), "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict()}
-            except (ValueError, RuntimeError) as exc:
+            except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError) as exc:
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "quality": 0.0, "rejected": str(exc)}
             results.append(item)
         valid = [item for item in results if "code" in item]
@@ -329,46 +423,79 @@ class DetectionManager:
             confidence = "confirmed" if len(valid) >= 2 else "uncertain"
         else:
             confidence = "disputed"
-        chosen = max(valid, key=lambda item: item["quality"]) if valid else {"code": "Miss", "score": 0}
-        return {"id": uuid.uuid4().hex, "timestamp": time.time(), "code": chosen["code"], "score": chosen["score"], "quality": round(quality, 3), "confidence": confidence, "camera_results": results, "decision": "pending", "mode": self._settings["mode"]}
+        chosen = max(valid, key=lambda item: item["quality"]) if valid else {}
+        agreeing = [item for item in valid if item["code"] == chosen["code"]]
+        if len(agreeing) > 1:
+            positions = np.array([[item["board_x_mm"], item["board_y_mm"]] for item in agreeing])
+            if np.linalg.norm(positions[:, None] - positions, axis=2).max() > 8:
+                confidence = "disputed"
+            else:
+                chosen = score_board_point(*np.median(positions, axis=0)).as_dict()
+        return {"id": uuid.uuid4().hex, "timestamp": time.time(), **{key: chosen[key] for key in ("code", "score", "board_x_mm", "board_y_mm", "uncertain") if key in chosen}, "quality": round(quality, 3), "confidence": confidence, "camera_ids": [item["camera_id"] for item in valid], "camera_results": results, "decision": "pending", "mode": self._settings["mode"]}
 
-    def _emit_event(self, event: dict, frames: dict[int, np.ndarray], references: dict[int, np.ndarray], masks: dict[int, np.ndarray]) -> None:
+    def _emit_event(self, event: dict, frames: dict[int, np.ndarray], references: dict[int, np.ndarray], masks: dict[int, np.ndarray], turn_id, tokens) -> None:
         with self._lock:
+            if event["id"] in self._event_tokens or turn_id != self._turn_id or not self._running or any(
+                self.cameras.verification.token(key) != tokens[key] for key in event["camera_ids"]
+            ):
+                return
+            event["turn_id"] = turn_id
+            self._throw_number += 1
+            event["throw_number"] = self._throw_number
+            self._event_tokens[event["id"]] = {key: tokens[key] for key in event["camera_ids"]}
+            self._event_evidence[event["id"]] = self._encode_evidence(event, frames, references, masks)
             self._last_event = event
             self._history.append(event)
-            self._persist_dataset(event, frames, references, masks)
-            subscribers = list(self._subscribers)
-        for queue in subscribers:
+            self._event_tokens = {item["id"]: self._event_tokens[item["id"]] for item in self._history}
+            self._event_evidence = {item["id"]: self._event_evidence[item["id"]] for item in self._history}
             try:
-                queue.put_nowait(event)
-            except Exception:
-                pass
+                self._persist_dataset(event)
+            except OSError as exc:
+                log("ERROR", "dataset", str(exc))
+            subscribers = list(self._subscribers)
+        log("INFO", "detection", f"Proposed {event['code']}", confidence=event["confidence"], cameras=event["camera_ids"], quality=event["quality"])
+        for loop, queue in subscribers:
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(self._enqueue, queue, event)
 
-    def _persist_dataset(self, event: dict, frames: dict[int, np.ndarray] | None = None, references: dict[int, np.ndarray] | None = None, masks: dict[int, np.ndarray] | None = None) -> None:
-        if not self._settings["record_dataset"] and not self._settings["debug"] and not event.get("decision") in {"accept", "correct", "reject"}:
+    @staticmethod
+    def _enqueue(queue, event):
+        if queue.full():
+            queue.get_nowait()
+        queue.put_nowait(event)
+
+    def _encode_evidence(self, event, frames, references, masks):
+        encoded = {}
+        event["diagnostics"] = {}
+        for result in event["camera_results"]:
+            camera_id = result["camera_id"]
+            frame = frames[camera_id]
+            candidate = result if "endpoints" in result else None
+            annotated = debug_frame(frame, masks[camera_id], candidate, camera_id, 0, 0, 0)
+            samples = {"before": references[camera_id], "after": frame, "mask": masks[camera_id], "annotated": annotated}
+            files = {}
+            for name, image in samples.items():
+                if max(image.shape[:2]) > 1280:
+                    factor = 1280 / max(image.shape[:2])
+                    image = cv2.resize(image, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
+                suffix = ".png" if name == "mask" else ".jpg"
+                ok, payload = cv2.imencode(suffix, image, [cv2.IMWRITE_JPEG_QUALITY, 80] if suffix == ".jpg" else [])
+                if ok:
+                    filename = f"camera-{camera_id}-{name}{suffix}"
+                    files[name] = filename
+                    encoded[filename] = payload.tobytes()
+            event["diagnostics"][str(camera_id)] = files
+        return encoded
+
+    def _persist_dataset(self, event: dict) -> None:
+        if not (self._settings["record_dataset"] or self._settings["debug"] or event.get("decision") != "pending"):
             return
         directory = self.dataset_dir / str(event["id"])
         directory.mkdir(parents=True, exist_ok=True)
-        diagnostics = event.setdefault("diagnostics", {})
-        if frames and references and masks:
-            for camera_id, frame in frames.items():
-                after_name = f"camera-{camera_id}-after.jpg"
-                before_name = f"camera-{camera_id}-before.jpg"
-                mask_name = f"camera-{camera_id}-mask.png"
-                annotated_name = f"camera-{camera_id}-annotated.jpg"
-                cv2.imwrite(str(directory / f"camera-{camera_id}-after.jpg"), frame)
-                if camera_id in references:
-                    cv2.imwrite(str(directory / f"camera-{camera_id}-before.jpg"), references[camera_id])
-                if camera_id in masks:
-                    cv2.imwrite(str(directory / f"camera-{camera_id}-mask.png"), masks[camera_id])
-                annotated = frame.copy()
-                result = next((item for item in event.get("camera_results", []) if item.get("camera_id") == camera_id), None)
-                if result and result.get("endpoints"):
-                    endpoints = np.asarray(result["endpoints"], dtype=np.int32)
-                    cv2.line(annotated, tuple(endpoints[0]), tuple(endpoints[1]), (0, 180, 255), 3)
-                    tip = tuple(int(value) for value in result["tip"])
-                    cv2.drawMarker(annotated, tip, (0, 0, 255), cv2.MARKER_CROSS, 32, 3)
-                    cv2.putText(annotated, f"tip {tip[0]}, {tip[1]}", (tip[0] + 12, tip[1] - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2)
-                cv2.imwrite(str(directory / annotated_name), annotated)
-                diagnostics[str(camera_id)] = {"before": before_name, "after": after_name, "mask": mask_name, "annotated": annotated_name}
-        (directory / "event.json").write_text(json.dumps(event, indent=2) + "\n", encoding="utf-8")
+        for filename, image in self._event_evidence.get(event["id"], {}).items():
+            path = directory / filename
+            if not path.exists():
+                path.write_bytes(image)
+        temporary = directory / "event.tmp"
+        temporary.write_text(json.dumps(event, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(directory / "event.json")

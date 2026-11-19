@@ -5,11 +5,17 @@ import glob
 import os
 import threading
 import time
+from uuid import uuid4
 from collections import deque
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
 from .config import ConfigStore
+from .diagnostics import log
+from .geometry import RING_BOUNDARIES_MM, SECTOR_ANGLE_DEGREES, SECTOR_ORDER
+from .hardware import capture_endpoint, read_text, set_controls, usb_metadata, v4l2
+from .identity import connection_key, fingerprint, matching_devices, physical_key
 
 
 _NON_CAMERA_DEVICE_NAMES = (
@@ -45,27 +51,49 @@ def _device_candidates(device_root: Path) -> list[str]:
     return [candidate for tier in tiers for candidate in tier]
 
 
-def discover_devices() -> list[dict]:
-    """Return stable V4L2 device paths where possible, without duplicate nodes."""
+def discover_devices(probes: dict | None = None) -> list[dict]:
+    """Inventory actual USB capture endpoints and preserve udev path aliases."""
     device_root = Path(os.getenv("VISION_DEVICE_ROOT", "/dev"))
-    found: list[dict] = []
-    seen: set[str] = set()
+    sys_root = Path(os.getenv("VISION_SYS_VIDEO_ROOT", "/sys/class/video4linux"))
+    endpoints: dict[str, list[str]] = {}
     for candidate in _device_candidates(device_root):
-        try:
-            real = os.path.realpath(candidate)
-        except OSError:
+        if not Path(candidate).exists():
             continue
-        if real in seen or not Path(real).exists():
+        real = os.path.realpath(candidate)
+        endpoints.setdefault(real, []).append(candidate)
+    found = []
+    active_probes = {}
+    for real, aliases in endpoints.items():
+        node = sys_root / Path(real).name
+        name = read_text(node / "name")
+        usb = usb_metadata(node)
+        if not usb or not _is_camera_capture_node(name):
             continue
-        seen.add(real)
-        sysfs_name = Path("/sys/class/video4linux") / Path(real).name / "name"
-        try:
-            name = sysfs_name.read_text(encoding="utf-8").strip()
-        except OSError:
-            name = Path(candidate).name
-        if not _is_camera_capture_node(name):
-            continue
-        found.append({"path": candidate, "name": name, "real_path": real})
+        item = {"path": aliases[0], "real_path": real, "name": name or usb["product"], "usb": usb, "aliases": aliases}
+        key = connection_key(item)
+        info = (probes or {}).get(key)
+        if info is None:
+            try:
+                info = v4l2(real, "--info")
+            except ValueError:
+                continue
+        active_probes[key] = info
+        if capture_endpoint(info):
+            item["v4l2"] = info
+            found.append(item)
+    if probes is not None:
+        probes.clear()
+        probes.update(active_probes)
+    for device in found:
+        matches = matching_devices(fingerprint(device), found)
+        device["duplicate_identity"] = len({physical_key(other) for other in matches}) > 1
+        usb = device["usb"]
+        serial = tuple(usb[key] for key in ("vid", "pid", "serial"))
+        same_serial = {physical_key(other) for other in found
+                       if tuple(other["usb"][key] for key in ("vid", "pid", "serial")) == serial}
+        device["duplicate_serial"] = bool(usb["serial"]) and len(same_serial) > 1
+        if device["duplicate_identity"] or not device["usb"]["serial"]:
+            device["path"] = next((alias for alias in device["aliases"] if "/by-path/" in alias), device["real_path"])
     return found
 
 
@@ -74,7 +102,7 @@ class CameraWorker:
         self,
         camera_id: int,
         settings_provider: Callable[[], dict],
-        device_provider: Callable[[], str | None],
+        device_provider: Callable[[], dict | None],
         simulation: bool,
     ):
         self.camera_id = camera_id
@@ -87,6 +115,7 @@ class CameraWorker:
         self._restart = threading.Event()
         self._thread: threading.Thread | None = None
         self._jpeg: bytes | None = None
+        self._raw_frame = None
         self._sequence = 0
         self._status = "starting"
         self._error = ""
@@ -94,12 +123,18 @@ class CameraWorker:
         self._width = 0
         self._height = 0
         self._device: str | None = None
+        self._attachment: tuple = ()
+        self._connection = ""
+        self._capture_format = None
+        self._dropped = 0
+        self._last_frame_at = 0.0
         self._undistort_key: tuple | None = None
         self._undistort_maps = None
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return
+        self._stop.clear()
         self._thread = threading.Thread(target=self._run, name=f"vision-camera-{self.camera_id}", daemon=True)
         self._thread.start()
 
@@ -111,6 +146,26 @@ class CameraWorker:
 
     def reconfigure(self) -> None:
         self._restart.set()
+        self._invalidate("starting", "Restarting camera")
+
+    def _invalidate(self, status: str, reason: str) -> None:
+        with self._lock:
+            previous = self._status
+            self._connection = uuid4().hex
+            self._jpeg = None
+            self._raw_frame = None
+            self._measured_fps = 0.0
+            self._status, self._error = status, reason
+            if previous != status:
+                log("INFO", "capture", reason or status, self.camera_id, device=self._device)
+
+    def raw_frame(self):
+        with self._lock:
+            return self._raw_frame
+
+    def capture_snapshot(self) -> tuple[dict, bytes | None]:
+        with self._lock:
+            return self.status(), self._jpeg
 
     def status(self) -> dict:
         settings = self._settings_provider()
@@ -118,12 +173,18 @@ class CameraWorker:
             return {
                 "id": self.camera_id,
                 "status": self._status,
-                "connected": self._status in {"connected", "simulation"},
+                "connected": self._status in {"connected", "simulation"} and not self._restart.is_set() and time.monotonic() - self._last_frame_at < 2.0,
                 "simulation": self._simulation,
                 "device": self._device,
+                "connection": self._connection,
+                "capture_attachment": self._attachment,
+                "capture_format": self._capture_format,
+                "dropped_frames": self._dropped,
                 "configured_device": settings.get("device", "auto"),
                 "width": self._width or settings.get("width", 0),
                 "height": self._height or settings.get("height", 0),
+                "requested_width": settings.get("width", 0),
+                "requested_height": settings.get("height", 0),
                 "configured_fps": settings.get("fps", 0),
                 "measured_fps": round(self._measured_fps, 1),
                 "exposure": settings.get("exposure"),
@@ -152,7 +213,7 @@ class CameraWorker:
         path.write_bytes(jpeg)
         return path
 
-    def _publish(self, frame, status: str, timestamps: deque[float]) -> None:
+    def _publish(self, frame, status: str, timestamps: deque[float], raw_frame=None) -> None:
         import cv2
 
         ok, encoded = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
@@ -164,8 +225,14 @@ class CameraWorker:
             timestamps.popleft()
         fps = (len(timestamps) - 1) / max(0.001, timestamps[-1] - timestamps[0]) if len(timestamps) > 1 else 0.0
         with self._frame_ready:
+            if self._restart.is_set() or self._stop.is_set():
+                return
+            if self._status != status:
+                log("INFO", "capture", "Capture started", self.camera_id, device=self._device, format=self._capture_format)
             self._jpeg = encoded.tobytes()
+            self._raw_frame = raw_frame
             self._sequence += 1
+            self._last_frame_at = now
             self._height, self._width = frame.shape[:2]
             self._measured_fps = fps
             self._status = status
@@ -195,22 +262,28 @@ class CameraWorker:
         import cv2
         import numpy as np
 
-        calibration = settings.get("calibration", {})
+        calibration = settings.get("lens") or settings.get("calibration", {})
         k1 = float(calibration.get("distortion_k1", 0.0))
         k2 = float(calibration.get("distortion_k2", 0.0))
-        if abs(k1) < 1e-8 and abs(k2) < 1e-8:
-            return frame
         height, width = frame.shape[:2]
-        key = (width, height, round(k1, 6), round(k2, 6))
+        lens_matrix = calibration.get("lens_matrix")
+        coefficients = calibration.get("lens_coefficients")
+        if abs(k1) < 1e-8 and abs(k2) < 1e-8 and not lens_matrix:
+            return frame
+        key = (width, height, k1, k2, str(lens_matrix), str(coefficients))
         if key != self._undistort_key:
             focal = float(max(width, height))
             matrix = np.asarray([[focal, 0.0, width / 2.0], [0.0, focal, height / 2.0], [0.0, 0.0, 1.0]], dtype=np.float32)
             distortion = np.asarray([k1, k2, 0.0, 0.0, 0.0], dtype=np.float32)
+            if lens_matrix and coefficients:
+                matrix = np.asarray(lens_matrix, dtype=np.float32)
+                distortion = np.asarray(coefficients, dtype=np.float32)
             self._undistort_maps = cv2.initUndistortRectifyMap(matrix, distortion, None, matrix, (width, height), cv2.CV_32FC1)
             self._undistort_key = key
         return cv2.remap(frame, self._undistort_maps[0], self._undistort_maps[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
 
-    def _simulation_frame(self, width: int, height: int, tick: int):
+    @lru_cache(maxsize=6)
+    def _simulation_frame(self, width: int, height: int):
         import cv2
         import numpy as np
 
@@ -220,30 +293,50 @@ class CameraWorker:
         center = (width // 2, height // 2)
         radius = int(min(width, height) * 0.38)
         colors = ((45, 45, 48), (205, 220, 220))
-        for index in range(20):
-            cv2.ellipse(frame, center, (radius, radius), 0, index * 18 - 99, index * 18 - 81, colors[index % 2], -1)
-        for ratio, color, thickness in ((162 / 170, (30, 130, 220), 3), (107 / 170, (30, 160, 90), 3), (99 / 170, (30, 160, 90), 3), (15.9 / 170, (30, 160, 90), 2), (6.35 / 170, (30, 130, 220), 2)):
-            cv2.circle(frame, center, int(radius * ratio), color, thickness)
+        red, green = (32, 46, 180), (60, 138, 33)
+        scale = radius / RING_BOUNDARIES_MM[-1]
+        for index, sector in enumerate(SECTOR_ORDER):
+            angle = index * SECTOR_ANGLE_DEGREES
+            half = SECTOR_ANGLE_DEGREES / 2
+            color = colors[index % 2]
+            ring_color = (red, green)[index % 2]
+            for ring, fill in zip(RING_BOUNDARIES_MM[:1:-1], (ring_color, color, ring_color, color)):
+                r = round(ring * scale)
+                cv2.ellipse(frame, center, (r, r), 0, angle - 90 - half, angle - 90 + half, fill, -1)
+            theta = np.deg2rad(angle)
+            x, y = np.array(center) + radius * 1.1 * np.array([np.sin(theta), -np.cos(theta)])
+            cv2.putText(frame, str(sector), (round(x - 9), round(y + 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (230, 235, 245), 1)
+        cv2.circle(frame, center, round(RING_BOUNDARIES_MM[1] * scale), green, -1)
+        cv2.circle(frame, center, round(RING_BOUNDARIES_MM[0] * scale), red, -1)
+        random = np.random.default_rng(self.camera_id)
+        for x, y in random.integers([center[0] - radius, center[1] - radius], [center[0] + radius, center[1] + radius], (2400, 2)):
+            if np.hypot(x - center[0], y - center[1]) < radius:
+                color = tuple(map(int, np.clip(frame[y, x].astype(int) + random.choice([-33, 33]), 0, 255)))
+                cv2.circle(frame, (int(x), int(y)), int(random.integers(1, 4)), color, -1)
         cv2.putText(frame, f"Simulation camera {self.camera_id}", (20, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (230, 235, 245), 2)
-        cv2.putText(frame, time.strftime("%H:%M:%S"), (20, height - 22), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (120, 180, 255), 2)
-        marker_angle = tick * 0.04 + self.camera_id
-        marker = (center[0] + int(radius * 0.7 * __import__("math").cos(marker_angle)), center[1] + int(radius * 0.7 * __import__("math").sin(marker_angle)))
-        cv2.circle(frame, marker, 7, (0, 210, 255), -1)
         return frame
 
     def _run_simulation(self) -> None:
+        self._invalidate("starting", "Starting simulation")
         timestamps: deque[float] = deque()
-        tick = 0
         while not self._stop.is_set():
+            self._restart.clear()
             settings = self._settings_provider()
             fps = max(1, min(60, int(settings.get("fps", 15))))
-            frame = self._simulation_frame(int(settings.get("width", 1280)), int(settings.get("height", 720)), tick)
-            frame = self._correct_lens(frame, settings)
+            record = self._device_provider()
+            if not record:
+                self._invalidate("disconnected", "No camera assigned")
+                self._stop.wait(.5)
+                continue
+            attachment = connection_key(record)
+            if attachment != self._attachment:
+                self._invalidate("starting", "Simulation assignment changed")
+            self._device = record["path"]
+            self._attachment = attachment
+            raw = self._simulation_frame(int(settings.get("width", 1280)), int(settings.get("height", 720)))
+            frame = self._correct_lens(raw, settings)
             frame = self._orient(frame, settings)
-            self._device = f"simulation:{self.camera_id}"
-            self._publish(frame, "simulation", timestamps)
-            tick += 1
-            self._restart.clear()
+            self._publish(frame, "simulation", timestamps, raw)
             self._stop.wait(1.0 / fps)
 
     def _run(self) -> None:
@@ -253,55 +346,64 @@ class CameraWorker:
         import cv2
 
         while not self._stop.is_set():
-            device = self._device_provider()
-            self._device = device
-            if not device:
-                with self._lock:
-                    self._status, self._error = "disconnected", "No camera assigned"
+            self._restart.clear()
+            record = self._device_provider()
+            self._device = record["path"] if record else None
+            self._attachment = connection_key(record)
+            if not record:
+                self._invalidate("disconnected", "No camera assigned")
                 self._stop.wait(2.0)
                 continue
+            device = record["real_path"]
             settings = self._settings_provider()
             capture = cv2.VideoCapture(device, cv2.CAP_V4L2)
-            if not capture.isOpened():
-                with self._lock:
-                    self._status, self._error = "disconnected", f"Cannot open {device}"
+            try:
+                if not capture.isOpened():
+                    raise ValueError(f"Cannot open {device}")
+                self._capture(capture, device, settings)
+                reason = "Camera stream stopped. Reconnecting"
+            except (ValueError, cv2.error) as exc:
+                reason = str(exc)
+            finally:
                 capture.release()
-                self._stop.wait(2.0)
-                continue
-            # Several UVC cameras on a Raspberry Pi USB bus can otherwise
-            # negotiate uncompressed YUYV independently.  That exhausts USB
-            # bandwidth and makes one of the otherwise healthy cameras fail
-            # with VIDIOC_REQBUFS/EBUSY.  Prefer MJPEG before requesting the
-            # configured dimensions and frame rate.
-            capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-            capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-            capture.set(cv2.CAP_PROP_FRAME_WIDTH, int(settings.get("width", 1280)))
-            capture.set(cv2.CAP_PROP_FRAME_HEIGHT, int(settings.get("height", 720)))
-            capture.set(cv2.CAP_PROP_FPS, int(settings.get("fps", 30)))
-            if settings.get("exposure") is not None:
-                capture.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1)
-                capture.set(cv2.CAP_PROP_EXPOSURE, float(settings["exposure"]))
-            timestamps: deque[float] = deque()
-            failures = 0
-            self._restart.clear()
-            while not self._stop.is_set() and not self._restart.is_set():
-                ok, frame = capture.read()
-                if not ok or frame is None:
-                    failures += 1
-                    if failures >= 5:
-                        break
-                    time.sleep(0.05)
-                    continue
-                failures = 0
-                frame = self._correct_lens(frame, settings)
-                frame = self._orient(frame, settings)
-                self._publish(frame, "connected", timestamps)
-            capture.release()
-            if not self._restart.is_set():
-                with self._lock:
-                    self._status, self._error = "disconnected", "Camera stream stopped; reconnecting"
+            if not self._restart.is_set() and not self._stop.is_set():
+                self._invalidate("disconnected", reason)
                 self._stop.wait(1.0)
-            self._restart.clear()
+
+    def _capture(self, capture, device: str, settings: dict) -> None:
+        import cv2
+
+        # Request the pixel format before dimensions and FPS to avoid defaulting
+        # to uncompressed capture on a bus shared by several USB cameras.
+        capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*settings.get("pixel_format", "MJPG")))
+        capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        capture.set(cv2.CAP_PROP_FRAME_WIDTH, int(settings.get("width", 1280)))
+        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, int(settings.get("height", 720)))
+        capture.set(cv2.CAP_PROP_FPS, float(settings.get("fps", 30)))
+        reported_format = capture.get(cv2.CAP_PROP_FOURCC)
+        fourcc = int(reported_format) if reported_format > 0 else 0
+        self._capture_format = "".join(chr((fourcc >> (8 * i)) & 255) for i in range(4)) if fourcc else None
+        if settings.get("exposure") is not None:
+            capture.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1)
+            capture.set(cv2.CAP_PROP_EXPOSURE, float(settings["exposure"]))
+        try:
+            set_controls(device, settings.get("controls", {}))
+        except ValueError as exc:
+            log("WARNING", "settings", str(exc), self.camera_id)
+        timestamps: deque[float] = deque()
+        failures = 0
+        while not self._stop.is_set() and not self._restart.is_set():
+            ok, raw = capture.read()
+            if not ok or raw is None:
+                failures += 1
+                self._dropped += 1
+                if failures >= 5:
+                    break
+                time.sleep(0.05)
+                continue
+            failures = 0
+            frame = self._orient(self._correct_lens(raw, settings), settings)
+            self._publish(frame, "connected", timestamps, raw)
 
 
 class CameraManager:
@@ -311,63 +413,110 @@ class CameraManager:
         self.snapshot_dir = Path(os.getenv("VISION_SNAPSHOT_DIR", "/data/snapshots"))
         self._assignment_lock = threading.RLock()
         self._auto_assignments: dict[int, str] = {}
+        self._inventory_lock = threading.Lock()
+        self._inventory: list[dict] = []
+        self._inventory_at = 0.0
+        self._probes: dict = {}
+        self._monitor_stop = threading.Event()
+        self._monitor = None
         self.workers = {
             camera_id: CameraWorker(
                 camera_id,
                 lambda camera_id=camera_id: self.config.camera(camera_id),
-                lambda camera_id=camera_id: self.assigned_device(camera_id),
+                lambda camera_id=camera_id: self.assigned_record(camera_id),
                 self.simulation,
             )
             for camera_id in range(1, 4)
         }
+        from .verification import VerificationManager
+        from .camera_settings import CameraSettingsManager
+
+        self.verification = VerificationManager(self, config)
+        self.settings = CameraSettingsManager(self, config)
 
     def start(self) -> None:
+        self._monitor_stop.clear()
         for worker in self.workers.values():
             worker.start()
+        self._monitor = threading.Thread(target=self._monitor_connections, name="vision-identity", daemon=True)
+        self._monitor.start()
 
     def stop(self) -> None:
+        self._monitor_stop.set()
+        if self._monitor:
+            self._monitor.join(timeout=3)
+        self.settings.close()
         for worker in self.workers.values():
             worker.stop()
 
     def devices(self) -> list[dict]:
         if self.simulation:
             return [{"path": f"simulation:{i}", "name": f"Simulation camera {i}", "real_path": f"simulation:{i}"} for i in range(1, 4)]
-        return discover_devices()
+        with self._inventory_lock:
+            if time.monotonic() - self._inventory_at >= 1.0:
+                self._inventory = discover_devices(self._probes)
+                self._inventory_at = time.monotonic()
+            return self._inventory
+
+    @staticmethod
+    def find_device(path, devices):
+        return next((item for item in devices if path and path in {item["path"], item.get("real_path"), *item.get("aliases", [])}), None)
+
+    def _monitor_connections(self):
+        while not self._monitor_stop.wait(0.5):
+            try:
+                self.settings.expire()
+                devices = self.devices()
+                with self._assignment_lock:
+                    assignments = self._assign(devices)
+                for camera_id, worker in self.workers.items():
+                    status = worker.status()
+                    device = self.find_device(status["device"], devices)
+                    connection = connection_key(device)
+                    if not status["connected"]:
+                        continue
+                    if status["device"] != assignments.get(camera_id) or status["capture_attachment"] != connection:
+                        self.reconfigure(camera_id)
+                        continue
+                    self.verification.refresh(camera_id, device, devices)
+            except (OSError, ValueError, RuntimeError) as exc:
+                log("ERROR", "verification", str(exc))
 
     def assigned_device(self, camera_id: int) -> str | None:
-        configured = self.config.camera(camera_id).get("device", "auto")
-        if self.simulation:
-            return f"simulation:{camera_id}"
+        device = self.assigned_record(camera_id)
+        return device["path"] if device else None
+
+    def assigned_record(self, camera_id: int) -> dict | None:
         with self._assignment_lock:
-            devices = [item["path"] for item in self.devices()]
-            available_paths = set(devices)
-            if configured and configured != "auto" and configured in available_paths:
-                self._auto_assignments.pop(camera_id, None)
-                return configured
-            # A by-path identifier is tied to the physical USB port.  If a
-            # camera is unplugged and moved to another port, retaining its old
-            # cached path leaves the slot permanently disconnected.  Preserve
-            # assignments that still exist, but release paths that disappeared.
-            self._auto_assignments = {
-                assigned_camera: path
-                for assigned_camera, path in self._auto_assignments.items()
-                if path in available_paths
-            }
-            if camera_id in self._auto_assignments:
-                return self._auto_assignments[camera_id]
-            explicitly_used = {
-                self.config.camera(other).get("device")
-                for other in range(1, 4)
-                if self.config.camera(other).get("device") in available_paths
-            }
-            used = explicitly_used | set(self._auto_assignments.values())
-            available = next((path for path in devices if path not in used), None)
-            if available:
-                self._auto_assignments[camera_id] = available
-            return available
+            devices = self.devices()
+            return self.find_device(self._assign(devices).get(camera_id), devices)
+
+    def _assign(self, devices):
+        settings = {item["id"]: item for item in self.config.all()["cameras"]}
+        assigned = {}
+        used = set()
+
+        def claim(slot, item):
+            if settings[slot]["device"] != "disabled" and slot not in assigned and item and physical_key(item) not in used:
+                assigned[slot] = item["path"]
+                used.add(physical_key(item))
+
+        for slot, camera in settings.items():
+            profile = camera["identity"]
+            matches = [] if profile.get("requires_confirmation") else matching_devices(profile.get("fingerprint", {}), devices)
+            if len({physical_key(device) for device in matches}) == 1:
+                claim(slot, matches[0])
+        for slot, camera in settings.items():
+            claim(slot, self.find_device(camera["device"], devices))
+        for slot in settings:
+            claim(slot, self.find_device(self._auto_assignments.get(slot), devices))
+        for slot in settings:
+            claim(slot, next((device for device in devices if physical_key(device) not in used), None))
+        self._auto_assignments = assigned
+        return assigned
 
     def statuses(self) -> list[dict]:
-        return [self.workers[camera_id].status() for camera_id in range(1, 4)]
+        return [{**worker.status(), "verification": self.verification.status(camera_id)} for camera_id, worker in self.workers.items()]
 
     def reconfigure(self, camera_id: int) -> None:
         with self._assignment_lock:

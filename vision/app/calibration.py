@@ -7,28 +7,254 @@ import cv2
 import numpy as np
 
 from .geometry import (
+    BOARD_CORNERS_MM,
     DOUBLE_INNER_RADIUS_MM,
     DOUBLE_OUTER_RADIUS_MM,
-    INNER_BULL_RADIUS_MM,
     OUTER_BULL_RADIUS_MM,
     SECTOR_ORDER,
-    TRIPLE_INNER_RADIUS_MM,
     TRIPLE_OUTER_RADIUS_MM,
+    RING_BOUNDARIES_MM,
+    RECTIFIED_MARGIN,
+    SECTOR_ANGLE_DEGREES,
     homography_from_normalized_points,
 )
 
+def board_output_matrix(size: int) -> np.ndarray:
+    scale = size * (1 - 2 * RECTIFIED_MARGIN) / (2 * DOUBLE_OUTER_RADIUS_MM)
+    return np.array([[scale, 0, size / 2], [0, scale, size / 2], [0, 0, 1]], dtype=float)
 
-def _ordered_corners(points: np.ndarray) -> np.ndarray:
-    """Return quadrilateral points as top-left, top-right, bottom-right, bottom-left."""
-    ordered = np.zeros((4, 2), dtype=np.float32)
-    sums = points.sum(axis=1)
-    differences = np.diff(points, axis=1).reshape(-1)
-    ordered[0] = points[np.argmin(sums)]
-    ordered[2] = points[np.argmax(sums)]
-    ordered[1] = points[np.argmin(differences)]
-    ordered[3] = points[np.argmax(differences)]
-    return ordered
 
+def board_positions(radius, angles):
+    angles = np.deg2rad(angles)
+    return np.column_stack((np.sin(angles), -np.cos(angles))) * radius
+
+
+def board_edges(frame):
+    lightness, green_red, blue_yellow = cv2.split(cv2.cvtColor(frame, cv2.COLOR_BGR2LAB))
+    edges = cv2.Canny(cv2.GaussianBlur(lightness, (3, 3), 0), 25, 75)
+    for channel in (green_red, blue_yellow):
+        chroma = cv2.Canny(cv2.GaussianBlur(channel, (3, 3), 0), 20, 60)
+        edges = cv2.bitwise_or(edges, chroma)
+    return edges
+
+
+def landmark_template() -> tuple[list, list]:
+    labels = ["Bull center", "20/1 outer double", "6/10 outer double", "3/19 outer double",
+              "11/14 outer double", "20 outer double center",
+              "1/18 outer triple", "6/10 outer triple", "17/3 outer triple", "11/14 outer triple"]
+    points = np.concatenate((
+        [[0, 0]], board_positions(DOUBLE_OUTER_RADIUS_MM, [9, 99, 189, 279, 0]),
+        board_positions(TRIPLE_OUTER_RADIUS_MM, [27, 99, 171, 279]),
+    ))
+    return labels, points.tolist()
+
+
+def alignment_quality(frame, calibration: dict) -> dict:
+    """Measure visible wire agreement across every quadrant of the scoring area."""
+    height, width = frame.shape[:2]
+    matrix, _ = homography_from_normalized_points(calibration["points"], width, height, calibration.get("source_points_mm"))
+    source = calibration.get("source_points_mm") or BOARD_CORNERS_MM
+    projected = cv2.perspectiveTransform(np.float32(source)[None], matrix)[0]
+    residual = np.linalg.norm(projected - np.float32(calibration["points"]) * [width, height], axis=1)
+    size = 480
+    view = rectified_frame(frame, calibration, size, draw_grid=False)
+    edges = board_edges(view)
+    distance = cv2.distanceTransform(255 - edges, cv2.DIST_L2, 5)
+    scale = board_output_matrix(size)[0, 0]
+
+    def distances(points):
+        pixels = np.rint(points * scale + size / 2).astype(int)
+        return distance[pixels[:, 1], pixels[:, 0]] / scale
+
+    checks = {}
+    for radius in RING_BOUNDARIES_MM:
+        errors = distances(board_positions(radius, np.arange(2, 360, 4)))
+        worst = max(float(np.median(quadrant)) for quadrant in np.array_split(errors, 4))
+        checks[f"ring_{radius:g}_mm"] = round(worst, 2)
+    wires = np.concatenate([board_positions(radius, np.arange(9, 360, 18)) for radius in (40, 64, 82, 120, 142, 154)])
+    checks["sector_wires_mm"] = round(float(np.percentile(distances(wires), 65)), 2)
+    failed = [key.replace("_mm", "").replace("_", " ") for key, value in checks.items() if value > 3.0]
+    if float(residual.max()) > max(4.0, min(width, height) * 0.008):
+        failed.append("point reprojection")
+    return {
+        "ok": not failed, "reprojection_rms_px": round(float(np.sqrt(np.mean(residual ** 2))), 2),
+        "wire_errors_mm": checks,
+        "reason": "Bull, scoring rings and sector wires align" if not failed else "Check " + ", ".join(failed),
+    }
+
+
+def _color_ellipse(frame):
+    """Fit the outer scoring band from red and green sector patches."""
+    hue, saturation, value = cv2.split(cv2.cvtColor(frame, cv2.COLOR_BGR2HSV))
+    color = (((hue < 13) | (hue > 168) | ((hue > 41) & (hue < 100))) & (saturation > 65) & (value > 42))
+    mask = cv2.morphologyEx(color.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    height, width = mask.shape
+    components = []
+    for contour in contours:
+        area = cv2.contourArea(contour)
+        if not width * height * .00010 < area < width * height * .013:
+            continue
+        centre, axes, _ = cv2.minAreaRect(contour)
+        if min(axes) > 2 and max(axes) >= min(axes) * 2.3:
+            components.append(centre)
+    points = np.float32(components)
+    if len(points) < 10:
+        return None
+    random = np.random.default_rng(0)
+    strongest = None
+    for _ in range(320):
+        centre, axes, angle = cv2.fitEllipseDirect(points[random.choice(len(points), 6, replace=False)])
+        if min(axes) < min(width, height) * .21 or max(axes) > max(width, height) * .98:
+            continue
+        theta = np.deg2rad(angle)
+        rotation = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
+        unit = (points - centre) @ rotation / (np.array(axes) / 2)
+        inliers = np.abs(np.linalg.norm(unit, axis=1) - 1) < .055
+        bins = len(np.unique(np.floor(np.arctan2(unit[inliers, 1], unit[inliers, 0]) / (np.pi / 4))))
+        if inliers.sum() < 8 or bins < 6:
+            continue
+        merit = (inliers.sum() + 2 * bins) * np.sqrt(axes[0] * axes[1])
+        if strongest is None or merit > strongest[0]:
+            strongest = merit, inliers
+    if strongest is None:
+        return None
+    return cv2.fitEllipseDirect(points[strongest[1]])
+
+
+def _perspective_seed(frame, ellipse):
+    """Recover the projected bull from converging single-sector boundaries."""
+    (cx, cy), axes, angle = ellipse
+    theta = np.deg2rad(angle)
+    rotation = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
+    basis = rotation @ np.diag(np.array(axes) / (DOUBLE_INNER_RADIUS_MM + DOUBLE_OUTER_RADIUS_MM))
+    # Start with board up close to camera up. The angular wire fit refines this seed.
+    left, singular, _ = np.linalg.svd(basis)
+    basis = left @ np.diag(singular) @ left.T
+    matrix = np.eye(3)
+    matrix[:2, :2] = basis
+    matrix[:2, 2] = cx, cy
+    size = 480
+    output = board_output_matrix(size)
+    view = cv2.warpPerspective(frame, output @ np.linalg.inv(matrix), (size, size))
+    edges = cv2.Canny(cv2.cvtColor(view, cv2.COLOR_BGR2GRAY), 35, 105)
+    yy, xx = np.ogrid[:size, :size]
+    radial = np.hypot(xx - size / 2, yy - size / 2)
+    edges[(radial < size * .08) | (radial > size * .38)] = 0
+    lines = cv2.HoughLinesP(edges, 1, np.pi / 360, 30, minLineLength=27, maxLineGap=8)
+    if lines is None:
+        return matrix
+    lines = lines[:, 0].astype(float) - size / 2
+    normals = lines[:, 2:] - lines[:, :2]
+    lengths = np.linalg.norm(normals, axis=1)
+    normals = normals[:, ::-1] * [1, -1] / lengths[:, None]
+    offset = (normals * lines[:, :2]).sum(axis=1)
+    near = np.abs(offset) < size * .19
+    normals, offset, lengths = normals[near], offset[near], lengths[near]
+    if len(offset) < 6:
+        return matrix
+    grid = np.arange(-size * .19, size * .19, 3)
+    positions = np.float32([(x, y) for x in grid for y in grid])
+    support = (np.abs(positions @ normals.T - offset) < 2.75) @ lengths
+    center = positions[support.argmax()]
+    inliers = np.abs(normals @ center - offset) < 3.25
+    if inliers.sum() < 6 or np.linalg.matrix_rank(normals[inliers]) < 2:
+        return matrix
+    center = np.linalg.lstsq(normals[inliers], offset[inliers], rcond=None)[0]
+    normalized = center / (output[0, 0] * DOUBLE_OUTER_RADIUS_MM)
+    radius = np.linalg.norm(normalized)
+    if not .005 < radius < .48:
+        return matrix
+    gamma = 1 / np.sqrt(1 - radius ** 2)
+    boost = np.eye(3)
+    boost[:2, :2] += (gamma - 1) * np.outer(normalized, normalized) / radius ** 2
+    boost[:2, 2] = gamma * center / output[0, 0]
+    boost[2, :2] = gamma * normalized / DOUBLE_OUTER_RADIUS_MM
+    boost[2, 2] = gamma
+    return matrix @ boost
+
+
+def refine_proposal(frame: np.ndarray, proposal: dict, previous: dict | None = None) -> dict:
+    """Refine an ellipse seed with ring edges and estimate wire orientation modulo 18°."""
+    height, width = frame.shape[:2]
+    seeds = []
+    if previous:
+        try:
+            matrix, _ = homography_from_normalized_points(previous["points"], width, height, previous.get("source_points_mm"))
+            seeds.append(matrix)
+        except (ValueError, cv2.error, np.linalg.LinAlgError):
+            pass
+    ellipse = _color_ellipse(frame)
+    if ellipse:
+        seeds.append(_perspective_seed(frame, ellipse))
+    seeds.append(homography_from_normalized_points(proposal["points"], width, height)[0])
+    results = []
+    for chroma in (False, True):
+        for seed in seeds:
+            try:
+                result = _refine_seed(frame, proposal, seed, chroma)
+            except (ValueError, cv2.error, np.linalg.LinAlgError):
+                continue
+            if result["quality"]["ok"]:
+                return result
+            results.append(result)
+    if not results:
+        raise ValueError("Could not locate the full scoring area. Clear the board, improve lighting, or use manual landmarks.")
+    return min(results, key=lambda item: sum(error ** 2 for error in item["quality"]["wire_errors_mm"].values()))
+
+
+def _refine_seed(frame, proposal, matrix, chroma):
+    height, width = frame.shape[:2]
+    size = 480
+    output = board_output_matrix(size)
+    scale = output[0, 0]
+    for limit in (12, 7, 4):
+        view = cv2.warpPerspective(frame, output @ np.linalg.inv(matrix), (size, size))
+        if chroma:
+            edges = board_edges(view)
+        else:
+            gray = cv2.cvtColor(view, cv2.COLOR_BGR2GRAY)
+            edges = cv2.Canny(cv2.GaussianBlur(gray, (3, 3), 0), 25, 75)
+        angles = np.arange(2, 360, 5)
+        sources, targets = [], []
+        for radius in RING_BOUNDARIES_MM:
+            unit = board_positions(1, angles)
+            offsets = np.arange(-min(limit, radius / 3), min(limit, radius / 3) + .01, 0.6)
+            pixels = np.rint(unit[:, None, :] * (radius + offsets[None, :, None]) * scale + size / 2).astype(int)
+            pixels = np.clip(pixels, 0, size - 1)
+            costs = np.where(edges[pixels[:, :, 1], pixels[:, :, 0]] > 0, np.abs(offsets), np.inf)
+            nearest = costs.argmin(axis=1)
+            keep = np.isfinite(costs[np.arange(len(unit)), nearest])
+            sources.extend(unit[keep] * radius)
+            targets.extend(unit[keep] * (radius + offsets[nearest[keep], None]))
+        if len(sources) < 60:
+            break
+        correction, inliers = cv2.findHomography(np.float32(sources), np.float32(targets), cv2.RANSAC, 2.0)
+        if correction is None or inliers.mean() < 0.5:
+            break
+        matrix = matrix @ correction
+
+    view = cv2.warpPerspective(frame, output @ np.linalg.inv(matrix), (size, size))
+    edges = cv2.Canny(cv2.cvtColor(view, cv2.COLOR_BGR2GRAY), 30, 95)
+    distance = cv2.distanceTransform(255 - edges, cv2.DIST_L2, 5)
+    half_sector = SECTOR_ANGLE_DEGREES / 2
+    angles = np.arange(half_sector, 360, SECTOR_ANGLE_DEGREES)
+
+    def orientation_error(offset):
+        sample = np.concatenate([board_positions(radius, angles + offset) for radius in range(32, 157, 8)])
+        pixels = np.rint(sample * scale + size / 2).astype(int)
+        return np.median(distance[pixels[:, 1], pixels[:, 0]])
+
+    offset = np.deg2rad(min(np.arange(-half_sector, half_sector, .25), key=orientation_error))
+    rotation = np.array([[np.cos(offset), -np.sin(offset), 0], [np.sin(offset), np.cos(offset), 0], [0, 0, 1]])
+    labels, source = landmark_template()
+    projected = cv2.perspectiveTransform(np.float32(source)[None], matrix @ rotation)[0]
+    points = (projected / [width, height]).tolist()
+    if any(not 0 <= value <= 1 for point in points for value in point):
+        raise ValueError("Scoring landmarks extend outside the camera frame")
+    result = {**proposal, "points": points, "source_points_mm": source, "point_labels": labels}
+    result["quality"] = alignment_quality(frame, result)
+    return result
 
 def auto_calibration(frame: np.ndarray) -> dict[str, Any]:
     """Find a likely outer-double ellipse and return a four-point proposal.
@@ -65,20 +291,15 @@ def auto_calibration(frame: np.ndarray) -> dict[str, Any]:
         if best is None or score > best[0]:
             best = (score, ellipse)
     if best is None:
-        raise ValueError("Could not find a dartboard boundary; improve lighting or use manual calibration")
+        raise ValueError("Could not find a dartboard boundary. Improve lighting or use manual calibration.")
 
     score, ellipse = best
     (cx, cy), (axis_a, axis_b), angle = ellipse
     radians = np.deg2rad(angle)
-    axis_x = np.array([np.cos(radians), np.sin(radians)], dtype=np.float32) * (axis_a / 2.0)
-    axis_y = np.array([-np.sin(radians), np.cos(radians)], dtype=np.float32) * (axis_b / 2.0)
+    rotation = np.array([[np.cos(radians), -np.sin(radians)], [np.sin(radians), np.cos(radians)]])
+    axes = rotation @ np.diag([axis_a / 2, axis_b / 2]) @ rotation.T
     centre = np.array([cx, cy], dtype=np.float32)
-    corners = _ordered_corners(np.asarray([
-        centre - axis_x - axis_y,
-        centre + axis_x - axis_y,
-        centre + axis_x + axis_y,
-        centre - axis_x + axis_y,
-    ]))
+    corners = (np.asarray(BOARD_CORNERS_MM) / DOUBLE_OUTER_RADIUS_MM) @ axes + centre
     normalized = [[float(np.clip(x / width, 0.0, 1.0)), float(np.clip(y / height, 0.0, 1.0))] for x, y in corners]
     return {
         "points": normalized,
@@ -95,24 +316,23 @@ def rectified_frame(frame: np.ndarray, calibration: dict, size: int = 640, draw_
     _, pixel_to_board = homography_from_normalized_points(
         calibration["points"], width, height, calibration.get("source_points_mm")
     )
-    margin = size * 0.08
-    scale = (size - margin * 2) / (DOUBLE_OUTER_RADIUS_MM * 2)
-    board_to_output = np.asarray([[scale, 0.0, size / 2.0], [0.0, scale, size / 2.0], [0.0, 0.0, 1.0]], dtype=float)
+    board_to_output = board_output_matrix(size)
+    scale = board_to_output[0, 0]
     transform = board_to_output @ pixel_to_board
     output = cv2.warpPerspective(frame, transform, (size, size), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
     if not draw_grid:
         return output
     center = (size // 2, size // 2)
-    for radius in (INNER_BULL_RADIUS_MM, OUTER_BULL_RADIUS_MM, TRIPLE_INNER_RADIUS_MM, TRIPLE_OUTER_RADIUS_MM, DOUBLE_INNER_RADIUS_MM, DOUBLE_OUTER_RADIUS_MM):
+    for radius in RING_BOUNDARIES_MM:
         cv2.circle(output, center, round(radius * scale), (40, 220, 255), 1, cv2.LINE_AA)
     for index, sector in enumerate(SECTOR_ORDER):
-        angle = np.deg2rad(index * 18.0 - 9.0)
+        angle = np.deg2rad((index - 0.5) * SECTOR_ANGLE_DEGREES)
         inner = OUTER_BULL_RADIUS_MM * scale
         outer = DOUBLE_OUTER_RADIUS_MM * scale
         start = (round(center[0] + np.sin(angle) * inner), round(center[1] - np.cos(angle) * inner))
         end = (round(center[0] + np.sin(angle) * outer), round(center[1] - np.cos(angle) * outer))
         cv2.line(output, start, end, (40, 220, 255), 1, cv2.LINE_AA)
-        label_angle = np.deg2rad(index * 18.0)
+        label_angle = np.deg2rad(index * SECTOR_ANGLE_DEGREES)
         label_radius = DOUBLE_OUTER_RADIUS_MM * scale + 16
         label = (round(center[0] + np.sin(label_angle) * label_radius), round(center[1] - np.cos(label_angle) * label_radius))
         cv2.putText(output, str(sector), (label[0] - 7, label[1] + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.35, (255, 255, 255), 1, cv2.LINE_AA)

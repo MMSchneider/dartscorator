@@ -1,9 +1,13 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 import cv2
 import numpy as np
 
-from app.detection import debug_frame, decode_jpeg, detect_tip, difference_mask, sensitivity_threshold
+from app.config import ConfigStore
+from app.detection import DetectionManager, debug_frame, decode_jpeg, detect_tip, difference_mask, sensitivity_threshold
 
 
 class DetectionTests(unittest.TestCase):
@@ -40,6 +44,35 @@ class DetectionTests(unittest.TestCase):
         rendered = debug_frame(frame, mask, candidate, 1, 0.02, 0.01, 20)
         self.assertEqual(rendered.shape, frame.shape)
         self.assertGreater(int(np.count_nonzero(rendered)), 0)
+
+    def test_event_review_is_idempotent_and_rejects_changed_camera(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            cameras = Mock()
+            cameras.workers = {1: Mock()}
+            cameras.workers[1].capture_snapshot.return_value = ({}, None)
+            cameras.verification.token.return_value = ("connection", "calibration")
+            cameras.verification.validate_frame.return_value = True
+            manager = DetectionManager(cameras, ConfigStore(folder / "config.json"))
+            manager.dataset_dir = folder / "datasets"
+            manager._running = True
+            frame = np.zeros((100, 200, 3), dtype=np.uint8)
+            mask = np.zeros(frame.shape[:2], dtype=np.uint8)
+            event = {
+                "id": "test", "code": "T20", "score": 60, "decision": "pending", "confidence": "uncertain",
+                "quality": .7, "camera_ids": [1], "camera_results": [{"camera_id": 1, "tip": [50, 40], "endpoints": [[50, 40], [90, 60]]}],
+            }
+            tokens = {1: cameras.verification.token.return_value}
+            manager._emit_event(event, {1: frame}, {1: frame}, {1: mask}, manager._turn_id, tokens)
+            manager._emit_event(dict(event), {1: frame}, {1: frame}, {1: mask}, manager._turn_id, tokens)
+            self.assertEqual(len(manager.events()), 1)
+            self.assertIsNotNone(manager.event_image("test", "camera-1-after.jpg"))
+            cameras.verification.token.return_value = ("new connection", "calibration")
+            with self.assertRaisesRegex(ValueError, "contributing camera changed"):
+                manager.event_action("test", "accept")
+            reviewed = manager.event_action("test", "correct", {"board_x_mm": 0, "board_y_mm": -166})
+            self.assertEqual(reviewed["correction"]["code"], "D20")
+            self.assertEqual(manager.event_action("test", "correct"), reviewed)
 
 
 if __name__ == "__main__":

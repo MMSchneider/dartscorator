@@ -111,7 +111,8 @@ services:
       VISION_SIMULATION: ${VISION_SIMULATION:-false}
       VISION_DEVICE_ROOT: /host/dev
     volumes:
-      - /dev:/host/dev
+      - /dev:/host/dev:ro
+      - /run/udev:/run/udev:ro
       - /var/lib/dartscorator/vision:/data
     device_cgroup_rules:
       - "c 81:* rmw"

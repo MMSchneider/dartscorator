@@ -1,0 +1,517 @@
+# DartScorator Vision – Calibration, Camera Management & Diagnostics Redesign
+
+## Objective
+
+Redesign and improve the existing DartScorator Vision system to provide professional camera management, accurate automatic/manual calibration, persistent camera identification, live dart-hit visualization and comprehensive OpenCV diagnostics.
+
+Use the Autodarts calibration experience as inspiration:
+https://autodarts.diy/getting-started/first-startup/
+
+**Important:**
+- First inspect the existing DartScorator repository, Phase 1 and Phase 2 implementations, APIs, Docker configuration and coding conventions.
+- Extend existing functionality rather than rebuilding it.
+- Preserve existing scoring, camera streams, manual input, Undo/Redo and game integration.
+- Keep everything in the existing VS Code workspace and Git repository.
+- Support Raspberry Pi 5 (ARM64) and Linux Mint (x86-64).
+- Implement working functionality, not merely a design or development plan.
+
+## 1. Professional UI/UX
+
+Redesign the Vision administration interface using consistent DartScorator styling.
+
+Organize the application into three main areas:
+
+**Calibration**
+- Camera selection and calibration status.
+- Original and corrected camera views.
+- Automatic and manual calibration.
+- Calibration accuracy testing.
+- Live Hit Map.
+
+**Camera Settings**
+- Dedicated modal or side panel.
+- Camera hardware configuration and image controls.
+- Persistent camera identification and assignments.
+
+**Diagnostics**
+- OpenCV processing visualization.
+- Camera identification diagnostics.
+- Detection information, performance monitoring and logs.
+
+Prioritize intuitive workflows, responsive layouts, clear status indicators, helpful tooltips and actionable error messages.
+
+Avoid overcrowding the calibration screen. Put advanced controls into modals, side panels or dedicated diagnostics views.
+
+## 2. Camera Discovery and Hardware Controls
+
+Automatically discover USB/UVC cameras and their supported capabilities using V4L2.
+
+Support up to three assigned scoring cameras while allowing additional USB cameras to be connected.
+
+Provide:
+
+- Camera device selection.
+- Resolution dropdown based on supported modes.
+- FPS dropdown based on selected resolution and pixel format.
+- Pixel format selection where supported.
+- Actual measured FPS and capture status.
+- Rotation: 0°, 90°, 180°, 270°.
+- Horizontal and vertical flip.
+- Software zoom and pan.
+- Snapshot capture.
+- Camera reconnect/restart.
+
+### Camera Image Controls
+
+Discover supported controls dynamically and display them with appropriate sliders, dropdowns and toggles.
+
+Support, where available:
+
+- Brightness
+- Contrast
+- Saturation
+- Hue
+- Gamma
+- Sharpness
+- Backlight compensation
+- Auto/manual exposure
+- Exposure time
+- Dynamic frame rate
+- Automatic/manual white balance
+- White balance temperature
+- Power-line frequency
+- Focus and hardware zoom, if supported
+
+Hide or disable unsupported controls.
+
+Allow immediate preview of changes, with Apply, Cancel and Restore Defaults. Cancel must restore previous device settings where supported.
+
+Store configuration independently for each logical camera.
+
+### Confirmed Realtek Camera Capabilities
+
+Two connected cameras currently report USB ID `0bda:5844`.
+
+Their V4L2 controls include:
+
+| Control | Range |
+|---|---|
+| Brightness | -64 to 64 |
+| Contrast | 0–100 |
+| Saturation | 0–100 |
+| Hue | -180 to 180 |
+| Gamma | 100–500 |
+| Sharpness | 0–100 |
+| Backlight compensation | 0–1 |
+| White balance temperature | 2800–6500 K |
+| Exposure time | 50–10000 |
+| Power-line frequency | Disabled / 50 Hz / 60 Hz |
+
+Exposure time and manual white balance controls may be inactive until automatic modes are disabled.
+
+Software zoom must be distinguished from optical/hardware zoom and must not silently alter saved calibration geometry.
+
+## 3. Persistent Camera Identity Manager
+
+**Critical requirement:** Multiple OV9732 cameras may report identical USB serial numbers, vendor IDs and product IDs.
+
+Never assume `/dev/videoX`, USB serial number or physical USB port alone uniquely identifies a camera.
+
+## Camera Identity & Calibration Verification States
+
+Implement three clearly distinguishable camera verification states in the DartScorator Vision UI.
+
+### 1. Verified (Green)
+- Physical camera identity has been confirmed.
+- Saved calibration has been validated against the current camera image.
+- Camera position and orientation match the saved calibration within defined tolerances.
+- Automatic dart detection and scoring are permitted.
+
+### 2. Identification Required (Yellow)
+- Camera is connected and streaming.
+- Physical identity or logical camera assignment cannot be established reliably.
+- Display live preview alongside the previously saved reference image.
+- Allow the user to manually confirm the camera assignment.
+- Keep saved calibration intact.
+- Disable automatic scoring for this camera until identity and calibration are verified.
+
+### 3. Recalibration Required (Red)
+- Physical camera identity has been established.
+- Saved calibration does not match the current board geometry or camera position.
+- Explain which calibration checks failed.
+- Offer automatic recalibration or zoom-assisted manual correction.
+- Preserve the previous calibration until a new one is explicitly saved.
+- Disable automatic scoring until calibration validation succeeds.
+
+### UI/UX Requirements
+- Display verification status consistently in camera cards, camera selection dropdowns, the calibration workspace and diagnostics.
+- Use recognizable icons and text labels in addition to colors.
+- Show the reason for each status and provide a clear next action.
+- Reevaluate identity and calibration after USB reconnection, application restart or geometry-affecting camera configuration changes.
+- Do not trigger unnecessary recalibration when only the USB port changes and camera identity and alignment can be verified.
+- Never automatically overwrite a previously saved calibration.
+
+### Safety and Reliability
+- Treat camera identity verification and calibration validation as separate checks.
+- Only mark a camera as Verified when both checks succeed.
+- Never use confidence scores alone as proof of identity when identical cameras remain indistinguishable.
+- When automatic verification is inconclusive, require manual confirmation.
+- Prevent unverified cameras from contributing to accepted automatic scoring results.
+- Preserve manual camera operation and calibration testing even when automatic scoring is disabled.
+
+### Testing
+Include tests for:
+- Successful identity and calibration restoration.
+- USB port changes without camera movement.
+- Swapped cameras with identical USB descriptors.
+- Camera movement after calibration.
+- Invalid or outdated calibration data.
+- Manual verification and recovery.
+- Correct transitions between verification states.
+
+**Expected behavior:** Camera reconnection should be seamless when identity and calibration can be reliably verified, while incorrect camera assignments and outdated calibrations must never silently produce automatic scores.
+
+### Current Hardware Examples
+
+The Raspberry Pi currently detects:
+
+| Camera | VID:PID | Serial | Product |
+|---|---|---|---|
+| Generic USB Camera | `0bda:5844` | `200901010001` | USB Camera |
+| Autodarts DIY Cam | `0bda:5844` | `200901010001` | Autodarts DIY Cam |
+| Logitech C920 | `046d:082d` | `A021527F` | HD Pro Webcam C920 |
+
+The Realtek cameras currently have different product names, allowing them to be distinguished by their combined USB descriptors. However, future identical cameras may not.
+
+### Identity Management
+
+- Create persistent logical Camera 1/2/3 identities with internal UUIDs.
+- Collect VID/PID, manufacturer, product, serial, revision, USB topology and V4L2 metadata.
+- Use `/dev/v4l/by-id` only when the identifier is genuinely unique.
+- Use `/dev/v4l/by-path` as a connection-port clue, not permanent physical identity.
+- Discover only valid video capture endpoints, ignoring metadata-only nodes and Raspberry Pi internal processing devices.
+- Detect duplicate USB identities and ambiguous assignments.
+- Match available devices against stored camera profiles using all available evidence.
+- Never assign the same physical device to multiple logical camera slots.
+
+### Visual Camera Identification
+
+Store reference images during successful calibration.
+
+Use OpenCV feature matching, geometric verification and saved camera viewpoints to help identify cameras when hardware identifiers are ambiguous.
+
+- Compare new frames against saved references.
+- Use board perspective and calibration landmarks as matching evidence.
+- Match all cameras jointly to avoid conflicting assignments.
+- Display identification confidence or quality.
+- Reject ambiguous matches rather than guessing.
+
+Visual matching must not be treated as infallible.
+
+### Manual Assignment
+
+Provide a Camera Identity Manager dialog with:
+
+- Current camera live previews.
+- Saved reference thumbnails.
+- Logical camera slots 1/2/3.
+- Device metadata and connection path.
+- Assign/Reassign controls.
+- Confirm Assignment button.
+- Clear warnings for duplicate or uncertain identities.
+
+Allow users to restore assignments without repeating calibration when the physical camera position remains unchanged and calibration validation passes.
+
+### Safe Reconnection
+
+On application restart or USB reconnect:
+
+1. Discover available physical cameras.
+2. Read hardware descriptors.
+3. Identify uniquely distinguishable devices.
+4. Use USB topology as supporting evidence.
+5. Perform visual matching where necessary.
+6. Validate calibration against visible dartboard landmarks.
+7. Restore the profile only when both identity and calibration are sufficiently verified.
+8. Otherwise require manual confirmation.
+
+**Never silently apply an uncertain or incorrect calibration.**
+
+## 4. USB Identity and Firmware Diagnostics
+
+Provide an advanced, read-only USB diagnostics section.
+
+Display:
+
+- VID/PID
+- Manufacturer/product strings
+- USB serial number
+- Firmware/device revision
+- USB bus and port topology
+- V4L2 device paths
+- Capture endpoint information
+- Reported USB interfaces
+- UVC extension-unit information, when available
+- Duplicate identifier warnings
+
+Investigate whether Realtek `0bda:5844` modules expose any safe, documented method of obtaining a unique hardware identifier or modifying USB descriptor strings.
+
+Some Realtek camera controllers support configurable USB descriptors, but do not assume this specific controller supports that functionality.
+
+**Safety restrictions:**
+- Do not implement or execute firmware flashing.
+- Do not write EEPROM, flash memory or USB descriptors.
+- Do not attempt undocumented vendor-specific USB writes.
+- Do not assume product-string customization means the serial number is writable.
+- Report any potential firmware-based identification method separately, including supporting documentation and risks.
+
+The application must work reliably without firmware modifications.
+
+## 5. Calibration Interface Redesign
+
+Replace the current draggable dartboard grid with a more intuitive point-based calibration system.
+
+For each camera, display two synchronized views:
+
+**Left: Original Camera Image**
+- Actual camera image with editable reference markers.
+- Preserve native aspect ratio.
+- Allow zoom and pan for inspection.
+
+**Right: Rectified Camera Image**
+- Perspective-corrected front-facing dartboard.
+- Accurate scoring-grid overlay.
+- Toggle overlay visibility.
+- Update immediately when calibration changes.
+
+Do not use CSS stretching to correct perspective.
+
+### Automatic Calibration
+
+Provide an Auto Calibrate function.
+
+- Use OpenCV edge detection, contours, ellipse fitting and geometric constraints.
+- Detect bullseye center, double/triple rings and board orientation.
+- Identify reference landmarks and estimate the board-to-camera transformation.
+- Use robust geometric fitting with outlier rejection.
+- Optionally integrate a pretrained keypoint AI model when compatible weights and licensing permit.
+- Display detected calibration markers and quality indicators.
+- Allow manual correction of all detected points.
+- Handle failed or uncertain automatic calibration gracefully.
+- Never overwrite a valid saved calibration without confirmation.
+
+### Precision Manual Calibration
+
+Provide clearly labelled reference points:
+
+- Bullseye center.
+- Four known double-ring boundary points.
+- 20-sector orientation reference.
+- Additional optional double/triple ring points.
+
+When a point is selected:
+
+- Open a magnified image crop.
+- Support 2×–10× zoom.
+- Allow dragging the crosshair.
+- Support keyboard arrow-key pixel adjustments.
+- Show precise image coordinates.
+- Update the corrected image immediately.
+
+Provide Undo, Reset, Save and Load.
+
+## 6. Accurate Scoring Geometry
+
+Use standard steel-tip dartboard dimensions in millimeters as the single source of truth.
+
+- Inner bull radius: 6.35 mm.
+- Outer bull radius: approximately 15.9 mm.
+- Triple ring: 99–107 mm radius.
+- Double ring: 162–170 mm radius.
+- 20 sectors, each 18° wide, in official dartboard order.
+
+Use the same geometry for:
+
+- Calibration.
+- SVG overlay.
+- Rectification.
+- Click-to-test scoring.
+- Dart detection.
+- Live Hit Map.
+
+**Prioritize accurate alignment of triple and double ring boundaries over making the outer board merely look circular.**
+
+Evaluate alignment around the entire scoring area, not only at the bull or outer boundary.
+
+Display calibration errors and flag uncertainty near scoring wires.
+
+## 7. Camera Transformation Pipeline
+
+Implement a consistent, documented coordinate transformation pipeline.
+
+- Preserve original captured frames.
+- Apply optional optical lens undistortion using calibrated lens parameters.
+- Apply configured rotation/flips.
+- Calculate the board-plane homography.
+- Generate perspective-rectified images with OpenCV.
+- Apply display-only zoom/pan independently.
+- Maintain accurate forward and inverse coordinate mappings.
+
+Cache transformations and undistortion maps where possible.
+
+Track all geometry-affecting camera settings and invalidate or revalidate calibration when required.
+
+Remember that homography corrects the dartboard plane, not a dart shaft extending in front of that plane.
+
+**Estimate the dart-tip contact point, not the visible center of the shaft.**
+
+Maintain access to raw camera images for detection and debugging.
+
+## 8. Calibration Testing
+
+Allow clicking in either original or rectified camera view.
+
+- Show the equivalent position in the other view.
+- Convert coordinates into dartboard millimeters.
+- Calculate the corresponding sector and multiplier.
+- Display scores such as S20, T20, D16, Bull or Miss.
+- Highlight the selected scoring region.
+- Show distance to the nearest scoring boundary.
+- Flag ambiguous wire-adjacent hits.
+- Display calibration quality and reprojection errors.
+
+Calibration test clicks must never modify an active game score.
+
+## 9. Live Dartboard Hit Map
+
+Provide a dedicated live SVG dartboard visualization.
+
+- Show all standard scoring sectors and rings.
+- Display detected dart-tip landing positions.
+- Number detected darts in throw order.
+- Display up to three darts per turn by default.
+- Show score, coordinates, detection quality and contributing cameras.
+- Update from existing detection events.
+- Distinguish test clicks, proposed detections and confirmed throws.
+- Allow selecting a hit to inspect corresponding camera images.
+- Provide Clear Hits and Reset Turn.
+- Preserve existing Accept/Correct/Reject functionality.
+- Prevent duplicate detection events from producing duplicate scores.
+
+The hit position must represent the estimated entry point at the board plane.
+
+## 10. OpenCV Diagnostics
+
+Create a dedicated Diagnostics interface with a toggleable Debug Mode.
+
+For each camera, provide selectable processing stages:
+
+- Raw image.
+- Corrected/rotated image.
+- Grayscale.
+- Canny edges.
+- Threshold/binary image.
+- Detected contours.
+- Fitted circles/ellipses.
+- Calibration landmarks.
+- Before/after frames.
+- Motion difference.
+- Detection mask.
+- Dart shaft and estimated tip.
+- Perspective-rectified image.
+
+Display useful overlays for:
+
+- Feature coordinates.
+- Detected landmarks.
+- Contours and geometric fitting.
+- Transformation accuracy.
+- Detection quality.
+- Processing time.
+- Camera agreement/disagreement.
+
+Provide freeze-frame, snapshot capture and diagnostic download functions.
+
+Run expensive debug computations only when necessary.
+
+## 11. OpenCV and Application Logs
+
+Add a real-time, searchable log viewer.
+
+Logs should contain:
+
+- Timestamp.
+- Severity.
+- Camera ID.
+- Processing stage.
+- Message.
+- Relevant diagnostic details.
+
+Support:
+
+- DEBUG, INFO, WARNING and ERROR filters.
+- Camera/component filters.
+- Search.
+- Pause/resume.
+- Clear display.
+- Download logs.
+- Bounded in-memory history.
+- Rotating server-side files.
+
+Log important OpenCV operations explicitly, including calibration results, failed feature detection, errors, camera reconnects and identity verification.
+
+Avoid excessive per-frame logging.
+
+Display measured capture FPS, processing FPS, dropped frames, processing latency and available CPU information.
+
+## 12. Integration and Deployment
+
+- Reuse existing FastAPI, OpenCV and DartScorator frontend architecture.
+- Maintain separate modules for camera capture, identity, settings, calibration, geometry, detection and diagnostics.
+- Preserve existing WebSocket and REST interfaces where possible.
+- Persist profiles, calibration, reference images and logs outside Git.
+- Support camera hot-plugging and graceful reconnection.
+- Support Docker deployments on ARM64 and AMD64.
+- Ensure appropriate `/dev/video*` and USB device access where needed.
+- Keep existing manual scoring and game logic functional.
+- Avoid unnecessary database schema changes.
+- Use local processing; camera images must not be sent to external services without explicit configuration and authorization.
+
+## 13. Tests and Validation
+
+Implement hardware-independent tests where possible, including:
+
+- Duplicate USB serial numbers.
+- Different and identical USB product strings.
+- USB port switching and device renumbering.
+- Capture endpoint filtering.
+- Automatic/manual camera assignment.
+- Camera identity ambiguity.
+- Saved calibration validation.
+- Camera settings persistence.
+- Rotation/flip/zoom coordinate mapping.
+- Forward/inverse homography.
+- Perspective correction.
+- Double/triple ring scoring accuracy.
+- Automatic calibration failure recovery.
+- Debug views and structured logging.
+- Live Hit Map updates and duplicate detection prevention.
+
+Provide hardware-specific verification instructions for the OV9732 modules and Raspberry Pi 5.
+
+## Expected Deliverables
+
+A complete, working improvement of DartScorator Vision featuring:
+
+1. Professional camera administration and setup.
+2. Persistent and safe camera identification.
+3. Full resolution/FPS and image-control configuration.
+4. Automatic calibration with precise manual correction.
+5. Side-by-side original and rectified images.
+6. Accurate dartboard scoring geometry.
+7. Live detected-hit visualization.
+8. Comprehensive OpenCV diagnostics.
+9. Searchable application logs.
+10. Tests, documentation and updated deployment configuration.
+
+**Final instructions:** Preserve all existing working functionality. Implement changes incrementally using the existing architecture. Prioritize accurate calibration, safe camera assignment, responsive performance and excellent UX. Do not silently guess camera identities or apply unverified calibrations. Document any limitations or hardware features that cannot be reliably supported.

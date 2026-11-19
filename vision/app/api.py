@@ -2,32 +2,46 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
+import math
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field, FiniteFloat, field_validator
 
-from .calibration import auto_calibration, rectified_frame
+import cv2
+import numpy as np
+
+from .calibration import alignment_quality, auto_calibration, landmark_template, rectified_frame, refine_proposal
 from .camera import CameraManager
 from .config import ConfigStore, DEFAULT_CALIBRATION
-from .geometry import geometry_payload, score_camera_point
-from .detection import DetectionManager, decode_jpeg
+from .geometry import (BOARD_CORNERS_MM, DOUBLE_OUTER_RADIUS_MM, RECTIFIED_MARGIN, geometry_payload,
+                       homography_from_normalized_points, score_board_point, score_camera_point, transform_point)
+from .detection import DetectionManager, decode_jpeg, difference_mask, sensitivity_threshold
+from .diagnostics import close as close_diagnostics
+from .diagnostics import configure, cpu_info, log, logs, processing_stage
 
 
 class CameraSettings(BaseModel):
     device: str = "auto"
     width: Annotated[int, Field(ge=160, le=7680)] = 1280
     height: Annotated[int, Field(ge=120, le=4320)] = 720
-    fps: Annotated[int, Field(ge=1, le=120)] = 30
+    fps: Annotated[float, Field(ge=1, le=240)] = 30
+    pixel_format: str = Field("MJPG", pattern=r"^[A-Za-z0-9 ]{4}$")
     exposure: float | None = None
     rotation: int = Field(0, description="Clockwise image rotation in degrees")
     flip_horizontal: bool = False
     flip_vertical: bool = False
+    display_zoom: Annotated[float, Field(ge=1, le=10)] = 1
+    display_pan: tuple[Annotated[float, Field(ge=0, le=1)], Annotated[float, Field(ge=0, le=1)]] = (0.5, 0.5)
+    lens: LensSettings | None = None
+    preview_token: str | None = None
 
     @field_validator("rotation")
     @classmethod
@@ -37,19 +51,41 @@ class CameraSettings(BaseModel):
         return value
 
 
-class CalibrationSettings(BaseModel):
+class LensSettings(BaseModel):
+    distortion_k1: Annotated[float, Field(ge=-1.0, le=1.0)] = 0.0
+    distortion_k2: Annotated[float, Field(ge=-1.0, le=1.0)] = 0.0
+    lens_matrix: list[list[float]] | None = None
+    lens_coefficients: list[float] | None = None
+
+    @field_validator("lens_matrix")
+    @classmethod
+    def validate_intrinsics(cls, value):
+        if value is not None and (len(value) != 3 or any(len(row) != 3 or not all(map(math.isfinite, row)) for row in value)
+                                  or value[0][0] <= 0 or value[1][1] <= 0 or value[2] != [0, 0, 1]):
+            raise ValueError("Enter a valid 3×3 camera intrinsics matrix")
+        return value
+
+    @field_validator("lens_coefficients")
+    @classmethod
+    def validate_coefficients(cls, value):
+        if value is not None and (len(value) not in (4, 5, 8, 12, 14) or not all(map(math.isfinite, value))):
+            raise ValueError("Enter 4, 5, 8, 12 or 14 finite OpenCV lens coefficients")
+        return value
+
+
+class CalibrationSettings(LensSettings):
     points: list[list[float]]
     source_points_mm: list[list[float]] | None = None
     point_labels: list[str] | None = None
     opacity: Annotated[float, Field(ge=0.05, le=1.0)] = 0.72
     tolerance_mm: Annotated[float, Field(ge=0.0, le=10.0)] = 1.0
-    distortion_k1: Annotated[float, Field(ge=-1.0, le=1.0)] = 0.0
-    distortion_k2: Annotated[float, Field(ge=-1.0, le=1.0)] = 0.0
+    connection: str | None = None
+    orientation_confirmed: bool = False
 
     @field_validator("points")
     @classmethod
     def validate_points(cls, points: list[list[float]]) -> list[list[float]]:
-        if not 4 <= len(points) <= 20 or any(len(point) != 2 for point in points):
+        if not 4 <= len(points) <= 20 or any(len(point) != 2 or not all(map(math.isfinite, point)) for point in points):
             raise ValueError("Between four and twenty [x, y] perspective points are required")
         if any(not 0.0 <= float(value) <= 1.0 for point in points for value in point):
             raise ValueError("Calibration points must use normalized coordinates from 0 to 1")
@@ -66,8 +102,9 @@ class CalibrationSettings(BaseModel):
 
 
 class ScoreRequest(BaseModel):
-    x: float
-    y: float
+    x: FiniteFloat
+    y: FiniteFloat
+    space: Literal["camera", "rectified"] = "camera"
     width: Annotated[int, Field(gt=0, le=10000)]
     height: Annotated[int, Field(gt=0, le=10000)]
     points: list[list[float]] | None = None
@@ -94,10 +131,16 @@ detection = DetectionManager(manager, config)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    manager.start()
-    yield
-    detection.stop()
-    manager.stop()
+    cv2.setNumThreads(2)
+    config.ensure_persisted()
+    configure(config.path.parent / "logs")
+    try:
+        manager.start()
+        yield
+    finally:
+        detection.stop()
+        manager.stop()
+        close_diagnostics()
 
 
 app = FastAPI(title="Dart Scorator Vision", version="1.0.0", lifespan=lifespan)
@@ -145,37 +188,133 @@ def cameras() -> dict:
 @app.put("/api/cameras/{camera_id}")
 def update_camera(camera_id: int, settings: CameraSettings) -> dict:
     valid_camera(camera_id)
-    updated = config.update_camera(camera_id, settings.model_dump())
-    manager.reconfigure(camera_id)
+    try:
+        changes = settings.model_dump(exclude_unset=True, exclude={"preview_token"}, mode="json")
+        lens = changes.get("lens")
+        if lens and bool(lens["lens_matrix"]) != bool(lens["lens_coefficients"]):
+            raise ValueError("Supply both camera intrinsics and distortion coefficients")
+        updated = manager.settings.apply(camera_id, changes, settings.preview_token)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     updated.pop("calibration", None)
     return {"camera": updated}
+
+
+class CameraConnection(BaseModel):
+    connection: str
+
+
+class PreviewControls(BaseModel):
+    token: str
+    values: dict[str, int] = Field(default_factory=dict, max_length=64)
+
+
+@app.get("/api/cameras/{camera_id}/capabilities")
+def capabilities(camera_id: int, device: str | None = None):
+    valid_camera(camera_id)
+    try:
+        return manager.settings.capabilities(camera_id, device)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/cameras/{camera_id}/settings/preview")
+def begin_settings_preview(camera_id: int):
+    valid_camera(camera_id)
+    try:
+        return manager.settings.begin(camera_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.put("/api/cameras/{camera_id}/settings/preview")
+def preview_controls(camera_id: int, changes: PreviewControls):
+    valid_camera(camera_id)
+    try:
+        return {"controls": manager.settings.preview(camera_id, changes.token, changes.values)}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/cameras/{camera_id}/settings/cancel")
+def cancel_settings_preview(camera_id: int, changes: PreviewControls):
+    valid_camera(camera_id)
+    try:
+        manager.settings.cancel(camera_id, changes.token)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True}
+
+
+@app.post("/api/cameras/{camera_id}/reconnect")
+def reconnect(camera_id: int):
+    valid_camera(camera_id)
+    manager.reconfigure(camera_id)
+    return {"ok": True}
+
+
+@app.post("/api/cameras/{camera_id}/identify")
+def identify(camera_id: int, request: CameraConnection):
+    valid_camera(camera_id)
+    try:
+        return manager.verification.confirm(camera_id, request.connection)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/cameras/{camera_id}/identity/candidates")
+def candidate_viewpoints(camera_id: int, connection: str):
+    valid_camera(camera_id)
+    try:
+        return {"viewpoints": manager.verification.candidate_viewpoints(camera_id, connection)}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/cameras/{camera_id}/reference")
+def reference_image(camera_id: int):
+    valid_camera(camera_id)
+    path = manager.verification.reference_path(camera_id)
+    if not path or not path.is_file():
+        raise HTTPException(404, "No saved reference")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/cameras/{camera_id}/calibration")
 def get_calibration(camera_id: int) -> dict:
     valid_camera(camera_id)
-    return {"camera_id": camera_id, "calibration": config.calibration(camera_id)}
+    settings = config.camera(camera_id)
+    return {"camera_id": camera_id, "calibration": settings["calibration"], "lens": settings["lens"] or {
+        key: settings["calibration"][key] for key in LensSettings.model_fields
+    }, "quality": manager.verification.status(camera_id)}
+
+
+def calibration_payload(calibration):
+    payload = calibration.model_dump(exclude={"connection", "orientation_confirmed"})
+    payload["source_points_mm"] = payload["source_points_mm"] or [list(point) for point in BOARD_CORNERS_MM]
+    if len(payload["source_points_mm"]) != len(payload["points"]):
+        raise HTTPException(422, "Image points and board source points must have the same length")
+    if payload["point_labels"] is not None and len(payload["point_labels"]) != len(payload["points"]):
+        raise HTTPException(422, "Point labels and image points must have the same length")
+    return payload
 
 
 @app.put("/api/cameras/{camera_id}/calibration")
 def save_calibration(camera_id: int, calibration: CalibrationSettings) -> dict:
     valid_camera(camera_id)
-    payload = calibration.model_dump(exclude_none=True)
-    if payload.get("source_points_mm") is not None and len(payload["source_points_mm"]) != len(payload["points"]):
-        raise HTTPException(422, "Image points and board source points must have the same length")
-    if payload.get("point_labels") is not None and len(payload["point_labels"]) != len(payload["points"]):
-        raise HTTPException(422, "Point labels and image points must have the same length")
-    saved = config.update_calibration(camera_id, payload)
-    manager.reconfigure(camera_id)
-    return {"camera_id": camera_id, "calibration": saved}
+    if not calibration.orientation_confirmed or calibration.connection is None:
+        raise HTTPException(422, "Confirm the 20 sector and the current view before saving")
+    try:
+        saved, quality = manager.verification.save(camera_id, calibration_payload(calibration), calibration.connection)
+    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"camera_id": camera_id, "calibration": saved, "quality": quality}
 
 
 @app.post("/api/cameras/{camera_id}/calibration/reset")
 def reset_calibration(camera_id: int) -> dict:
     valid_camera(camera_id)
-    saved = config.update_calibration(camera_id, DEFAULT_CALIBRATION)
-    manager.reconfigure(camera_id)
-    return {"camera_id": camera_id, "calibration": saved}
+    return {"camera_id": camera_id, "calibration": DEFAULT_CALIBRATION}
 
 
 @app.post("/api/cameras/{camera_id}/calibration/auto")
@@ -183,10 +322,47 @@ def propose_auto_calibration(camera_id: int) -> dict:
     valid_camera(camera_id)
     frame = decode_jpeg(manager.workers[camera_id].jpeg(1.0))
     try:
-        proposal = auto_calibration(frame)
-    except ValueError as exc:
+        proposal = refine_proposal(frame, auto_calibration(frame), config.calibration(camera_id))
+    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+        log("WARNING", "calibration", str(exc), camera_id)
         raise HTTPException(422, str(exc)) from exc
+    log("INFO", "calibration", "Generated calibration proposal", camera_id, quality=proposal["quality"])
     return {"camera_id": camera_id, "proposal": proposal}
+
+
+@app.get("/api/calibration/landmarks")
+def landmarks():
+    labels, points = landmark_template()
+    return {"labels": labels, "points": points}
+
+
+@app.post("/api/cameras/{camera_id}/calibration/quality")
+def calibration_quality(camera_id: int, calibration: CalibrationSettings):
+    valid_camera(camera_id)
+    frame = decode_jpeg(manager.workers[camera_id].jpeg(0))
+    if frame is None:
+        raise HTTPException(409, "No current frame to check")
+    try:
+        return alignment_quality(frame, calibration_payload(calibration))
+    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/api/cameras/{camera_id}/calibration/views")
+def calibration_views(camera_id: int, calibration: CalibrationSettings):
+    valid_camera(camera_id)
+    status, jpeg = manager.workers[camera_id].capture_snapshot()
+    if not jpeg or not status["connected"]:
+        raise HTTPException(409, "Waiting for a live camera frame")
+    try:
+        image = rectified_frame(decode_jpeg(jpeg), calibration_payload(calibration), size=480, draw_grid=False)
+        ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not ok:
+        raise HTTPException(500, "Could not encode the rectified preview")
+    return {"original": base64.b64encode(jpeg).decode(), "rectified": base64.b64encode(encoded).decode(),
+            "connection": status["connection"], "width": status["width"], "height": status["height"]}
 
 
 @app.post("/api/cameras/{camera_id}/score")
@@ -198,20 +374,20 @@ def test_score(camera_id: int, request: ScoreRequest) -> dict:
     if source_points is not None and len(source_points) != len(points):
         raise HTTPException(422, "Image points and board source points must have the same length")
     tolerance = request.tolerance_mm if request.tolerance_mm is not None else calibration.get("tolerance_mm", 1.0)
+    camera_x, camera_y = request.x, request.y
     try:
-        result = score_camera_point(
-            request.x,
-            request.y,
-            points,
-            request.width,
-            request.height,
-            tolerance,
-            source_points,
-        )
-    except (ValueError, RuntimeError) as exc:
+        if request.space == "rectified":
+            scale = DOUBLE_OUTER_RADIUS_MM / (0.5 - RECTIFIED_MARGIN)
+            board_x, board_y = (request.x - .5) * scale, (request.y - .5) * scale
+            forward, _ = homography_from_normalized_points(points, request.width, request.height, source_points)
+            camera_x, camera_y = transform_point(forward, board_x, board_y)
+            result = score_board_point(board_x, board_y, tolerance)
+        else:
+            result = score_camera_point(camera_x, camera_y, points, request.width, request.height, tolerance, source_points)
+    except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
     payload = result.as_dict()
-    payload.update({"camera_x": round(request.x, 2), "camera_y": round(request.y, 2)})
+    payload.update({"camera_x": round(camera_x, 2), "camera_y": round(camera_y, 2)})
     return payload
 
 
@@ -278,32 +454,103 @@ def detection_event_action(event_id: str, action: DetectionAction) -> dict:
         return {"event": detection.event_action(event_id, action.action, action.correction)}
     except KeyError as exc:
         raise HTTPException(404, "Detection event not found") from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.get("/api/detection/events/{event_id}/diagnostics/{filename}")
 def detection_diagnostic(event_id: str, filename: str):
     safe_name = Path(filename).name
-    path = detection.dataset_dir / event_id / safe_name
-    if safe_name != filename or not path.is_file():
+    if not re.fullmatch(r"[0-9a-f]{32}", event_id) or not re.fullmatch(r"camera-[123]-(before|after|mask|annotated)\.(jpg|png)", filename):
         raise HTTPException(404, "Diagnostic image not found")
+    path = detection.dataset_dir / event_id / safe_name
     media_type = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
-    return FileResponse(path, media_type=media_type, filename=safe_name)
+    if path.is_file():
+        return FileResponse(path, media_type=media_type)
+    image = detection.event_image(event_id, filename)
+    if image is None:
+        raise HTTPException(404, "Diagnostic image not found")
+    return Response(image, media_type=media_type)
 
 
 @app.websocket("/api/detection/ws")
 async def detection_websocket(websocket: WebSocket):
     await websocket.accept()
     queue: asyncio.Queue = asyncio.Queue(maxsize=8)
-    detection.subscribe(queue)
+    subscription = asyncio.get_running_loop(), queue
+    detection.subscribe(subscription)
     try:
         await websocket.send_json({"type": "status", "data": detection.status()})
+        receive = asyncio.create_task(websocket.receive())
+        pending_event = asyncio.create_task(queue.get())
         while True:
-            event = await queue.get()
-            await websocket.send_json({"type": "detection", "data": event})
+            done, _ = await asyncio.wait((receive, pending_event), return_when=asyncio.FIRST_COMPLETED)
+            if receive in done:
+                if receive.result()["type"] == "websocket.disconnect":
+                    break
+                receive = asyncio.create_task(websocket.receive())
+            if pending_event in done:
+                await websocket.send_json({"type": "detection", "data": pending_event.result()})
+                pending_event = asyncio.create_task(queue.get())
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
-        detection.unsubscribe(queue)
+        detection.unsubscribe(subscription)
+        if "receive" in locals():
+            receive.cancel()
+            pending_event.cancel()
+
+
+@app.get("/api/diagnostics")
+def diagnostic_status() -> dict:
+    return {"cpu": cpu_info(), "detection": detection.status(), "devices": manager.devices()}
+
+
+@app.get("/api/diagnostics/logs")
+def diagnostic_logs(download: bool = False):
+    entries = logs()
+    if download:
+        return Response("\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries), media_type="application/x-ndjson",
+                        headers={"Content-Disposition": 'attachment; filename="vision.jsonl"'})
+    return {"entries": entries}
+
+
+@app.get("/api/cameras/{camera_id}/diagnostics/{stage}")
+def camera_diagnostic_image(camera_id: int, stage: str, download: bool = False):
+    valid_camera(camera_id)
+    if not detection.settings()["debug"]:
+        raise HTTPException(409, "Enable Debug Mode to view OpenCV stages")
+    worker = manager.workers[camera_id]
+    if stage == "tip":
+        _, encoded = detection.debug_image(camera_id, wait_seconds=0)
+    else:
+        try:
+            if stage in {"before", "after", "motion", "mask"}:
+                before, after = detection.diagnostic_frames(camera_id)
+                if stage in {"motion", "mask"}:
+                    if before is None or after is None:
+                        raise ValueError("Start detection and wait for a reference frame")
+                    if stage == "motion":
+                        image = cv2.absdiff(cv2.cvtColor(before, cv2.COLOR_BGR2GRAY), cv2.cvtColor(after, cv2.COLOR_BGR2GRAY))
+                    else:
+                        image = difference_mask(before, after, sensitivity_threshold(detection.settings()["sensitivity"]))
+                else:
+                    image = before if stage == "before" else after
+            else:
+                frame = worker.raw_frame() if stage == "raw" else decode_jpeg(worker.jpeg(0))
+                image = processing_stage(frame, stage, config.calibration(camera_id))
+            if image is None:
+                raise ValueError("Wait for a current frame")
+            ok, jpeg = cv2.imencode(".jpg", image)
+            encoded = jpeg.tobytes() if ok else None
+        except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+    if not encoded:
+        raise HTTPException(409, "Start detection and wait for a diagnostic frame")
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="camera-{camera_id}-{stage}.jpg"'
+    return Response(encoded, media_type="image/jpeg", headers=headers)
 
 
 def detection_debug_frames(camera_id: int):

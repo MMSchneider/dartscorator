@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from dataclasses import dataclass
-from typing import Iterable, Sequence
+from typing import Sequence
 
 INNER_BULL_RADIUS_MM = 6.35
 OUTER_BULL_RADIUS_MM = 15.9
@@ -12,6 +13,7 @@ TRIPLE_OUTER_RADIUS_MM = 107.0
 DOUBLE_INNER_RADIUS_MM = 162.0
 DOUBLE_OUTER_RADIUS_MM = 170.0
 SECTOR_ANGLE_DEGREES = 18.0
+RECTIFIED_MARGIN = 0.08
 SECTOR_ORDER = (20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5)
 BOARD_CORNERS_MM = ((-170.0, -170.0), (170.0, -170.0), (170.0, 170.0), (-170.0, 170.0))
 RING_BOUNDARIES_MM = (
@@ -34,6 +36,7 @@ class ScoreResult:
     board_y_mm: float
     radius_mm: float
     uncertain: bool = False
+    boundary_mm: float = 0.0
 
     def as_dict(self) -> dict:
         return {
@@ -45,6 +48,7 @@ class ScoreResult:
             "board_y_mm": round(self.board_y_mm, 3),
             "radius_mm": round(self.radius_mm, 3),
             "uncertain": self.uncertain,
+            "boundary_mm": round(self.boundary_mm, 3),
         }
 
 
@@ -58,14 +62,15 @@ def score_board_point(x_mm: float, y_mm: float, tolerance_mm: float = 1.0) -> Sc
     """Score a point in board coordinates; +x is right and +y is down."""
     radius = math.hypot(x_mm, y_mm)
     tolerance_mm = max(0.0, float(tolerance_mm))
-    ring_uncertain = any(abs(radius - boundary) <= tolerance_mm for boundary in RING_BOUNDARIES_MM)
+    ring_distance = min(abs(radius - boundary) for boundary in RING_BOUNDARIES_MM)
+    ring_uncertain = ring_distance <= tolerance_mm
 
     if radius > DOUBLE_OUTER_RADIUS_MM:
-        return ScoreResult("Miss", 0, None, 0, x_mm, y_mm, radius, ring_uncertain)
+        return ScoreResult("Miss", 0, None, 0, x_mm, y_mm, radius, ring_uncertain, ring_distance)
     if radius <= INNER_BULL_RADIUS_MM:
-        return ScoreResult("Bull", 50, None, 2, x_mm, y_mm, radius, ring_uncertain)
+        return ScoreResult("Bull", 50, None, 2, x_mm, y_mm, radius, ring_uncertain, ring_distance)
     if radius <= OUTER_BULL_RADIUS_MM:
-        return ScoreResult("Outer Bull", 25, None, 1, x_mm, y_mm, radius, ring_uncertain)
+        return ScoreResult("Outer Bull", 25, None, 1, x_mm, y_mm, radius, ring_uncertain, ring_distance)
 
     # Clockwise angle from twelve o'clock. Sector 20 is centered at zero degrees.
     angle = math.degrees(math.atan2(x_mm, -y_mm)) % 360.0
@@ -78,10 +83,11 @@ def score_board_point(x_mm: float, y_mm: float, tolerance_mm: float = 1.0) -> Sc
     elif DOUBLE_INNER_RADIUS_MM <= radius <= DOUBLE_OUTER_RADIUS_MM:
         multiplier, prefix = 2, "D"
 
-    # Convert angular wire distance to an arc distance at the hit radius.
-    wire_distance_mm = math.radians(_distance_to_sector_wire(angle)) * radius
-    uncertain = ring_uncertain or wire_distance_mm <= tolerance_mm
-    return ScoreResult(f"{prefix}{sector}", multiplier * sector, sector, multiplier, x_mm, y_mm, radius, uncertain)
+    offset = math.radians(_distance_to_sector_wire(angle))
+    projection = max(OUTER_BULL_RADIUS_MM, radius * math.cos(offset))
+    wire_distance_mm = math.hypot(radius * math.sin(offset), radius * math.cos(offset) - projection)
+    boundary = min(ring_distance, wire_distance_mm)
+    return ScoreResult(f"{prefix}{sector}", multiplier * sector, sector, multiplier, x_mm, y_mm, radius, boundary <= tolerance_mm, boundary)
 
 
 def homography_from_normalized_points(
@@ -91,23 +97,36 @@ def homography_from_normalized_points(
     """Return board->pixel and pixel->board homographies using OpenCV."""
     if len(normalized_points) < 4:
         raise ValueError("Calibration requires at least four perspective points")
-    try:
-        import cv2
-        import numpy as np
-    except ImportError as exc:  # pragma: no cover - exercised in the container
-        raise RuntimeError("OpenCV and NumPy are required for homography operations") from exc
     source_values = source_points_mm or BOARD_CORNERS_MM
     if len(source_values) != len(normalized_points):
         raise ValueError("Calibration source and image point counts differ")
+    return _fit_homography(tuple(map(tuple, normalized_points)), width, height, tuple(map(tuple, source_values)))
+
+
+@lru_cache(maxsize=64)
+def _fit_homography(normalized_points, width, height, source_values):
+    try:
+        import cv2
+        import numpy as np
+    except ImportError as exc:  # pragma: no cover
+        raise RuntimeError("OpenCV and NumPy are required for homography operations") from exc
+
     source = np.asarray(source_values, dtype=np.float32)
     destination = np.asarray(
         [[float(point[0]) * width, float(point[1]) * height] for point in normalized_points],
         dtype=np.float32,
     )
+    if source.shape != destination.shape or source.shape[1] != 2 or not np.isfinite(source).all() or not np.isfinite(destination).all():
+        raise ValueError("Invalid calibration coordinates")
     board_to_pixel, _ = cv2.findHomography(source, destination, method=0)
-    if board_to_pixel is None:
+    if board_to_pixel is None or not np.isfinite(board_to_pixel).all() or np.linalg.matrix_rank(board_to_pixel) < 3:
         raise ValueError("Calibration points cannot produce a homography")
+    corners = np.asarray(BOARD_CORNERS_MM)
+    denominators = corners @ board_to_pixel[2, :2] + board_to_pixel[2, 2]
+    if np.any(denominators <= 1e-8) and np.any(denominators >= -1e-8):
+        raise ValueError("Calibration plane folds across the board")
     pixel_to_board = np.linalg.inv(board_to_pixel)
+    board_to_pixel.flags.writeable = pixel_to_board.flags.writeable = False
     return board_to_pixel, pixel_to_board
 
 
@@ -145,6 +164,7 @@ def geometry_payload() -> dict:
         "double_inner_radius_mm": DOUBLE_INNER_RADIUS_MM,
         "double_outer_radius_mm": DOUBLE_OUTER_RADIUS_MM,
         "sector_angle_degrees": SECTOR_ANGLE_DEGREES,
+        "rectified_margin": RECTIFIED_MARGIN,
         "sector_order": list(SECTOR_ORDER),
         "board_corners_mm": [list(point) for point in BOARD_CORNERS_MM],
     }

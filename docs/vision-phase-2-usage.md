@@ -1,5 +1,7 @@
 # Vision Phase 2: setup and operation
 
+For current setup and operation, see [Vision calibration and camera administration](vision-calibration.md). This page describes the Phase 2 interface.
+
 ## Before starting detection
 
 1. Connect the cameras and wait until all required camera cards show

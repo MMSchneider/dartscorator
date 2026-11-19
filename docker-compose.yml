@@ -58,7 +58,7 @@ services:
       - "127.0.0.1:8025:8025"
 
   # Camera-independent development service. Set VISION_SIMULATION=false and add
-  # the Linux device mapping used by docker-compose.pi.yml to test real cameras.
+  # docker-compose.vision-hardware.yml to test real cameras on Linux.
   vision:
     build:
       context: .

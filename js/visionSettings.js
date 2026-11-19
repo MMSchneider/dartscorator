@@ -1,739 +1,1181 @@
-// Three-camera live view, configuration, perspective calibration and score testing.
-(function () {
+// Vision administration on the existing Settings page.
+(() => {
   "use strict";
 
-  const root = document.getElementById("vision-cameras");
-  if (!root) return;
-  const configuredPort = window.DartScoratorConfig?.visionPort || 8001;
-  const service = new URL(location.href);
-  service.port = configuredPort;
-  service.pathname = "/api/";
-  service.search = "";
-  service.hash = "";
-  const apiBase = service.href;
-  const message = document.getElementById("vision-message");
-  const calibrationPanel = document.getElementById("vision-calibration-panel");
-  const stage = document.getElementById("vision-calibration-stage");
-  const image = document.getElementById("vision-calibration-image");
-  const overlay = document.getElementById("vision-calibration-overlay");
-  const resultBox = document.getElementById("vision-test-result");
-  const defaultCalibration = {
-    points: [[0.18, 0.12], [0.82, 0.12], [0.82, 0.88], [0.18, 0.88]],
-    source_points_mm: [[-170, -170], [170, -170], [170, 170], [-170, 170]],
-    point_labels: ["TL", "TR", "BR", "BL"], opacity: 0.72, tolerance_mm: 1,
-    distortion_k1: 0, distortion_k2: 0
+  const $ = (id) => document.getElementById("vision-" + id);
+  const pane = document.getElementById("pane-vision");
+  if (!pane) return;
+  const { clamp, escape, polar, transform, draw } = window.VisionBoard;
+  const base = new URL("/api/", location.href);
+  base.port = window.DartScoratorConfig?.visionPort || 8001;
+  const url = (path) => new URL(path, base).href;
+  const stream = (id) => url("cameras/" + id + "/stream?session=" + Date.now());
+  const jpeg = (data) => "data:image/jpeg;base64," + data;
+  const btn = (label, action, value) =>
+    '<button type="button" class="btn btn-sm btn-outline-secondary" data-' + action + '="' + escape(value) + '">' + escape(label) + "</button>";
+  const options = (items, selected) => items.map(([value, label]) =>
+    '<option value="' + escape(value) + '"' + (String(value) === String(selected) ? " selected" : "") + ">" + escape(label) + "</option>").join("");
+
+  async function api(path, method = "GET", body) {
+    const response = await fetch(url(path), { method, cache: "no-store",
+      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(Array.isArray(data.detail) ? data.detail.map((item) => item.msg).join(". ") : data.detail || "Vision service returned " + response.status);
+    return data;
+  }
+
+  function notice(message = "", kind = "danger") {
+    $("message").hidden = !message;
+    $("message").className = "alert alert-" + kind;
+    $("message").textContent = message;
+  }
+
+  function bind(id, handler, event = "click", error = (message) => notice(message)) {
+    $(id).addEventListener(event, async (e) => {
+      try { await handler(e); }
+      catch (problem) { error(problem.message); }
+    });
+  }
+
+  const states = {
+    verified: ["✓", "Verified"], identification_required: ["?", "Identification Required"],
+    recalibration_required: ["!", "Recalibration Required"]
   };
-  const canonicalGridPoints = [[0.08, 0.08], [0.92, 0.08], [0.92, 0.92], [0.08, 0.92]];
-  let devices = [];
+  const state = (camera) => camera?.verification || { state: "identification_required", reason: "Waiting for camera status" };
+  const stateLabel = (camera) => states[state(camera).state].join(" ");
+  function badge(camera) {
+    const check = state(camera);
+    return '<span class="vision-badge ' + check.state + '">' + stateLabel(camera) + '</span><span class="vision-reason">' + escape(check.reason) + "</span>";
+  }
+
   let cameras = [];
-  let geometry = null;
-  let activeCamera = null;
-  let calibration = structuredClone(defaultCalibration);
-  let transformBase = null;
-  let drag = null;
-  let pollTimer = null;
-  let detectionSocket = null;
-  let detectionPollTimer = null;
-  let detectionReconnectTimer = null;
-  let lastDetectionLog = "";
-  let calibrationDirty = false;
-  let rectifiedDrag = null;
-  let rectificationBase = null;
-  let rectifiedGridPoints = null;
+  let devices = [];
+  let geometry, landmarks, defaults;
+  let section = "calibration";
+  let selected = 1;
+  let visible = false;
+  let polling = false;
+  let socket;
+  let draft, connection, draftChanged = false, landmarkIndex = 0, orienting = false;
+  let width = 0, height = 0, selectionVersion = 0, viewVersion = 0, viewTimer, viewBusy = false, lastView = 0;
+  let testHit = null;
+  let turn, activeHit, selectedHit, cleared = new Set();
+  let hitRenderKey;
+  const undo = [];
+  const history = new Map();
+  const getCamera = (id) => cameras.find((camera) => camera.id === id);
+  const getDevice = (path) => devices.find((device) => device.path === path || device.aliases?.includes(path));
+  const cameraOptions = (id) => options(cameras.map((camera) => [camera.id, "Camera " + camera.id + " · " + stateLabel(camera)]), id);
+  const rectified = (x, y) => {
+    const scale = (.5 - geometry.rectified_margin) / geometry.double_outer_radius_mm;
+    return [.5 + x * scale, .5 + y * scale];
+  };
+  const draftApi = (operation = "") => "cameras/" + selected + "/calibration" + operation;
+  const project = () => transform(draft.points, draft.source_points_mm || geometry.board_corners_mm, geometry.double_outer_radius_mm);
 
-  function detectionLog(text) {
-    const log = document.getElementById("vision-detection-log");
-    if (!log) return;
-    const line = document.createElement("div");
-    line.className = "vision-detection-log-entry";
-    line.textContent = `${new Date().toLocaleTimeString()}  ${text}`;
-    log.appendChild(line);
-    while (log.children.length > 100) log.firstElementChild.remove();
-    log.scrollTop = log.scrollHeight;
-  }
-
-  function setCalibrationDirty(dirty) {
-    calibrationDirty = dirty;
-    const state = document.getElementById("vision-calibration-save-state");
-    if (!state) return;
-    state.textContent = dirty ? "Unsaved changes" : "Saved";
-    state.classList.toggle("is-dirty", dirty);
-    state.classList.toggle("is-saved", !dirty);
-  }
-
-  function renderHitBoard(event) {
-    const board = document.getElementById("vision-detection-board");
-    if (!board) return;
-    const valid = (event?.camera_results || []).filter((item) => Number.isFinite(Number(item.board_x_mm)) && Number.isFinite(Number(item.board_y_mm)));
-    if (!valid.length) { board.innerHTML = ""; return; }
-    const cx = 150, cy = 150, scale = 125 / 170;
-    const rings = [6.35, 15.9, 99, 107, 162, 170].map((radius) => `<circle class="vision-board-wire" cx="${cx}" cy="${cy}" r="${radius * scale}" />`).join("");
-    const spokes = Array.from({ length: 20 }, (_, index) => {
-      const angle = index * Math.PI / 10;
-      return `<line class="vision-board-wire" x1="${cx}" y1="${cy}" x2="${cx + Math.sin(angle) * 125}" y2="${cy - Math.cos(angle) * 125}" />`;
-    }).join("");
-    const labels = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5].map((sector, index) => {
-      const angle = index * Math.PI / 10;
-      return `<text class="vision-board-label" x="${cx + Math.sin(angle) * 140}" y="${cy - Math.cos(angle) * 140}">${sector}</text>`;
-    }).join("");
-    const colors = ["#ff5c5c", "#56a8ff", "#ffc857"];
-    const hits = valid.map((item, index) => `<circle class="vision-board-hit" fill="${colors[index % colors.length]}" cx="${cx + Number(item.board_x_mm) * scale}" cy="${cy + Number(item.board_y_mm) * scale}" r="6"><title>Camera ${item.camera_id}: ${item.code || "unknown"}</title></circle>`).join("");
-    const legend = valid.map((item, index) => `<span style="color:${colors[index % colors.length]}">● Camera ${item.camera_id}: ${escapeHtml(item.code || "unknown")}</span>`).join(" · ");
-    board.innerHTML = `<svg viewBox="0 0 300 300" role="img" aria-label="Detected dartboard positions"><circle class="vision-board-ring" cx="150" cy="150" r="125" />${rings}${spokes}${labels}${hits}</svg><div class="vision-board-legend">${legend}</div>`;
-  }
-
-  function renderLiveDebug(data) {
-    const panel = document.getElementById("vision-detection-debug-panel");
-    const live = document.getElementById("vision-detection-debug-live");
-    const enabled = document.getElementById("vision-detection-debug")?.checked;
-    if (!panel || !live) return;
-    panel.classList.toggle("d-none", !enabled);
-    if (!enabled) { live.innerHTML = ""; return; }
-    if (!live.children.length) {
-      live.innerHTML = [1, 2, 3].map((cameraId) => `<article class="vision-debug-live-card" data-debug-camera="${cameraId}"><img src="${new URL(`detection/debug/${cameraId}/stream?session=${Date.now()}`, apiBase).href}" alt="Live detection diagnostics for camera ${cameraId}" /><div class="vision-debug-live-state">Camera ${cameraId}: waiting for debug frame…</div></article>`).join("");
+  async function refresh() {
+    if (polling) return;
+    polling = true;
+    try {
+      const [cameraData, inventory, detection] = await Promise.all([api("cameras"), api("devices"), api("detection")]);
+      cameras = cameraData.cameras;
+      devices = inventory.devices;
+      if (!geometry) {
+        [geometry, landmarks, { calibration: defaults }] = await Promise.all([api("geometry"), api("calibration/landmarks"), api("cameras/1/calibration/reset", "POST")]);
+      }
+      for (const [id, current] of [["camera-select", selected], ["identity-slot", +$("identity-slot").value || selected], ["debug-camera", +$("debug-camera").value || selected]]) {
+        const html = cameraOptions(current);
+        if ($(id).dataset.options !== html) {
+          $(id).innerHTML = html;
+          $(id).dataset.options = html;
+        }
+      }
+      $("camera-verification").innerHTML = badge(getCamera(selected));
+      $("camera-verification").title = state(getCamera(selected)).reason;
+      if (section === "cameras") renderCards();
+      if ($("identity-dialog").open) renderIdentity(false);
+      if (!draft) await loadCalibration(selected);
+      updateDetection(detection);
+      if (section === "diagnostics") await refreshDiagnostics();
+    } catch (error) {
+      if (!geometry) notice(error.message + ". Check that the Vision service is running.");
+      else notice(error.message);
+    } finally {
+      polling = false;
     }
-    const statuses = new Map((data.debug_cameras || []).map((item) => [Number(item.camera_id), item]));
-    [1, 2, 3].forEach((cameraId) => {
-      const state = live.querySelector(`[data-debug-camera="${cameraId}"] .vision-debug-live-state`);
-      const item = statuses.get(cameraId);
-      if (!state || !item) return;
-      state.textContent = `Camera ${cameraId}: ${item.candidate ? "candidate detected" : "no candidate"} · reference ${(item.reference_motion * 100).toFixed(2)}% · live ${(item.live_motion * 100).toFixed(2)}% · ${item.contours} contours`;
-      state.classList.toggle("has-candidate", item.candidate);
+  }
+
+  async function switchSection(next) {
+    section = next;
+    for (const name of ["calibration", "cameras", "diagnostics"]) $(name).hidden = name !== section;
+    pane.querySelectorAll("[data-vision-section]").forEach((button) => {
+      const active = button.dataset.visionSection === section;
+      button.classList.toggle("btn-primary", active);
+      button.classList.toggle("btn-outline-primary", !active);
+      button.setAttribute("aria-pressed", String(active));
     });
+    if (section === "cameras") renderCards();
+    else $("cameras").replaceChildren();
+    if (section === "calibration") queueViews(0);
+    if (section === "diagnostics") await refreshDiagnostics();
+    notice();
   }
 
-  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])
-  );
-
-  function showMessage(text, type = "danger") {
-    message.textContent = text;
-    message.className = `alert alert-${type}`;
-  }
-
-  function clearMessage() {
-    message.className = "alert d-none";
-    message.textContent = "";
-  }
-
-  function renderDetection(data) {
-    const status = document.getElementById("vision-detection-status");
-    const latest = document.getElementById("vision-detection-latest");
-    const results = document.getElementById("vision-detection-results");
-    const debugPanel = document.getElementById("vision-detection-debug-panel");
-    const debugEvents = document.getElementById("vision-detection-debug-events");
-    if (!status || !latest || !results) return;
-    status.textContent = data.running ? "Running" : "Stopped";
-    status.classList.toggle("connected", data.running);
-    const cameraSummary = (data.cameras || []).map((camera) => `C${camera.id}:${camera.connected ? "connected" : "offline"}`).join(" ");
-    const heartbeat = data.last_cycle ? new Date(data.last_cycle * 1000).toLocaleTimeString() : "never";
-    const diagnostic = `${data.running ? "running" : "stopped"}; cameras ${cameraSummary || "unknown"}; refs ${(data.references || []).join(",") || "none"}; frames ${data.frames_processed ?? 0}; motion ${data.last_motion ?? 0}; last cycle ${heartbeat}`;
-    if (diagnostic !== lastDetectionLog) { detectionLog(diagnostic); lastDetectionLog = diagnostic; }
-    if (data.last_error) detectionLog(`ERROR: ${data.last_error}`);
-    renderLiveDebug(data);
-    const event = data.latest;
-    if (!event) { latest.textContent = "No detection yet."; if (debugEvents) debugEvents.innerHTML = ""; renderHitBoard(null); return; }
-    latest.innerHTML = `<strong>${escapeHtml(event.code)} = ${event.score}</strong> · ${escapeHtml(event.confidence)} · quality ${Math.round(Number(event.quality || 0) * 100)}% <button type="button" class="btn btn-sm btn-success ms-2" data-detection-decision="accept">Accept</button><button type="button" class="btn btn-sm btn-outline-secondary ms-1" data-detection-decision="correct">Correct</button><button type="button" class="btn btn-sm btn-outline-danger ms-1" data-detection-decision="reject">Reject</button>`;
-    results.innerHTML = (event.camera_results || []).map((item) => `<span class="vision-detection-result">Camera ${item.camera_id}: <strong>${escapeHtml(item.code || "Rejected")}</strong>${item.rejected ? ` — ${escapeHtml(item.rejected)}` : ` · ${Math.round(Number(item.quality || 0) * 100)}%`}</span>`).join("");
-    renderHitBoard(event);
-    const showDebug = document.getElementById("vision-detection-debug")?.checked && event.diagnostics;
-    if (!showDebug) { if (debugEvents) debugEvents.innerHTML = ""; return; }
-    debugEvents.innerHTML = (event.camera_results || []).map((item) => {
-      const files = event.diagnostics[String(item.camera_id)];
-      if (!files) return "";
-      const image = (filename) => new URL(`detection/events/${event.id}/diagnostics/${filename}`, apiBase).href;
-      const coordinates = item.tip ? `Pixel (${item.tip[0]}, ${item.tip[1]}) · Board (${item.board_x_mm ?? "?"}, ${item.board_y_mm ?? "?"}) mm · ${item.code || "rejected"}` : "No tip estimated";
-      return `<article class="vision-debug-camera"><strong>Camera ${item.camera_id} · ${escapeHtml(item.code || "Rejected")}</strong><div class="vision-debug-images"><figure><img src="${escapeHtml(image(files.before))}" alt="Camera ${item.camera_id} before detection" loading="lazy" /><figcaption>Before</figcaption></figure><figure><img src="${escapeHtml(image(files.after))}" alt="Camera ${item.camera_id} after detection" loading="lazy" /><figcaption>After</figcaption></figure><figure><img src="${escapeHtml(image(files.mask))}" alt="Camera ${item.camera_id} difference mask" loading="lazy" /><figcaption>Difference mask</figcaption></figure><figure><img src="${escapeHtml(image(files.annotated))}" alt="Camera ${item.camera_id} annotated detection" loading="lazy" /><figcaption>Tip and shaft</figcaption></figure></div><div class="vision-debug-coordinates">${escapeHtml(coordinates)} · <a href="${escapeHtml(image(files.annotated))}" download>Download annotated image</a></div></article>`;
-    }).join("");
-  }
-
-  async function loadDetection() {
-    try { renderDetection(await api("detection")); }
-    catch (error) { detectionLog(`ERROR: unable to read detection status: ${error.message}`); }
-  }
-
-  async function detectionAction(action) {
-    detectionLog(`Requesting ${action}…`);
-    const data = await api(`detection/${action}`, { method: "POST" });
-    renderDetection(data);
-    detectionLog(`${action} completed`);
-  }
-
-  async function updateDetectionSettings() {
-    const data = await api("detection/settings", {
-      method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sensitivity: Number(document.getElementById("vision-detection-sensitivity").value),
-        stabilization_seconds: Number(document.getElementById("vision-detection-stabilization").value),
-        debug: document.getElementById("vision-detection-debug").checked,
-        record_dataset: document.getElementById("vision-detection-record").checked
-      })
-    });
-    detectionLog(`Settings updated: sensitivity ${data.settings.sensitivity}, stabilization ${data.settings.stabilization_seconds}s`);
-    return data.settings;
-  }
-
-  function connectDetectionSocket() {
-    const protocol = service.protocol === "https:" ? "wss:" : "ws:";
-    detectionSocket = new WebSocket(`${protocol}//${service.host}/api/detection/ws`);
-    detectionSocket.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      if (message.type === "status") renderDetection(message.data);
-      if (message.type === "detection") { detectionLog(`Detection event: ${message.data.code} = ${message.data.score} (${message.data.confidence})`); renderDetection({ ...message.data, running: true, latest: message.data }); }
-    };
-    detectionSocket.onerror = () => {
-      // Older deployments may not have a WebSocket backend installed.
-      // Polling keeps detection usable while the service is upgraded.
-      detectionLog("WebSocket connection failed; switching to polling");
-      detectionSocket?.close();
-    };
-    detectionSocket.onclose = () => {
-      detectionSocket = null;
-      detectionLog("WebSocket disconnected; using status polling");
-      if (!detectionReconnectTimer) detectionReconnectTimer = setTimeout(() => {
-        detectionReconnectTimer = null;
-        connectDetectionSocket();
-      }, 10000);
-    };
-  }
-
-  async function api(path, options = {}) {
-    const response = await fetch(new URL(path, apiBase), { cache: "no-store", ...options });
-    const text = await response.text();
-    let body = {};
-    try { body = text ? JSON.parse(text) : {}; } catch (_) { throw new Error(`Vision service returned an invalid response (${response.status})`); }
-    if (!response.ok) throw new Error(body.detail || body.error || `Vision service error ${response.status}`);
-    return body;
-  }
-
-  function streamUrl(id) {
-    return new URL(`cameras/${id}/stream?session=${Date.now()}`, apiBase).href;
-  }
-
-  function rectifiedStreamUrl(id) {
-    const base = rectificationBase || calibration;
-    const url = new URL(`cameras/${id}/rectified-stream`, apiBase);
-    url.searchParams.set("image_points", JSON.stringify(base.points));
-    url.searchParams.set("board_points", JSON.stringify(base.source_points_mm || geometry.board_corners_mm));
-    url.searchParams.set("session", Date.now());
-    return url.href;
-  }
-
-  function deviceOptions(selected) {
-    const options = [{ path: "auto", name: "Automatic assignment" }, ...devices];
-    if (selected && !options.some((item) => item.path === selected)) options.push({ path: selected, name: `${selected} (unavailable)` });
-    return options.map((item) => `<option value="${escapeHtml(item.path)}" ${item.path === selected ? "selected" : ""}>${escapeHtml(item.name || item.path)}</option>`).join("");
-  }
+  pane.querySelectorAll("[data-vision-section]").forEach((button) => button.addEventListener("click", () =>
+    switchSection(button.dataset.visionSection).catch((error) => notice(error.message))));
+  bind("refresh", refresh);
+  bind("camera-select", (e) => loadCalibration(+e.target.value, true), "change");
 
   function renderCards() {
-    root.innerHTML = cameras.map((camera) => `
-      <article class="vision-camera-card" data-camera="${camera.id}">
-        <div class="vision-camera-head"><h3>Camera ${camera.id}</h3><span class="vision-status ${camera.connected ? "connected" : ""}" data-role="status">${escapeHtml(camera.status)}</span></div>
-        <img class="vision-stream" data-role="stream" src="${streamUrl(camera.id)}" alt="Live stream from camera ${camera.id}" />
-        <div class="vision-camera-meta"><span data-role="resolution">${camera.width} × ${camera.height}</span><span data-role="fps">${camera.measured_fps || 0} FPS</span></div>
-        <div class="vision-camera-form">
-          <label class="vision-device-field">Device<select class="form-select" data-field="device">${deviceOptions(camera.configured_device || "auto")}</select></label>
-          <label>Width<input class="form-control" type="number" min="160" max="7680" data-field="width" value="${camera.width || 1280}" /></label>
-          <label>Height<input class="form-control" type="number" min="120" max="4320" data-field="height" value="${camera.height || 720}" /></label>
-          <label>Requested FPS<input class="form-control" type="number" min="1" max="120" data-field="fps" value="${camera.configured_fps || 30}" /></label>
-          <label>Exposure<input class="form-control" type="number" step="1" data-field="exposure" value="${camera.exposure ?? ""}" placeholder="Auto" /></label>
-          <label>Rotation<select class="form-select" data-field="rotation">${[0, 90, 180, 270].map((value) => `<option value="${value}" ${Number(camera.rotation || 0) === value ? "selected" : ""}>${value}°</option>`).join("")}</select></label>
-          <label class="form-check mt-4"><input class="form-check-input" type="checkbox" data-field="flip_horizontal" ${camera.flip_horizontal ? "checked" : ""} /> Flip horizontally</label>
-          <label class="form-check mt-4"><input class="form-check-input" type="checkbox" data-field="flip_vertical" ${camera.flip_vertical ? "checked" : ""} /> Flip vertically</label>
-        </div>
-        <div class="vision-camera-actions">
-          <span class="vision-save-state is-saved" data-role="save-state" aria-live="polite">Saved</span>
-          <button class="btn btn-outline-secondary" data-action="save" disabled><i class="fas fa-floppy-disk me-1"></i>Save</button>
-          <button class="btn btn-outline-secondary" data-action="snapshot"><i class="fas fa-camera me-1"></i>Snapshot</button>
-          <button class="btn btn-primary" data-action="calibrate"><i class="fas fa-crosshairs me-1"></i>Calibrate</button>
-        </div>
-      </article>`).join("");
-    root.querySelectorAll("[data-camera]").forEach((card) => rememberSavedState(card));
-  }
-
-  function cardValues(card) {
-    const field = (name) => card.querySelector(`[data-field="${name}"]`).value;
-    return {
-      device: field("device"), width: Number(field("width")), height: Number(field("height")),
-      fps: Number(field("fps")), exposure: field("exposure") === "" ? null : Number(field("exposure")),
-      rotation: Number(field("rotation")), flip_horizontal: card.querySelector('[data-field="flip_horizontal"]').checked,
-      flip_vertical: card.querySelector('[data-field="flip_vertical"]').checked
-    };
-  }
-
-  function setSavedState(card, dirty) {
-    card.classList.toggle("is-dirty", dirty);
-    const state = card.querySelector('[data-role="save-state"]');
-    const save = card.querySelector('[data-action="save"]');
-    state.textContent = dirty ? "Unsaved changes" : "Saved";
-    state.classList.toggle("is-dirty", dirty);
-    state.classList.toggle("is-saved", !dirty);
-    save.disabled = !dirty;
-    save.setAttribute("aria-disabled", String(!dirty));
-  }
-
-  function rememberSavedState(card) {
-    card.dataset.savedSettings = JSON.stringify(cardValues(card));
-    setSavedState(card, false);
-  }
-
-  function markDirty(card) {
-    if (!card) return;
-    setSavedState(card, card.dataset.savedSettings !== JSON.stringify(cardValues(card)));
-  }
-
-  function updateCards(previous = cameras) {
-    const previousCameras = new Map(previous.map((camera) => [camera.id, camera]));
-    cameras.forEach((camera) => {
-      const card = root.querySelector(`[data-camera="${camera.id}"]`);
-      if (!card) return;
-      const previous = previousCameras.get(camera.id);
-      const status = card.querySelector('[data-role="status"]');
-      status.textContent = camera.error || camera.status;
-      status.classList.toggle("connected", camera.connected);
-      card.querySelector('[data-role="resolution"]').textContent = `${camera.width} × ${camera.height}`;
-      card.querySelector('[data-role="fps"]').textContent = `${Number(camera.measured_fps || 0).toFixed(1)} FPS`;
-      if (previous && previous.connected !== camera.connected) {
-        card.querySelector('[data-role="stream"]').src = streamUrl(camera.id);
+    for (const camera of cameras) {
+      let card = $("cameras").querySelector('[data-camera="' + camera.id + '"]');
+      if (!card) {
+        card = document.createElement("article");
+        card.className = "vision-camera-card";
+        card.dataset.camera = camera.id;
+        card.innerHTML = '<div class="vision-camera-head"><h3>Camera ' + camera.id + '</h3></div><img class="vision-stream" alt="Live camera ' + camera.id +
+          '"><div class="vision-card-details"></div><div class="vision-camera-actions">' + btn("Settings", "camera-action", "settings") +
+          btn("Identity", "camera-action", "identity") + btn("Snapshot", "camera-action", "snapshot") + btn("Reconnect", "camera-action", "reconnect") + "</div>";
+        $("cameras").append(card);
       }
-    });
+      const image = card.querySelector("img");
+      if (camera.connected && image.dataset.connection !== camera.connection) {
+        image.src = stream(camera.id);
+        image.dataset.connection = camera.connection;
+      } else if (!camera.connected) {
+        image.removeAttribute("src");
+        delete image.dataset.connection;
+      }
+      const detail = getDevice(camera.device);
+      card.querySelector(".vision-card-details").innerHTML =
+        '<div class="vision-verification">' + badge(camera) + "</div><p>" + escape(detail?.name || camera.error || camera.status) +
+        " · " + camera.width + " × " + camera.height + " · " + camera.measured_fps + " FPS</p>";
+    }
   }
 
-  function cameraConfigurationChanged(previous, current) {
-    if (previous.length !== current.length) return true;
-    return current.some((camera) => {
-      const old = previous.find((item) => item.id === camera.id);
-      return !old || ["configured_device", "configured_fps", "width", "height", "exposure", "rotation", "flip_horizontal", "flip_vertical"].some((key) => old[key] !== camera[key]);
-    });
+  bind("cameras", async (e) => {
+    const button = e.target.closest("[data-camera-action]");
+    if (!button) return;
+    const id = +button.closest("[data-camera]").dataset.camera;
+    const action = button.dataset.cameraAction;
+    if (action === "identity") openIdentity(id);
+    if (action === "settings") await openSettings(id);
+    if (action === "reconnect") {
+      await api("cameras/" + id + "/reconnect", "POST");
+      await refresh();
+    }
+    if (action === "snapshot") {
+      const snapshot = await api("cameras/" + id + "/snapshot", "POST");
+      const link = document.createElement("a");
+      link.href = new URL(snapshot.url, base).href;
+      link.click();
+    }
+  });
+
+  function pushUndo() {
+    undo.push({ draft: structuredClone(draft), index: landmarkIndex, orientation: $("confirm-orientation").checked, changed: draftChanged });
+    if (undo.length > 40) undo.shift();
+    $("undo").disabled = false;
   }
 
-  function deviceListChanged(previous, current) {
-    if (previous.length !== current.length) return true;
-    return current.some((device, index) => {
-      const old = previous[index];
-      return !old || old.path !== device.path || old.name !== device.name;
-    });
+  function changeDraft(schedule = true) {
+    draftChanged = true;
+    viewVersion++;
+    $("confirm-orientation").checked = false;
+    orienting = false;
+    $("draft-state").textContent = "Unsaved changes";
+    $("calibration-quality").hidden = true;
+    if (testHit) clearTest();
+    renderCalibration();
+    if (schedule) queueViews(65);
   }
 
-  function hasDirtyCards() {
-    return [...root.querySelectorAll("[data-camera].is-dirty")].length > 0;
+  async function loadCalibration(id, checkDraft = false) {
+    if (checkDraft && draftChanged && !confirm("Discard unsaved calibration changes?")) {
+      $("camera-select").value = selected;
+      return;
+    }
+    const version = ++selectionVersion;
+    const data = await api("cameras/" + id + "/calibration");
+    if (version !== selectionVersion) return;
+    selected = id;
+    $("camera-select").value = id;
+    $("camera-verification").innerHTML = badge(getCamera(id));
+    draft = { ...data.calibration, ...data.lens };
+    connection = null;
+    width = height = 0;
+    viewVersion++;
+    $("calibration-image").removeAttribute("src");
+    $("rectified-image").removeAttribute("src");
+    $("confirm-orientation").checked = false;
+    $("tolerance").value = draft.tolerance_mm;
+    $("zoom").value = Math.min(4, getCamera(id)?.display_zoom || 1);
+    applyZoom(getCamera(id)?.display_pan);
+    draftChanged = false;
+    landmarkIndex = 0;
+    undo.length = 0;
+    $("undo").disabled = true;
+    $("draft-state").textContent = draft.reference ? "Saved calibration loaded" : "No verified calibration saved";
+    $("calibration-quality").hidden = true;
+    clearTest();
+    updateLandmarks();
+    renderCalibration();
+    queueViews(0);
   }
 
-  function refreshDeviceSelectors() {
-    root.querySelectorAll('[data-field="device"]').forEach((select) => {
-      const selected = select.value;
-      select.innerHTML = deviceOptions(selected);
-    });
+  function updateLandmarks() {
+    $("landmark").innerHTML = options(draft.points.map((_, i) => [i, draft.point_labels?.[i] || "Point " + (i + 1)]), landmarkIndex);
+    $("extra-points").disabled = (draft.point_labels || []).includes(landmarks.labels[6]);
   }
 
-  async function load(render = false) {
+  function renderCalibration() {
+    if (!draft || !geometry || !width || !height) return;
+    const original = $("calibration-overlay");
+    original.setAttribute("viewBox", "0 0 " + width + " " + height);
+    const radius = Math.max(7, height * .015);
+    const markers = draft.points.map(([u, v], i) => {
+      const x = u * width, y = v * height;
+      return '<g data-landmark="' + i + '" class="vision-landmark' + (i === landmarkIndex ? " selected" : "") + '"><circle cx="' + x + '" cy="' + y + '" r="' + radius +
+        '"/><text x="' + x + '" y="' + y + '" font-size="' + radius + '">' + (i + 1) + "</text><title>" + escape(draft.point_labels?.[i]) + "</title></g>";
+    }).join("");
+    const cameraMark = testHit && testHit.camera === selected ? hitMark(testHit.camera_x * 1000 / width, testHit.camera_y * 1000 / height, "test") : "";
+    let highlight = "";
+    if (cameraMark) {
+      try {
+        const projection = project();
+        highlight = draw(geometry, (x, y) => projection(x, y).map((value, i) => value * [width, height][i]), testHit.code, false, false);
+      } catch (_) { /* The draft may be temporarily singular during point editing. */ }
+    }
+    original.innerHTML = highlight + markers + (cameraMark ? '<svg viewBox="0 0 1000 1000" width="' + width + '" height="' + height + '" preserveAspectRatio="none">' + cameraMark + "</svg>" : "");
+    const overlay = $("rectified-overlay");
+    overlay.setAttribute("viewBox", "0 0 1000 1000");
+    const rectProject = (x, y) => rectified(x, y).map((value) => value * 1000);
+    const score = testHit?.camera === selected ? testHit : null;
+    const labels = geometry.sector_order.map((number, i) => {
+      const [x, y] = rectProject(...polar(geometry.double_inner_radius_mm * .93, i * geometry.sector_angle_degrees));
+      return '<text class="vision-grid-label" x="' + x + '" y="' + y + '">' + number + "</text>";
+    }).join("");
+    overlay.innerHTML = ($("grid").checked ? draw(geometry, rectProject, score?.code) + labels : "") +
+      (score ? hitMark(...rectProject(score.board_x_mm, score.board_y_mm), "test") : "");
+  }
+
+  function queueViews(delay = 65) {
+    clearTimeout(viewTimer);
+    if (!visible || section !== "calibration" || !draft) return;
+    viewTimer = setTimeout(loadViews, delay);
+  }
+
+  async function loadViews() {
+    if (!visible || section !== "calibration" || !draft || viewBusy) return;
+    if (!getCamera(selected)?.connected) {
+      $("calibration-image").removeAttribute("src");
+      $("rectified-image").removeAttribute("src");
+      connection = null;
+      return;
+    }
+    viewBusy = true;
+    const id = selected, version = viewVersion;
     try {
-      const previousCameras = cameras;
-      const previousDevices = devices;
-      const [cameraData, deviceData, geometryData] = await Promise.all([
-        api("cameras"), api("devices"), geometry ? Promise.resolve(geometry) : api("geometry")
-      ]);
-      cameras = cameraData.cameras;
-      devices = deviceData.devices;
-      geometry = geometryData;
-      clearMessage();
-      const dataChanged = cameraConfigurationChanged(previousCameras, cameras) || deviceListChanged(previousDevices, devices);
-      const needsRender = render || !root.children.length ||
-        dataChanged && !hasDirtyCards();
-      if (dataChanged && hasDirtyCards()) refreshDeviceSelectors();
-      if (needsRender) renderCards(); else updateCards(previousCameras);
+      const views = await api(draftApi("/views"), "POST", draft);
+      if (selected !== id || version !== viewVersion || section !== "calibration" || !visible) return;
+      width = views.width;
+      height = views.height;
+      if (connection && connection !== views.connection) $("confirm-orientation").checked = false;
+      connection = views.connection;
+      $("calibration-image").src = jpeg(views.original);
+      $("rectified-image").src = jpeg(views.rectified);
+      renderCalibration();
     } catch (error) {
-      showMessage(`${error.message}. Start the Vision service or enable simulation mode.`);
+      if (id === selected && version === viewVersion) notice(error.message);
+    } finally {
+      viewBusy = false;
+      lastView = Date.now();
+      if (id !== selected || version !== viewVersion) queueViews();
     }
   }
 
-  async function saveCamera(card) {
-    const id = Number(card.dataset.camera);
-    const payload = cardValues(card);
-    await api(`cameras/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    rememberSavedState(card);
-    const stream = card.querySelector('[data-role="stream"]');
-    stream.src = streamUrl(id);
-    showMessage(`Camera ${id} settings saved.`, "success");
-    await load(false);
+  function applyZoom(pan) {
+    const scroll = $("calibration-scroll");
+    const zoom = +$("zoom").value;
+    const oldX = scroll.scrollWidth > scroll.clientWidth ? scroll.scrollLeft / (scroll.scrollWidth - scroll.clientWidth) : .5;
+    const oldY = scroll.scrollHeight > scroll.clientHeight ? scroll.scrollTop / (scroll.scrollHeight - scroll.clientHeight) : .5;
+    $("calibration-stage").style.width = zoom * 100 + "%";
+    scroll.scrollLeft = (scroll.scrollWidth - scroll.clientWidth) * (pan?.[0] ?? oldX);
+    scroll.scrollTop = (scroll.scrollHeight - scroll.clientHeight) * (pan?.[1] ?? oldY);
   }
 
-  async function snapshot(id) {
-    const data = await api(`cameras/${id}/snapshot`, { method: "POST" });
-    const url = new URL(data.url, service.origin).href;
-    window.open(url, "_blank", "noopener");
-    showMessage(`Snapshot captured for Camera ${id}.`, "success");
+  bind("zoom", () => applyZoom(), "input");
+  bind("grid", renderCalibration, "change");
+  bind("landmark", (event) => {
+    landmarkIndex = +event.target.value;
+    renderCalibration();
+  }, "change");
+  bind("tolerance", (e) => {
+    if (e.target.validity.valid) {
+      pushUndo();
+      draft.tolerance_mm = +e.target.value;
+      changeDraft();
+    }
+  }, "change");
+  bind("undo", () => {
+    const previous = undo.pop();
+    if (!previous) return;
+    draft = previous.draft;
+    landmarkIndex = previous.index;
+    changeDraft();
+    draftChanged = previous.changed;
+    $("draft-state").textContent = draftChanged ? "Unsaved changes" : (draft.reference ? "Saved calibration loaded" : "No verified calibration saved");
+    $("confirm-orientation").checked = previous.orientation;
+    $("tolerance").value = draft.tolerance_mm;
+    $("undo").disabled = !undo.length;
+    updateLandmarks();
+  });
+
+  bind("reset", () => {
+    if (!draft) return;
+    pushUndo();
+    for (const key of ["points", "source_points_mm", "point_labels", "tolerance_mm"]) draft[key] = structuredClone(defaults[key]);
+    $("tolerance").value = draft.tolerance_mm;
+    landmarkIndex = 0;
+    updateLandmarks();
+    changeDraft();
+  });
+  bind("load", () => loadCalibration(selected, true));
+  bind("manual", () => {
+    const placement = project();
+    pushUndo();
+    draft.source_points_mm = landmarks.points.slice(0, 6);
+    draft.point_labels = landmarks.labels.slice(0, 6);
+    draft.points = draft.source_points_mm.map(([x, y]) => placement(x, y).map(clamp));
+    landmarkIndex = 0;
+    updateLandmarks();
+    changeDraft();
+    notice("Select a landmark, then click its position in the original view. Magnify to adjust by one pixel.", "info");
+  });
+  bind("extra-points", () => {
+    const placement = project();
+    pushUndo();
+    const extra = landmarks.points.slice(6);
+    draft.source_points_mm = draft.source_points_mm.concat(extra);
+    draft.point_labels = (draft.point_labels || draft.points.map((_, i) => "Point " + (i + 1))).concat(landmarks.labels.slice(6));
+    draft.points = draft.points.concat(extra.map(([x, y]) => placement(x, y).map(clamp)));
+    landmarkIndex = draft.points.length - extra.length;
+    updateLandmarks();
+    changeDraft();
+  });
+  bind("orient", () => {
+    orienting = true;
+    $("test-mode").checked = false;
+    pane.classList.remove("vision-testing");
+    clearTest();
+    notice("Click the center of the outside wire of D20 in the original camera view.", "info");
+  });
+  bind("auto", async () => {
+    const id = selected, version = viewVersion;
+    $("auto").disabled = true;
+    try {
+      const { proposal } = await api(draftApi("/auto"), "POST");
+      if (id !== selected || version !== viewVersion) return;
+      pushUndo();
+      Object.assign(draft, { points: proposal.points, source_points_mm: proposal.source_points_mm, point_labels: proposal.point_labels });
+      landmarkIndex = 0;
+      updateLandmarks();
+      changeDraft();
+      showQuality(proposal.quality, "Proposal · ellipse fit " + Math.round(proposal.confidence * 100) + "%");
+      notice("Check the 20 sector on the rectified image and move any misaligned landmarks before saving.", "info");
+    } finally {
+      $("auto").disabled = false;
+    }
+  });
+
+  function showQuality(quality, label = "Alignment") {
+    $("calibration-quality").hidden = false;
+    const detail = Object.entries(quality.wire_errors_mm || {}).map(([name, error]) =>
+      name === "sector_wires_mm" ? "Sector wires " + error + " mm" : name.split("_")[1] + " mm ring " + error + " mm").join(" · ");
+    $("calibration-quality").innerHTML = "<strong>" + escape(label) + " · " + escape(quality.reason) + "</strong>" +
+      (detail ? "<p>" + escape(detail) + " · Reprojection RMS " + quality.reprojection_rms_px + " px</p>" : "");
   }
 
-  // Solve the eight homography coefficients for board millimetres -> normalized image coordinates.
-  function solveHomography(points, sourcePoints = null) {
-    const source = sourcePoints || calibration.source_points_mm || geometry.board_corners_mm;
-    if (source.length !== points.length || points.length < 4) throw new Error("Calibration needs matching board and image points");
-    const rows = [], targets = [];
-    source.forEach(([x, y], index) => {
-      const [u, v] = points[index];
-      rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); targets.push(u);
-      rows.push([0, 0, 0, x, y, 1, -v * x, -v * y]); targets.push(v);
-    });
-    const matrix = Array.from({ length: 8 }, (_, row) => [
-      ...Array.from({ length: 8 }, (_, column) => rows.reduce((sum, values) => sum + values[row] * values[column], 0)),
-      rows.reduce((sum, values, index) => sum + values[row] * targets[index], 0)
-    ]);
-    for (let column = 0; column < 8; column += 1) {
-      let pivot = column;
-      for (let row = column + 1; row < 8; row += 1) if (Math.abs(matrix[row][column]) > Math.abs(matrix[pivot][column])) pivot = row;
-      [matrix[column], matrix[pivot]] = [matrix[pivot], matrix[column]];
-      const divisor = matrix[column][column];
-      if (Math.abs(divisor) < 1e-12) throw new Error("The calibration points form an invalid perspective");
-      for (let item = column; item < 9; item += 1) matrix[column][item] /= divisor;
-      for (let row = 0; row < 8; row += 1) {
-        if (row === column) continue;
-        const factor = matrix[row][column];
-        for (let item = column; item < 9; item += 1) matrix[row][item] -= factor * matrix[column][item];
+  bind("check", async () => {
+    const id = selected, version = viewVersion;
+    const quality = await api(draftApi("/quality"), "POST", draft);
+    if (id === selected && version === viewVersion) showQuality(quality);
+  });
+  bind("save", async () => {
+    if (!draft || !connection) throw new Error("Wait for the current camera image.");
+    if (!$("confirm-orientation").checked) throw new Error("Verify the 20 sector and tick the orientation confirmation.");
+    if (draft.reference && !confirm("Replace the saved calibration with this draft?")) return;
+    const id = selected, version = viewVersion;
+    $("save").disabled = true;
+    try {
+      const saved = await api(draftApi(), "PUT", { ...draft, connection, orientation_confirmed: true });
+      if (id === selected && version === viewVersion) {
+        draft = saved.calibration;
+        draftChanged = false;
+        $("draft-state").textContent = "Saved";
+        showQuality(saved.quality);
+        notice("Camera " + id + " calibration saved.", "success");
       }
+      await refresh();
+    } finally {
+      $("save").disabled = false;
     }
-    return [...matrix.map((row) => row[8]), 1];
-  }
-
-  function projector(points = calibration.points, sourcePoints = null) {
-    const h = solveHomography(points, sourcePoints);
-    return (x, y) => {
-      const denominator = h[6] * x + h[7] * y + h[8];
-      return [(h[0] * x + h[1] * y + h[2]) / denominator, (h[3] * x + h[4] * y + h[5]) / denominator];
-    };
-  }
-
-  const pointString = (points) => points.map(([x, y]) => `${x.toFixed(6)},${y.toFixed(6)}`).join(" ");
-  function polar(radius, angleDegrees) {
-    const angle = angleDegrees * Math.PI / 180;
-    return [Math.sin(angle) * radius, -Math.cos(angle) * radius];
-  }
-  const wireAnchors = [
-    ["20/1", 9], ["18/4", 45], ["13/6", 81], ["10/15", 117], ["2/17", 153],
-    ["3/19", 189], ["7/16", 225], ["8/11", 261], ["14/9", 297], ["12/5", 333]
-  ];
-  const fourWireAnchors = [["20/1", 9], ["6/10", 99], ["3/19", 189], ["11/14", 279]];
-  function arc(radius, start, end, steps = 8) {
-    return Array.from({ length: steps + 1 }, (_, index) => polar(radius, start + (end - start) * index / steps));
-  }
-  function ringSector(project, inner, outer, center) {
-    return [...arc(outer, center - 9, center + 9), ...arc(inner, center + 9, center - 9)].map(([x, y]) => project(x, y));
-  }
-  function circle(project, radius, steps = 120) {
-    return arc(radius, 0, 360, steps).map(([x, y]) => project(x, y));
-  }
-
-  function renderOverlay() {
-    if (!geometry) return;
-    let project;
-    try { project = projector(); } catch (error) { showMessage(error.message); return; }
-    const order = geometry.sector_order;
-    const rings = [geometry.inner_bull_radius_mm, geometry.outer_bull_radius_mm, geometry.triple_inner_radius_mm,
-      geometry.triple_outer_radius_mm, geometry.double_inner_radius_mm, geometry.double_outer_radius_mm];
-    const hits = [];
-    order.forEach((sector, index) => {
-      const center = index * 18;
-      hits.push(`<polygon class="vision-sector-hit" data-score="S${sector}" points="${pointString(ringSector(project, geometry.outer_bull_radius_mm, geometry.triple_inner_radius_mm, center))}" />`);
-      hits.push(`<polygon class="vision-sector-hit" data-score="T${sector}" points="${pointString(ringSector(project, geometry.triple_inner_radius_mm, geometry.triple_outer_radius_mm, center))}" />`);
-      hits.push(`<polygon class="vision-sector-hit" data-score="S${sector}" points="${pointString(ringSector(project, geometry.triple_outer_radius_mm, geometry.double_inner_radius_mm, center))}" />`);
-      hits.push(`<polygon class="vision-sector-hit" data-score="D${sector}" points="${pointString(ringSector(project, geometry.double_inner_radius_mm, geometry.double_outer_radius_mm, center))}" />`);
-    });
-    hits.push(`<polygon class="vision-sector-hit" data-score="Outer Bull" points="${pointString(circle(project, geometry.outer_bull_radius_mm))}" />`);
-    hits.push(`<polygon class="vision-sector-hit" data-score="Bull" points="${pointString(circle(project, geometry.inner_bull_radius_mm))}" />`);
-    const wires = rings.map((radius) => `<polyline class="vision-wire" points="${pointString(circle(project, radius))}" />`);
-    order.forEach((sector, index) => {
-      const angle = index * 18 - 9;
-      wires.push(`<polyline class="vision-wire" points="${pointString([project(...polar(geometry.outer_bull_radius_mm, angle)), project(...polar(geometry.double_outer_radius_mm, angle))])}" />`);
-      const [x, y] = project(...polar(145, index * 18));
-      wires.push(`<text x="${x}" y="${y}" fill="#fff" font-size="0.023" text-anchor="middle" dominant-baseline="central" pointer-events="none">${sector}</text>`);
-    });
-    const handleNames = calibration.point_labels || (calibration.points.length === 4 ? defaultCalibration.point_labels : calibration.points.map((_, index) => String(index + 1)));
-    const handles = calibration.points.map(([x, y], index) => `<g><circle class="vision-handle" data-handle="${index}" cx="${x}" cy="${y}" r="0.012" /><text class="vision-handle-label" x="${x}" y="${y - 0.022}">${escapeHtml(handleNames[index] || String(index + 1))}</text></g>`);
-    overlay.setAttribute("viewBox", "0 0 1 1");
-    overlay.setAttribute("preserveAspectRatio", "none");
-    overlay.style.opacity = calibration.opacity;
-    overlay.innerHTML = `${hits.join("")}<g>${wires.join("")}</g>${handles.join("")}`;
-  }
-
-  function canonicalProject(x, y) {
-    const scale = 0.42 / geometry.double_outer_radius_mm;
-    return [0.5 + x * scale, 0.5 + y * scale];
-  }
-
-  function renderRectifiedOverlay() {
-    const rectifiedOverlay = document.getElementById("vision-rectified-overlay");
-    if (!geometry || !calibration || !rectifiedOverlay || !rectifiedGridPoints) return;
-    const gridProject = projector(rectifiedGridPoints, geometry.board_corners_mm);
-    const rings = [geometry.inner_bull_radius_mm, geometry.outer_bull_radius_mm, geometry.triple_inner_radius_mm,
-      geometry.triple_outer_radius_mm, geometry.double_inner_radius_mm, geometry.double_outer_radius_mm]
-      .map((radius) => `<polyline class="vision-wire" points="${pointString(circle(gridProject, radius))}" />`);
-    geometry.sector_order.forEach((sector, index) => {
-      const angle = index * 18 - 9;
-      rings.push(`<polyline class="vision-wire" points="${pointString([gridProject(...polar(geometry.outer_bull_radius_mm, angle)), gridProject(...polar(geometry.double_outer_radius_mm, angle))])}" />`);
-      const [x, y] = gridProject(...polar(190, index * 18));
-      rings.push(`<text x="${x}" y="${y}" fill="#fff" font-size="0.025" text-anchor="middle" dominant-baseline="central" pointer-events="none">${sector}</text>`);
-    });
-    const labels = ["TL", "TR", "BR", "BL"];
-    const handles = rectifiedGridPoints.map(([u, v], index) => `<g><circle class="vision-rectified-handle" data-rectified-handle="${index}" cx="${u}" cy="${v}" r="0.014" /><text class="vision-handle-label" x="${u}" y="${v - 0.023}">${labels[index]}</text></g>`);
-    rectifiedOverlay.setAttribute("viewBox", "0 0 1 1");
-    rectifiedOverlay.setAttribute("preserveAspectRatio", "none");
-    rectifiedOverlay.innerHTML = `${rings.join("")}${handles.join("")}`;
-  }
-
-  function refreshRectifiedPreview(reloadVideo = false) {
-    const panel = document.getElementById("vision-rectified-panel");
-    if (panel.classList.contains("d-none")) return;
-    renderRectifiedOverlay();
-    const preview = document.getElementById("vision-rectified-image");
-    if (reloadVideo || !preview.getAttribute("src")) preview.src = rectifiedStreamUrl(activeCamera);
-  }
-
-  function resetTransformControls() {
-    transformBase = calibration.points.map((point) => [...point]);
-    document.getElementById("vision-scale").value = 100;
-    document.getElementById("vision-rotate").value = 0;
-  }
-
-  async function openCalibration(id) {
-    activeCamera = id;
-    const data = await api(`cameras/${id}/calibration`);
-    calibration = structuredClone(data.calibration);
-    setCalibrationDirty(false);
-    document.getElementById("vision-calibration-title").textContent = `Camera ${id} calibration`;
-    document.getElementById("vision-opacity").value = Math.round(calibration.opacity * 100);
-    document.getElementById("vision-tolerance").value = calibration.tolerance_mm;
-    document.getElementById("vision-distortion-k1").value = Math.round(Number(calibration.distortion_k1 || 0) * 100);
-    document.getElementById("vision-distortion-k2").value = Math.round(Number(calibration.distortion_k2 || 0) * 100);
-    document.getElementById("vision-zoom").value = 100;
-    document.getElementById("vision-test-mode").checked = false;
-    resultBox.textContent = "Enable click-to-test to verify scoring.";
-    resultBox.classList.remove("has-score");
-    stage.style.width = "100%";
-    image.src = streamUrl(id);
-    document.getElementById("vision-rectified-panel").classList.add("d-none");
-    document.getElementById("vision-rectified-image").removeAttribute("src");
-    rectificationBase = null;
-    rectifiedGridPoints = null;
-    calibrationPanel.classList.remove("d-none");
-    resetTransformControls();
-    renderOverlay();
-    calibrationPanel.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
-  function useWireAnchors(anchors) {
-    const project = projector();
-    const source = anchors.map(([, angle]) => polar(geometry.double_outer_radius_mm, angle));
-    calibration.points = source.map(([x, y]) => project(x, y));
-    calibration.source_points_mm = source;
-    calibration.point_labels = anchors.map(([label]) => label);
-    resetTransformControls();
-    setCalibrationDirty(true);
-    renderOverlay();
-    refreshRectifiedPreview();
-    showMessage(`${anchors.length} outer-double wire points are active. Drag every labelled point onto its exact wire intersection, then save.`, "success");
-  }
-
-  async function saveCalibration() {
-    calibration.tolerance_mm = Number(document.getElementById("vision-tolerance").value);
-    await api(`cameras/${activeCamera}/calibration`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(calibration) });
-    setCalibrationDirty(false);
-    image.src = streamUrl(activeCamera);
-    showMessage(`Camera ${activeCamera} calibration saved.`, "success");
-  }
-
-  function showRectifiedPreview() {
-    // Freeze an independent copy for the video warp. Subsequent grid edits
-    // update `calibration`, never this base or the video stream URL.
-    rectificationBase = structuredClone(calibration);
-    rectifiedGridPoints = structuredClone(canonicalGridPoints);
-    document.getElementById("vision-rectified-panel").classList.remove("d-none");
-    refreshRectifiedPreview(true);
-    showMessage("Straight-on preview opened without saving. Move only the grid, then use Save calibration when satisfied.", "success");
-  }
-
-  function normalizedPointer(event) {
-    const rectangle = overlay.getBoundingClientRect();
-    return [(event.clientX - rectangle.left) / rectangle.width, (event.clientY - rectangle.top) / rectangle.height];
-  }
-  const clamp = (value) => Math.max(0, Math.min(1, value));
-
-  overlay.addEventListener("pointerdown", (event) => {
-    if (document.getElementById("vision-test-mode").checked) return;
-    const handle = event.target.closest("[data-handle]");
-    drag = { kind: handle ? "handle" : "move", index: handle ? Number(handle.dataset.handle) : -1, start: normalizedPointer(event), points: calibration.points.map((point) => [...point]) };
-    overlay.setPointerCapture(event.pointerId);
-    event.preventDefault();
   });
-  overlay.addEventListener("pointermove", (event) => {
-    if (!drag) return;
-    const current = normalizedPointer(event);
-    const dx = current[0] - drag.start[0], dy = current[1] - drag.start[1];
-    if (drag.kind === "handle") calibration.points[drag.index] = [clamp(drag.points[drag.index][0] + dx), clamp(drag.points[drag.index][1] + dy)];
-    else calibration.points = drag.points.map(([x, y]) => [clamp(x + dx), clamp(y + dy)]);
-    setCalibrationDirty(true);
-    renderOverlay();
-  });
-  overlay.addEventListener("pointerup", () => { if (drag) { resetTransformControls(); refreshRectifiedPreview(); } drag = null; });
 
-  const rectifiedOverlay = document.getElementById("vision-rectified-overlay");
-  const normalizedRectifiedPointer = (event) => {
-    const rectangle = rectifiedOverlay.getBoundingClientRect();
-    return [clamp((event.clientX - rectangle.left) / rectangle.width), clamp((event.clientY - rectangle.top) / rectangle.height)];
-  };
-  function applyRectifiedGridToOriginal() {
-    if (!rectificationBase || !rectifiedGridPoints) return;
-    const gridProject = projector(rectifiedGridPoints, geometry.board_corners_mm);
-    const baseProject = projector(rectificationBase.points, rectificationBase.source_points_mm || geometry.board_corners_mm);
-    const canonicalScale = 0.42 / geometry.double_outer_radius_mm;
-    const source = calibration.source_points_mm || geometry.board_corners_mm;
-    calibration.points = source.map(([x, y]) => {
-      const [u, v] = gridProject(x, y);
-      const rectifiedBoardPoint = [(u - 0.5) / canonicalScale, (v - 0.5) / canonicalScale];
-      const [originalX, originalY] = baseProject(...rectifiedBoardPoint);
-      return [clamp(originalX), clamp(originalY)];
-    });
-    resetTransformControls();
-    setCalibrationDirty(true);
-    renderOverlay();
+
+  function normalized(event, target) {
+    const rect = target.getBoundingClientRect();
+    return [clamp((event.clientX - rect.left) / rect.width), clamp((event.clientY - rect.top) / rect.height)];
   }
-  rectifiedOverlay.addEventListener("pointerdown", (event) => {
-    const handle = event.target.closest("[data-rectified-handle]");
-    rectifiedDrag = {
-      kind: handle ? "handle" : "move",
-      index: handle ? Number(handle.dataset.rectifiedHandle) : -1,
-      start: normalizedRectifiedPointer(event),
-      points: rectifiedGridPoints.map((point) => [...point])
-    };
-    rectifiedOverlay.setPointerCapture(event.pointerId);
-    event.preventDefault();
+
+  let pointer = null;
+  const original = $("calibration-overlay");
+  original.addEventListener("pointerdown", (event) => {
+    if (!width || !draft || $("test-mode").checked || event.button !== 0) return;
+    if (orienting) {
+      try {
+        const clicked = normalized(event, original);
+        const projection = project();
+        let distance = Infinity, angle = 0;
+        const radius = geometry.double_outer_radius_mm;
+        for (let candidate = 0; candidate < 360; candidate += .25) {
+          const [u, v] = projection(...polar(radius, candidate));
+          const error = Math.hypot((u - clicked[0]) * width, (v - clicked[1]) * height);
+          if (error < distance) {
+            distance = error;
+            angle = candidate;
+          }
+        }
+        const radians = angle * Math.PI / 180;
+        const c = Math.cos(radians), s = Math.sin(radians);
+        pushUndo();
+        draft.points = draft.source_points_mm.map(([x, y]) => projection(c * x - s * y, s * x + c * y).map(clamp));
+        changeDraft();
+        notice("Check the 20 sector and ring alignment on the rectified image.", "info");
+      } catch (error) { notice(error.message); }
+      orienting = false;
+      return;
+    }
+    const handle = event.target.closest("[data-landmark]");
+    if (handle) {
+      landmarkIndex = +handle.dataset.landmark;
+      $("landmark").value = landmarkIndex;
+      renderCalibration();
+    }
+    const scroller = $("calibration-scroll");
+    pointer = { handle: Boolean(handle), x: event.clientX, y: event.clientY,
+      left: scroller.scrollLeft, top: scroller.scrollTop, moved: false };
+    original.setPointerCapture(event.pointerId);
   });
-  rectifiedOverlay.addEventListener("pointermove", (event) => {
-    if (!rectifiedDrag) return;
-    const current = normalizedRectifiedPointer(event);
-    const dx = current[0] - rectifiedDrag.start[0], dy = current[1] - rectifiedDrag.start[1];
-    if (rectifiedDrag.kind === "handle") {
-      rectifiedGridPoints[rectifiedDrag.index] = [clamp(rectifiedDrag.points[rectifiedDrag.index][0] + dx), clamp(rectifiedDrag.points[rectifiedDrag.index][1] + dy)];
+  original.addEventListener("pointermove", (event) => {
+    if (!pointer) return;
+    const dx = event.clientX - pointer.x, dy = event.clientY - pointer.y;
+    if (!pointer.moved && Math.hypot(dx, dy) < 4) return;
+    if (pointer.handle) {
+      if (!pointer.moved) pushUndo();
+      draft.points[landmarkIndex] = normalized(event, original);
+      changeDraft();
     } else {
-      rectifiedGridPoints = rectifiedDrag.points.map(([x, y]) => [clamp(x + dx), clamp(y + dy)]);
+      $("calibration-scroll").scrollLeft = pointer.left - dx;
+      $("calibration-scroll").scrollTop = pointer.top - dy;
     }
-    renderRectifiedOverlay();
-    applyRectifiedGridToOriginal();
+    pointer.moved = true;
   });
-  rectifiedOverlay.addEventListener("pointerup", () => {
-    if (!rectifiedDrag) return;
-    rectifiedDrag = null;
+  original.addEventListener("pointerup", (event) => {
+    if (!pointer) return;
+    if (!pointer.moved && !pointer.handle) {
+      pushUndo();
+      draft.points[landmarkIndex] = normalized(event, original);
+      changeDraft();
+    }
+    pointer = null;
+  });
+  original.addEventListener("pointercancel", () => { pointer = null; });
+  original.addEventListener("dblclick", () => { if (!$("test-mode").checked) openCrop(); });
+
+  const crop = $("point-crop");
+  let cropView;
+  let cropDragging = false;
+  function renderCrop(preserve = false) {
+    const image = $("calibration-image");
+    if (!$("point-dialog").open || !image.naturalWidth || !width) return;
+    const [x, y] = draft.points[landmarkIndex].map((value, i) => value * [width, height][i]);
+    const zoom = +$("point-zoom").value;
+    if (!preserve || !cropView) {
+      cropView = { x: x - crop.width / (2 * zoom), y: y - crop.height / (2 * zoom), zoom };
+    }
+    const context = crop.getContext("2d");
+    context.fillStyle = "#07090c";
+    context.fillRect(0, 0, crop.width, crop.height);
+    context.imageSmoothingEnabled = false;
+    context.drawImage(image, cropView.x, cropView.y, crop.width / zoom, crop.height / zoom, 0, 0, crop.width, crop.height);
+    const u = (x - cropView.x) * zoom, v = (y - cropView.y) * zoom;
+    context.strokeStyle = "#ffbc53";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(u - 18, v);
+    context.lineTo(u + 18, v);
+    context.moveTo(u, v - 18);
+    context.lineTo(u, v + 18);
+    context.stroke();
+    $("point-position").textContent = "(" + x.toFixed(1) + ", " + y.toFixed(1) + ") px";
+  }
+  function openCrop() {
+    if (!width || !$("calibration-image").naturalWidth || $("point-dialog").open) return;
+    $("point-title").textContent = draft.point_labels?.[landmarkIndex] || "Point " + (landmarkIndex + 1);
+    $("point-dialog").showModal();
+    renderCrop();
+    crop.focus();
+  }
+  bind("magnify", openCrop);
+  bind("point-zoom", () => renderCrop(), "input");
+  $("calibration-image").addEventListener("load", () => renderCrop(cropDragging));
+  crop.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !cropView) return;
+    pushUndo();
+    cropDragging = true;
+    crop.setPointerCapture(event.pointerId);
+    moveCrop(event);
+  });
+  function moveCrop(event) {
+    if (!cropDragging) return;
+    const [u, v] = normalized(event, crop);
+    draft.points[landmarkIndex] = [clamp((cropView.x + u * crop.width / cropView.zoom) / width),
+      clamp((cropView.y + v * crop.height / cropView.zoom) / height)];
+    renderCrop(true);
+    changeDraft();
+  }
+  crop.addEventListener("pointermove", moveCrop);
+  crop.addEventListener("pointerup", () => { cropDragging = false; renderCrop(); });
+  crop.addEventListener("pointercancel", () => { cropDragging = false; });
+  crop.addEventListener("keydown", (event) => {
+    const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    if (!event.repeat) pushUndo();
+    draft.points[landmarkIndex] = draft.points[landmarkIndex].map((value, i) => clamp(value + direction[i] / [width, height][i]));
+    renderCrop();
+    changeDraft();
   });
 
-  function applyScaleRotation() {
-    if (!transformBase) return;
-    const scale = Number(document.getElementById("vision-scale").value) / 100;
-    const angle = Number(document.getElementById("vision-rotate").value) * Math.PI / 180;
-    const center = transformBase.reduce((sum, point) => [sum[0] + point[0] / 4, sum[1] + point[1] / 4], [0, 0]);
-    calibration.points = transformBase.map(([x, y]) => {
-      const dx = (x - center[0]) * scale, dy = (y - center[1]) * scale;
-      return [clamp(center[0] + dx * Math.cos(angle) - dy * Math.sin(angle)), clamp(center[1] + dx * Math.sin(angle) + dy * Math.cos(angle))];
-    });
-    setCalibrationDirty(true);
-    renderOverlay();
+  let testRequest = 0;
+  async function testPoint(event, corrected = false) {
+    if (!$("test-mode").checked || !width || !connection) return;
+    const [u, v] = normalized(event, event.currentTarget);
+    const id = selected, version = viewVersion, request = ++testRequest;
+    const hit = await api("cameras/" + id + "/score", "POST", {
+      x: corrected ? u : u * width, y: corrected ? v : v * height, space: corrected ? "rectified" : "camera",
+      width, height, points: draft.points, source_points_mm: draft.source_points_mm, tolerance_mm: draft.tolerance_mm });
+    if (id !== selected || version !== viewVersion || request !== testRequest) return;
+    testHit = { ...hit, camera: id, id: "test" };
+    $("test-result").hidden = false;
+    $("test-result").textContent = hit.code + " · " + hit.score + " points · board (" + hit.board_x_mm + ", " + hit.board_y_mm +
+      ") mm · camera (" + hit.camera_x + ", " + hit.camera_y + ") px · " + hit.boundary_mm + " mm to wire" + (hit.uncertain ? " · near a wire" : "");
+    renderCalibration();
+    selectedHit = "test";
+    renderHits();
+  }
+  bind("calibration-overlay", testPoint);
+  bind("rectified-overlay", (event) => testPoint(event, true));
+  bind("test-mode", () => {
+    pane.classList.toggle("vision-testing", $("test-mode").checked);
+    if (!$("test-mode").checked) clearTest();
+  }, "change");
+  function clearTest() {
+    testRequest++;
+    testHit = null;
+    if (selectedHit === "test") selectedHit = null;
+    $("test-result").hidden = true;
+    renderCalibration();
+    renderHits();
   }
 
-  async function testPoint(event) {
-    if (!activeCamera || !document.getElementById("vision-test-mode").checked) return;
-    const rectangle = image.getBoundingClientRect();
-    const x = (event.clientX - rectangle.left) / rectangle.width * image.naturalWidth;
-    const y = (event.clientY - rectangle.top) / rectangle.height * image.naturalHeight;
-    const result = await api(`cameras/${activeCamera}/score`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        x, y, width: image.naturalWidth, height: image.naturalHeight,
-        points: calibration.points,
-        source_points_mm: calibration.source_points_mm,
-        tolerance_mm: Number(document.getElementById("vision-tolerance").value)
-      })
-    });
-    overlay.querySelectorAll(".highlight").forEach((item) => item.classList.remove("highlight"));
-    overlay.querySelectorAll(`[data-score="${CSS.escape(result.code)}"]`).forEach((item) => item.classList.add("highlight"));
-    resultBox.textContent = `${result.code} = ${result.score} — pixel (${result.camera_x}, ${result.camera_y}), board (${result.board_x_mm}, ${result.board_y_mm}) mm${result.uncertain ? " — near a wire" : ""}`;
-    resultBox.classList.add("has-score");
+  function hitMark(x, y, kind, label = "", id = "") {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return "";
+    const point = ' transform="translate(' + x + ' ' + y + ')"';
+    return '<g class="vision-hit ' + kind + '"' + point + (id ? ' data-hit="' + escape(id) + '"' : "") +
+      '><circle r="19"/><text y="1">' + escape(label) + "</text></g>";
   }
 
-  root.addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-action]");
+  function renderHits() {
+    if (!geometry) return;
+    const hits = [...history.values()].filter((hit) => hit.turn_id === turn && !cleared.has(hit.id) && hit.decision !== "reject")
+      .sort((a, b) => a.throw_number - b.throw_number).slice(-3);
+    if (testHit) hits.push(testHit);
+    const chosen = hits.find((hit) => hit.id === selectedHit) || hits.find((hit) => hit.id === activeHit) || hits.at(-1);
+    const renderKey = JSON.stringify([hits, chosen?.id]);
+    if (renderKey === hitRenderKey) return;
+    hitRenderKey = renderKey;
+    const position = (hit) => hit.correction || hit;
+    const kind = (hit) => hit.id === "test" ? "test" : hit.decision === "pending" ? "proposed" : "confirmed";
+    const map = (x, y) => [500 + x * 420 / geometry.double_outer_radius_mm, 500 + y * 420 / geometry.double_outer_radius_mm];
+    const labels = geometry.sector_order.map((sector, i) => {
+      const [x, y] = map(...polar(geometry.double_outer_radius_mm * 1.11, i * geometry.sector_angle_degrees));
+      return '<text class="vision-hit-sector" x="' + x + '" y="' + y + '">' + sector + "</text>";
+    }).join("");
+    const markers = hits.map((hit) => {
+      const hitPoint = position(hit);
+      const [x, y] = map(hitPoint.board_x_mm, hitPoint.board_y_mm).map((v) => Math.min(975, Math.max(25, v)));
+      return hitMark(x, y, kind(hit), hit.id === "test" ? "×" : hit.throw_number, hit.id);
+    }).join("");
+    $("detection-board").innerHTML = '<svg viewBox="0 0 1000 1000" aria-label="Dartboard scoring regions and hits">' +
+      draw(geometry, map, position(chosen || {}).code, true) + labels + markers + "</svg>";
+    $("hit-list").innerHTML = hits.map((hit) => btn((hit.id === "test" ? "Test" : "#" + hit.throw_number + " " + kind(hit)) +
+      " · " + position(hit).code, "hit", hit.id)).join("");
+    if (!chosen) {
+      $("detection-latest").textContent = "Waiting for a test click or a detection.";
+      return;
+    }
+    const hit = position(chosen);
+    const cameraLinks = Object.entries(chosen.diagnostics || {}).map(([camera, files]) =>
+      '<li>Camera ' + escape(camera) + " · " + Object.entries(files).map(([stage, file]) => '<a href="' +
+        escape(url("detection/events/" + encodeURIComponent(chosen.id) + "/diagnostics/" + encodeURIComponent(file))) + '" target="_blank" rel="noopener">' +
+        escape({ before: "Before", after: "After", mask: "Mask", annotated: "Tip and shaft" }[stage]) + "</a>").join(" · ") + "</li>").join("");
+    const evidence = (chosen.camera_results || []).map((result) =>
+      "Camera " + result.camera_id + " " + (result.code || result.rejected) + " (" + Math.round(result.quality * 100) + "%)").join(" · ");
+    $("detection-latest").innerHTML = "<strong>" + escape(hit.code) + " · " + hit.score + " points</strong><p>" +
+      escape(kind(chosen)) + " · (" + hit.board_x_mm + ", " + hit.board_y_mm + ") mm" + (hit.uncertain ? " · near a wire" : "") + "</p>" +
+      (chosen.confidence ? "<p>" + escape(chosen.confidence) + " camera agreement · " + Math.round(chosen.quality * 100) + "% detection quality · " + escape(evidence) + "</p>" : "") +
+      (chosen.decision === "pending" ? '<div class="vision-toolbar">' + btn("Accept", "decision", "accept") + btn("Correct", "decision", "correct") +
+        btn("Reject", "decision", "reject") + "</div>" : "") + (cameraLinks ? "<ul>" + cameraLinks + "</ul>" : "");
+    $("detection-latest").dataset.hit = chosen.id;
+  }
+
+  function selectHit(event) {
+    const marker = event.target.closest("[data-hit]");
+    if (marker) {
+      selectedHit = marker.dataset.hit;
+      renderHits();
+    }
+  }
+  bind("hit-list", selectHit);
+  bind("detection-board", selectHit);
+  bind("clear-hits", () => { cleared = new Set(history.keys()); activeHit = selectedHit = null; clearTest(); });
+  bind("detection-reset", async () => { updateDetection(await api("detection/reset", "POST")); clearTest(); });
+  bind("detection-start", async () => { await updateDetectionSettings(); updateDetection(await api("detection/start", "POST")); });
+  bind("detection-stop", async () => updateDetection(await api("detection/stop", "POST")));
+
+  function addHit(hit) {
+    if (hit.turn_id !== turn) return;
+    const previous = history.get(hit.id);
+    if (previous && previous.decision !== "pending" && hit.decision === "pending") return;
+    history.set(hit.id, hit);
+    if (!previous) {
+      activeHit = hit.id;
+      if (history.size > 20) history.delete(history.keys().next().value);
+    }
+  }
+
+  function updateDetection(data) {
+    if (data.turn_id !== turn) {
+      turn = data.turn_id;
+      history.clear();
+      cleared.clear();
+      activeHit = selectedHit = null;
+    }
+    if (data.latest) addHit(data.latest);
+    const verified = data.cameras?.filter((camera) => state(camera).state === "verified").length || 0;
+    $("detection-status").textContent = data.running ? "Running · " + (verified ? verified + " verified cameras" : "no verified cameras") : "Stopped";
+    $("detection-status").classList.toggle("connected", data.running);
+    if (!$("detection-debug").dataset.initialized) {
+      $("detection-debug").checked = data.settings.debug;
+      $("detection-record").checked = data.settings.record_dataset;
+      $("detection-sensitivity").value = data.settings.sensitivity;
+      $("detection-stabilization").value = data.settings.stabilization_seconds;
+      $("detection-debug").dataset.initialized = "true";
+    }
+    renderHits();
+  }
+  async function updateDetectionSettings() {
+    await api("detection/settings", "PUT", { debug: $("detection-debug").checked, record_dataset: $("detection-record").checked,
+      sensitivity: +$("detection-sensitivity").value, stabilization_seconds: +$("detection-stabilization").value });
+  }
+
+  async function review(id, action, correction) {
+    const data = await api("detection/events/" + encodeURIComponent(id), "POST", { action, correction });
+    addHit(data.event);
+    renderHits();
+  }
+  bind("detection-latest", async (event) => {
+    const button = event.target.closest("[data-decision]");
     if (!button) return;
-    const card = button.closest("[data-camera]");
-    try {
+    const hit = history.get($("detection-latest").dataset.hit);
+    if (!hit) return;
+    if (button.dataset.decision === "correct") {
+      $("correct-dialog").dataset.hit = hit.id;
+      $("correct-x").value = Number(hit.board_x_mm).toFixed(1);
+      $("correct-y").value = Number(hit.board_y_mm).toFixed(1);
+      $("correct-error").textContent = "";
+      $("correct-dialog").showModal();
+    } else {
       button.disabled = true;
-      if (button.dataset.action === "save") await saveCamera(card);
-      if (button.dataset.action === "snapshot") await snapshot(Number(card.dataset.camera));
-      if (button.dataset.action === "calibrate") await openCalibration(Number(card.dataset.camera));
-    } catch (error) { showMessage(error.message); }
-    finally {
-      if (button.dataset.action === "save") markDirty(card);
-      else button.disabled = false;
+      try { await review(hit.id, button.dataset.decision); }
+      finally { button.disabled = false; }
     }
   });
+  bind("correct-form", async (event) => {
+    event.preventDefault();
+    await review($("correct-dialog").dataset.hit, "correct", { board_x_mm: +$("correct-x").value, board_y_mm: +$("correct-y").value });
+    $("correct-dialog").close();
+  }, "submit", (message) => { $("correct-error").textContent = message; });
 
-  const markFieldChange = (event) => {
-    const field = event.target.closest("[data-field]");
-    if (field) markDirty(field.closest("[data-camera]"));
+
+  function openIdentity(id) {
+    if (!getCamera(id)) return;
+    $("identity-slot").innerHTML = cameraOptions(id);
+    $("identity-error").textContent = "";
+    renderIdentity(true);
+    $("identity-dialog").showModal();
+  }
+
+  function renderIdentity(reload) {
+    const id = +$("identity-slot").value;
+    const camera = getCamera(id);
+    if (!camera) return;
+    $("identity-state").innerHTML = badge(camera);
+    const device = getDevice(camera.device);
+    const usb = device?.usb;
+    const viewpoint = state(camera).viewpoint;
+    $("identity-device").textContent = [
+      device?.name, camera.device, usb && (usb.vid + ":" + usb.pid + " · " + usb.product + " · serial " + (usb.serial || "unavailable")),
+      usb && ("USB port " + usb.topology + " · device revision " + usb.revision),
+      device?.duplicate_identity && "Identical USB descriptors detected. Confirm against the physical camera and live view.",
+      viewpoint && (viewpoint.reason + (viewpoint.matches != null ? " · " + viewpoint.matches + " matching features" : "") +
+      (viewpoint.drift_mm != null ? " · " + viewpoint.drift_mm + " mm viewpoint drift" : ""))
+    ].filter(Boolean).join("\n");
+    $("identity-confirm").disabled = !camera.connected || (!reload && $("identity-images").dataset.connection !== camera.connection);
+    if (!reload) return;
+    const images = $("identity-images");
+    images.dataset.connection = camera.connection;
+    images.innerHTML = '<figure><figcaption>Current live view</figcaption><div class="vision-preview"><img alt="Current camera preview"' +
+      (camera.connected ? ' src="' + escape(stream(id)) + '"' : "") + '></div></figure><figure><figcaption>Saved reference</figcaption>' +
+      '<div class="vision-preview"><img id="vision-identity-reference" alt="Saved calibration reference"><span hidden>No saved reference image</span></div></figure>';
+    const reference = $("identity-reference");
+    reference.addEventListener("error", () => { reference.hidden = true; reference.nextElementSibling.hidden = false; }, { once: true });
+    reference.src = url("cameras/" + id + "/reference?image=" + Date.now());
+    $("identity-comparison").textContent = "";
+    if (camera.connected && state(camera).state === "identification_required") {
+      const connection = camera.connection;
+      api("cameras/" + id + "/identity/candidates?connection=" + encodeURIComponent(connection)).then(({ viewpoints }) => {
+        if (!$("identity-dialog").open || +$("identity-slot").value !== id || getCamera(id).connection !== connection) return;
+        const suggested = viewpoints.filter((item) => item.ok).map((item) => "Camera " + item.camera_id + " (" + item.matches + " matches)");
+        $("identity-comparison").textContent = suggested.length ? "Matching saved viewpoints: " + suggested.join(", ") + ". Confirm the physical camera before continuing." : "";
+      }).catch(() => {});
+    }
+  }
+  bind("identify", () => openIdentity(selected));
+  bind("identity-slot", () => renderIdentity(true), "change");
+  bind("identity-confirm", async () => {
+    const id = +$("identity-slot").value;
+    const connection = $("identity-images").dataset.connection;
+    if (!getCamera(id)?.connected || getCamera(id).connection !== connection) throw new Error("Camera reconnected. Reopen identity and check its preview.");
+    const result = await api("cameras/" + id + "/identify", "POST", { connection });
+    $("identity-error").textContent = result.reason;
+    await refresh();
+  }, "click", (message) => { $("identity-error").textContent = message; });
+  bind("identity-assign", async () => {
+    const id = +$("identity-slot").value;
+    $("identity-dialog").close();
+    await openSettings(id);
+  });
+
+  let settings = null;
+  let previewQueue = Promise.resolve();
+  let previewTimer, pendingSlider;
+  const settingsMessage = (message) => { $("settings-message").textContent = message; };
+  const settingField = (name) => $("settings-fields").querySelector('[name="' + name + '"]');
+  const settingValue = (name) => settingField(name).value;
+  const selectField = (name, label, values, current, className = "") =>
+    '<label class="' + className + '">' + label + '<select class="form-select" name="' + name + '">' + options(values, current) + "</select></label>";
+  const numberField = (name, label, value, minimum, maximum, step) =>
+    '<label>' + label + '<input class="form-control" type="number" name="' + name + '" value="' + escape(value) + '" min="' + minimum +
+      '" max="' + maximum + '" step="' + step + '" required></label>';
+  const checkField = (name, label, checked) =>
+    '<label class="form-check"><input class="form-check-input" type="checkbox" name="' + name + '"' + (checked ? " checked" : "") + "> " + label + "</label>";
+
+  async function openSettings(id) {
+    const camera = getCamera(id);
+    if (!camera || $("settings-dialog").open) return;
+    const [{ lens }, capability] = await Promise.all([api("cameras/" + id + "/calibration"), api("cameras/" + id + "/capabilities")]);
+    if ($("settings-dialog").open) return;
+    settings = { id, camera, token: null, available: capability, ready: true, counter: 0 };
+    $("settings-title").textContent = "Camera " + id + " settings";
+    const selections = [["auto", "Automatic assignment"], ["disabled", "Unassigned"], ...devices.map((device) =>
+      [device.path, device.name + (device.usb ? " · " + device.usb.topology : "") + (device.duplicate_identity ? " · duplicate identity" : "")])];
+    if (!selections.some(([path]) => path === camera.configured_device)) selections.push([camera.configured_device, camera.configured_device + " (unavailable)"]);
+    $("settings-fields").innerHTML = selectField("device", "Capture device", selections, camera.configured_device, "vision-device-field") +
+      '<div class="vision-camera-form vision-device-field" id="vision-capture-fields"></div>' +
+      selectField("rotation", "Rotation", [0, 90, 180, 270].map((value) => [value, value + "°"]), camera.rotation) +
+      checkField("flip_horizontal", "Flip horizontally", camera.flip_horizontal) + checkField("flip_vertical", "Flip vertically", camera.flip_vertical) +
+      numberField("display_zoom", "Software display zoom", camera.display_zoom, 1, 4, .1) +
+      numberField("pan_x", "Horizontal display pan", camera.display_pan[0], 0, 1, .01) +
+      numberField("pan_y", "Vertical display pan", camera.display_pan[1], 0, 1, .01) +
+      '<details class="vision-device-field"><summary>Lens correction</summary><div class="vision-camera-form">' +
+      numberField("distortion_k1", "Lens K1", lens.distortion_k1, -1, 1, .001) + numberField("distortion_k2", "Lens K2", lens.distortion_k2, -1, 1, .001) +
+      '<label class="vision-device-field">Optional 3 × 3 intrinsics (JSON)<input class="form-control" name="lens_matrix" value="' +
+      escape(lens.lens_matrix ? JSON.stringify(lens.lens_matrix) : "") + '"></label>' +
+      '<label class="vision-device-field">Optional OpenCV distortion coefficients (JSON)<input class="form-control" name="lens_coefficients" value="' +
+      escape(lens.lens_coefficients ? JSON.stringify(lens.lens_coefficients) : "") + '"></label></div></details>';
+    const image = $("settings-preview");
+    image.hidden = !camera.connected;
+    if (camera.connected) image.src = stream(id);
+    renderModes(camera.pixel_format, camera.requested_width || camera.width, camera.requested_height || camera.height, camera.configured_fps);
+    renderControls(capability.controls);
+    settingsMessage("Image controls preview live. Apply saves changes. Cancel restores the previous camera controls.");
+    $("settings-dialog").showModal();
+  }
+
+  function renderModes(format, width, height, fps) {
+    const modes = settings.available.modes;
+    const formats = [...new Set(modes.map((item) => item.pixel_format))];
+    if (!formats.length) {
+      $("capture-fields").innerHTML = settings.camera.simulation ?
+        numberField("width", "Width", width, 160, 7680, 1) + numberField("height", "Height", height, 120, 4320, 1) + numberField("fps", "Frame rate", fps, 1, 120, .001) : "";
+      return;
+    }
+    if (!formats.includes(format)) format = formats.includes("MJPG") ? "MJPG" : formats[0];
+    const sizes = modes.filter((item) => item.pixel_format === format);
+    const size = sizes.find((item) => item.width === width && item.height === height) || sizes[0];
+    const rates = size.fps;
+    if (rates.length && !rates.some((rate) => Math.abs(rate - fps) < .01)) fps = rates[0];
+    $("capture-fields").innerHTML = selectField("pixel_format", "Pixel format", formats.map((value) => [value, value]), format) +
+      selectField("resolution", "Resolution", sizes.map(({ width, height }) => [width + "x" + height, width + " × " + height]), size.width + "x" + size.height) +
+      (rates.length ? selectField("fps", "Frame rate", rates.map((rate) => [rate, rate + " FPS"]), fps) : numberField("fps", "Frame rate", fps, 1, 240, .001));
+  }
+
+  const controlsPath = (session) => "cameras/" + session.id + "/settings/";
+  const controlLabels = {
+    exposure_auto: "Exposure mode", auto_exposure: "Exposure mode", exposure_absolute: "Exposure time",
+    exposure_time_absolute: "Exposure time", exposure_dynamic_framerate: "Dynamic frame rate",
+    white_balance_automatic: "Automatic white balance", white_balance_temperature_auto: "Automatic white balance",
+    focus_absolute: "Hardware focus", focus_automatic_continuous: "Continuous autofocus", zoom_absolute: "Hardware zoom"
   };
-  root.addEventListener("input", markFieldChange);
-  root.addEventListener("change", markFieldChange);
+  function renderControls(controls) {
+    settings.controls = controls;
+    $("settings-defaults").disabled = !Object.keys(controls).length;
+    $("image-controls").innerHTML = Object.entries(controls).map(([name, control]) => {
+      const caption = escape(controlLabels[name] || name.replaceAll("_", " ").replace(/^\w/, (char) => char.toUpperCase()));
+      const disabled = control.inactive ? ' disabled title="Adjust the corresponding automatic mode first"' : "";
+      const attributes = ' data-control="' + escape(name) + '"' + disabled;
+      if (Object.keys(control.options).length) return '<label>' + caption + '<select class="form-select"' + attributes + '>' +
+        options(Object.entries(control.options), control.value) + "</select></label>";
+      if (control.type === "bool") return '<label class="form-check"><input class="form-check-input" type="checkbox"' + attributes +
+        (control.value ? " checked" : "") + "> " + caption + "</label>";
+      return '<label>' + caption + ' <output>' + control.value + '</output><input type="range" min="' + control.min + '" max="' + control.max +
+        '" step="' + (control.step || 1) + '" value="' + control.value + '"' + attributes + "></label>";
+    }).join("") || '<p class="panel-hint vision-device-field">No adjustable image controls for the current selection.</p>';
+  }
 
-  document.getElementById("vision-refresh").addEventListener("click", () => load(true));
-  document.getElementById("vision-calibration-close").addEventListener("click", () => calibrationPanel.classList.add("d-none"));
-  document.getElementById("vision-scale").addEventListener("input", applyScaleRotation);
-  document.getElementById("vision-rotate").addEventListener("input", applyScaleRotation);
-  document.getElementById("vision-tolerance").addEventListener("input", () => setCalibrationDirty(true));
-  document.getElementById("vision-distortion-k1").addEventListener("input", (event) => { calibration.distortion_k1 = Number(event.target.value) / 100; setCalibrationDirty(true); });
-  document.getElementById("vision-distortion-k2").addEventListener("input", (event) => { calibration.distortion_k2 = Number(event.target.value) / 100; setCalibrationDirty(true); });
-  document.getElementById("vision-opacity").addEventListener("input", (event) => { calibration.opacity = Number(event.target.value) / 100; setCalibrationDirty(true); overlay.style.opacity = calibration.opacity; });
-  document.getElementById("vision-zoom").addEventListener("input", (event) => { stage.style.width = `${event.target.value}%`; });
-  overlay.addEventListener("click", (event) => testPoint(event).catch((error) => showMessage(error.message)));
-  document.getElementById("vision-calibration-reset").addEventListener("click", () => {
-    calibration = structuredClone(defaultCalibration);
-    setCalibrationDirty(true);
-    document.getElementById("vision-opacity").value = 72;
-    document.getElementById("vision-tolerance").value = 1;
-    resetTransformControls(); renderOverlay();
-  });
-  document.getElementById("vision-calibration-four-wire-points").addEventListener("click", () => { try { useWireAnchors(fourWireAnchors); } catch (error) { showMessage(error.message); } });
-  document.getElementById("vision-calibration-wire-points").addEventListener("click", () => { try { useWireAnchors(wireAnchors); } catch (error) { showMessage(error.message); } });
-  document.getElementById("vision-calibration-load").addEventListener("click", () => openCalibration(activeCamera).catch((error) => showMessage(error.message)));
-  document.getElementById("vision-calibration-save").addEventListener("click", () => saveCalibration().catch((error) => showMessage(error.message)));
-  document.getElementById("vision-calibration-preview").addEventListener("click", () => { try { showRectifiedPreview(); } catch (error) { showMessage(error.message); } });
-
-  document.getElementById("vision-detection-start").addEventListener("click", async () => {
-    try { await updateDetectionSettings(); await detectionAction("start"); } catch (error) { showMessage(error.message); }
-  });
-  document.getElementById("vision-detection-stop").addEventListener("click", () => detectionAction("stop").catch((error) => showMessage(error.message)));
-  document.getElementById("vision-detection-reset").addEventListener("click", () => detectionAction("reset").catch((error) => showMessage(error.message)));
-  document.getElementById("vision-detection-latest").addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-detection-decision]");
-    if (!button) return;
-    try {
-      const current = (await api("detection")).latest;
-      if (current) {
-        const response = await api(`detection/events/${current.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: button.dataset.detectionDecision }) });
-        renderDetection({ running: true, latest: response.event });
+  function previewValues(values, replace = true) {
+    const session = settings;
+    const request = ++settings.counter;
+    previewQueue = previewQueue.catch(() => {}).then(async () => {
+      if (settings !== session) return;
+      if (!session.token) {
+        const { token } = await api(controlsPath(session) + "preview", "POST");
+        session.token = token;
       }
-    } catch (error) { showMessage(error.message); }
-  });
-  ["vision-detection-sensitivity", "vision-detection-stabilization", "vision-detection-debug", "vision-detection-record"].forEach((id) => {
-    document.getElementById(id).addEventListener("change", () => {
-      updateDetectionSettings().then(() => loadDetection()).catch((error) => showMessage(error.message));
+      const { controls } = await api(controlsPath(session) + "preview", "PUT", { token: session.token, values });
+      if (request === session.counter && replace) renderControls(controls);
     });
-  });
+    previewQueue.catch((error) => settingsMessage(error.message));
+    return previewQueue;
+  }
 
-  load(true);
-  loadDetection();
-  pollTimer = setInterval(() => load(false), 3000);
-  detectionPollTimer = setInterval(loadDetection, 3000);
-  connectDetectionSocket();
-  window.addEventListener("beforeunload", () => {
-    clearInterval(pollTimer);
-    if (detectionPollTimer) clearInterval(detectionPollTimer);
-    if (detectionReconnectTimer) clearTimeout(detectionReconnectTimer);
-    detectionSocket?.close();
+  function flushSlider() {
+    clearTimeout(previewTimer);
+    if (!pendingSlider) return previewQueue;
+    const values = pendingSlider;
+    pendingSlider = null;
+    return previewValues(values, false);
+  }
+
+  bind("image-controls", (event) => {
+    const slider = event.target;
+    if (slider.type !== "range") return;
+    slider.previousElementSibling.value = slider.value;
+    pendingSlider = { ...pendingSlider, [slider.dataset.control]: +slider.value };
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(flushSlider, 160);
+  }, "input", settingsMessage);
+  bind("image-controls", async (event) => {
+    const field = event.target;
+    if (!field.dataset.control) return;
+    if (field.type === "range") return flushSlider();
+    await flushSlider();
+    const value = field.type === "checkbox" ? Number(field.checked) : +field.value;
+    await previewValues({ [field.dataset.control]: value });
+    settingsMessage("Previewing camera controls. Apply saves the current values.");
+  }, "change", settingsMessage);
+  bind("settings-defaults", async () => {
+    if (!settings) return;
+    await flushSlider();
+    await previewValues(Object.fromEntries(Object.entries(settings.controls).filter(([, control]) => control.default !== undefined)
+      .map(([name, control]) => [name, control.default])));
+    settingsMessage("Previewing device defaults. Apply saves them, and Cancel restores your previous settings.");
+  }, "click", settingsMessage);
+
+  bind("settings-fields", async (event) => {
+    if (!settings) return;
+    const name = event.target.name;
+    if (name === "device") {
+      const session = settings;
+      const path = event.target.value;
+      session.ready = false;
+      try {
+        await flushSlider().catch(() => {});
+        if (session.token) {
+          await api(controlsPath(session) + "cancel", "POST", { token: session.token });
+          session.token = null;
+        }
+        const capability = path === "disabled" ? { modes: [], controls: {} } :
+          await api("cameras/" + session.id + "/capabilities" + (path === "auto" ? "" : "?device=" + encodeURIComponent(path)));
+        if (settings !== session || path !== settingValue("device")) return;
+        session.available = capability;
+        renderModes(session.camera.pixel_format, session.camera.requested_width, session.camera.requested_height, session.camera.configured_fps);
+        const sameDevice = path === "auto" || getDevice(path) === getDevice(session.camera.device);
+        renderControls(sameDevice ? capability.controls : {});
+        settingsMessage(sameDevice ? "Image controls preview live." : "Apply the device assignment to open its live preview and image controls.");
+        session.ready = true;
+      } catch (error) {
+        settingsMessage(error.message);
+      }
+    } else if (name === "pixel_format" || name === "resolution") {
+      const [width, height] = settingValue("resolution").split("x").map(Number);
+      renderModes(settingValue("pixel_format"), width, height, +settingValue("fps"));
+    }
+  }, "change", settingsMessage);
+
+  bind("settings-form", async (event) => {
+    event.preventDefault();
+    if (!settings?.ready) throw new Error("Wait for the selected camera capabilities.");
+    const session = settings;
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      await flushSlider();
+      const matrix = settingValue("lens_matrix");
+      const coefficients = settingValue("lens_coefficients");
+      const fields = {
+        device: settingValue("device"), rotation: +settingValue("rotation"), flip_horizontal: settingField("flip_horizontal").checked,
+        flip_vertical: settingField("flip_vertical").checked, display_zoom: +settingValue("display_zoom"), display_pan: [+settingValue("pan_x"), +settingValue("pan_y")],
+        lens: { distortion_k1: +settingValue("distortion_k1"), distortion_k2: +settingValue("distortion_k2"),
+          lens_matrix: matrix ? JSON.parse(matrix) : null, lens_coefficients: coefficients ? JSON.parse(coefficients) : null },
+        preview_token: session.token
+      };
+      if (settingField("resolution")) {
+        [fields.width, fields.height] = settingValue("resolution").split("x").map(Number);
+        fields.pixel_format = settingValue("pixel_format");
+      } else if (settingField("width")) {
+        fields.width = +settingValue("width");
+        fields.height = +settingValue("height");
+      }
+      if (settingField("fps")) fields.fps = +settingValue("fps");
+      const geometryChanged = Object.keys(fields.lens).some((key) => JSON.stringify(fields.lens[key]) !== JSON.stringify(draft?.[key]));
+      await api("cameras/" + session.id, "PUT", fields);
+      session.token = null;
+      $("settings-dialog").close();
+      await refresh();
+      if (selected === session.id && geometryChanged && !draftChanged) await loadCalibration(selected);
+      if (selected === session.id && geometryChanged && draftChanged) {
+        Object.assign(draft, fields.lens);
+        changeDraft();
+      }
+      notice("Camera " + session.id + " settings saved.", "success");
+    } finally {
+      button.disabled = false;
+    }
+  }, "submit", settingsMessage);
+
+  $("settings-dialog").addEventListener("close", async () => {
+    const session = settings;
+    clearTimeout(previewTimer);
+    pendingSlider = null;
+    $("settings-preview").removeAttribute("src");
+    await previewQueue.catch(() => {});
+    if (session?.token) {
+      try { await api("cameras/" + session.id + "/settings/cancel", "POST", { token: session.token }); }
+      catch (error) { notice(error.message); }
+    }
+    if (settings === session) settings = null;
   });
+  $("identity-dialog").addEventListener("close", () => $("identity-images").replaceChildren());
+  pane.querySelectorAll("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
+
+
+  const diagnosticStages = [
+    ["raw", "Raw capture"], ["corrected", "Lens and orientation correction"], ["grayscale", "Grayscale"],
+    ["canny", "Canny edges"], ["threshold", "Binary threshold"], ["contours", "Detected contours"],
+    ["ellipses", "Fitted ellipses"], ["landmarks", "Calibration landmarks"], ["before", "Before / reference"],
+    ["after", "After / last processed frame"], ["motion", "Motion difference"], ["mask", "Detection mask"],
+    ["tip", "Dart shaft and estimated tip"], ["rectified", "Perspective-rectified board"]
+  ];
+  $("debug-stage").innerHTML = options(diagnosticStages, "raw");
+  $("log-download").href = url("diagnostics/logs?download=true");
+  let diagnosticBusy = false, diagnosticVersion = 0, debugImageUrl, debugImageFilename;
+  let frozen = false, logPaused = false, logCutoff = "", logs = [];
+
+  async function refreshDiagnosticFrame() {
+    if (diagnosticBusy || frozen || !visible || section !== "diagnostics") return;
+    if (!$("detection-debug").checked) {
+      $("debug-image").hidden = true;
+      $("debug-download").disabled = true;
+      $("debug-message").textContent = "Enable Debug Mode to view processing stages.";
+      return;
+    }
+    const camera = +$("debug-camera").value;
+    if (!camera) return;
+    const stage = $("debug-stage").value;
+    diagnosticBusy = true;
+    const version = diagnosticVersion;
+    try {
+      const response = await fetch(url("cameras/" + camera + "/diagnostics/" + stage), { cache: "no-store" });
+      if (!response.ok) throw new Error((await response.json()).detail);
+      const data = await response.blob();
+      if (version !== diagnosticVersion || frozen || !visible || section !== "diagnostics") return;
+      if (debugImageUrl) URL.revokeObjectURL(debugImageUrl);
+      debugImageUrl = URL.createObjectURL(data);
+      debugImageFilename = "camera-" + camera + "-" + stage + ".jpg";
+      $("debug-image").src = debugImageUrl;
+      $("debug-image").hidden = false;
+      $("debug-message").textContent = "";
+      $("debug-download").disabled = false;
+    } catch (error) {
+      if (version === diagnosticVersion) {
+        $("debug-message").textContent = error.message;
+        $("debug-image").hidden = true;
+        $("debug-download").disabled = true;
+      }
+    } finally {
+      diagnosticBusy = false;
+    }
+  }
+
+  async function refreshDiagnostics() {
+    if (!visible || section !== "diagnostics") return;
+    const [info, logData] = await Promise.all([api("diagnostics"), logPaused ? null : api("diagnostics/logs")]);
+    if (!visible || section !== "diagnostics") return;
+    const metrics = info.detection;
+    const cpu = info.cpu;
+    $("metrics").innerHTML = '<p><strong>Detection</strong> · ' + metrics.processing_fps + " processed frames/s · " + metrics.latency_ms +
+      " ms processing · CPU " + cpu.cores + " cores" + (cpu.load_average ? " · load " + cpu.load_average[0].toFixed(2) : "") +
+      (metrics.latest?.confidence ? " · last camera agreement " + escape(metrics.latest.confidence) : "") +
+      "</p>" + metrics.cameras.map((camera) => "<p>Camera " + camera.id + " · " + camera.measured_fps + " capture FPS · " +
+        camera.dropped_frames + " read failures · " + escape(camera.capture_format || "format unavailable") + " · " + stateLabel(camera) +
+        " · " + escape(state(camera).reason) + "</p>").join("");
+    $("usb-devices").textContent = info.devices.map((device) => [
+      device.name + (device.duplicate_identity ? " [duplicate USB identity]" : device.duplicate_serial ? " [shared USB serial]" : ""), "Capture path " + device.path,
+      "Video nodes " + (device.aliases || [device.real_path]).join(", "),
+      device.usb && JSON.stringify(device.usb, null, 2), device.v4l2
+    ].filter(Boolean).join("\n")).join("\n\n") || "No USB capture endpoints detected.";
+    if (logData && !logPaused) {
+      logs = logData.entries;
+      renderLogs();
+    }
+    await refreshDiagnosticFrame();
+  }
+
+  function renderLogs() {
+    const stage = $("log-stage").value;
+    const components = [...new Set(logs.map((entry) => entry.stage))].sort();
+    const choices = options([["", "All"], ...components.map((name) => [name, name])], stage);
+    if ($("log-stage").dataset.options !== choices) {
+      $("log-stage").innerHTML = choices;
+      $("log-stage").dataset.options = choices;
+    }
+    const level = $("log-level").value, camera = $("log-camera").value;
+    const search = $("log-search").value.trim().toLowerCase();
+    const entries = logs.filter((item) => item.timestamp > logCutoff && (!level || item.severity === level) &&
+      (!stage || item.stage === stage) && (!camera || String(item.camera_id ?? "service") === camera) &&
+      JSON.stringify(item).toLowerCase().includes(search));
+    $("log-entries").textContent = entries.map((entry) => new Date(entry.timestamp).toLocaleString() + "  " + entry.severity + "  " +
+      (entry.camera_id ? "Camera " + entry.camera_id + "  " : "") + entry.stage + "  " + entry.message +
+      (Object.keys(entry.details).length ? "  " + JSON.stringify(entry.details) : "")).join("\n") || "No entries match the current filters.";
+  }
+  for (const input of ["log-search", "log-level", "log-camera", "log-stage"]) bind(input, renderLogs, "input");
+  bind("log-pause", () => { logPaused = !logPaused; $("log-pause").textContent = logPaused ? "Resume" : "Pause"; });
+  bind("log-clear", () => { logCutoff = logs.at(-1)?.timestamp || new Date().toISOString(); renderLogs(); });
+  bind("freeze", () => {
+    frozen = !frozen;
+    $("freeze").textContent = frozen ? "Resume frames" : "Freeze frame";
+    if (!frozen) refreshDiagnosticFrame();
+  });
+  bind("debug-download", () => {
+    if (!debugImageUrl) return;
+    const link = document.createElement("a");
+    link.href = debugImageUrl;
+    link.download = debugImageFilename;
+    link.click();
+  });
+  for (const id of ["debug-camera", "debug-stage"]) bind(id, () => {
+    diagnosticVersion++;
+    frozen = false;
+    $("freeze").textContent = "Freeze frame";
+    return refreshDiagnosticFrame();
+  }, "change");
+  for (const id of ["detection-debug", "detection-record", "detection-sensitivity", "detection-stabilization"]) bind(id, async () => {
+    await updateDetectionSettings();
+    if (id === "detection-debug") {
+      diagnosticVersion++;
+      frozen = false;
+      $("freeze").textContent = "Freeze frame";
+      await refreshDiagnosticFrame();
+    }
+  }, "change");
+
+  async function loadHitHistory() {
+    const { events } = await api("detection/events");
+    for (const event of events) addHit(event);
+    renderHits();
+  }
+
+  function connectEvents() {
+    if (socket && socket.readyState < WebSocket.CLOSING) return;
+    const target = new URL("detection/ws", base);
+    target.protocol = base.protocol === "https:" ? "wss:" : "ws:";
+    socket = new WebSocket(target);
+    socket.addEventListener("message", async (message) => {
+      try {
+        const event = JSON.parse(message.data);
+        if (event.type === "status") { updateDetection(event.data); await loadHitHistory(); }
+        if (event.type === "detection") {
+          if (event.data.turn_id !== turn) updateDetection(await api("detection"));
+          addHit(event.data);
+          renderHits();
+        }
+      } catch (error) { notice(error.message); }
+    });
+  }
+
+  async function activate() {
+    visible = true;
+    await refresh();
+    if (!visible || !geometry) return;
+    connectEvents();
+    queueViews(0);
+  }
+
+  function deactivate() {
+    visible = false;
+    socket?.close();
+    clearTimeout(viewTimer);
+    $("cameras").replaceChildren();
+    for (const dialog of pane.querySelectorAll("dialog[open]")) dialog.close();
+  }
+
+  const tab = document.getElementById("tab-vision");
+  tab.addEventListener("shown.bs.tab", activate);
+  tab.addEventListener("hide.bs.tab", deactivate);
+  if (pane.classList.contains("active")) activate();
+  setInterval(() => {
+    if (visible && !document.hidden) {
+      refresh();
+      if (geometry) connectEvents();
+    }
+  }, 2500);
+  setInterval(() => {
+    if (!visible || document.hidden) return;
+    if (section === "calibration" && Date.now() - lastView > 650) loadViews();
+    if (section === "diagnostics") refreshDiagnosticFrame();
+  }, 650);
 })();

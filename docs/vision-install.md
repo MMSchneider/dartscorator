@@ -1,6 +1,6 @@
-# Vision Phase 1
+# Vision installation
 
-Dart Scorator Vision is an independent FastAPI/OpenCV service for configuring and calibrating up to three V4L2 USB cameras. It provides MJPEG streams, snapshots, persistent perspective calibration and click-to-test scoring. Automatic dart detection and game score submission are intentionally not part of Phase 1.
+Dart Scorator Vision is an independent FastAPI/OpenCV service for up to three V4L2 scoring cameras. See the [calibration and administration guide](vision-calibration.md) for setup, verification, detection review and diagnostics.
 
 ## Docker installation
 
@@ -14,11 +14,11 @@ VISION_SIMULATION=false
 Apply the configuration from the repository directory:
 
 ```bash
-docker compose up -d --build vision web
-docker compose logs -f vision
+docker compose -f docker-compose.pi.yml up -d --build vision web
+docker compose -f docker-compose.pi.yml logs -f vision
 ```
 
-Open **Settings → Vision**. All three streams should appear. Camera settings, calibration and snapshots are stored below `/var/lib/dartscorator/vision` on production installations.
+Open **Settings → Vision → Camera Settings** to see the streams. Production stores profiles, calibration, references, snapshots, datasets and rotating logs below `/var/lib/dartscorator/vision`.
 
 The production Compose definition passes Linux video devices using the Video4Linux major device number (`81`). This supports unplugging and reconnecting cameras without changing the Compose file.
 
@@ -46,6 +46,12 @@ Sign out and back in after changing group membership. Docker production capture 
 
 Three 1280×720 MJPEG streams can consume considerable USB bandwidth. If frames drop, place cameras on separate USB controllers where possible, reduce FPS, or start with 640×480 during calibration.
 
+Linux development installations using the default Compose file can enable USB cameras with the hardware override. The Vision service stores its data in the Compose `visiondata` volume.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.vision-hardware.yml up -d --build vision web
+```
+
 ## Simulation and native development
 
 The development Compose stack enables three simulated cameras by default:
@@ -68,20 +74,11 @@ On Windows PowerShell, set the equivalent environment variables with `$env:VISIO
 
 ## Calibration workflow
 
-1. Open **Settings → Vision** and verify camera connection/FPS.
-2. Choose **Calibrate** for one camera.
-3. Drag the four blue handles to the four corners of the dartboard plane.
-4. Drag inside the grid to reposition it; use Scale and Rotate for coarse alignment.
-5. Use Zoom and Opacity for precise wire alignment.
-6. Enable **Click-to-test**, click known segments and verify the reported score.
-7. Increase wire tolerance if near-wire hits should be marked uncertain.
-8. Save. Repeat independently for Cameras 2 and 3.
-
-Calibration points are normalized to image dimensions, so responsive browser resizing does not change the geometry. The backend converts them to camera pixels and applies an OpenCV homography against the official millimetre board model.
+Follow [Vision calibration](vision-calibration.md) to confirm the camera assignment, align a draft and validate it against the scoring wires.
 
 ## Tests
 
-The geometry tests need only Python's standard library:
+Install the Vision Python dependencies before running the tests.
 
 ```bash
 python -m unittest discover -s vision/tests -v

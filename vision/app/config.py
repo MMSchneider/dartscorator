@@ -4,27 +4,42 @@ from __future__ import annotations
 import json
 import os
 import threading
+from uuid import uuid4
 from copy import deepcopy
 from pathlib import Path
+from .geometry import BOARD_CORNERS_MM
 
 DEFAULT_CALIBRATION = {
     "points": [[0.18, 0.12], [0.82, 0.12], [0.82, 0.88], [0.18, 0.88]],
-    "source_points_mm": [[-170.0, -170.0], [170.0, -170.0], [170.0, 170.0], [-170.0, 170.0]],
+    "source_points_mm": [list(point) for point in BOARD_CORNERS_MM],
     "point_labels": ["TL", "TR", "BR", "BL"],
     "opacity": 0.72,
     "tolerance_mm": 1.0,
     "distortion_k1": 0.0,
     "distortion_k2": 0.0,
+    "lens_matrix": None,
+    "lens_coefficients": None,
+    "reference": None,
+    "reference_identity": {},
+    "geometry_signature": {},
+    "verification_version": 0,
 }
 
 
 def _camera_default(camera_id: int) -> dict:
     return {
         "id": camera_id,
+        "uuid": str(uuid4()),
+        "identity": {},
         "device": "auto",
         "width": 1280,
         "height": 720,
         "fps": 30,
+        "pixel_format": "MJPG",
+        "controls": {},
+        "display_zoom": 1.0,
+        "display_pan": [0.5, 0.5],
+        "lens": None,
         "exposure": None,
         "rotation": 0,
         "flip_horizontal": False,
@@ -39,23 +54,39 @@ class ConfigStore:
         self._lock = threading.RLock()
         self._data = self._load()
 
+    def ensure_persisted(self) -> None:
+        with self._lock:
+            if not self.path.is_file() or self._needs_migration:
+                self._save()
+                self._needs_migration = False
+
     def _defaults(self) -> dict:
         return {"cameras": [_camera_default(i) for i in range(1, 4)]}
 
     def _load(self) -> dict:
         defaults = self._defaults()
+        self._needs_migration = False
         if not self.path.is_file():
             return defaults
         try:
             loaded = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return defaults
-        by_id = {int(item.get("id", 0)): item for item in loaded.get("cameras", []) if isinstance(item, dict)}
+        if not isinstance(loaded, dict) or not isinstance(loaded.get("cameras"), list):
+            return defaults
+        by_id = {str(item.get("id")): item for item in loaded["cameras"] if isinstance(item, dict)}
         for camera in defaults["cameras"]:
-            incoming = by_id.get(camera["id"], {})
-            calibration = incoming.pop("calibration", {}) if incoming else {}
-            camera.update({key: value for key, value in incoming.items() if key in camera})
-            camera["calibration"].update({key: value for key, value in calibration.items() if key in camera["calibration"]})
+            incoming = by_id.get(str(camera["id"]), {})
+            self._needs_migration |= not bool(incoming.get("uuid"))
+            calibration = incoming.get("calibration")
+            camera.update({key: value for key, value in incoming.items() if key in camera and key not in {"id", "calibration"}})
+            if not camera["uuid"]:
+                camera["uuid"] = str(uuid4())
+            for field in ("identity", "controls"):
+                if not isinstance(camera[field], dict):
+                    camera[field] = {}
+            if isinstance(calibration, dict):
+                camera["calibration"].update({key: value for key, value in calibration.items() if key in camera["calibration"]})
         return defaults
 
     def _save(self) -> None:
@@ -75,11 +106,10 @@ class ConfigStore:
             return deepcopy(self._data["cameras"][camera_id - 1])
 
     def update_camera(self, camera_id: int, changes: dict) -> dict:
-        allowed = {"device", "width", "height", "fps", "exposure", "rotation", "flip_horizontal", "flip_vertical"}
+        allowed = set(_camera_default(camera_id)) - {"id", "uuid", "calibration"}
         with self._lock:
             camera = self._data["cameras"][camera_id - 1]
-            camera.update({key: value for key, value in changes.items() if key in allowed})
-            self._save()
+            self._commit(camera, {key: value for key, value in changes.items() if key in allowed})
             return deepcopy(camera)
 
     def calibration(self, camera_id: int) -> dict:
@@ -88,6 +118,15 @@ class ConfigStore:
     def update_calibration(self, camera_id: int, calibration: dict) -> dict:
         with self._lock:
             current = self._data["cameras"][camera_id - 1]["calibration"]
-            current.update({key: value for key, value in calibration.items() if key in DEFAULT_CALIBRATION})
-            self._save()
+            self._commit(current, {key: value for key, value in calibration.items() if key in DEFAULT_CALIBRATION})
             return deepcopy(current)
+
+    def _commit(self, target: dict, changes: dict) -> None:
+        previous = dict(target)
+        target.update(changes)
+        try:
+            self._save()
+        except OSError:
+            target.clear()
+            target.update(previous)
+            raise
