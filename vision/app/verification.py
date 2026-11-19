@@ -183,7 +183,7 @@ class VerificationManager:
             stamp = previous[3] if previous and previous[0] == generation and previous[2]["state"] == state["state"] else uuid4().hex
             self._states[camera_id] = generation, time.monotonic(), state, stamp
 
-    def save(self, camera_id, payload, expected_connection=None):
+    def save(self, camera_id, payload, expected_connection=None, *, capture=None, live=None):
         with self._lock:
             status, jpeg = self.cameras.workers[camera_id].capture_snapshot()
             devices = self.cameras.devices()
@@ -201,14 +201,22 @@ class VerificationManager:
             lens_fields = ("distortion_k1", "distortion_k2", "lens_matrix", "lens_coefficients")
             if any(payload.get(key) != applied_lens.get(key) for key in lens_fields):
                 raise ValueError("Apply lens settings and align the landmarks on the resulting live image before saving")
-            image = decode(jpeg)
+            image = capture.image if capture else decode(jpeg)
+            if capture:
+                live_status, live_image = live
+                if any(item["connection"] != status["connection"] or item["capture_attachment"] != status["capture_attachment"]
+                       for item in (capture.status, live_status)):
+                    raise ValueError("The camera reconnected. Capture a new calibration image.")
+                jpeg = capture.jpeg
             quality = alignment_quality(image, payload)
             if not quality["ok"]:
                 log("WARNING", "calibration", quality["reason"], camera_id, **{"quality": quality})
                 raise ValueError(quality["reason"])
-            features = view_match(image, image, payload)
+            features = view_match(image, live_image if capture else image, payload)
             if not features["ok"]:
                 log("WARNING", "calibration", features["reason"], camera_id, quality=features)
+                if capture:
+                    raise ValueError("The live board no longer matches the frozen image. Capture a new image and check focus and alignment.")
                 raise ValueError("The board has too little matching detail. Improve lighting, focus, or clear obstructions.")
             old = self.reference_path(camera_id)
             self.directory.mkdir(parents=True, exist_ok=True)

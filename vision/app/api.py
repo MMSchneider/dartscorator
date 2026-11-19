@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 
 from .calibration import alignment_quality, auto_calibration, landmark_template, rectified_frame, refine_proposal
+from .calibration_capture import CalibrationCaptures, sharp_image
 from .camera import CameraManager
 from .config import ConfigStore, DEFAULT_CALIBRATION
 from .geometry import (BOARD_CORNERS_MM, DOUBLE_OUTER_RADIUS_MM, RECTIFIED_MARGIN, geometry_payload,
@@ -80,6 +81,7 @@ class CalibrationSettings(LensSettings):
     opacity: Annotated[float, Field(ge=0.05, le=1.0)] = 0.72
     tolerance_mm: Annotated[float, Field(ge=0.0, le=10.0)] = 1.0
     connection: str | None = None
+    frame_id: str | None = None
     orientation_confirmed: bool = False
 
     @field_validator("points")
@@ -127,6 +129,7 @@ class ScoreRequest(BaseModel):
 config = ConfigStore()
 manager = CameraManager(config)
 detection = DetectionManager(manager, config)
+calibration_captures = CalibrationCaptures()
 
 
 @asynccontextmanager
@@ -290,7 +293,7 @@ def get_calibration(camera_id: int) -> dict:
 
 
 def calibration_payload(calibration):
-    payload = calibration.model_dump(exclude={"connection", "orientation_confirmed"})
+    payload = calibration.model_dump(exclude={"connection", "frame_id", "orientation_confirmed"})
     payload["source_points_mm"] = payload["source_points_mm"] or [list(point) for point in BOARD_CORNERS_MM]
     if len(payload["source_points_mm"]) != len(payload["points"]):
         raise HTTPException(422, "Image points and board source points must have the same length")
@@ -302,10 +305,15 @@ def calibration_payload(calibration):
 @app.put("/api/cameras/{camera_id}/calibration")
 def save_calibration(camera_id: int, calibration: CalibrationSettings) -> dict:
     valid_camera(camera_id)
-    if not calibration.orientation_confirmed or calibration.connection is None:
+    if not calibration.orientation_confirmed or not calibration.connection:
         raise HTTPException(422, "Confirm the 20 sector and the current view before saving")
     try:
-        saved, quality = manager.verification.save(camera_id, calibration_payload(calibration), calibration.connection)
+        worker = manager.workers[camera_id]
+        capture = calibration_captures.get(worker, calibration.frame_id) if calibration.frame_id else None
+        live = sharp_image(worker) if capture else None
+        saved, quality = manager.verification.save(
+            camera_id, calibration_payload(calibration), calibration.connection, capture=capture, live=live
+        )
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"camera_id": camera_id, "calibration": saved, "quality": quality}
@@ -318,16 +326,33 @@ def reset_calibration(camera_id: int) -> dict:
 
 
 @app.post("/api/cameras/{camera_id}/calibration/auto")
-def propose_auto_calibration(camera_id: int) -> dict:
+def propose_auto_calibration(camera_id: int, frame_id: str | None = None) -> dict:
     valid_camera(camera_id)
-    frame = decode_jpeg(manager.workers[camera_id].jpeg(1.0))
     try:
+        worker = manager.workers[camera_id]
+        if frame_id:
+            frame = calibration_captures.get(worker, frame_id).image
+        else:
+            _, frame = sharp_image(worker)
         proposal = refine_proposal(frame, auto_calibration(frame), config.calibration(camera_id))
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         log("WARNING", "calibration", str(exc), camera_id)
         raise HTTPException(422, str(exc)) from exc
     log("INFO", "calibration", "Generated calibration proposal", camera_id, quality=proposal["quality"])
     return {"camera_id": camera_id, "proposal": proposal}
+
+
+@app.post("/api/cameras/{camera_id}/calibration/capture")
+def capture_calibration_image(camera_id: int):
+    valid_camera(camera_id)
+    try:
+        capture = calibration_captures.capture(manager.workers[camera_id])
+    except (ValueError, cv2.error) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {
+        "frame_id": capture.id, "original": base64.b64encode(capture.jpeg).decode(),
+        **{key: capture.status[key] for key in ("connection", "width", "height")},
+    }
 
 
 @app.get("/api/calibration/landmarks")
@@ -339,10 +364,12 @@ def landmarks():
 @app.post("/api/cameras/{camera_id}/calibration/quality")
 def calibration_quality(camera_id: int, calibration: CalibrationSettings):
     valid_camera(camera_id)
-    frame = decode_jpeg(manager.workers[camera_id].jpeg(0))
-    if frame is None:
-        raise HTTPException(409, "No current frame to check")
     try:
+        worker = manager.workers[camera_id]
+        frame = (calibration_captures.get(worker, calibration.frame_id).image if calibration.frame_id
+                 else worker.corrected_image()[2])
+        if frame is None:
+            raise HTTPException(409, "No current frame to check")
         return alignment_quality(frame, calibration_payload(calibration))
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -351,18 +378,36 @@ def calibration_quality(camera_id: int, calibration: CalibrationSettings):
 @app.post("/api/cameras/{camera_id}/calibration/views")
 def calibration_views(camera_id: int, calibration: CalibrationSettings):
     valid_camera(camera_id)
-    status, jpeg = manager.workers[camera_id].capture_snapshot()
-    if not jpeg or not status["connected"]:
+    worker = manager.workers[camera_id]
+    if calibration.frame_id:
+        try:
+            capture = calibration_captures.get(worker, calibration.frame_id)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        status, frame = capture.status, capture.image
+        jpeg = None  # The browser already has the frozen original.
+    else:
+        status, jpeg = worker.capture_snapshot()
+        frame = decode_jpeg(jpeg)
+    if frame is None or not status["connected"]:
         raise HTTPException(409, "Waiting for a live camera frame")
+    rectified = None
+    rectified_error = None
     try:
-        image = rectified_frame(decode_jpeg(jpeg), calibration_payload(calibration), size=480, draw_grid=False)
+        image = rectified_frame(frame, calibration_payload(calibration), size=480, draw_grid=False)
         ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if ok:
+            rectified = base64.b64encode(encoded).decode()
+        else:
+            rectified_error = "Could not encode the rectified preview"
+    except HTTPException as exc:
+        rectified_error = exc.detail
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
-        raise HTTPException(422, str(exc)) from exc
-    if not ok:
-        raise HTTPException(500, "Could not encode the rectified preview")
-    return {"original": base64.b64encode(jpeg).decode(), "rectified": base64.b64encode(encoded).decode(),
-            "connection": status["connection"], "width": status["width"], "height": status["height"]}
+        rectified_error = str(exc)
+    return {
+        "original": base64.b64encode(jpeg).decode() if jpeg else None, "rectified": rectified,
+        "rectified_error": rectified_error, **{key: status[key] for key in ("connection", "width", "height")},
+    }
 
 
 @app.post("/api/cameras/{camera_id}/score")

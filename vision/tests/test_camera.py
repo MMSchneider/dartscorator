@@ -1,8 +1,9 @@
 import unittest
 from pathlib import Path
 import sys
+from collections import deque
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -78,6 +79,25 @@ class CameraDiscoveryTests(unittest.TestCase):
         self.assertEqual(rotated.tolist(), [[4, 3], [2, 1]])
         flipped = CameraWorker._orient(frame, {"flip_horizontal": True})
         self.assertEqual(flipped.tolist(), [[2, 1], [4, 3]])
+
+    @patch("cv2.VideoCapture")
+    def test_first_hardware_capture_has_a_connection_and_corrected_frame(self, video_capture):
+        device = {"path": "/dev/video0", "real_path": "/dev/video0"}
+        worker = CameraWorker(1, dict, lambda: device, False)
+        image = np.zeros((32, 64, 3), np.uint8)
+        first_connection = worker.status()["connection"]
+
+        def capture(*args):
+            worker._publish(image, "connected", deque())
+            worker._stop.set()
+
+        worker._capture = Mock(side_effect=capture)
+        worker._run()
+        status, _, corrected = worker.corrected_image()
+        self.assertTrue(status["connected"])
+        self.assertTrue(status["connection"])
+        self.assertNotEqual(status["connection"], first_connection)
+        self.assertIs(corrected, image)
 
 
 if __name__ == "__main__":

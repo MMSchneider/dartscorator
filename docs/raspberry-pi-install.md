@@ -241,4 +241,14 @@ Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compos
 | `<hostname>.local` not found | Use the IP address (`hostname -I` on the Pi, or the router's device list). On the Pi check `systemctl status avahi-daemon` and run `bash scripts/pi/set-hostname.sh --keep`; on a Windows PC install Bonjour |
 | `.local` opens the wrong Pi / name ends in `-2` | Two devices share a hostname: rename the new one with `bash scripts/pi/set-hostname.sh --name <unique-name>` |
 
+### Chrome blocks a same-host request by address space
+
+A `.local` hostname can resolve to both a globally scoped IPv6 address and a private LAN address. If Chrome loads the page over the global address and uses the local address for a later request, Chrome can block that request under its Local Network Access rules. Open the app using the Pi’s private IPv4 address to keep the page and its requests in the same address space. [Chrome Local Network Access guidance](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)
+
+On an IPv4 LAN, keep using the hostname by opting into IPv4-only Avahi discovery on the server. This applies to the host’s mDNS announcements and leaves normal IPv6 networking available. The script saves the original Avahi configuration in `/etc/avahi/avahi-daemon.conf.dartscorator-backup`.
+
+```bash
+bash scripts/pi/set-hostname.sh --keep --ipv4-mdns
+```
+
 More in [raspberry-pi-docker.md](./raspberry-pi-docker.md#troubleshooting).

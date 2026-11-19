@@ -56,8 +56,8 @@
   let visible = false;
   let polling = false;
   let socket;
-  let draft, connection, draftChanged = false, landmarkIndex = 0, orienting = false;
-  let width = 0, height = 0, selectionVersion = 0, viewVersion = 0, viewTimer, viewBusy = false, lastView = 0;
+  let draft, connection, frameId, draftChanged = false, landmarkIndex = 0, orienting = false;
+  let width = 0, height = 0, selectionVersion = 0, viewVersion = 0, viewTimer, viewsRequest, lastView = 0;
   let testHit = null;
   let turn, activeHit, selectedHit, cleared = new Set();
   let hitRenderKey;
@@ -80,6 +80,16 @@
       const [cameraData, inventory, detection] = await Promise.all([api("cameras"), api("devices"), api("detection")]);
       cameras = cameraData.cameras;
       devices = inventory.devices;
+      const camera = getCamera(selected);
+      if (connection && (!camera?.connected || camera.connection !== connection)) {
+        connection = frameId = null;
+        viewVersion++;
+        $("calibration-image").removeAttribute("src");
+        $("rectified-image").removeAttribute("src");
+        $("confirm-orientation").checked = false;
+        showPreviewStatus("Camera connection changed. Check the new image before saving.");
+        queueViews(0);
+      }
       if (!geometry) {
         [geometry, landmarks, { calibration: defaults }] = await Promise.all([api("geometry"), api("calibration/landmarks"), api("cameras/1/calibration/reset", "POST")]);
       }
@@ -202,7 +212,7 @@
     $("camera-select").value = id;
     $("camera-verification").innerHTML = badge(getCamera(id));
     draft = { ...data.calibration, ...data.lens };
-    connection = null;
+    connection = frameId = null;
     width = height = 0;
     viewVersion++;
     $("calibration-image").removeAttribute("src");
@@ -217,6 +227,7 @@
     $("undo").disabled = true;
     $("draft-state").textContent = draft.reference ? "Saved calibration loaded" : "No verified calibration saved";
     $("calibration-quality").hidden = true;
+    showPreviewStatus();
     clearTest();
     updateLandmarks();
     renderCalibration();
@@ -265,30 +276,35 @@
     viewTimer = setTimeout(loadViews, delay);
   }
 
-  async function loadViews() {
-    if (!visible || section !== "calibration" || !draft || viewBusy) return;
-    if (!getCamera(selected)?.connected) {
-      $("calibration-image").removeAttribute("src");
-      $("rectified-image").removeAttribute("src");
-      connection = null;
-      return;
-    }
-    viewBusy = true;
+  function showPreviewStatus(text = "") {
+    $("preview-status").textContent = text;
+    $("preview-status").hidden = !text;
+  }
+
+  function loadViews() {
+    if (!visible || section !== "calibration" || !draft) return;
+    if (!viewsRequest) viewsRequest = updateViews();
+    return viewsRequest;
+  }
+
+  async function updateViews() {
     const id = selected, version = viewVersion;
     try {
-      const views = await api(draftApi("/views"), "POST", draft);
+      const views = await api(draftApi("/views"), "POST", { ...draft, frame_id: frameId });
       if (selected !== id || version !== viewVersion || section !== "calibration" || !visible) return;
       width = views.width;
       height = views.height;
       if (connection && connection !== views.connection) $("confirm-orientation").checked = false;
       connection = views.connection;
-      $("calibration-image").src = jpeg(views.original);
-      $("rectified-image").src = jpeg(views.rectified);
+      if (views.original) $("calibration-image").src = jpeg(views.original);
+      if (views.rectified) $("rectified-image").src = jpeg(views.rectified);
+      else $("rectified-image").removeAttribute("src");
+      showPreviewStatus(views.rectified_error || (frameId ? "Editing a frozen camera image. Capture another image to refresh it." : ""));
       renderCalibration();
     } catch (error) {
-      if (id === selected && version === viewVersion) notice(error.message);
+      if (id === selected && version === viewVersion) showPreviewStatus(error.message);
     } finally {
-      viewBusy = false;
+      viewsRequest = null;
       lastView = Date.now();
       if (id !== selected || version !== viewVersion) queueViews();
     }
@@ -370,11 +386,43 @@
     clearTest();
     notice("Click the center of the outside wire of D20 in the original camera view.", "info");
   });
-  bind("auto", async () => {
+
+  async function captureDraftImage() {
+    if (!draft) throw new Error("Wait for calibration to load.");
     const id = selected, version = viewVersion;
-    $("auto").disabled = true;
+    const image = await api(draftApi("/capture"), "POST");
+    if (id !== selected || version !== viewVersion || section !== "calibration" || !visible) return false;
+    width = image.width;
+    height = image.height;
+    connection = image.connection;
+    frameId = image.frame_id;
+    viewVersion++;
+    $("confirm-orientation").checked = false;
+    $("calibration-quality").hidden = true;
+    $("calibration-image").src = jpeg(image.original);
+    clearTest();
+    queueViews(0);
+    return true;
+  }
+
+  async function withCalibrationCapture(action) {
+    $("auto").disabled = $("capture").disabled = true;
+    showPreviewStatus("Sampling fresh camera frames…");
     try {
-      const { proposal } = await api(draftApi("/auto"), "POST");
+      if (await captureDraftImage()) await action();
+    } catch (error) {
+      showPreviewStatus(frameId ? "Editing a frozen camera image." : "");
+      throw error;
+    } finally {
+      $("auto").disabled = $("capture").disabled = false;
+    }
+  }
+
+  bind("capture", () => withCalibrationCapture(() => notice()));
+  bind("auto", async () => {
+    await withCalibrationCapture(async () => {
+      const id = selected, version = viewVersion;
+      const { proposal } = await api(draftApi("/auto?frame_id=" + encodeURIComponent(frameId)), "POST");
       if (id !== selected || version !== viewVersion) return;
       pushUndo();
       Object.assign(draft, { points: proposal.points, source_points_mm: proposal.source_points_mm, point_labels: proposal.point_labels });
@@ -383,9 +431,7 @@
       changeDraft();
       showQuality(proposal.quality, "Proposal · ellipse fit " + Math.round(proposal.confidence * 100) + "%");
       notice("Check the 20 sector on the rectified image and move any misaligned landmarks before saving.", "info");
-    } finally {
-      $("auto").disabled = false;
-    }
+    });
   });
 
   function showQuality(quality, label = "Alignment") {
@@ -398,17 +444,24 @@
 
   bind("check", async () => {
     const id = selected, version = viewVersion;
-    const quality = await api(draftApi("/quality"), "POST", draft);
+    const quality = await api(draftApi("/quality"), "POST", { ...draft, frame_id: frameId });
     if (id === selected && version === viewVersion) showQuality(quality);
   });
   bind("save", async () => {
-    if (!draft || !connection) throw new Error("Wait for the current camera image.");
+    if (!draft) throw new Error("Wait for calibration to load.");
     if (!$("confirm-orientation").checked) throw new Error("Verify the 20 sector and tick the orientation confirmation.");
     if (draft.reference && !confirm("Replace the saved calibration with this draft?")) return;
     const id = selected, version = viewVersion;
     $("save").disabled = true;
     try {
-      const saved = await api(draftApi(), "PUT", { ...draft, connection, orientation_confirmed: true });
+      if (!connection) {
+        await loadViews();
+        if (!connection && id === selected && version === viewVersion) await loadViews();
+      }
+      if (id !== selected || version !== viewVersion) return;
+      if (!connection) throw new Error("No current camera image is available. Check the camera connection.");
+      if (!$("confirm-orientation").checked) throw new Error("Verify the 20 sector and tick the orientation confirmation.");
+      const saved = await api(draftApi(), "PUT", { ...draft, connection, frame_id: frameId, orientation_confirmed: true });
       if (id === selected && version === viewVersion) {
         draft = saved.calibration;
         draftChanged = false;
@@ -1175,7 +1228,7 @@
   }, 2500);
   setInterval(() => {
     if (!visible || document.hidden) return;
-    if (section === "calibration" && Date.now() - lastView > 650) loadViews();
+    if (section === "calibration" && !frameId && Date.now() - lastView > 650) loadViews();
     if (section === "diagnostics") refreshDiagnosticFrame();
   }, 650);
 })();

@@ -392,6 +392,7 @@
               </div>
               <div class="vision-toolbar">
                 <button type="button" class="btn btn-outline-primary" id="vision-auto">Auto Calibrate</button>
+                <button type="button" class="btn btn-outline-secondary" id="vision-capture">Capture image</button>
                 <button type="button" class="btn btn-outline-primary" id="vision-manual">Place landmarks</button>
                 <button type="button" class="btn btn-outline-secondary" id="vision-extra-points" title="Add four outer-triple landmarks">Add triple points</button>
                 <button type="button" class="btn btn-outline-secondary" id="vision-orient" title="Click the center of the real D20 sector in the original image">Set 20 direction</button>
@@ -408,6 +409,7 @@
                 <span id="vision-draft-state" class="vision-save-state" aria-live="polite"></span>
               </div>
               <div id="vision-calibration-quality" class="vision-feedback" aria-live="polite" hidden></div>
+              <p id="vision-preview-status" class="panel-hint" role="status" hidden></p>
               <div id="vision-test-result" class="vision-feedback" aria-live="polite" hidden></div>
 
               <section class="vision-detection">

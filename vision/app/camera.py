@@ -124,8 +124,9 @@ class CameraWorker:
         self._height = 0
         self._device: str | None = None
         self._attachment: tuple = ()
-        self._connection = ""
+        self._connection = uuid4().hex
         self._capture_format = None
+        self._corrected_frame = None
         self._dropped = 0
         self._last_frame_at = 0.0
         self._undistort_key: tuple | None = None
@@ -154,6 +155,7 @@ class CameraWorker:
             self._connection = uuid4().hex
             self._jpeg = None
             self._raw_frame = None
+            self._corrected_frame = None
             self._measured_fps = 0.0
             self._status, self._error = status, reason
             if previous != status:
@@ -166,6 +168,17 @@ class CameraWorker:
     def capture_snapshot(self) -> tuple[dict, bytes | None]:
         with self._lock:
             return self.status(), self._jpeg
+
+    def corrected_image(self, after_sequence=None, wait_seconds=0):
+        """Read the oriented capture before JPEG encoding, with its connection."""
+        with self._frame_ready:
+            ready = lambda: self._corrected_frame is not None and (
+                after_sequence is None or self._sequence > after_sequence
+            )
+            if not self._frame_ready.wait_for(ready, timeout=wait_seconds):
+                return self.status(), self._sequence, None
+            status = self.status()
+            return status, self._sequence, self._corrected_frame if status["connected"] else None
 
     def status(self) -> dict:
         settings = self._settings_provider()
@@ -231,6 +244,7 @@ class CameraWorker:
                 log("INFO", "capture", "Capture started", self.camera_id, device=self._device, format=self._capture_format)
             self._jpeg = encoded.tobytes()
             self._raw_frame = raw_frame
+            self._corrected_frame = frame
             self._sequence += 1
             self._last_frame_at = now
             self._height, self._width = frame.shape[:2]
@@ -348,10 +362,11 @@ class CameraWorker:
         while not self._stop.is_set():
             self._restart.clear()
             record = self._device_provider()
-            self._device = record["path"] if record else None
-            self._attachment = connection_key(record)
+            with self._lock:
+                self._device = record["path"] if record else None
+                self._attachment = connection_key(record)
+                self._invalidate("starting" if record else "disconnected", "Opening camera" if record else "No camera assigned")
             if not record:
-                self._invalidate("disconnected", "No camera assigned")
                 self._stop.wait(2.0)
                 continue
             device = record["real_path"]
