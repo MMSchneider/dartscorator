@@ -5,7 +5,8 @@
   const $ = (id) => document.getElementById("vision-" + id);
   const pane = document.getElementById("pane-vision");
   if (!pane) return;
-  const { clamp, escape, polar, transform, draw, drawAlignmentIssues, orientLandmarks, drawReferenceField } = window.VisionBoard;
+  const { clamp, escape, polar, transform, draw, alignmentIssuePaths, drawAlignmentIssues,
+    orientLandmarks, drawReferenceField } = window.VisionBoard;
   const base = new URL("/api/", location.href);
   base.port = window.DartScoratorConfig?.visionPort || 8001;
   const url = (path) => new URL(path, base).href;
@@ -515,22 +516,30 @@
     panel.hidden = false;
     panel.dataset.failed = String(!quality.ok);
     const heading = quality.ok ? "Wires aligned" : "Alignment needs adjustment";
-    const results = alignmentIssues.map((check) =>
-      "<li><strong>" + escape(check.label) + "</strong> · " + check.value + " " + escape(check.unit) +
-      " off (limit " + check.limit + " " + escape(check.unit) + ")</li>").join("");
+    const results = alignmentIssues.map((check, index) => {
+      const name = escape(check.label);
+      const action = check.adjustments?.length
+        ? '<button type="button" class="btn btn-sm btn-outline-primary vision-adjustment-button" data-adjustment="' + index +
+          '">Adjust <span class="visually-hidden">' + name + "</span></button>" : "";
+      return "<li><strong>" + name + "</strong> · " + check.value + " " + escape(check.unit) +
+        " off (limit " + check.limit + " " + escape(check.unit) + ")" + action + "</li>";
+    }).join("");
     panel.innerHTML = "<strong>" + escape(label) + " · " + heading + "</strong>" +
       (results ? '<ul class="vision-alignment-results">' + results + "</ul>" : "<p>" + escape(quality.reason) + "</p>") +
-      (alignmentIssues.some((check) => check.unit === "mm")
-        ? "<p>Amber outlines mark the wires to check. Move the nearest landmarks until the outlines match the physical wires. If a wire is hidden or blurred, clear the view and capture a new image.</p>" : "") +
-      (alignmentIssues.some((check) => check.unit === "px")
-        ? "<p>Check that each landmark is on the wire intersection named in its label. Use Magnify for fine adjustment.</p>" : "");
+      (alignmentIssues.some((check) => check.adjustments?.length) ? "<p>Choose Adjust to open a zoomed view with instructions.</p>" : "") +
+      (alignmentIssues.some((check) => check.unit === "mm") ? "<p>Amber outlines mark the wires to check.</p>" : "");
     renderCalibration();
   }
 
-  bind("check", async () => {
+  async function checkAlignment() {
     const id = selected, version = viewVersion;
     const quality = await api(draftApi("/quality"), "POST", { ...draft, frame_id: frameId });
     if (id === selected && version === viewVersion) showQuality(quality);
+  }
+  bind("check", checkAlignment);
+  bind("calibration-quality", (event) => {
+    const button = event.target.closest("[data-adjustment]");
+    if (button) openAdjustment(alignmentIssues[+button.dataset.adjustment]);
   });
   bind("save", async () => {
     if (!draft) throw new Error("Wait for calibration to load.");
@@ -638,10 +647,12 @@
   const crop = $("point-crop");
   let cropView;
   let cropDragging = false;
+  let adjustment = null;
+  const cropPoint = () => adjustment ? adjustment.pending : draft.points[landmarkIndex];
   function renderCrop(preserve = false) {
-    const image = $("calibration-image");
-    if (!$("point-dialog").open || !image.naturalWidth || !width) return;
-    const [x, y] = draft.points[landmarkIndex].map((value, i) => value * [width, height][i]);
+    const image = adjustment?.image || $("calibration-image");
+    if (!$("point-dialog").open || !(image.naturalWidth || image.width) || !width) return;
+    const [x, y] = cropPoint().map((value, i) => value * [width, height][i]);
     const zoom = +$("point-zoom").value;
     if (!preserve || !cropView) {
       cropView = { x: x - crop.width / (2 * zoom), y: y - crop.height / (2 * zoom), zoom };
@@ -651,14 +662,27 @@
     context.fillRect(0, 0, crop.width, crop.height);
     context.imageSmoothingEnabled = false;
     context.drawImage(image, cropView.x, cropView.y, crop.width / zoom, crop.height / zoom, 0, 0, crop.width, crop.height);
+    if (adjustment) {
+      const toCrop = (x, y) => {
+        const [u, v] = adjustment.projection(x, y);
+        return [(u * width - cropView.x) * zoom, (v * height - cropView.y) * zoom];
+      };
+      context.strokeStyle = "#ffbc53";
+      context.lineWidth = 1.5;
+      context.setLineDash([4, 4]);
+      for (const outline of alignmentIssuePaths(geometry, toCrop, adjustment.check)) {
+        context.stroke(new Path2D(outline));
+      }
+      context.setLineDash([]);
+    }
     const u = (x - cropView.x) * zoom, v = (y - cropView.y) * zoom;
-    context.strokeStyle = "#ffbc53";
+    context.strokeStyle = adjustment ? "#a7ecff" : "#ffbc53";
     context.lineWidth = 2;
     context.beginPath();
-    context.moveTo(u - 18, v);
-    context.lineTo(u + 18, v);
-    context.moveTo(u, v - 18);
-    context.lineTo(u, v + 18);
+    context.moveTo(u - 16, v); context.lineTo(u - 4, v);
+    context.moveTo(u + 4, v); context.lineTo(u + 16, v);
+    context.moveTo(u, v - 16); context.lineTo(u, v - 4);
+    context.moveTo(u, v + 4); context.lineTo(u, v + 16);
     context.stroke();
     $("point-position").textContent = "(" + x.toFixed(1) + ", " + y.toFixed(1) + ") px";
   }
@@ -669,12 +693,121 @@
     renderCrop();
     crop.focus();
   }
+
+  function setAdjustmentError(message = "") {
+    $("adjustment-error").textContent = message;
+    $("adjustment-error").hidden = !message;
+  }
+
+  function selectAdjustmentTarget(index) {
+    const target = adjustment.targets[index];
+    adjustment.target = target;
+    adjustment.origin = target.index >= 0 ? draft.points[target.index] : adjustment.projection(...target.point_mm).map(clamp);
+    adjustment.pending = [...adjustment.origin];
+    $("adjustment-apply").disabled = true;
+    const { check } = adjustment;
+    let instruction;
+    if (check.unit === "px") {
+      instruction = "Move the blue crosshair onto the physical point named “" + target.label + "”.";
+    } else if (check.radius_mm <= geometry.outer_bull_radius_mm) {
+      instruction = "Center the blue crosshair on the bull. The dashed amber circle shows the current " +
+        check.label.toLowerCase() + " fit. If the bull is already centered, check the double rings for a scale or perspective mismatch.";
+    } else {
+      const wire = Number.isFinite(check.radius_mm) ? check.label.toLowerCase() : "triple ring outer wire";
+      instruction = "Move the blue crosshair to the intersection of the physical " + wire + " and the " +
+        target.label + ". The dashed amber line shows the current fit.";
+      if (check.radius_mm === geometry.double_inner_radius_mm) {
+        instruction += " Use the edge of the outer scoring band closest to the bull.";
+      }
+      if (check.radius_mm === geometry.double_outer_radius_mm) {
+        instruction += " Use the edge of the outer scoring band closest to the printed numbers.";
+      }
+    }
+    $("point-guide").textContent = instruction +
+      " Drag or click to move it. Use the arrow keys for one-pixel steps. If the target is obscured, choose another intersection when available.";
+    setAdjustmentError();
+    renderCrop();
+    crop.focus();
+  }
+
+  function openAdjustment(check) {
+    const image = $("calibration-image");
+    if (!check || $("point-dialog").open) return;
+    if (!connection || !width || !image.naturalWidth) throw new Error("Wait for the camera image before adjusting a wire.");
+    const source = draft.source_points_mm || geometry.board_corners_mm;
+    const targets = check.adjustments.map((target) => {
+      const index = target.landmark_index ?? source.findIndex(([x, y]) =>
+        Math.hypot(x - target.point_mm[0], y - target.point_mm[1]) < .05);
+      return { ...target, index, label: target.label || landmarkName(index) };
+    }).filter((target) => target.index >= 0 || source.length < 20);
+    if (!targets.length) throw new Error("This draft has 20 landmarks. Use Magnify to move an existing landmark on this wire.");
+    const still = document.createElement("canvas");
+    still.width = image.naturalWidth;
+    still.height = image.naturalHeight;
+    still.getContext("2d").drawImage(image, 0, 0);
+    adjustment = { check, targets, source, image: still, projection: project(), connection, version: viewVersion };
+    $("point-title").textContent = "Adjust " + check.label.toLowerCase();
+    $("point-guide").hidden = false;
+    $("adjustment-location").hidden = targets.length < 2;
+    $("adjustment-target").innerHTML = options(targets.map((target, index) => [index, target.label]), 0);
+    $("point-done").hidden = true;
+    $("adjustment-apply").hidden = $("adjustment-cancel").hidden = false;
+    $("point-dialog").showModal();
+    selectAdjustmentTarget(0);
+  }
+
+  bind("adjustment-target", (event) => selectAdjustmentTarget(+event.target.value), "change");
+  bind("adjustment-apply", async () => {
+    const current = adjustment;
+    if (!current || current.version !== viewVersion || current.connection !== connection) {
+      setAdjustmentError("The camera image changed. Close this window and check alignment again.");
+      return;
+    }
+    const { target, pending, source, check } = current;
+    pushUndo();
+    if (target.index >= 0) {
+      landmarkIndex = target.index;
+      draft.points[landmarkIndex] = pending;
+    } else {
+      landmarkIndex = draft.points.length;
+      const labels = draft.points.map((_, index) => landmarkName(index));
+      draft.points.push(pending);
+      draft.source_points_mm = [...source, target.point_mm];
+      const wire = Number.isFinite(check.radius_mm) ? check.label : "Triple ring outer wire";
+      draft.point_labels = [...labels, target.label === "Bull center" ? target.label : wire + " at " + target.label];
+    }
+    $("point-dialog").close();
+    updateLandmarks();
+    changeDraft();
+    await checkAlignment();
+  });
+
+  $("point-dialog").addEventListener("close", () => {
+    adjustment = null;
+    cropDragging = false;
+    cropView = null;
+    $("point-guide").hidden = $("adjustment-location").hidden = true;
+    $("adjustment-apply").hidden = $("adjustment-cancel").hidden = true;
+    $("point-done").hidden = false;
+    setAdjustmentError();
+  });
+
+  function moveCropPoint(point, preserve = false) {
+    if (adjustment) {
+      adjustment.pending = point;
+      $("adjustment-apply").disabled = point.every((value, index) => value === adjustment.origin[index]);
+    } else {
+      draft.points[landmarkIndex] = point;
+      changeDraft();
+    }
+    renderCrop(preserve);
+  }
   bind("magnify", openCrop);
   bind("point-zoom", () => renderCrop(), "input");
   $("calibration-image").addEventListener("load", () => renderCrop(cropDragging));
   crop.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || !cropView) return;
-    pushUndo();
+    if (!adjustment) pushUndo();
     cropDragging = true;
     crop.setPointerCapture(event.pointerId);
     moveCrop(event);
@@ -682,10 +815,8 @@
   function moveCrop(event) {
     if (!cropDragging) return;
     const [u, v] = normalized(event, crop);
-    draft.points[landmarkIndex] = [clamp((cropView.x + u * crop.width / cropView.zoom) / width),
-      clamp((cropView.y + v * crop.height / cropView.zoom) / height)];
-    renderCrop(true);
-    changeDraft();
+    moveCropPoint([clamp((cropView.x + u * crop.width / cropView.zoom) / width),
+      clamp((cropView.y + v * crop.height / cropView.zoom) / height)], true);
   }
   crop.addEventListener("pointermove", moveCrop);
   crop.addEventListener("pointerup", () => { cropDragging = false; renderCrop(); });
@@ -694,10 +825,8 @@
     const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     if (!direction) return;
     event.preventDefault();
-    if (!event.repeat) pushUndo();
-    draft.points[landmarkIndex] = draft.points[landmarkIndex].map((value, i) => clamp(value + direction[i] / [width, height][i]));
-    renderCrop();
-    changeDraft();
+    if (!adjustment && !event.repeat) pushUndo();
+    moveCropPoint(cropPoint().map((value, i) => clamp(value + direction[i] / [width, height][i])));
   });
 
   let testRequest = 0;

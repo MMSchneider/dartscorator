@@ -115,6 +115,11 @@ class VerificationTests(unittest.TestCase):
         failed = [check for check in result.exception.quality["checks"] if not check["ok"]]
         self.assertTrue(failed)
         self.assertTrue(any("wire" in check["label"].lower() and check["unit"] == "mm" for check in failed))
+        inner_double = next(check for check in result.exception.quality["checks"] if check["label"] == "Double ring inner wire")
+        self.assertEqual(len(inner_double["adjustments"]), 3)
+        for target in inner_double["adjustments"]:
+            self.assertAlmostEqual(np.linalg.norm(target["point_mm"]), inner_double["radius_mm"])
+            self.assertIn("divider", target["label"])
         self.assertEqual(self.config.calibration(1), saved)
         self.assertTrue(self.verification.reference_path(1).is_file())
 

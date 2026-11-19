@@ -63,12 +63,15 @@ window.VisionBoard = (() => {
     return path([project(...polar(geo.outer_bull_radius_mm, angle)), project(...polar(geo.double_outer_radius_mm, angle))]);
   };
 
+  function alignmentIssuePaths(geo, project, check) {
+    if (Number.isFinite(check.radius_mm)) return [ringPath(check.radius_mm, project)];
+    if (check.unit === "mm") return geo.sector_order.map((_, index) => dividerPath(geo, project, index));
+    return [];
+  }
+
   function drawAlignmentIssues(geo, project, checks) {
-    return checks.flatMap((check) => {
-      if (Number.isFinite(check.radius_mm)) return [ringPath(check.radius_mm, project)];
-      if (check.unit === "mm") return geo.sector_order.map((_, index) => dividerPath(geo, project, index));
-      return [];
-    }).map((outline) => '<path class="vision-wire vision-wire-issue" d="' + outline + '"/>').join("");
+    return checks.flatMap((check) => alignmentIssuePaths(geo, project, check))
+      .map((outline) => '<path class="vision-wire vision-wire-issue" d="' + outline + '"/>').join("");
   }
 
   function orientLandmarks(geo, project, clicked, source, sector) {
@@ -121,6 +124,6 @@ window.VisionBoard = (() => {
     return regions + bulls + rings + spokes;
   }
 
-  return { clamp, escape, polar, transform, draw, drawAlignmentIssues, orientLandmarks, drawReferenceField };
+  return { clamp, escape, polar, transform, draw, alignmentIssuePaths, drawAlignmentIssues, orientLandmarks, drawReferenceField };
 })();
 

@@ -508,12 +508,19 @@
 
             <dialog id="vision-point-dialog" class="vision-dialog vision-point-dialog" aria-labelledby="vision-point-title">
               <div class="panel-head"><h3 id="vision-point-title" class="panel-title">Landmark</h3><button type="button" class="btn-close" data-close-dialog aria-label="Close"></button></div>
+              <p id="vision-point-guide" class="panel-hint" hidden></p>
+              <div id="vision-adjustment-location" class="vision-toolbar" hidden>
+                <label>Wire intersection <select class="form-select" id="vision-adjustment-target"></select></label>
+              </div>
               <canvas id="vision-point-crop" width="420" height="280" tabindex="0" aria-label="Magnified landmark. Use arrow keys to move by one image pixel."></canvas>
               <div class="vision-toolbar">
                 <label>Magnification <input type="range" id="vision-point-zoom" min="2" max="10" step="1" value="4" /></label>
                 <output id="vision-point-position"></output>
-                <button type="button" class="btn btn-primary" data-close-dialog>Done</button>
+                <button type="button" class="btn btn-primary" id="vision-point-done" data-close-dialog>Done</button>
+                <button type="button" class="btn btn-outline-secondary" id="vision-adjustment-cancel" data-close-dialog hidden>Cancel</button>
+                <button type="button" class="btn btn-primary" id="vision-adjustment-apply" hidden>Apply &amp; recheck</button>
               </div>
+              <p id="vision-adjustment-error" class="panel-hint" role="status" hidden></p>
             </dialog>
 
             <dialog id="vision-correct-dialog" class="vision-dialog vision-point-dialog" aria-labelledby="vision-correct-title">

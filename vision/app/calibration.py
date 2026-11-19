@@ -12,10 +12,10 @@ from .geometry import (
     DOUBLE_OUTER_RADIUS_MM,
     OUTER_BULL_RADIUS_MM,
     SECTOR_ORDER,
+    SECTOR_ANGLE_DEGREES,
     TRIPLE_OUTER_RADIUS_MM,
     RING_BOUNDARIES_MM,
     RECTIFIED_MARGIN,
-    SECTOR_ANGLE_DEGREES,
     homography_from_normalized_points,
 )
 
@@ -61,6 +61,13 @@ def landmark_template() -> tuple[list, list]:
     return labels, points.tolist()
 
 
+def wire_intersection(radius: float, divider: int) -> dict:
+    """Identify an unambiguous ring and sector-divider intersection."""
+    index = divider % len(SECTOR_ORDER)
+    point = board_positions(radius, [(divider - .5) * SECTOR_ANGLE_DEGREES])[0]
+    return {"point_mm": point.tolist(), "label": f"{SECTOR_ORDER[index - 1]}/{SECTOR_ORDER[index]} divider"}
+
+
 def alignment_quality(frame, calibration: dict) -> dict:
     """Measure visible wire agreement across every quadrant of the scoring area."""
     height, width = frame.shape[:2]
@@ -79,25 +86,35 @@ def alignment_quality(frame, calibration: dict) -> dict:
         return distance[pixels[:, 1], pixels[:, 0]] / scale
 
     checks = {}
-    for radius in RING_BOUNDARIES_MM:
-        errors = distances(board_positions(radius, np.arange(2, 360, 4)))
-        worst = max(float(np.median(quadrant)) for quadrant in np.array_split(errors, 4))
-        checks[f"ring_{radius:g}_mm"] = round(worst, 2)
-    wires = np.concatenate([board_positions(radius, np.arange(9, 360, 18)) for radius in (40, 64, 82, 120, 142, 154)])
-    checks["sector_wires_mm"] = round(float(np.percentile(distances(wires), 65)), 2)
+    measurements = []
     wire_limit = 3.0
-    measurements = [
-        {"label": label, "radius_mm": radius, "value": checks[f"ring_{radius:g}_mm"],
-         "limit": wire_limit, "unit": "mm", "ok": checks[f"ring_{radius:g}_mm"] <= wire_limit}
-        for radius, label in zip(RING_BOUNDARIES_MM, RING_NAMES)
-    ]
+    angles = np.arange(2, 360, 4)
+    for radius, label in zip(RING_BOUNDARIES_MM, RING_NAMES):
+        errors = distances(board_positions(radius, angles))
+        medians = [float(np.median(quadrant)) for quadrant in np.array_split(errors, 4)]
+        quadrant = int(np.argmax(medians))
+        value = checks[f"ring_{radius:g}_mm"] = round(medians[quadrant], 2)
+        middle = (quadrant + .5) * 90
+        divider = round(middle / SECTOR_ANGLE_DEGREES + .5)
+        targets = ([{"point_mm": [0, 0], "label": "Bull center"}] if radius <= OUTER_BULL_RADIUS_MM else
+                   [wire_intersection(radius, divider + offset) for offset in (0, -1, 1)])
+        measurements.append({"label": label, "radius_mm": radius, "value": value, "limit": wire_limit,
+                             "unit": "mm", "ok": value <= wire_limit, "adjustments": targets})
+    divider_angles = (np.arange(len(SECTOR_ORDER)) - .5) * SECTOR_ANGLE_DEGREES
+    wires = np.concatenate([board_positions(radius, divider_angles) for radius in (40, 64, 82, 120, 142, 154)])
+    wire_errors = distances(wires)
+    checks["sector_wires_mm"] = round(float(np.percentile(wire_errors, 65)), 2)
     sector_error = checks["sector_wires_mm"]
+    worst_divider = int(np.argmax(np.median(wire_errors.reshape(-1, len(SECTOR_ORDER)), axis=0)))
     measurements.append({"label": "Sector divider wires", "value": sector_error,
-                         "limit": wire_limit, "unit": "mm", "ok": sector_error <= wire_limit})
+                         "limit": wire_limit, "unit": "mm", "ok": sector_error <= wire_limit,
+                         "adjustments": [wire_intersection(TRIPLE_OUTER_RADIUS_MM, worst_divider + offset)
+                                         for offset in (0, -1, 1)]})
     point_limit = max(4.0, min(width, height) * 0.008)
     worst_point = float(residual.max())
     measurements.append({"label": "Landmark fit", "value": round(worst_point, 2),
-                         "limit": round(point_limit, 2), "unit": "px", "ok": worst_point <= point_limit})
+                         "limit": round(point_limit, 2), "unit": "px", "ok": worst_point <= point_limit,
+                         "adjustments": [{"landmark_index": int(np.argmax(residual))}]})
     failed = [item["label"].lower() for item in measurements if not item["ok"]]
     return {
         "ok": not failed, "reprojection_rms_px": round(float(np.sqrt(np.mean(residual ** 2))), 2),

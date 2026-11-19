@@ -544,6 +544,7 @@ body {
 .vision-wire-issue { stroke: #ffb454; stroke-width: 2px; stroke-dasharray: 4 3; }
 .vision-alignment-results { margin: .5rem 0 0; padding-left: 1.25rem; }
 .vision-alignment-results li + li { margin-top: .25rem; }
+.vision-adjustment-button { margin-inline-start: .6rem; }
 #vision-calibration-quality[data-failed="true"] { border-color: #b4783b; }
 #pane-vision.vision-orienting #vision-calibration-overlay { cursor: crosshair; }
 .vision-orienting #vision-calibration-overlay > * { visibility: hidden; }
