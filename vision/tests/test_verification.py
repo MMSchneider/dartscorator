@@ -129,6 +129,7 @@ class VerificationTests(unittest.TestCase):
         before = alignment_quality(self.frame, draft)
         result = refine_alignment(self.frame, draft)
         self.assertIsNotNone(result["proposal"])
+        self.assertTrue(result["quality"]["ok"], result["quality"]["reason"])
         self.assertEqual(result["proposal"]["point_labels"], draft["point_labels"])
         self.assertEqual(result["proposal"]["source_points_mm"], draft["source_points_mm"])
         self.assertEqual(alignment_comparison(before, result["quality"]), {"improved": True, "regressions": []})

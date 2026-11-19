@@ -89,11 +89,15 @@ window.VisionBoard = (() => {
     return source.map(([x, y]) => project(cos * x - sin * y, sin * x + cos * y).map(clamp));
   }
 
-  function drawReferenceField(geo, project, sector) {
+  function referenceFieldPath(geo, project, sector) {
     const index = geo.sector_order.indexOf(sector);
     const arc = (radius) => sequence(9, (i) => project(...polar(radius, (index - .5 + i / 8) * geo.sector_angle_degrees)));
     const outline = arc(geo.double_outer_radius_mm).concat(arc(geo.outer_bull_radius_mm).reverse());
-    return '<path class="vision-reference-field" d="' + path(outline) + 'Z"/>';
+    return path(outline) + "Z";
+  }
+
+  function drawReferenceField(geo, project, sector) {
+    return '<path class="vision-reference-field" d="' + referenceFieldPath(geo, project, sector) + '"/>';
   }
 
   function draw(geo, project, activeCode, fill = false, wires = true) {
@@ -124,6 +128,7 @@ window.VisionBoard = (() => {
     return regions + bulls + rings + spokes;
   }
 
-  return { clamp, escape, polar, transform, draw, alignmentIssuePaths, drawAlignmentIssues, orientLandmarks, drawReferenceField };
+  return { clamp, escape, polar, transform, draw, alignmentIssuePaths, drawAlignmentIssues, orientLandmarks,
+    drawReferenceField, referenceFieldPath };
 })();
 

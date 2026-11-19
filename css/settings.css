@@ -616,6 +616,17 @@ body {
 }
 .vision-dialog::backdrop { background: rgb(4 6 10 / .75); }
 .vision-point-dialog { width: min(500px, calc(100vw - 1.5rem)); }
+.vision-wizard-dialog { width: min(900px, calc(100vw - 1.5rem)); }
+.vision-wizard-dialog .vision-toolbar { margin-block: .6rem; }
+.vision-wizard-image { display: grid; gap: .75rem; align-items: start; }
+.vision-wizard-image.marking { grid-template-columns: minmax(0, 1fr) minmax(86px, 18%); }
+.vision-wizard-target { margin: 0; color: var(--muted); font-size: .8rem; text-align: center; }
+.vision-wizard-target svg { display: block; width: 100%; }
+.vision-wizard-target .vision-grid-label { font-size: 51px; }
+.vision-wizard-image canvas { display: block; width: min(100%, 96vh); height: auto; margin-inline: auto; background: #07090c; border-radius: 6px; cursor: crosshair; touch-action: none; }
+.vision-wizard-image canvas:focus-visible { outline: 2px solid #79caff; outline-offset: 2px; }
+.vision-wizard-review { width: min(100%, 460px, 52vh); margin-inline: auto; }
+#vision-wizard-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .vision-point-dialog canvas { width: 100%; height: auto; background: #07090c; border-radius: 6px; cursor: crosshair; touch-action: none; }
 .vision-settings-preview, .vision-debug-image {
   display: block;

@@ -135,6 +135,51 @@ def alignment_comparison(before: dict, after: dict) -> dict:
     return {"improved": not regressions and alignment_cost(after) < alignment_cost(before), "regressions": regressions}
 
 
+def _fit_all_wire_edges(frame, seed):
+    """Search a small adjustment against all projected wires on one fixed image."""
+    size = 640
+    output = board_output_matrix(size)
+    scale = output[0, 0]
+    view = cv2.warpPerspective(frame, output @ np.linalg.inv(seed), (size, size))
+    distance = cv2.distanceTransform(255 - board_edges(view), cv2.DIST_L2, 5) / scale
+    # Give each ring equal weight, regardless of how many image pixels it spans.
+    angles = np.arange(2, 360, 4)
+    rings = np.stack([board_positions(radius, angles) for radius in RING_BOUNDARIES_MM])
+    dividers = (np.arange(len(SECTOR_ORDER)) - .5) * SECTOR_ANGLE_DEGREES
+    spokes = np.concatenate([board_positions(radius, dividers) for radius in (40, 64, 82, 120, 142, 154)])
+    samples = np.float32(np.concatenate((rings.reshape(-1, 2), spokes)) * scale + size / 2)
+    corners = np.float32(np.asarray([[-125, -125], [125, -125], [125, 125], [-125, 125]]) * scale + size / 2)
+
+    def evaluate(positions):
+        correction = cv2.getPerspectiveTransform(corners, positions.astype(np.float32))
+        points = cv2.perspectiveTransform(samples[None], correction)[0]
+        errors = cv2.remap(distance, points[:, :1].copy(), points[:, 1:].copy(),
+                           cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=15).ravel()
+        ring_errors = errors[:rings.shape[0] * rings.shape[1]].reshape(rings.shape[:2])
+        sector_errors = errors[ring_errors.size:]
+        # The clipped term limits the influence of a hidden or washed-out arc.
+        medians = np.stack([np.median(arc, axis=1) for arc in np.array_split(ring_errors, 4, axis=1)])
+        worst = np.append(medians.max(axis=0), np.percentile(sector_errors, 65))
+        cost = float(np.square(np.maximum(worst - 2.5, 0)).mean() + .15 * np.square(np.minimum(errors, 9)).mean())
+        return cost, correction
+
+    positions = corners.copy()
+    best, correction = evaluate(positions)
+    directions = [np.tile(axis, (4, 1)) for axis in np.eye(2, dtype=np.float32)]
+    directions.append(np.sign(corners - size / 2))
+    directions.extend(np.eye(8, dtype=np.float32).reshape(-1, 4, 2))
+    for step in (4, 2, 1, .5):
+        for direction in directions:
+            for sign in (-1, 1):
+                candidate = positions + direction * (sign * step * scale)
+                if np.max(np.linalg.norm(candidate - corners, axis=1)) > 17 * scale:
+                    continue
+                cost, matrix = evaluate(candidate)
+                if cost < best - 1e-6:
+                    best, correction, positions = cost, matrix, candidate
+    return seed @ np.linalg.inv(output) @ correction @ output
+
+
 def refine_alignment(frame, calibration: dict) -> dict:
     """Fit all wires jointly from the current orientation and protect passing checks."""
     before = alignment_quality(frame, calibration)
@@ -142,15 +187,18 @@ def refine_alignment(frame, calibration: dict) -> dict:
         return {"quality": before, "proposal": None}
     height, width = frame.shape[:2]
     seed, _ = homography_from_normalized_points(calibration["points"], width, height, calibration["source_points_mm"])
-    proposals = []
+    matrices = [_fit_all_wire_edges(frame, seed)]
     for chroma in (False, True):
         try:
             candidate = _refine_seed(frame, {}, seed, chroma, max_orientation_degrees=3)
+            matrix, _ = homography_from_normalized_points(candidate["points"], width, height, candidate["source_points_mm"])
+            matrices.append(matrix)
         except (ValueError, cv2.error, np.linalg.LinAlgError):
             continue
+    proposals = []
+    for matrix in matrices:
         # Refit the existing landmark coordinates with the joint solution. Keep
         # their names and board locations, including added manual intersections.
-        matrix, _ = homography_from_normalized_points(candidate["points"], width, height, candidate["source_points_mm"])
         source = np.float32(calibration["source_points_mm"])
         projected = cv2.perspectiveTransform(source[None], matrix)[0] / [width, height]
         if not np.isfinite(projected).all() or np.any((projected < 0) | (projected > 1)):

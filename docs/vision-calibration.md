@@ -2,6 +2,12 @@
 
 Open **Settings → Vision**. Use **Calibration** for board alignment and the Live Hit Map, **Camera Settings** for USB setup, and **Diagnostics** for OpenCV stages and logs.
 
+## Calibrate with the wizard
+
+Select a camera and open **Calibration wizard**. Clear the board, then choose **Capture and calibrate**. Pick any visible number and click inside its wedge. If the automatic fit passes, check the numbering on the rectified board and save.
+
+If the wizard still finds misaligned wires, choose **Mark reference points**. It shows the bull and four known double-ring intersections one at a time on the same frozen image. Use the zoom or arrow keys to place each crosshair directly on the named feature. The wizard fits all five marks together once you finish. If needed, add the four guided triple-ring marks or retake a clearer image. Saving requires the board alignment checks and camera identification to pass.
+
 ## Assign the cameras
 
 1. Connect the USB cameras. In **Camera Settings**, open a slot’s **Settings** and choose its capture device, pixel format, resolution and frame rate. Choose **Unassigned** to free a slot before moving its camera to another slot.

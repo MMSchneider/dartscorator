@@ -366,6 +366,7 @@
                 <label>Scoring camera <select class="form-select" id="vision-camera-select"></select></label>
                 <div class="vision-verification" id="vision-camera-verification" aria-live="polite"></div>
                 <button type="button" class="btn btn-outline-secondary" id="vision-identify">Camera identity</button>
+                <button type="button" class="btn btn-primary" id="vision-start-wizard">Calibration wizard</button>
               </div>
               <div class="vision-workspace vision-calibration-workspace" id="vision-calibration-workspace">
                 <figure>
@@ -507,6 +508,51 @@
               <p id="vision-settings-message" class="panel-hint" role="status"></p>
             </dialog>
 
+            <dialog id="vision-wizard-dialog" class="vision-dialog vision-wizard-dialog" aria-labelledby="vision-wizard-title">
+              <div class="panel-head">
+                <div><p class="panel-hint mb-1" id="vision-wizard-step"></p><h3 class="panel-title" id="vision-wizard-title"></h3></div>
+                <button type="button" class="btn-close" id="vision-wizard-close" aria-label="Close wizard"></button>
+              </div>
+              <p id="vision-wizard-guide"></p>
+              <div class="vision-toolbar" id="vision-wizard-orientation" hidden>
+                <label>Reference field <select class="form-select" id="vision-wizard-sector"></select></label>
+                <p class="panel-hint mb-0" id="vision-wizard-neighbours"></p>
+              </div>
+              <div class="vision-toolbar" id="vision-wizard-magnification" hidden>
+                <label>View <select class="form-select" id="vision-wizard-zoom">
+                  <option value="fit">Entire board</option>
+                  <option value="2">2× zoom</option>
+                  <option value="4">4× zoom</option>
+                  <option value="8">8× zoom</option>
+                </select></label>
+              </div>
+              <div class="vision-wizard-image" id="vision-wizard-image" hidden>
+                <div>
+                  <canvas id="vision-wizard-canvas" width="800" height="450" tabindex="0"
+                    aria-label="Calibration image. Use arrow keys for one-pixel landmark adjustments."></canvas>
+                  <output id="vision-wizard-position" class="panel-hint" hidden></output>
+                </div>
+                <figure class="vision-wizard-target" id="vision-wizard-target" hidden>
+                  <figcaption>Point on the board</figcaption>
+                  <svg id="vision-wizard-target-grid" viewBox="0 0 1000 1000" role="img" aria-label="Location of the requested calibration point"></svg>
+                </figure>
+              </div>
+              <div class="vision-rectified-stage vision-wizard-review" id="vision-wizard-review" hidden>
+                <img id="vision-wizard-rectified" alt="Rectified board for checking calibration" />
+                <svg id="vision-wizard-grid" viewBox="0 0 1000 1000" aria-hidden="true"></svg>
+              </div>
+              <div id="vision-wizard-feedback" class="vision-feedback" role="status" hidden></div>
+              <label class="form-check" id="vision-wizard-confirmation" hidden>
+                <input class="form-check-input" type="checkbox" id="vision-wizard-confirm" /> I checked the sector numbering against the board
+              </label>
+              <div class="vision-toolbar">
+                <button type="button" class="btn btn-outline-secondary" id="vision-wizard-back" hidden>Back</button>
+                <button type="button" class="btn btn-outline-secondary" id="vision-wizard-retake" hidden>Retake image</button>
+                <button type="button" class="btn btn-outline-secondary" id="vision-wizard-secondary" hidden></button>
+                <button type="button" class="btn btn-primary" id="vision-wizard-next"></button>
+              </div>
+            </dialog>
+
             <dialog id="vision-point-dialog" class="vision-dialog vision-point-dialog" aria-labelledby="vision-point-title">
               <div class="panel-head"><h3 id="vision-point-title" class="panel-title">Landmark</h3><button type="button" class="btn-close" data-close-dialog aria-label="Close"></button></div>
               <p id="vision-point-guide" class="panel-hint" hidden></p>
@@ -593,6 +639,7 @@
     <script src="./js/slideSettings.js"></script>
     <script src="./js/keypadSettings.js"></script>
     <script src="./js/visionBoard.js"></script>
+    <script src="./js/visionCalibrationWizard.js"></script>
     <script src="./js/visionSettings.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>

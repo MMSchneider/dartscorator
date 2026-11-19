@@ -311,7 +311,7 @@
   }
 
   function loadViews() {
-    if (!visible || section !== "calibration" || !draft) return;
+    if (!visible || section !== "calibration" || !draft || $("wizard-dialog").open) return;
     if (!getCamera(selected)?.connected) {
       showPreviewStatus("Camera " + selected + " is disconnected. Reconnect it or choose another camera.");
       return;
@@ -495,6 +495,39 @@
   }
 
   bind("capture", () => withCalibrationCapture(() => notice()));
+  const startWizard = window.createVisionCalibrationWizard(api, finishWizard, openIdentity, () => queueViews(0));
+  bind("start-wizard", () => {
+    if (!draft || !getCamera(selected)) throw new Error("Wait for the selected camera to load.");
+    startWizard({ camera: getCamera(selected), draft, geo: geometry, landmarks, sector: $("reference-sector").value });
+  });
+
+  function finishWizard(id, capture, result, quality, sector, saved) {
+    if (id !== selected) return;
+    if (saved) {
+      undo.length = 0;
+      $("undo").disabled = true;
+    } else {
+      pushUndo();
+    }
+    draft = { ...draft, ...result };
+    connection = capture.connection;
+    frameId = capture.frame_id;
+    width = capture.width;
+    height = capture.height;
+    landmarkIndex = 0;
+    $("calibration-image").src = jpeg(capture.original);
+    $("reference-sector").value = sector;
+    updateLandmarks();
+    changeDraft();
+    if (saved) {
+      draftChanged = false;
+      $("draft-state").textContent = "Saved";
+      $("confirm-orientation").checked = true;
+      notice("Camera " + id + " calibration saved.", "success");
+      refresh();
+    }
+    showQuality(quality);
+  }
   bind("auto", async () => {
     await withCalibrationCapture(async () => {
       const id = selected, version = viewVersion;
