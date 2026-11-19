@@ -546,6 +546,9 @@ body {
 .vision-alignment-results li + li { margin-top: .25rem; }
 #vision-calibration-quality[data-failed="true"] { border-color: #b4783b; }
 #pane-vision.vision-orienting #vision-calibration-overlay { cursor: crosshair; }
+.vision-orienting #vision-calibration-overlay > * { visibility: hidden; }
+.vision-orienting #vision-landmark-guide { visibility: hidden; }
+.vision-reference-field { fill: #158bdd; fill-opacity: .2; stroke: #9ce4ff; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
 .vision-landmark { cursor: move; }
 .vision-landmark-marker { fill: #14203a; stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .vision-landmark-hit { fill: transparent; }

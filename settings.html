@@ -370,12 +370,14 @@
               <div class="vision-workspace vision-calibration-workspace" id="vision-calibration-workspace">
                 <figure>
                   <figcaption>Original camera view <label><input type="checkbox" id="vision-show-rectified" aria-controls="vision-rectified-view" checked /> Show rectified view</label></figcaption>
+                  <p id="vision-orientation-hint" class="panel-hint" role="status" hidden></p>
                   <div class="vision-calibration-scroll" id="vision-calibration-scroll">
                     <div class="vision-calibration-stage" id="vision-calibration-stage">
                       <img id="vision-calibration-image" alt="Camera image after lens and orientation correction" />
                       <svg id="vision-calibration-overlay" aria-label="Adjustable calibration landmarks"></svg>
                     </div>
                   </div>
+                  <p class="panel-hint mt-2 mb-0" id="vision-landmark-guide">The numbered circles correspond to the landmarks in the list below.</p>
                 </figure>
                 <figure id="vision-rectified-view">
                   <figcaption>Rectified board <label><input type="checkbox" id="vision-grid" checked /> Scoring grid</label></figcaption>
@@ -402,14 +404,9 @@
                 <button type="button" class="btn btn-outline-secondary" id="vision-load">Load saved</button>
               </div>
               <div class="vision-toolbar">
-                <label>Reference sector <select class="form-select" id="vision-reference-sector"></select></label>
-                <label>Reference wire <select class="form-select" id="vision-reference-ring">
-                  <option value="double">Outer double wire</option>
-                  <option value="triple">Outer triple wire</option>
-                </select></label>
-                <button type="button" class="btn btn-outline-secondary" id="vision-orient" aria-pressed="false">Place reference</button>
+                <label>Reference field <select class="form-select" id="vision-reference-sector"></select></label>
+                <button type="button" class="btn btn-outline-secondary" id="vision-orient" aria-pressed="false">Place reference field</button>
               </div>
-              <p id="vision-orientation-hint" class="panel-hint" role="status" hidden></p>
               <div class="vision-toolbar">
                 <button type="button" class="btn btn-outline-primary" id="vision-check">Check alignment</button>
                 <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-confirm-orientation" /> I checked the sector numbering</label>

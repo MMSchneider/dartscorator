@@ -36,12 +36,23 @@ window.VisionBoard = (() => {
       }
     }
     const [a, b, c, d, e, f, g, h] = matrix.map((row) => row[8]);
-    return (x, y) => {
+    const project = (x, y) => {
       x /= boardRadius;
       y /= boardRadius;
       const w = g * x + h * y + 1;
       return [(a * x + b * y + c) / w, (d * x + e * y + f) / w];
     };
+    project.toBoard = (u, v) => {
+      const ax = a - u * g, ay = b - u * h;
+      const bx = d - v * g, by = e - v * h;
+      const determinant = ax * by - ay * bx;
+      if (Math.abs(determinant) < 1e-10) throw new Error("Check the board outline before placing a reference field.");
+      return [
+        boardRadius * ((u - c) * by - ay * (v - f)) / determinant,
+        boardRadius * (ax * (v - f) - (u - c) * bx) / determinant
+      ];
+    };
+    return project;
   }
 
   const path = (points) => points.map(([x, y], index) => String(index ? "L" : "M") + x + " " + y).join(" ");
@@ -60,19 +71,26 @@ window.VisionBoard = (() => {
     }).map((outline) => '<path class="vision-wire vision-wire-issue" d="' + outline + '"/>').join("");
   }
 
-  function orientLandmarks(project, clicked, width, height, source, radius, sectorAngle) {
-    let distance = Infinity, angle = 0;
-    for (let candidate = 0; candidate < 360; candidate += .25) {
-      const [u, v] = project(...polar(radius, candidate));
-      const error = Math.hypot((u - clicked[0]) * width, (v - clicked[1]) * height);
-      if (error < distance) {
-        distance = error;
-        angle = candidate;
-      }
+  function orientLandmarks(geo, project, clicked, source, sector) {
+    const [x, y] = project.toBoard(...clicked);
+    const radius = Math.hypot(x, y);
+    if (!(radius > geo.outer_bull_radius_mm && radius < geo.double_outer_radius_mm)) {
+      throw new Error("Click inside the numbered scoring field, between the bull and the outer double wire.");
     }
-    const delta = (angle - sectorAngle) * Math.PI / 180;
+    const angle = Math.atan2(x, -y) * 180 / Math.PI;
+    const clickedIndex = Math.round(angle / geo.sector_angle_degrees);
+    const steps = (clickedIndex - geo.sector_order.indexOf(sector)) % geo.sector_order.length;
+    if (!steps) return null;
+    const delta = steps * geo.sector_angle_degrees * Math.PI / 180;
     const cos = Math.cos(delta), sin = Math.sin(delta);
     return source.map(([x, y]) => project(cos * x - sin * y, sin * x + cos * y).map(clamp));
+  }
+
+  function drawReferenceField(geo, project, sector) {
+    const index = geo.sector_order.indexOf(sector);
+    const arc = (radius) => sequence(9, (i) => project(...polar(radius, (index - .5 + i / 8) * geo.sector_angle_degrees)));
+    const outline = arc(geo.double_outer_radius_mm).concat(arc(geo.outer_bull_radius_mm).reverse());
+    return '<path class="vision-reference-field" d="' + path(outline) + 'Z"/>';
   }
 
   function draw(geo, project, activeCode, fill = false, wires = true) {
@@ -103,6 +121,6 @@ window.VisionBoard = (() => {
     return regions + bulls + rings + spokes;
   }
 
-  return { clamp, escape, polar, transform, draw, drawAlignmentIssues, orientLandmarks };
+  return { clamp, escape, polar, transform, draw, drawAlignmentIssues, orientLandmarks, drawReferenceField };
 })();
 

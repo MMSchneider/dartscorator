@@ -5,7 +5,7 @@
   const $ = (id) => document.getElementById("vision-" + id);
   const pane = document.getElementById("pane-vision");
   if (!pane) return;
-  const { clamp, escape, polar, transform, draw, drawAlignmentIssues, orientLandmarks } = window.VisionBoard;
+  const { clamp, escape, polar, transform, draw, drawAlignmentIssues, orientLandmarks, drawReferenceField } = window.VisionBoard;
   const base = new URL("/api/", location.href);
   base.port = window.DartScoratorConfig?.visionPort || 8001;
   const url = (path) => new URL(path, base).href;
@@ -63,6 +63,7 @@
   let polling = false;
   let socket;
   let draft, connection, frameId, draftChanged = false, landmarkIndex = 0, orienting = false;
+  let placedReference = null;
   let alignmentIssues = [];
   let width = 0, height = 0, selectionVersion = 0, viewVersion = 0, viewTimer, viewsRequest, lastView = 0;
   let testHit = null;
@@ -94,6 +95,7 @@
         $("calibration-image").removeAttribute("src");
         $("rectified-image").removeAttribute("src");
         $("confirm-orientation").checked = false;
+        placedReference = null;
         setOrientationMode(false);
         showPreviewStatus("Camera connection changed. Check the new image before saving.");
         queueViews(0);
@@ -201,6 +203,7 @@
     draftChanged = true;
     viewVersion++;
     $("confirm-orientation").checked = false;
+    placedReference = null;
     setOrientationMode(false);
     $("draft-state").textContent = "Unsaved changes";
     $("calibration-quality").hidden = true;
@@ -221,6 +224,7 @@
     $("camera-select").value = id;
     $("camera-verification").innerHTML = badge(getCamera(id));
     draft = { ...data.calibration, ...data.lens };
+    placedReference = null;
     alignmentIssues = [];
     setOrientationMode(false);
     connection = frameId = null;
@@ -245,14 +249,17 @@
     queueViews(0);
   }
 
+  const landmarkName = (index) => draft.point_labels?.[index] || "Point " + (index + 1);
+
   function updateLandmarks() {
-    $("landmark").innerHTML = options(draft.points.map((_, i) => [i, draft.point_labels?.[i] || "Point " + (i + 1)]), landmarkIndex);
+    $("landmark").innerHTML = options(draft.points.map((_, i) => [i, (i + 1) + ". " + landmarkName(i)]), landmarkIndex);
     $("extra-points").disabled = (draft.point_labels || []).includes(landmarks.labels[6]);
   }
 
   function renderCalibration() {
     if (!draft || !geometry || !width || !height) return;
     const original = $("calibration-overlay");
+    $("landmark-guide").textContent = "Numbered circles are movable landmarks. Selected " + (landmarkIndex + 1) + ". " + landmarkName(landmarkIndex) + ".";
     original.setAttribute("viewBox", "0 0 " + width + " " + height);
     const pixels = width / (original.clientWidth || width);
     const markers = draft.points.map(([u, v], i) => {
@@ -265,11 +272,12 @@
     }).join("");
     const cameraMark = testHit && testHit.camera === selected ? hitMark(testHit.camera_x * 1000 / width, testHit.camera_y * 1000 / height, "test") : "";
     let highlight = "";
-    if (cameraMark || alignmentIssues.length) {
+    if (cameraMark || alignmentIssues.length || placedReference !== null) {
       try {
         const projection = project();
         const toOriginal = (x, y) => projection(x, y).map((value, i) => value * [width, height][i]);
-        highlight = drawAlignmentIssues(geometry, toOriginal, alignmentIssues);
+        if (placedReference !== null) highlight = drawReferenceField(geometry, toOriginal, placedReference);
+        highlight += drawAlignmentIssues(geometry, toOriginal, alignmentIssues);
         if (cameraMark) highlight += draw(geometry, toOriginal, testHit.code, false, false);
       } catch (_) { /* The draft may be temporarily singular during point editing. */ }
     }
@@ -284,7 +292,8 @@
       return '<text class="vision-grid-label' + (number === referenceSector() ? " vision-reference-label" : "") +
         '" x="' + x + '" y="' + y + '">' + number + "</text>";
     }).join("");
-    overlay.innerHTML = ($("grid").checked ? draw(geometry, rectProject, score?.code) + labels : "") +
+    overlay.innerHTML = (placedReference !== null ? drawReferenceField(geometry, rectProject, placedReference) : "") +
+      ($("grid").checked ? draw(geometry, rectProject, score?.code) + labels : "") +
       drawAlignmentIssues(geometry, rectProject, alignmentIssues) +
       (score ? hitMark(...rectProject(score.board_x_mm, score.board_y_mm), "test") : "");
   }
@@ -392,10 +401,11 @@
   bind("load", () => loadCalibration(selected, true));
   bind("manual", () => {
     const placement = project();
-    const { sector, angle, ring, radius } = orientationReference();
+    const sector = referenceSector();
+    const angle = geometry.sector_order.indexOf(sector) * geometry.sector_angle_degrees;
     pushUndo();
-    draft.source_points_mm = [...landmarks.points.slice(0, 5), polar(radius, angle)];
-    draft.point_labels = [...landmarks.labels.slice(0, 5), sector + " outer " + ring + " center"];
+    draft.source_points_mm = [...landmarks.points.slice(0, 5), polar(geometry.double_outer_radius_mm, angle)];
+    draft.point_labels = [...landmarks.labels.slice(0, 5), sector + " outer double center"];
     draft.points = draft.source_points_mm.map(([x, y]) => placement(x, y).map(clamp));
     landmarkIndex = 0;
     updateLandmarks();
@@ -416,23 +426,22 @@
   function setOrientationMode(active, message = "") {
     orienting = active;
     $("orient").setAttribute("aria-pressed", String(active));
-    $("orient").textContent = active ? "Cancel placement" : "Place reference";
+    $("orient").textContent = active ? "Cancel placement" : "Place reference field";
     pane.classList.toggle("vision-orienting", active);
     $("orientation-hint").textContent = message;
     $("orientation-hint").hidden = !message;
   }
 
   const referenceSector = () => Number($("reference-sector").value);
-  function orientationReference() {
-    const sector = referenceSector();
-    const ring = $("reference-ring").value;
-    return { sector, ring, angle: geometry.sector_order.indexOf(sector) * geometry.sector_angle_degrees,
-      radius: geometry[ring + "_outer_radius_mm"] };
+  function sectorNeighbours(sector) {
+    const order = geometry.sector_order;
+    const index = order.indexOf(sector);
+    return [order.at(index - 1), order[(index + 1) % order.length]].join(" and ");
   }
   function orientationInstruction() {
-    const { ring, sector } = orientationReference();
-    return "In the original image, click the outer edge of " + ring + " " + sector +
-      ", halfway between its two divider wires.";
+    const sector = referenceSector();
+    return "Click inside field " + sector + ", near the middle of the wedge. On the board it sits between " +
+      sectorNeighbours(sector) + ".";
   }
   bind("orient", () => {
     if (orienting) return setOrientationMode(false);
@@ -441,9 +450,12 @@
     pane.classList.remove("vision-testing");
     clearTest();
     setOrientationMode(true, orientationInstruction());
+    $("orientation-hint").scrollIntoView({ block: "nearest" });
   });
-  for (const id of ["reference-sector", "reference-ring"]) bind(id, () => {
+  bind("reference-sector", () => {
+    placedReference = null;
     if (orienting) setOrientationMode(true, orientationInstruction());
+    else setOrientationMode(false);
     renderCalibration();
   }, "change");
 
@@ -456,6 +468,7 @@
     height = image.height;
     connection = image.connection;
     frameId = image.frame_id;
+    placedReference = null;
     alignmentIssues = [];
     setOrientationMode(false);
     viewVersion++;
@@ -492,7 +505,7 @@
       updateLandmarks();
       changeDraft();
       showQuality(proposal.quality, "Proposal · ellipse fit " + Math.round(proposal.confidence * 100) + "%");
-      setOrientationMode(false, "Choose a sector you can see clearly to confirm the numbering before fine-tuning the landmarks.");
+      setOrientationMode(false, "Choose a clearly visible reference field to confirm the numbering.");
     });
   });
 
@@ -565,16 +578,20 @@
     if (!width || !draft || $("test-mode").checked || event.button !== 0) return;
     if (orienting) {
       try {
-        const { sector, angle, radius } = orientationReference();
-        const points = orientLandmarks(project(), normalized(event, original), width, height,
-          draft.source_points_mm || geometry.board_corners_mm, radius, angle);
-        pushUndo();
-        draft.points = points;
-        changeDraft();
-        setOrientationMode(false, "Check that " + sector + " and its neighbours match the physical numbers in the rectified view.");
+        const sector = referenceSector();
+        const points = orientLandmarks(geometry, project(), normalized(event, original),
+          draft.source_points_mm || geometry.board_corners_mm, sector);
+        if (points) {
+          pushUndo();
+          draft.points = points;
+          changeDraft();
+        }
+        placedReference = sector;
+        $("confirm-orientation").checked = false;
+        setOrientationMode(false, "Check that the blue " + sector + " field is between " + sectorNeighbours(sector) + " on the physical board.");
+        renderCalibration();
       } catch (error) {
-        setOrientationMode(false);
-        notice(error.message);
+        setOrientationMode(true, error.message + " " + orientationInstruction());
       }
       return;
     }
@@ -704,6 +721,7 @@
   bind("rectified-overlay", (event) => testPoint(event, true));
   bind("test-mode", () => {
     pane.classList.toggle("vision-testing", $("test-mode").checked);
+    if ($("test-mode").checked && orienting) setOrientationMode(false);
     if (!$("test-mode").checked) clearTest();
   }, "change");
   function clearTest() {
