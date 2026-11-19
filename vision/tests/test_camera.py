@@ -99,6 +99,26 @@ class CameraDiscoveryTests(unittest.TestCase):
         self.assertNotEqual(status["connection"], first_connection)
         self.assertIs(corrected, image)
 
+    def test_capture_encodes_only_when_requested_and_shares_jpeg(self):
+        import cv2
+
+        worker = CameraWorker(1, dict, lambda: None, False)
+        image = np.zeros((32, 64, 3), np.uint8)
+        timestamps = deque()
+        with patch("cv2.imencode", wraps=cv2.imencode) as encode:
+            worker._publish(image, "connected", timestamps)
+            worker.corrected_image()
+            encode.assert_not_called()
+            first = worker.frame(wait_seconds=0)
+            self.assertTrue(first[1])
+            self.assertEqual(worker.frame(wait_seconds=0), first)
+            encode.assert_called_once()
+            worker._publish(image, "connected", timestamps)
+            self.assertGreater(worker.frame(after_sequence=first[0], wait_seconds=0)[0], first[0])
+            self.assertEqual(encode.call_count, 2)
+            worker.reconfigure()
+            self.assertIsNone(worker.frame(wait_seconds=0)[1])
+
 
 if __name__ == "__main__":
     unittest.main()

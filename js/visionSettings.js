@@ -5,7 +5,7 @@
   const $ = (id) => document.getElementById("vision-" + id);
   const pane = document.getElementById("pane-vision");
   if (!pane) return;
-  const { clamp, escape, polar, transform, draw } = window.VisionBoard;
+  const { clamp, escape, polar, transform, draw, drawAlignmentIssues, orientLandmarks } = window.VisionBoard;
   const base = new URL("/api/", location.href);
   base.port = window.DartScoratorConfig?.visionPort || 8001;
   const url = (path) => new URL(path, base).href;
@@ -20,7 +20,13 @@
     const response = await fetch(url(path), { method, cache: "no-store",
       ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
     const data = await response.json();
-    if (!response.ok) throw new Error(Array.isArray(data.detail) ? data.detail.map((item) => item.msg).join(". ") : data.detail || "Vision service returned " + response.status);
+    if (!response.ok) {
+      const detail = data.detail;
+      const message = Array.isArray(detail) ? detail.map((item) => item.msg).join(". ") : detail?.message || detail;
+      const error = new Error(message || "Vision service returned " + response.status);
+      error.quality = detail?.quality;
+      throw error;
+    }
     return data;
   }
 
@@ -57,6 +63,7 @@
   let polling = false;
   let socket;
   let draft, connection, frameId, draftChanged = false, landmarkIndex = 0, orienting = false;
+  let alignmentIssues = [];
   let width = 0, height = 0, selectionVersion = 0, viewVersion = 0, viewTimer, viewsRequest, lastView = 0;
   let testHit = null;
   let turn, activeHit, selectedHit, cleared = new Set();
@@ -87,11 +94,13 @@
         $("calibration-image").removeAttribute("src");
         $("rectified-image").removeAttribute("src");
         $("confirm-orientation").checked = false;
+        setOrientationMode(false);
         showPreviewStatus("Camera connection changed. Check the new image before saving.");
         queueViews(0);
       }
       if (!geometry) {
         [geometry, landmarks, { calibration: defaults }] = await Promise.all([api("geometry"), api("calibration/landmarks"), api("cameras/1/calibration/reset", "POST")]);
+        $("reference-sector").innerHTML = options([...geometry.sector_order].sort((a, b) => a - b).map((sector) => [sector, sector]), 20);
       }
       for (const [id, current] of [["camera-select", selected], ["identity-slot", +$("identity-slot").value || selected], ["debug-camera", +$("debug-camera").value || selected]]) {
         const html = cameraOptions(current);
@@ -192,7 +201,7 @@
     draftChanged = true;
     viewVersion++;
     $("confirm-orientation").checked = false;
-    orienting = false;
+    setOrientationMode(false);
     $("draft-state").textContent = "Unsaved changes";
     $("calibration-quality").hidden = true;
     if (testHit) clearTest();
@@ -212,6 +221,8 @@
     $("camera-select").value = id;
     $("camera-verification").innerHTML = badge(getCamera(id));
     draft = { ...data.calibration, ...data.lens };
+    alignmentIssues = [];
+    setOrientationMode(false);
     connection = frameId = null;
     width = height = 0;
     viewVersion++;
@@ -243,30 +254,38 @@
     if (!draft || !geometry || !width || !height) return;
     const original = $("calibration-overlay");
     original.setAttribute("viewBox", "0 0 " + width + " " + height);
-    const radius = Math.max(7, height * .015);
+    const pixels = width / (original.clientWidth || width);
     const markers = draft.points.map(([u, v], i) => {
       const x = u * width, y = v * height;
-      return '<g data-landmark="' + i + '" class="vision-landmark' + (i === landmarkIndex ? " selected" : "") + '"><circle cx="' + x + '" cy="' + y + '" r="' + radius +
-        '"/><text x="' + x + '" y="' + y + '" font-size="' + radius + '">' + (i + 1) + "</text><title>" + escape(draft.point_labels?.[i]) + "</title></g>";
+      const circle = (name, radius) => '<circle class="' + name + '" cx="' + x + '" cy="' + y + '" r="' + radius * pixels + '"/>';
+      return '<g data-landmark="' + i + '" class="vision-landmark' + (i === landmarkIndex ? " selected" : "") + '">' +
+        circle("vision-landmark-hit", 15) + circle("vision-landmark-marker", i === landmarkIndex ? 10 : 9) +
+        '<text x="' + x + '" y="' + y + '" font-size="' + 11 * pixels + '">' + (i + 1) + "</text><title>" +
+        escape(draft.point_labels?.[i]) + "</title></g>";
     }).join("");
     const cameraMark = testHit && testHit.camera === selected ? hitMark(testHit.camera_x * 1000 / width, testHit.camera_y * 1000 / height, "test") : "";
     let highlight = "";
-    if (cameraMark) {
+    if (cameraMark || alignmentIssues.length) {
       try {
         const projection = project();
-        highlight = draw(geometry, (x, y) => projection(x, y).map((value, i) => value * [width, height][i]), testHit.code, false, false);
+        const toOriginal = (x, y) => projection(x, y).map((value, i) => value * [width, height][i]);
+        highlight = drawAlignmentIssues(geometry, toOriginal, alignmentIssues);
+        if (cameraMark) highlight += draw(geometry, toOriginal, testHit.code, false, false);
       } catch (_) { /* The draft may be temporarily singular during point editing. */ }
     }
     original.innerHTML = highlight + markers + (cameraMark ? '<svg viewBox="0 0 1000 1000" width="' + width + '" height="' + height + '" preserveAspectRatio="none">' + cameraMark + "</svg>" : "");
+    if (!$("show-rectified").checked) return;
     const overlay = $("rectified-overlay");
     overlay.setAttribute("viewBox", "0 0 1000 1000");
     const rectProject = (x, y) => rectified(x, y).map((value) => value * 1000);
     const score = testHit?.camera === selected ? testHit : null;
     const labels = geometry.sector_order.map((number, i) => {
       const [x, y] = rectProject(...polar(geometry.double_inner_radius_mm * .93, i * geometry.sector_angle_degrees));
-      return '<text class="vision-grid-label" x="' + x + '" y="' + y + '">' + number + "</text>";
+      return '<text class="vision-grid-label' + (number === referenceSector() ? " vision-reference-label" : "") +
+        '" x="' + x + '" y="' + y + '">' + number + "</text>";
     }).join("");
     overlay.innerHTML = ($("grid").checked ? draw(geometry, rectProject, score?.code) + labels : "") +
+      drawAlignmentIssues(geometry, rectProject, alignmentIssues) +
       (score ? hitMark(...rectProject(score.board_x_mm, score.board_y_mm), "test") : "");
   }
 
@@ -283,21 +302,27 @@
 
   function loadViews() {
     if (!visible || section !== "calibration" || !draft) return;
+    if (!getCamera(selected)?.connected) {
+      showPreviewStatus("Camera " + selected + " is disconnected. Reconnect it or choose another camera.");
+      return;
+    }
+    if (frameId && !$("show-rectified").checked) return;
     if (!viewsRequest) viewsRequest = updateViews();
     return viewsRequest;
   }
 
   async function updateViews() {
     const id = selected, version = viewVersion;
+    const showRectified = $("show-rectified").checked;
     try {
-      const views = await api(draftApi("/views"), "POST", { ...draft, frame_id: frameId });
+      const views = await api(draftApi("/views?include_rectified=" + showRectified), "POST", { ...draft, frame_id: frameId });
       if (selected !== id || version !== viewVersion || section !== "calibration" || !visible) return;
       width = views.width;
       height = views.height;
       if (connection && connection !== views.connection) $("confirm-orientation").checked = false;
       connection = views.connection;
       if (views.original) $("calibration-image").src = jpeg(views.original);
-      if (views.rectified) $("rectified-image").src = jpeg(views.rectified);
+      if (views.rectified && $("show-rectified").checked) $("rectified-image").src = jpeg(views.rectified);
       else $("rectified-image").removeAttribute("src");
       showPreviewStatus(views.rectified_error || (frameId ? "Editing a frozen camera image. Capture another image to refresh it." : ""));
       renderCalibration();
@@ -306,7 +331,7 @@
     } finally {
       viewsRequest = null;
       lastView = Date.now();
-      if (id !== selected || version !== viewVersion) queueViews();
+      if (id !== selected || version !== viewVersion || showRectified !== $("show-rectified").checked) queueViews();
     }
   }
 
@@ -322,6 +347,14 @@
 
   bind("zoom", () => applyZoom(), "input");
   bind("grid", renderCalibration, "change");
+  bind("show-rectified", (event) => {
+    const show = event.target.checked;
+    $("rectified-view").hidden = !show;
+    $("calibration-workspace").classList.toggle("original-only", !show);
+    if (show) queueViews(0);
+    renderCalibration();
+  }, "change");
+  new ResizeObserver(renderCalibration).observe($("calibration-overlay"));
   bind("landmark", (event) => {
     landmarkIndex = +event.target.value;
     renderCalibration();
@@ -359,9 +392,10 @@
   bind("load", () => loadCalibration(selected, true));
   bind("manual", () => {
     const placement = project();
+    const { sector, angle, ring, radius } = orientationReference();
     pushUndo();
-    draft.source_points_mm = landmarks.points.slice(0, 6);
-    draft.point_labels = landmarks.labels.slice(0, 6);
+    draft.source_points_mm = [...landmarks.points.slice(0, 5), polar(radius, angle)];
+    draft.point_labels = [...landmarks.labels.slice(0, 5), sector + " outer " + ring + " center"];
     draft.points = draft.source_points_mm.map(([x, y]) => placement(x, y).map(clamp));
     landmarkIndex = 0;
     updateLandmarks();
@@ -379,13 +413,39 @@
     updateLandmarks();
     changeDraft();
   });
+  function setOrientationMode(active, message = "") {
+    orienting = active;
+    $("orient").setAttribute("aria-pressed", String(active));
+    $("orient").textContent = active ? "Cancel placement" : "Place reference";
+    pane.classList.toggle("vision-orienting", active);
+    $("orientation-hint").textContent = message;
+    $("orientation-hint").hidden = !message;
+  }
+
+  const referenceSector = () => Number($("reference-sector").value);
+  function orientationReference() {
+    const sector = referenceSector();
+    const ring = $("reference-ring").value;
+    return { sector, ring, angle: geometry.sector_order.indexOf(sector) * geometry.sector_angle_degrees,
+      radius: geometry[ring + "_outer_radius_mm"] };
+  }
+  function orientationInstruction() {
+    const { ring, sector } = orientationReference();
+    return "In the original image, click the outer edge of " + ring + " " + sector +
+      ", halfway between its two divider wires.";
+  }
   bind("orient", () => {
-    orienting = true;
+    if (orienting) return setOrientationMode(false);
+    if (!connection || !width) throw new Error("Wait for the camera image before placing a reference.");
     $("test-mode").checked = false;
     pane.classList.remove("vision-testing");
     clearTest();
-    notice("Click the center of the outside wire of D20 in the original camera view.", "info");
+    setOrientationMode(true, orientationInstruction());
   });
+  for (const id of ["reference-sector", "reference-ring"]) bind(id, () => {
+    if (orienting) setOrientationMode(true, orientationInstruction());
+    renderCalibration();
+  }, "change");
 
   async function captureDraftImage() {
     if (!draft) throw new Error("Wait for calibration to load.");
@@ -396,6 +456,8 @@
     height = image.height;
     connection = image.connection;
     frameId = image.frame_id;
+    alignmentIssues = [];
+    setOrientationMode(false);
     viewVersion++;
     $("confirm-orientation").checked = false;
     $("calibration-quality").hidden = true;
@@ -430,16 +492,26 @@
       updateLandmarks();
       changeDraft();
       showQuality(proposal.quality, "Proposal · ellipse fit " + Math.round(proposal.confidence * 100) + "%");
-      notice("Check the 20 sector on the rectified image and move any misaligned landmarks before saving.", "info");
+      setOrientationMode(false, "Choose a sector you can see clearly to confirm the numbering before fine-tuning the landmarks.");
     });
   });
 
   function showQuality(quality, label = "Alignment") {
-    $("calibration-quality").hidden = false;
-    const detail = Object.entries(quality.wire_errors_mm || {}).map(([name, error]) =>
-      name === "sector_wires_mm" ? "Sector wires " + error + " mm" : name.split("_")[1] + " mm ring " + error + " mm").join(" · ");
-    $("calibration-quality").innerHTML = "<strong>" + escape(label) + " · " + escape(quality.reason) + "</strong>" +
-      (detail ? "<p>" + escape(detail) + " · Reprojection RMS " + quality.reprojection_rms_px + " px</p>" : "");
+    const panel = $("calibration-quality");
+    alignmentIssues = (quality.checks || []).filter((check) => !check.ok);
+    panel.hidden = false;
+    panel.dataset.failed = String(!quality.ok);
+    const heading = quality.ok ? "Wires aligned" : "Alignment needs adjustment";
+    const results = alignmentIssues.map((check) =>
+      "<li><strong>" + escape(check.label) + "</strong> · " + check.value + " " + escape(check.unit) +
+      " off (limit " + check.limit + " " + escape(check.unit) + ")</li>").join("");
+    panel.innerHTML = "<strong>" + escape(label) + " · " + heading + "</strong>" +
+      (results ? '<ul class="vision-alignment-results">' + results + "</ul>" : "<p>" + escape(quality.reason) + "</p>") +
+      (alignmentIssues.some((check) => check.unit === "mm")
+        ? "<p>Amber outlines mark the wires to check. Move the nearest landmarks until the outlines match the physical wires. If a wire is hidden or blurred, clear the view and capture a new image.</p>" : "") +
+      (alignmentIssues.some((check) => check.unit === "px")
+        ? "<p>Check that each landmark is on the wire intersection named in its label. Use Magnify for fine adjustment.</p>" : "");
+    renderCalibration();
   }
 
   bind("check", async () => {
@@ -449,7 +521,7 @@
   });
   bind("save", async () => {
     if (!draft) throw new Error("Wait for calibration to load.");
-    if (!$("confirm-orientation").checked) throw new Error("Verify the 20 sector and tick the orientation confirmation.");
+    if (!$("confirm-orientation").checked) throw new Error("Check the sector numbering in the rectified view and tick the confirmation.");
     if (draft.reference && !confirm("Replace the saved calibration with this draft?")) return;
     const id = selected, version = viewVersion;
     $("save").disabled = true;
@@ -460,7 +532,7 @@
       }
       if (id !== selected || version !== viewVersion) return;
       if (!connection) throw new Error("No current camera image is available. Check the camera connection.");
-      if (!$("confirm-orientation").checked) throw new Error("Verify the 20 sector and tick the orientation confirmation.");
+      if (!$("confirm-orientation").checked) throw new Error("Check the sector numbering in the rectified view and tick the confirmation.");
       const saved = await api(draftApi(), "PUT", { ...draft, connection, frame_id: frameId, orientation_confirmed: true });
       if (id === selected && version === viewVersion) {
         draft = saved.calibration;
@@ -470,6 +542,12 @@
         notice("Camera " + id + " calibration saved.", "success");
       }
       await refresh();
+    } catch (error) {
+      if (!error.quality) throw error;
+      if (id !== selected || version !== viewVersion) return;
+      notice();
+      showQuality(error.quality, "Calibration not saved");
+      $("calibration-quality").scrollIntoView({ block: "nearest" });
     } finally {
       $("save").disabled = false;
     }
@@ -487,31 +565,25 @@
     if (!width || !draft || $("test-mode").checked || event.button !== 0) return;
     if (orienting) {
       try {
-        const clicked = normalized(event, original);
-        const projection = project();
-        let distance = Infinity, angle = 0;
-        const radius = geometry.double_outer_radius_mm;
-        for (let candidate = 0; candidate < 360; candidate += .25) {
-          const [u, v] = projection(...polar(radius, candidate));
-          const error = Math.hypot((u - clicked[0]) * width, (v - clicked[1]) * height);
-          if (error < distance) {
-            distance = error;
-            angle = candidate;
-          }
-        }
-        const radians = angle * Math.PI / 180;
-        const c = Math.cos(radians), s = Math.sin(radians);
+        const { sector, angle, radius } = orientationReference();
+        const points = orientLandmarks(project(), normalized(event, original), width, height,
+          draft.source_points_mm || geometry.board_corners_mm, radius, angle);
         pushUndo();
-        draft.points = draft.source_points_mm.map(([x, y]) => projection(c * x - s * y, s * x + c * y).map(clamp));
+        draft.points = points;
         changeDraft();
-        notice("Check the 20 sector and ring alignment on the rectified image.", "info");
-      } catch (error) { notice(error.message); }
-      orienting = false;
+        setOrientationMode(false, "Check that " + sector + " and its neighbours match the physical numbers in the rectified view.");
+      } catch (error) {
+        setOrientationMode(false);
+        notice(error.message);
+      }
       return;
     }
     const handle = event.target.closest("[data-landmark]");
     if (handle) {
-      landmarkIndex = +handle.dataset.landmark;
+      const [u, v] = normalized(event, original);
+      const distance = ([x, y]) => Math.hypot((x - u) * width, (y - v) * height);
+      landmarkIndex = draft.points.reduce((closest, point, index) =>
+        distance(point) < distance(draft.points[closest]) ? index : closest, +handle.dataset.landmark);
       $("landmark").value = landmarkIndex;
       renderCalibration();
     }

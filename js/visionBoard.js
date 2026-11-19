@@ -46,11 +46,40 @@ window.VisionBoard = (() => {
 
   const path = (points) => points.map(([x, y], index) => String(index ? "L" : "M") + x + " " + y).join(" ");
   const sequence = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
+  const ringPath = (radius, project) => path(sequence(120, (i) => project(...polar(radius, i * 3)))) + "Z";
+  const dividerPath = (geo, project, index) => {
+    const angle = (index - .5) * geo.sector_angle_degrees;
+    return path([project(...polar(geo.outer_bull_radius_mm, angle)), project(...polar(geo.double_outer_radius_mm, angle))]);
+  };
+
+  function drawAlignmentIssues(geo, project, checks) {
+    return checks.flatMap((check) => {
+      if (Number.isFinite(check.radius_mm)) return [ringPath(check.radius_mm, project)];
+      if (check.unit === "mm") return geo.sector_order.map((_, index) => dividerPath(geo, project, index));
+      return [];
+    }).map((outline) => '<path class="vision-wire vision-wire-issue" d="' + outline + '"/>').join("");
+  }
+
+  function orientLandmarks(project, clicked, width, height, source, radius, sectorAngle) {
+    let distance = Infinity, angle = 0;
+    for (let candidate = 0; candidate < 360; candidate += .25) {
+      const [u, v] = project(...polar(radius, candidate));
+      const error = Math.hypot((u - clicked[0]) * width, (v - clicked[1]) * height);
+      if (error < distance) {
+        distance = error;
+        angle = candidate;
+      }
+    }
+    const delta = (angle - sectorAngle) * Math.PI / 180;
+    const cos = Math.cos(delta), sin = Math.sin(delta);
+    return source.map(([x, y]) => project(cos * x - sin * y, sin * x + cos * y).map(clamp));
+  }
+
   function draw(geo, project, activeCode, fill = false, wires = true) {
     const radii = [geo.inner_bull_radius_mm, geo.outer_bull_radius_mm, geo.triple_inner_radius_mm,
       geo.triple_outer_radius_mm, geo.double_inner_radius_mm, geo.double_outer_radius_mm];
     const interval = geo.sector_angle_degrees;
-    const circle = (r) => path(sequence(120, (i) => project(...polar(r, i * 3)))) + "Z";
+    const circle = (r) => ringPath(r, project);
     const regions = geo.sector_order.map((sector, i) => {
       const start = (i - .5) * interval;
       return [[radii[1], radii[2], "S"], [radii[2], radii[3], "T"], [radii[3], radii[4], "S"],
@@ -70,13 +99,10 @@ window.VisionBoard = (() => {
     }).join("");
     if (!wires) return regions + bulls;
     const rings = radii.map((r) => '<path class="vision-wire" d="' + circle(r) + '"/>').join("");
-    const spokes = geo.sector_order.map((_, i) => {
-      const angle = (i - .5) * interval;
-      return '<path class="vision-wire" d="' + path([project(...polar(radii[1], angle)), project(...polar(radii[5], angle))]) + '"/>';
-    }).join("");
+    const spokes = geo.sector_order.map((_, i) => '<path class="vision-wire" d="' + dividerPath(geo, project, i) + '"/>').join("");
     return regions + bulls + rings + spokes;
   }
 
-  return { clamp, escape, polar, transform, draw };
+  return { clamp, escape, polar, transform, draw, drawAlignmentIssues, orientLandmarks };
 })();
 

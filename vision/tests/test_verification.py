@@ -8,7 +8,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from app.calibration import alignment_quality, auto_calibration, landmark_template, refine_proposal
+from app.calibration import AlignmentError, alignment_quality, auto_calibration, landmark_template, refine_proposal
 from app.camera import CameraManager, CameraWorker
 from app.config import ConfigStore
 from app.geometry import homography_from_normalized_points, transform_point
@@ -110,8 +110,11 @@ class VerificationTests(unittest.TestCase):
         saved = self.config.calibration(1)
         self.publish(self.first, np.roll(self.frame, 18, axis=0), reconnect=False)
         self.assertEqual(self.verification.status(1)["state"], "recalibration_required")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(AlignmentError) as result:
             self.verification.save(1, self.calibration)
+        failed = [check for check in result.exception.quality["checks"] if not check["ok"]]
+        self.assertTrue(failed)
+        self.assertTrue(any("wire" in check["label"].lower() and check["unit"] == "mm" for check in failed))
         self.assertEqual(self.config.calibration(1), saved)
         self.assertTrue(self.verification.reference_path(1).is_file())
 

@@ -18,13 +18,13 @@ from pydantic import BaseModel, Field, FiniteFloat, field_validator
 import cv2
 import numpy as np
 
-from .calibration import alignment_quality, auto_calibration, landmark_template, rectified_frame, refine_proposal
+from .calibration import AlignmentError, alignment_quality, auto_calibration, landmark_template, rectified_frame, refine_proposal
 from .calibration_capture import CalibrationCaptures, sharp_image
 from .camera import CameraManager
 from .config import ConfigStore, DEFAULT_CALIBRATION
 from .geometry import (BOARD_CORNERS_MM, DOUBLE_OUTER_RADIUS_MM, RECTIFIED_MARGIN, geometry_payload,
                        homography_from_normalized_points, score_board_point, score_camera_point, transform_point)
-from .detection import DetectionManager, decode_jpeg, difference_mask, sensitivity_threshold
+from .detection import DetectionManager, difference_mask, sensitivity_threshold
 from .diagnostics import close as close_diagnostics
 from .diagnostics import configure, cpu_info, log, logs, processing_stage
 
@@ -306,7 +306,7 @@ def calibration_payload(calibration):
 def save_calibration(camera_id: int, calibration: CalibrationSettings) -> dict:
     valid_camera(camera_id)
     if not calibration.orientation_confirmed or not calibration.connection:
-        raise HTTPException(422, "Confirm the 20 sector and the current view before saving")
+        raise HTTPException(422, "Confirm the sector orientation and the current view before saving")
     try:
         worker = manager.workers[camera_id]
         capture = calibration_captures.get(worker, calibration.frame_id) if calibration.frame_id else None
@@ -314,6 +314,8 @@ def save_calibration(camera_id: int, calibration: CalibrationSettings) -> dict:
         saved, quality = manager.verification.save(
             camera_id, calibration_payload(calibration), calibration.connection, capture=capture, live=live
         )
+    except AlignmentError as exc:
+        raise HTTPException(422, {"message": str(exc), "quality": exc.quality}) from exc
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"camera_id": camera_id, "calibration": saved, "quality": quality}
@@ -376,7 +378,7 @@ def calibration_quality(camera_id: int, calibration: CalibrationSettings):
 
 
 @app.post("/api/cameras/{camera_id}/calibration/views")
-def calibration_views(camera_id: int, calibration: CalibrationSettings):
+def calibration_views(camera_id: int, calibration: CalibrationSettings, include_rectified: bool = True):
     valid_camera(camera_id)
     worker = manager.workers[camera_id]
     if calibration.frame_id:
@@ -385,27 +387,33 @@ def calibration_views(camera_id: int, calibration: CalibrationSettings):
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         status, frame = capture.status, capture.image
-        jpeg = None  # The browser already has the frozen original.
+        original = None  # The browser already has the frozen original.
     else:
-        status, jpeg = worker.capture_snapshot()
-        frame = decode_jpeg(jpeg)
+        status, _, frame = worker.corrected_image()
+        original = None
     if frame is None or not status["connected"]:
         raise HTTPException(409, "Waiting for a live camera frame")
+    if not calibration.frame_id:
+        ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if not ok:
+            raise HTTPException(500, "Could not encode the camera preview")
+        original = base64.b64encode(encoded).decode()
     rectified = None
     rectified_error = None
-    try:
-        image = rectified_frame(frame, calibration_payload(calibration), size=480, draw_grid=False)
-        ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
-        if ok:
-            rectified = base64.b64encode(encoded).decode()
-        else:
-            rectified_error = "Could not encode the rectified preview"
-    except HTTPException as exc:
-        rectified_error = exc.detail
-    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
-        rectified_error = str(exc)
+    if include_rectified:
+        try:
+            image = rectified_frame(frame, calibration_payload(calibration), size=480, draw_grid=False)
+            ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if ok:
+                rectified = base64.b64encode(encoded).decode()
+            else:
+                rectified_error = "Could not encode the rectified preview"
+        except HTTPException as exc:
+            rectified_error = exc.detail
+        except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+            rectified_error = str(exc)
     return {
-        "original": base64.b64encode(jpeg).decode() if jpeg else None, "rectified": rectified,
+        "original": original, "rectified": rectified,
         "rectified_error": rectified_error, **{key: status[key] for key in ("connection", "width", "height")},
     }
 
@@ -582,7 +590,7 @@ def camera_diagnostic_image(camera_id: int, stage: str, download: bool = False):
                 else:
                     image = before if stage == "before" else after
             else:
-                frame = worker.raw_frame() if stage == "raw" else decode_jpeg(worker.jpeg(0))
+                frame = worker.raw_frame() if stage == "raw" else worker.corrected_image()[2]
                 image = processing_stage(frame, stage, config.calibration(camera_id))
             if image is None:
                 raise ValueError("Wait for a current frame")
@@ -651,10 +659,9 @@ def rectified_mjpeg_frames(camera_id: int, calibration: dict):
     worker = manager.workers[camera_id]
     sequence = -1
     while True:
-        next_sequence, jpeg = worker.frame(after_sequence=sequence, wait_seconds=2.0)
-        if jpeg and next_sequence > sequence:
+        _, next_sequence, frame = worker.corrected_image(after_sequence=sequence, wait_seconds=2.0)
+        if frame is not None and next_sequence > sequence:
             sequence = next_sequence
-            frame = decode_jpeg(jpeg)
             try:
                 corrected = rectified_frame(frame, calibration, draw_grid=False)
             except (ValueError, RuntimeError):

@@ -19,6 +19,18 @@ from .geometry import (
     homography_from_normalized_points,
 )
 
+RING_NAMES = (
+    "Inner bull wire", "Outer bull wire", "Triple ring inner wire",
+    "Triple ring outer wire", "Double ring inner wire", "Double ring outer wire",
+)
+
+
+class AlignmentError(ValueError):
+    def __init__(self, quality: dict):
+        super().__init__(quality["reason"])
+        self.quality = quality
+
+
 def board_output_matrix(size: int) -> np.ndarray:
     scale = size * (1 - 2 * RECTIFIED_MARGIN) / (2 * DOUBLE_OUTER_RADIUS_MM)
     return np.array([[scale, 0, size / 2], [0, scale, size / 2], [0, 0, 1]], dtype=float)
@@ -73,12 +85,24 @@ def alignment_quality(frame, calibration: dict) -> dict:
         checks[f"ring_{radius:g}_mm"] = round(worst, 2)
     wires = np.concatenate([board_positions(radius, np.arange(9, 360, 18)) for radius in (40, 64, 82, 120, 142, 154)])
     checks["sector_wires_mm"] = round(float(np.percentile(distances(wires), 65)), 2)
-    failed = [key.replace("_mm", "").replace("_", " ") for key, value in checks.items() if value > 3.0]
-    if float(residual.max()) > max(4.0, min(width, height) * 0.008):
-        failed.append("point reprojection")
+    wire_limit = 3.0
+    measurements = [
+        {"label": label, "radius_mm": radius, "value": checks[f"ring_{radius:g}_mm"],
+         "limit": wire_limit, "unit": "mm", "ok": checks[f"ring_{radius:g}_mm"] <= wire_limit}
+        for radius, label in zip(RING_BOUNDARIES_MM, RING_NAMES)
+    ]
+    sector_error = checks["sector_wires_mm"]
+    measurements.append({"label": "Sector divider wires", "value": sector_error,
+                         "limit": wire_limit, "unit": "mm", "ok": sector_error <= wire_limit})
+    point_limit = max(4.0, min(width, height) * 0.008)
+    worst_point = float(residual.max())
+    measurements.append({"label": "Landmark fit", "value": round(worst_point, 2),
+                         "limit": round(point_limit, 2), "unit": "px", "ok": worst_point <= point_limit})
+    failed = [item["label"].lower() for item in measurements if not item["ok"]]
     return {
         "ok": not failed, "reprojection_rms_px": round(float(np.sqrt(np.mean(residual ** 2))), 2),
         "wire_errors_mm": checks,
+        "checks": measurements,
         "reason": "Bull, scoring rings and sector wires align" if not failed else "Check " + ", ".join(failed),
     }
 

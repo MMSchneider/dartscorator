@@ -263,8 +263,8 @@ class DetectionManager:
                 raise ValueError("This detection was already reviewed")
             if action == "accept":
                 for camera_id, token in self._event_tokens[event_id].items():
-                    status, jpeg = self.cameras.workers[camera_id].capture_snapshot()
-                    if self.cameras.verification.token(camera_id) != token or not self.cameras.verification.validate_frame(camera_id, status, decode_jpeg(jpeg)):
+                    status, _, frame = self.cameras.workers[camera_id].corrected_image()
+                    if self.cameras.verification.token(camera_id) != token or not self.cameras.verification.validate_frame(camera_id, status, frame):
                         raise ValueError("A contributing camera changed since detection. Correct the hit manually or reject it.")
             if action == "correct":
                 try:
@@ -313,8 +313,9 @@ class DetectionManager:
             threshold = sensitivity_threshold(int(settings["sensitivity"]))
             for camera_id, worker in self.cameras.workers.items():
                 token = self.cameras.verification.token(camera_id)
-                capture, jpeg = worker.capture_snapshot()
-                frame = decode_jpeg(jpeg) if token or settings["debug"] else None
+                if not token and not settings["debug"]:
+                    continue
+                capture, _, frame = worker.corrected_image()
                 if frame is None:
                     continue
                 current[camera_id] = frame

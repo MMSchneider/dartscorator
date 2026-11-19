@@ -9,7 +9,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
-from .calibration import alignment_quality
+from .calibration import AlignmentError, alignment_quality
 from .diagnostics import log
 from .identity import VERSION, connection_key, fingerprint, geometry_signature, matching_devices, physical_key, verify_calibration, view_match
 
@@ -98,10 +98,9 @@ class VerificationManager:
         return verify_calibration(settings, status, frame, reference)["ok"] and self.token(camera_id) == token
 
     def candidate_viewpoints(self, camera_id, expected_connection):
-        status, jpeg = self.cameras.workers[camera_id].capture_snapshot()
-        if not status["connected"] or status["connection"] != expected_connection or not jpeg:
+        status, _, frame = self.cameras.workers[camera_id].corrected_image()
+        if not status["connected"] or status["connection"] != expected_connection or frame is None:
             raise ValueError("The camera connection changed")
-        frame = decode(jpeg)
         with self._lock:
             profiles = [(slot, self._reference(slot), self.config.calibration(slot)) for slot in (1, 2, 3)]
         results = []
@@ -146,9 +145,9 @@ class VerificationManager:
 
     def refresh(self, camera_id, device, devices):
         worker = self.cameras.workers[camera_id]
-        status, jpeg = worker.capture_snapshot()
+        status, _, frame = worker.corrected_image()
         generation = status["connection"]
-        if not status["connected"] or not jpeg:
+        if not status["connected"] or frame is None:
             return
         with self._lock:
             previous = self._states.get(camera_id)
@@ -158,7 +157,6 @@ class VerificationManager:
             identified, reason = self._physical_identity(camera_id, status, device, devices, settings)
             calibration = settings["calibration"]
             reference = self._reference(camera_id)
-        frame = decode(jpeg)
         if not identified:
             state = {"state": "identification_required", "reason": reason}
             if reference is not None and calibration["verification_version"] == VERSION:
@@ -185,11 +183,11 @@ class VerificationManager:
 
     def save(self, camera_id, payload, expected_connection=None, *, capture=None, live=None):
         with self._lock:
-            status, jpeg = self.cameras.workers[camera_id].capture_snapshot()
+            status, _, image = self.cameras.workers[camera_id].corrected_image()
             devices = self.cameras.devices()
             device = self.cameras.find_device(status["device"], devices)
             settings = self.config.camera(camera_id)
-            if (not status["connected"] or not jpeg or not device or connection_key(device) != status["capture_attachment"]
+            if (not status["connected"] or image is None or not device or connection_key(device) != status["capture_attachment"]
                     or (expected_connection and expected_connection != status["connection"])):
                 raise ValueError("Wait for the current camera preview before saving calibration")
             if camera_id in self._suspended:
@@ -201,17 +199,16 @@ class VerificationManager:
             lens_fields = ("distortion_k1", "distortion_k2", "lens_matrix", "lens_coefficients")
             if any(payload.get(key) != applied_lens.get(key) for key in lens_fields):
                 raise ValueError("Apply lens settings and align the landmarks on the resulting live image before saving")
-            image = capture.image if capture else decode(jpeg)
+            image = capture.image if capture else image
             if capture:
                 live_status, live_image = live
                 if any(item["connection"] != status["connection"] or item["capture_attachment"] != status["capture_attachment"]
                        for item in (capture.status, live_status)):
                     raise ValueError("The camera reconnected. Capture a new calibration image.")
-                jpeg = capture.jpeg
             quality = alignment_quality(image, payload)
             if not quality["ok"]:
                 log("WARNING", "calibration", quality["reason"], camera_id, **{"quality": quality})
-                raise ValueError(quality["reason"])
+                raise AlignmentError(quality)
             features = view_match(image, live_image if capture else image, payload)
             if not features["ok"]:
                 log("WARNING", "calibration", features["reason"], camera_id, quality=features)
@@ -219,6 +216,13 @@ class VerificationManager:
                     raise ValueError("The live board no longer matches the frozen image. Capture a new image and check focus and alignment.")
                 raise ValueError("The board has too little matching detail. Improve lighting, focus, or clear obstructions.")
             old = self.reference_path(camera_id)
+            if capture:
+                jpeg = capture.jpeg
+            else:
+                encoded, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 95])
+                if not encoded:
+                    raise ValueError("Could not encode the calibration reference")
+                jpeg = data.tobytes()
             self.directory.mkdir(parents=True, exist_ok=True)
             path = self.directory / f"{settings['uuid']}-{uuid4().hex}.jpg"
             path.write_bytes(jpeg)

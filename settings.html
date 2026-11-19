@@ -367,9 +367,9 @@
                 <div class="vision-verification" id="vision-camera-verification" aria-live="polite"></div>
                 <button type="button" class="btn btn-outline-secondary" id="vision-identify">Camera identity</button>
               </div>
-              <div class="vision-workspace">
+              <div class="vision-workspace vision-calibration-workspace" id="vision-calibration-workspace">
                 <figure>
-                  <figcaption>Original camera view</figcaption>
+                  <figcaption>Original camera view <label><input type="checkbox" id="vision-show-rectified" aria-controls="vision-rectified-view" checked /> Show rectified view</label></figcaption>
                   <div class="vision-calibration-scroll" id="vision-calibration-scroll">
                     <div class="vision-calibration-stage" id="vision-calibration-stage">
                       <img id="vision-calibration-image" alt="Camera image after lens and orientation correction" />
@@ -377,7 +377,7 @@
                     </div>
                   </div>
                 </figure>
-                <figure>
+                <figure id="vision-rectified-view">
                   <figcaption>Rectified board <label><input type="checkbox" id="vision-grid" checked /> Scoring grid</label></figcaption>
                   <div class="vision-rectified-stage">
                     <img id="vision-rectified-image" alt="Perspective-corrected dartboard" />
@@ -388,14 +388,13 @@
               <div class="vision-toolbar">
                 <label>Display zoom <input type="range" id="vision-zoom" min="1" max="4" step="0.1" value="1" title="Scroll or drag the background to pan the original view" /></label>
                 <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-test-mode" /> Click-to-test</label>
-                <label>Wire tolerance (mm) <input class="form-control" type="number" id="vision-tolerance" min="0" max="10" step="0.1" value="1" /></label>
+                <label>Scoring tolerance (mm) <input class="form-control" type="number" id="vision-tolerance" min="0" max="10" step="0.1" value="1" title="Sets when a dart score is flagged as near a wire. Alignment checks use their own limits." /></label>
               </div>
               <div class="vision-toolbar">
                 <button type="button" class="btn btn-outline-primary" id="vision-auto">Auto Calibrate</button>
                 <button type="button" class="btn btn-outline-secondary" id="vision-capture">Capture image</button>
                 <button type="button" class="btn btn-outline-primary" id="vision-manual">Place landmarks</button>
                 <button type="button" class="btn btn-outline-secondary" id="vision-extra-points" title="Add four outer-triple landmarks">Add triple points</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-orient" title="Click the center of the real D20 sector in the original image">Set 20 direction</button>
                 <label>Landmark <select class="form-select" id="vision-landmark"></select></label>
                 <button type="button" class="btn btn-outline-secondary" id="vision-magnify">Magnify</button>
                 <button type="button" class="btn btn-outline-secondary" id="vision-undo" disabled>Undo</button>
@@ -403,8 +402,17 @@
                 <button type="button" class="btn btn-outline-secondary" id="vision-load">Load saved</button>
               </div>
               <div class="vision-toolbar">
+                <label>Reference sector <select class="form-select" id="vision-reference-sector"></select></label>
+                <label>Reference wire <select class="form-select" id="vision-reference-ring">
+                  <option value="double">Outer double wire</option>
+                  <option value="triple">Outer triple wire</option>
+                </select></label>
+                <button type="button" class="btn btn-outline-secondary" id="vision-orient" aria-pressed="false">Place reference</button>
+              </div>
+              <p id="vision-orientation-hint" class="panel-hint" role="status" hidden></p>
+              <div class="vision-toolbar">
                 <button type="button" class="btn btn-outline-primary" id="vision-check">Check alignment</button>
-                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-confirm-orientation" /> I aligned the 20 sector</label>
+                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-confirm-orientation" /> I checked the sector numbering</label>
                 <button type="button" class="btn btn-primary" id="vision-save">Save calibration</button>
                 <span id="vision-draft-state" class="vision-save-state" aria-live="polite"></span>
               </div>

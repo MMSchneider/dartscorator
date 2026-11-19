@@ -90,7 +90,7 @@ class CameraSettingsManager:
                 raise ValueError("Close the active settings preview first")
             previous = self.config.camera(camera_id)
             device_changed = "device" in changes and changes["device"] != previous["device"]
-            current, _ = self.cameras.workers[camera_id].capture_snapshot()
+            current = self.cameras.workers[camera_id].status()
             requested = changes.get("device", previous["device"])
             devices = self.cameras.devices()
             target = self.cameras.find_device(requested, devices)

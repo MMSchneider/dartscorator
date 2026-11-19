@@ -514,6 +514,8 @@ body {
   align-items: start;
 }
 .vision-workspace figure { margin: 0; min-width: 0; }
+.vision-calibration-workspace { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+.vision-calibration-workspace.original-only { grid-template-columns: minmax(0, 1fr); }
 .vision-workspace figcaption {
   display: flex;
   justify-content: space-between;
@@ -530,6 +532,7 @@ body {
   border-radius: 9px;
 }
 .vision-calibration-scroll { max-height: min(66vh, 600px); min-height: 7rem; overflow: auto; }
+.vision-calibration-workspace.original-only .vision-calibration-scroll { max-height: min(76vh, 920px); }
 .vision-calibration-stage, .vision-rectified-stage { position: relative; }
 .vision-calibration-stage img { display: block; width: 100%; height: auto; }
 .vision-rectified-stage { width: 100%; aspect-ratio: 1; overflow: hidden; }
@@ -538,9 +541,15 @@ body {
 #vision-calibration-overlay { touch-action: none; cursor: grab; }
 .vision-testing #vision-calibration-overlay, .vision-testing #vision-rectified-overlay { cursor: crosshair; }
 .vision-wire { fill: none; stroke: #ebeff8; stroke-width: 1px; vector-effect: non-scaling-stroke; pointer-events: none; }
+.vision-wire-issue { stroke: #ffb454; stroke-width: 2px; stroke-dasharray: 4 3; }
+.vision-alignment-results { margin: .5rem 0 0; padding-left: 1.25rem; }
+.vision-alignment-results li + li { margin-top: .25rem; }
+#vision-calibration-quality[data-failed="true"] { border-color: #b4783b; }
+#pane-vision.vision-orienting #vision-calibration-overlay { cursor: crosshair; }
 .vision-landmark { cursor: move; }
-.vision-landmark circle { fill: #182b4d; stroke: #c1dcff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.vision-landmark.selected circle { fill: #4d3215; stroke: #ffcf76; stroke-width: 2.5; }
+.vision-landmark-marker { fill: #14203a; stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.vision-landmark-hit { fill: transparent; }
+.vision-landmark.selected .vision-landmark-marker { fill: #51340d; stroke: #ffcf76; stroke-width: 3; }
 .vision-landmark text, .vision-hit text, .vision-hit-sector, .vision-grid-label {
   fill: #fff;
   text-anchor: middle;
@@ -549,6 +558,7 @@ body {
   pointer-events: none;
 }
 .vision-grid-label { font-size: 24px; stroke: #10141b; stroke-width: 5px; paint-order: stroke; }
+.vision-reference-label { fill: #99ddff; font-size: 29px; }
 .vision-region.dark { fill: #222630; }
 .vision-region.light { fill: #aaa18c; }
 .vision-region.red { fill: #9e3d49; }

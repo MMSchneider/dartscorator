@@ -50,7 +50,7 @@ class DetectionTests(unittest.TestCase):
             folder = Path(directory)
             cameras = Mock()
             cameras.workers = {1: Mock()}
-            cameras.workers[1].capture_snapshot.return_value = ({}, None)
+            cameras.workers[1].corrected_image.return_value = ({}, 0, None)
             cameras.verification.token.return_value = ("connection", "calibration")
             cameras.verification.validate_frame.return_value = True
             manager = DetectionManager(cameras, ConfigStore(folder / "config.json"))

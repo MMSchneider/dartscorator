@@ -111,10 +111,12 @@ class CameraWorker:
         self._simulation = simulation
         self._lock = threading.RLock()
         self._frame_ready = threading.Condition(self._lock)
+        self._encode_lock = threading.Lock()
         self._stop = threading.Event()
         self._restart = threading.Event()
         self._thread: threading.Thread | None = None
         self._jpeg: bytes | None = None
+        self._jpeg_sequence = -1
         self._raw_frame = None
         self._sequence = 0
         self._status = "starting"
@@ -154,6 +156,7 @@ class CameraWorker:
             previous = self._status
             self._connection = uuid4().hex
             self._jpeg = None
+            self._jpeg_sequence = -1
             self._raw_frame = None
             self._corrected_frame = None
             self._measured_fps = 0.0
@@ -164,10 +167,6 @@ class CameraWorker:
     def raw_frame(self):
         with self._lock:
             return self._raw_frame
-
-    def capture_snapshot(self) -> tuple[dict, bytes | None]:
-        with self._lock:
-            return self.status(), self._jpeg
 
     def corrected_image(self, after_sequence=None, wait_seconds=0):
         """Read the oriented capture before JPEG encoding, with its connection."""
@@ -205,13 +204,28 @@ class CameraWorker:
             }
 
     def frame(self, after_sequence: int | None = None, wait_seconds: float = 2.0) -> tuple[int, bytes | None]:
-        with self._frame_ready:
-            if self._jpeg is None or (after_sequence is not None and self._sequence <= after_sequence):
-                self._frame_ready.wait_for(
-                    lambda: self._jpeg is not None and (after_sequence is None or self._sequence > after_sequence),
-                    timeout=wait_seconds,
-                )
-            return self._sequence, self._jpeg
+        import cv2
+
+        status, sequence, image = self.corrected_image(after_sequence, wait_seconds)
+        if image is None:
+            return sequence, None
+        connection = status["connection"]
+        # Viewers share encoded frames. Capture runs independently of JPEG encoding.
+        with self._encode_lock:
+            with self._lock:
+                if connection != self._connection or self._restart.is_set():
+                    return sequence, None
+                if self._jpeg_sequence >= sequence:
+                    return self._jpeg_sequence, self._jpeg
+            ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            if not ok:
+                return sequence, None
+            with self._lock:
+                if connection != self._connection or self._restart.is_set():
+                    return sequence, None
+                self._jpeg_sequence = sequence
+                self._jpeg = encoded.tobytes()
+                return sequence, self._jpeg
 
     def jpeg(self, wait_seconds: float = 2.0) -> bytes | None:
         return self.frame(wait_seconds=wait_seconds)[1]
@@ -227,11 +241,6 @@ class CameraWorker:
         return path
 
     def _publish(self, frame, status: str, timestamps: deque[float], raw_frame=None) -> None:
-        import cv2
-
-        ok, encoded = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
-        if not ok:
-            return
         now = time.monotonic()
         timestamps.append(now)
         while timestamps and now - timestamps[0] > 2.0:
@@ -242,7 +251,6 @@ class CameraWorker:
                 return
             if self._status != status:
                 log("INFO", "capture", "Capture started", self.camera_id, device=self._device, format=self._capture_format)
-            self._jpeg = encoded.tobytes()
             self._raw_frame = raw_frame
             self._corrected_frame = frame
             self._sequence += 1
