@@ -8,7 +8,8 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from app.calibration import AlignmentError, alignment_quality, auto_calibration, landmark_template, refine_proposal
+from app.calibration import (AlignmentError, alignment_comparison, alignment_quality, auto_calibration, landmark_template,
+                             refine_alignment, refine_proposal)
 from app.camera import CameraManager, CameraWorker
 from app.config import ConfigStore
 from app.geometry import homography_from_normalized_points, transform_point
@@ -122,6 +123,15 @@ class VerificationTests(unittest.TestCase):
             self.assertIn("divider", target["label"])
         self.assertEqual(self.config.calibration(1), saved)
         self.assertTrue(self.verification.reference_path(1).is_file())
+
+    def test_whole_board_refinement_protects_passing_checks(self):
+        draft = {**self.calibration, "points": [[x + .02, y] for x, y in self.calibration["points"]]}
+        before = alignment_quality(self.frame, draft)
+        result = refine_alignment(self.frame, draft)
+        self.assertIsNotNone(result["proposal"])
+        self.assertEqual(result["proposal"]["point_labels"], draft["point_labels"])
+        self.assertEqual(result["proposal"]["source_points_mm"], draft["source_points_mm"])
+        self.assertEqual(alignment_comparison(before, result["quality"]), {"improved": True, "regressions": []})
 
     def test_outdated_calibration_and_stale_connection_stay_blocked(self):
         self.confirm_and_save()

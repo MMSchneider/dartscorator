@@ -537,6 +537,31 @@
     if (id === selected && version === viewVersion) showQuality(quality);
   }
   bind("check", checkAlignment);
+  bind("refine", async () => {
+    if (!draft) throw new Error("Wait for calibration to load.");
+    const id = selected, version = viewVersion;
+    const button = $("refine");
+    button.disabled = true;
+    button.textContent = "Refining…";
+    try {
+      const { proposal, quality } = await api(draftApi("/refine"), "POST", { ...draft, frame_id: frameId });
+      if (id !== selected || version !== viewVersion) return;
+      if (proposal) {
+        pushUndo();
+        Object.assign(draft, { points: proposal.points, source_points_mm: proposal.source_points_mm });
+        changeDraft();
+      }
+      showQuality(quality, proposal ? "Whole-board refinement" : "Current alignment");
+      if (!proposal && !quality.ok) {
+        notice("The current image did not yield a better whole-board fit. Check focus, lighting and lens correction before moving more landmarks.", "info");
+      } else {
+        notice();
+      }
+    } finally {
+      button.textContent = "Refine all wires";
+      button.disabled = false;
+    }
+  });
   bind("calibration-quality", (event) => {
     const button = event.target.closest("[data-adjustment]");
     if (button) openAdjustment(alignmentIssues[+button.dataset.adjustment]);
@@ -764,22 +789,51 @@
       return;
     }
     const { target, pending, source, check } = current;
-    pushUndo();
+    const candidate = { ...draft, frame_id: frameId, points: [...draft.points] };
+    let nextLandmark = target.index;
     if (target.index >= 0) {
-      landmarkIndex = target.index;
-      draft.points[landmarkIndex] = pending;
+      candidate.points[target.index] = pending;
     } else {
-      landmarkIndex = draft.points.length;
+      nextLandmark = draft.points.length;
       const labels = draft.points.map((_, index) => landmarkName(index));
-      draft.points.push(pending);
-      draft.source_points_mm = [...source, target.point_mm];
+      candidate.points.push(pending);
+      candidate.source_points_mm = [...source, target.point_mm];
       const wire = Number.isFinite(check.radius_mm) ? check.label : "Triple ring outer wire";
-      draft.point_labels = [...labels, target.label === "Bull center" ? target.label : wire + " at " + target.label];
+      candidate.point_labels = [...labels, target.label === "Bull center" ? target.label : wire + " at " + target.label];
     }
-    $("point-dialog").close();
-    updateLandmarks();
-    changeDraft();
-    await checkAlignment();
+    const button = $("adjustment-apply");
+    current.checking = true;
+    button.disabled = $("adjustment-target").disabled = true;
+    setAdjustmentError("Checking the whole board…");
+    try {
+      const result = await api(draftApi("/compare"), "POST", { before: { ...draft, frame_id: frameId }, candidate });
+      if (adjustment !== current) return;
+      if (current.version !== viewVersion || current.connection !== connection) {
+        setAdjustmentError("The camera image changed. Close this window and check alignment again.");
+        return;
+      }
+      if (!result.improved) {
+        setAdjustmentError(result.regressions.length
+          ? "This move would put these checks out of tolerance: " + result.regressions.join(", ") + ". Try a smaller move or use Refine all wires."
+          : "This move did not improve the full-board fit. Try another intersection or use Refine all wires.");
+        return;
+      }
+      pushUndo();
+      landmarkIndex = nextLandmark;
+      Object.assign(draft, { points: candidate.points, source_points_mm: candidate.source_points_mm, point_labels: candidate.point_labels });
+      $("point-dialog").close();
+      updateLandmarks();
+      changeDraft();
+      showQuality(result.quality);
+      notice();
+    } catch (error) {
+      if (adjustment === current) setAdjustmentError(error.message);
+    } finally {
+      if (adjustment === current) {
+        current.checking = false;
+        button.disabled = $("adjustment-target").disabled = false;
+      }
+    }
   });
 
   $("point-dialog").addEventListener("close", () => {
@@ -789,11 +843,13 @@
     $("point-guide").hidden = $("adjustment-location").hidden = true;
     $("adjustment-apply").hidden = $("adjustment-cancel").hidden = true;
     $("point-done").hidden = false;
+    $("adjustment-target").disabled = false;
     setAdjustmentError();
   });
 
   function moveCropPoint(point, preserve = false) {
     if (adjustment) {
+      if (adjustment.checking) return;
       adjustment.pending = point;
       $("adjustment-apply").disabled = point.every((value, index) => value === adjustment.origin[index]);
     } else {

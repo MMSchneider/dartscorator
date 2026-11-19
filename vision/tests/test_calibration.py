@@ -7,10 +7,22 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.calibration import auto_calibration, rectified_frame
+from app.calibration import alignment_comparison, auto_calibration, rectified_frame
 
 
 class AutoCalibrationTests(unittest.TestCase):
+    def test_alignment_cannot_trade_failures_between_wires(self):
+        def checks(inner, outer):
+            return {"checks": [
+                {"label": "Inner", "ok": inner <= 3, "value": inner, "limit": 3},
+                {"label": "Outer", "ok": outer <= 3, "value": outer, "limit": 3},
+            ]}
+
+        before = checks(5, 2)
+        self.assertEqual(alignment_comparison(before, checks(2, 3.1)), {"improved": False, "regressions": ["Outer"]})
+        self.assertEqual(alignment_comparison(before, checks(4, 2.5)), {"improved": True, "regressions": []})
+        self.assertFalse(alignment_comparison(before, before)["improved"])
+
     def test_finds_synthetic_board_ellipse(self):
         frame = np.zeros((480, 640, 3), dtype=np.uint8)
         cv2.ellipse(frame, (320, 240), (180, 150), 8, 0, 360, (255, 255, 255), 6)

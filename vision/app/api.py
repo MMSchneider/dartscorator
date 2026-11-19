@@ -18,7 +18,8 @@ from pydantic import BaseModel, Field, FiniteFloat, field_validator
 import cv2
 import numpy as np
 
-from .calibration import AlignmentError, alignment_quality, auto_calibration, landmark_template, rectified_frame, refine_proposal
+from .calibration import (AlignmentError, alignment_comparison, alignment_quality, auto_calibration,
+                          landmark_template, rectified_frame, refine_alignment, refine_proposal)
 from .calibration_capture import CalibrationCaptures, sharp_image
 from .camera import CameraManager
 from .config import ConfigStore, DEFAULT_CALIBRATION
@@ -367,12 +368,41 @@ def landmarks():
 def calibration_quality(camera_id: int, calibration: CalibrationSettings):
     valid_camera(camera_id)
     try:
-        worker = manager.workers[camera_id]
-        frame = (calibration_captures.get(worker, calibration.frame_id).image if calibration.frame_id
-                 else worker.corrected_image()[2])
-        if frame is None:
-            raise HTTPException(409, "No current frame to check")
-        return alignment_quality(frame, calibration_payload(calibration))
+        return alignment_quality(alignment_frame(camera_id, calibration.frame_id), calibration_payload(calibration))
+    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def alignment_frame(camera_id: int, frame_id: str | None):
+    worker = manager.workers[camera_id]
+    frame = calibration_captures.get(worker, frame_id).image if frame_id else worker.corrected_image()[2]
+    if frame is None:
+        raise HTTPException(409, "No current frame to check")
+    return frame
+
+
+class AlignmentAdjustment(BaseModel):
+    before: CalibrationSettings
+    candidate: CalibrationSettings
+
+
+@app.post("/api/cameras/{camera_id}/calibration/compare")
+def compare_alignment(camera_id: int, adjustment: AlignmentAdjustment):
+    valid_camera(camera_id)
+    try:
+        frame = alignment_frame(camera_id, adjustment.before.frame_id)
+        before = alignment_quality(frame, calibration_payload(adjustment.before))
+        after = alignment_quality(frame, calibration_payload(adjustment.candidate))
+        return {**alignment_comparison(before, after), "quality": after}
+    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/api/cameras/{camera_id}/calibration/refine")
+def refine_current_alignment(camera_id: int, calibration: CalibrationSettings):
+    valid_camera(camera_id)
+    try:
+        return refine_alignment(alignment_frame(camera_id, calibration.frame_id), calibration_payload(calibration))
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
 

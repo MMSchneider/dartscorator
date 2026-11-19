@@ -124,6 +124,44 @@ def alignment_quality(frame, calibration: dict) -> dict:
     }
 
 
+def alignment_cost(quality: dict) -> tuple[int, float]:
+    failures = [check for check in quality["checks"] if not check["ok"]]
+    return len(failures), sum((check["value"] / check["limit"] - 1) ** 2 for check in failures)
+
+
+def alignment_comparison(before: dict, after: dict) -> dict:
+    passing = {check["label"] for check in before["checks"] if check["ok"]}
+    regressions = [check["label"] for check in after["checks"] if not check["ok"] and check["label"] in passing]
+    return {"improved": not regressions and alignment_cost(after) < alignment_cost(before), "regressions": regressions}
+
+
+def refine_alignment(frame, calibration: dict) -> dict:
+    """Fit all wires jointly from the current orientation and protect passing checks."""
+    before = alignment_quality(frame, calibration)
+    if before["ok"]:
+        return {"quality": before, "proposal": None}
+    height, width = frame.shape[:2]
+    seed, _ = homography_from_normalized_points(calibration["points"], width, height, calibration["source_points_mm"])
+    proposals = []
+    for chroma in (False, True):
+        try:
+            candidate = _refine_seed(frame, {}, seed, chroma, max_orientation_degrees=3)
+        except (ValueError, cv2.error, np.linalg.LinAlgError):
+            continue
+        # Refit the existing landmark coordinates with the joint solution. Keep
+        # their names and board locations, including added manual intersections.
+        matrix, _ = homography_from_normalized_points(candidate["points"], width, height, candidate["source_points_mm"])
+        source = np.float32(calibration["source_points_mm"])
+        projected = cv2.perspectiveTransform(source[None], matrix)[0] / [width, height]
+        if not np.isfinite(projected).all() or np.any((projected < 0) | (projected > 1)):
+            continue
+        proposal = {**calibration, "points": projected.tolist()}
+        quality = alignment_quality(frame, proposal)
+        if alignment_comparison(before, quality)["improved"]:
+            proposals.append({"quality": quality, "proposal": proposal})
+    return min(proposals, key=lambda result: alignment_cost(result["quality"])) if proposals else {"quality": before, "proposal": None}
+
+
 def _color_ellipse(frame):
     """Fit the outer scoring band from red and green sector patches."""
     hue, saturation, value = cv2.split(cv2.cvtColor(frame, cv2.COLOR_BGR2HSV))
@@ -244,7 +282,7 @@ def refine_proposal(frame: np.ndarray, proposal: dict, previous: dict | None = N
     return min(results, key=lambda item: sum(error ** 2 for error in item["quality"]["wire_errors_mm"].values()))
 
 
-def _refine_seed(frame, proposal, matrix, chroma):
+def _refine_seed(frame, proposal, matrix, chroma, *, max_orientation_degrees=SECTOR_ANGLE_DEGREES / 2):
     height, width = frame.shape[:2]
     size = 480
     output = board_output_matrix(size)
@@ -286,7 +324,9 @@ def _refine_seed(frame, proposal, matrix, chroma):
         pixels = np.rint(sample * scale + size / 2).astype(int)
         return np.median(distance[pixels[:, 1], pixels[:, 0]])
 
-    offset = np.deg2rad(min(np.arange(-half_sector, half_sector, .25), key=orientation_error))
+    offsets = np.arange(-max_orientation_degrees, max_orientation_degrees, .25)
+    # Check zero first so feature-poor images cannot introduce a rotation on ties.
+    offset = np.deg2rad(min(offsets, key=lambda angle: (orientation_error(angle), abs(angle))))
     rotation = np.array([[np.cos(offset), -np.sin(offset), 0], [np.sin(offset), np.cos(offset), 0], [0, 0, 1]])
     labels, source = landmark_template()
     projected = cv2.perspectiveTransform(np.float32(source)[None], matrix @ rotation)[0]
