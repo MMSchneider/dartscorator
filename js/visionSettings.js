@@ -7,8 +7,9 @@
   if (!pane) return;
   const { clamp, escape, polar, transform, draw, alignmentIssuePaths, drawAlignmentIssues,
     orientLandmarks, drawReferenceField } = window.VisionBoard;
-  const base = new URL("/api/", location.href);
-  base.port = window.DartScoratorConfig?.visionPort || 8001;
+  const proxyPath = window.DartScoratorConfig?.visionProxyPath;
+  const base = new URL(proxyPath || "/api/", location.href);
+  if (!proxyPath) base.port = window.DartScoratorConfig?.visionPort || 8001;
   const url = (path) => new URL(path, base).href;
   const stream = (id) => url("cameras/" + id + "/stream?session=" + Date.now());
   const jpeg = (data) => "data:image/jpeg;base64," + data;

@@ -206,6 +206,9 @@ if ($action === 'mixer_volume') {
     if (!$mixer['available']) {
         fail(503, $mixer['reason']);
     }
+    $settings = loadSettings();
+    $settings['_mixer_volume'] = $mixer['volume'];
+    saveSettings($settings);
     echo json_encode(buildList());
     exit;
 }

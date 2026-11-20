@@ -22,4 +22,10 @@ fi
 
 chown -R www-data:www-data "$sound_dir"
 
+# ALSA does not reliably preserve a mixer setting across a Pi reboot. Restore
+# the level saved by Settings > Sounds after the sound device is available.
+if [ -r /var/www/html/data/sound_settings.json ]; then
+    php /var/www/html/scripts/restore-mixer-volume.php || true
+fi
+
 exec docker-php-entrypoint "$@"
