@@ -60,6 +60,7 @@
   let devices = [];
   let geometry, landmarks, defaults;
   let section = "calibration";
+  let setup, tune;
   let selected = 1;
   let visible = false;
   let polling = false;
@@ -118,7 +119,9 @@
       if (section === "cameras") renderCards();
       if ($("identity-dialog").open) renderIdentity(false);
       if (!draft) await loadCalibration(selected);
+      setup?.updateSummary();
       updateDetection(detection);
+      if (section === "tune") await tune?.refresh();
       if (section === "diagnostics") await refreshDiagnostics();
     } catch (error) {
       if (!geometry) notice(error.message + ". Check that the Vision service is running.");
@@ -130,7 +133,7 @@
 
   async function switchSection(next) {
     section = next;
-    for (const name of ["calibration", "cameras", "diagnostics"]) $(name).hidden = name !== section;
+    for (const name of ["calibration", "tune", "cameras", "diagnostics"]) $(name).hidden = name !== section;
     pane.querySelectorAll("[data-vision-section]").forEach((button) => {
       const active = button.dataset.visionSection === section;
       button.classList.toggle("btn-primary", active);
@@ -140,6 +143,8 @@
     if (section === "cameras") renderCards();
     else $("cameras").replaceChildren();
     if (section === "calibration") queueViews(0);
+    if (section === "tune") tune?.activate();
+    else tune?.deactivate();
     if (section === "diagnostics") await refreshDiagnostics();
     notice();
   }
@@ -302,7 +307,7 @@
 
   function queueViews(delay = 65) {
     clearTimeout(viewTimer);
-    if (!visible || section !== "calibration" || !draft) return;
+    if (!visible || section !== "calibration" || !$("advanced-editor").open || !draft) return;
     viewTimer = setTimeout(loadViews, delay);
   }
 
@@ -312,7 +317,7 @@
   }
 
   function loadViews() {
-    if (!visible || section !== "calibration" || !draft || $("wizard-dialog").open) return;
+    if (!visible || section !== "calibration" || !$("advanced-editor").open || !draft || $("wizard-dialog").open) return;
     if (!getCamera(selected)?.connected) {
       showPreviewStatus("Camera " + selected + " is disconnected. Reconnect it or choose another camera.");
       return;
@@ -327,7 +332,7 @@
     const showRectified = $("show-rectified").checked;
     try {
       const views = await api(draftApi("/views?include_rectified=" + showRectified), "POST", { ...draft, frame_id: frameId });
-      if (selected !== id || version !== viewVersion || section !== "calibration" || !visible) return;
+      if (selected !== id || version !== viewVersion || section !== "calibration" || !$("advanced-editor").open || !visible) return;
       width = views.width;
       height = views.height;
       if (connection && connection !== views.connection) $("confirm-orientation").checked = false;
@@ -345,6 +350,10 @@
       if (id !== selected || version !== viewVersion || showRectified !== $("show-rectified").checked) queueViews();
     }
   }
+  $("advanced-editor").addEventListener("toggle", () => {
+    if ($("advanced-editor").open) queueViews(0);
+    else clearTimeout(viewTimer);
+  });
 
   function applyZoom(pan) {
     const scroll = $("calibration-scroll");
@@ -497,6 +506,18 @@
 
   bind("capture", () => withCalibrationCapture(() => notice()));
   const startWizard = window.createVisionCalibrationWizard(api, finishWizard, openIdentity, () => queueViews(0));
+  setup = window.createVisionSetup({ api, cameras: () => cameras, geometry: () => geometry,
+    identify: openIdentity,
+    openGuided: async (id) => {
+      await loadCalibration(id);
+      startWizard({ camera: getCamera(id), draft, geo: geometry, landmarks, sector: $("reference-sector").value });
+    },
+    onSaved: async (id) => { if (id === selected) await loadCalibration(id); await refresh(); }
+  });
+  tune = window.createVisionTune({ api, url, geometry: () => geometry, cameras: () => cameras,
+    onSaved: async (id) => { if (id === selected) await loadCalibration(id); await refresh(); }
+  });
+  bind("setup-open", () => { if (!geometry) throw new Error("Wait for camera status to load."); setup.open(); });
   bind("start-wizard", () => {
     if (!draft || !getCamera(selected)) throw new Error("Wait for the selected camera to load.");
     startWizard({ camera: getCamera(selected), draft, geo: geometry, landmarks, sector: $("reference-sector").value });
@@ -1519,6 +1540,7 @@
 
   function deactivate() {
     visible = false;
+    tune?.deactivate();
     socket?.close();
     clearTimeout(viewTimer);
     $("cameras").replaceChildren();
@@ -1537,7 +1559,7 @@
   }, 2500);
   setInterval(() => {
     if (!visible || document.hidden) return;
-    if (section === "calibration" && !frameId && Date.now() - lastView > 650) loadViews();
+    if (section === "calibration" && $("advanced-editor").open && !frameId && Date.now() - lastView > 650) loadViews();
     if (section === "diagnostics") refreshDiagnosticFrame();
   }, 650);
 })();

@@ -1,6 +1,18 @@
 # Vision calibration and camera administration
 
-Open **Settings → Vision**. Use **Calibration** for board alignment and the Live Hit Map, **Camera Settings** for USB setup, and **Diagnostics** for OpenCV stages and logs.
+Open **Settings → Vision**. **Calibration** shows the three-camera setup and status. **Tune with darts** compares real throws across all cameras. **Camera Settings** handles USB setup, and **Diagnostics** shows OpenCV stages and logs. The landmark controls and Live Hit Map remain under **Advanced calibration editor**.
+
+## Set up all cameras
+
+1. Remove every dart and choose **Start camera setup** → **Capture and auto fit all cameras**. Each camera receives its own sharp frozen image and automatic outline.
+2. For each connected camera, choose any numbered field you can see clearly, then click inside that field in its camera image. Check that the blue highlight matches the printed number. Choose **Check alignment**.
+3. Confirm the field and save each passing camera. If a camera has an ambiguous USB identity, use **Camera identity** on its card. If the wire fit still fails, choose **Guided points** for that camera. The other camera results remain independent.
+
+## Tune with real darts
+
+All cameras need a verified starting calibration. Begin a Tune session with an empty board. Throw in different parts of the board. Select each throw and compare the three frozen camera images and colored board markers with the actual dart entry. Mark **Correct** only when both the marker position and score agree with the real dart. Mark useful mistakes **Wrong**, then choose **Use these camera checks**. Skip a camera if its tip is hidden or it did not detect the throw.
+
+After at least four reviewed throws spread left/right and top/bottom, choose **Find camera corrections**. A correct camera supplies the board position for each throw. The service fits a bounded correction only for cameras marked wrong and re-scores the exact saved tip positions. Inspect the before/after scores and distance errors. Remove all darts, confirm the numbering and choose **Check clear board and save**. The regular wire alignment and viewpoint checks still control whether the calibration can be saved. If no camera has a reliable guess for a throw, skip it and use camera setup instead.
 
 ## Calibrate with the wizard
 

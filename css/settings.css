@@ -615,6 +615,45 @@ body {
   padding: clamp(.8rem, 2.5vw, 1.4rem);
 }
 .vision-dialog::backdrop { background: rgb(4 6 10 / .75); }
+.vision-intro { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem;
+  padding: 1.2rem 1.4rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.vision-intro h3 { margin: 0 0 .35rem; font-size: 1.2rem; }
+.vision-intro p { margin: 0; color: var(--muted); max-width: 60ch; }
+.vision-setup-grid, .vision-tune-cameras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
+.vision-setup-summary-card, .vision-setup-card, .vision-tune-camera, .vision-tune-proposal {
+  min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.vision-setup-summary-card { display: grid; grid-template-columns: 1fr auto; gap: .35rem; align-items: start; }
+.vision-setup-summary-card p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .88rem; }
+.vision-advanced-editor { margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+.vision-advanced-editor > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.vision-advanced-editor[open] > summary { margin-bottom: 1rem; }
+.vision-setup-dialog { width: min(1240px, calc(100vw - 1.5rem)); }
+.vision-setup-card-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.vision-setup-card h4, .vision-tune-camera h4, .vision-tune-proposal h4 { margin: 0; font-size: 1.04rem; }
+.vision-setup-card .panel-hint { min-height: 2.8em; }
+.vision-setup-identity-hint { margin: .25rem 0; color: #ffda81; font-size: .83rem; }
+.vision-setup-image { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 9;
+  margin: .7rem 0; border-radius: 8px; background: #07090c; cursor: crosshair; }
+.vision-setup-image img { width: 100%; height: 100%; object-fit: fill; }
+.vision-setup-image svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.vision-setup-image span, .vision-tune-empty { color: var(--muted); font-size: .85rem; }
+.vision-setup-card > label { display: block; margin: .6rem 0; }
+.vision-setup-card-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .7rem 0; }
+.vision-tune-board { width: min(100%, 560px); margin: 1rem auto; }
+.vision-tune-board svg { display: block; width: 100%; filter: drop-shadow(0 8px 24px rgb(0 0 0 / .3)); }
+.vision-tune-history { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .7rem; }
+.vision-tune-history select { min-width: 12rem; }
+.vision-tune-history span { color: var(--muted); font-size: .88rem; }
+.vision-tune-camera img, .vision-tune-empty { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9;
+  margin: .7rem 0; border-radius: 8px; background: #07090c; object-fit: contain; }
+.vision-tune-camera p, .vision-tune-proposal p { color: var(--muted); font-size: .87rem; }
+.vision-tune-choice { display: flex; gap: .8rem; flex-wrap: wrap; }
+.vision-tune-choice label { cursor: pointer; }
+.vision-tune-proposal { margin-top: 1rem; }
+.vision-tune-replay { display: grid; gap: .3rem; margin: .7rem 0; }
+.vision-tune-replay div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: .4rem .6rem;
+  background: var(--bg); border-radius: 6px; font-size: .84rem; }
+.vision-tune-proposal-status { min-height: 1.2rem; }
 .vision-point-dialog { width: min(500px, calc(100vw - 1.5rem)); }
 .vision-wizard-dialog { width: min(900px, calc(100vw - 1.5rem)); }
 .vision-wizard-dialog .vision-toolbar { margin-block: .6rem; }
@@ -657,6 +696,7 @@ body {
 .vision-detection-log h3 { font-size: 1.05rem; }
 @media (max-width: 820px) {
   .vision-camera-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vision-setup-grid, .vision-tune-cameras { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 580px) {
   .vision-camera-grid, .vision-workspace, .vision-hit-layout { grid-template-columns: minmax(0, 1fr); }

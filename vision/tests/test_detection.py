@@ -74,6 +74,22 @@ class DetectionTests(unittest.TestCase):
             self.assertEqual(reviewed["correction"]["code"], "D20")
             self.assertEqual(manager.event_action("test", "correct"), reviewed)
 
+    def test_event_keeps_images_for_camera_without_detection(self):
+        with TemporaryDirectory() as directory:
+            cameras = Mock()
+            cameras.workers = {1: Mock(), 2: Mock()}
+            cameras.verification.token.return_value = ("connection", "calibration")
+            manager = DetectionManager(cameras, ConfigStore(Path(directory) / "config.json"))
+            manager._running = True
+            frame = np.zeros((100, 200, 3), dtype=np.uint8)
+            mask = np.zeros(frame.shape[:2], dtype=np.uint8)
+            event = {"id": "two-camera-image", "code": "S20", "camera_ids": [1], "confidence": "uncertain",
+                     "quality": .6, "decision": "pending",
+                     "camera_results": [{"camera_id": 1, "tip": [50, 40], "endpoints": [[50, 40], [90, 60]]}]}
+            manager._emit_event(event, {1: frame, 2: frame}, {1: frame, 2: frame}, {1: mask},
+                                manager._turn_id, {1: ("connection", "calibration"), 2: ("connection", "calibration")})
+            self.assertIn("camera-2-annotated.jpg", manager._event_evidence[event["id"]])
+
 
 if __name__ == "__main__":
     unittest.main()

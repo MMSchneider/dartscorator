@@ -21,6 +21,7 @@ from .camera import CameraManager
 from .config import ConfigStore
 from .diagnostics import log
 from .geometry import homography_from_normalized_points, score_board_point, score_camera_point, transform_point
+from .tuning import propose_camera_tuning
 
 
 DEFAULT_SETTINGS = {
@@ -252,6 +253,49 @@ class DetectionManager:
         with self._lock:
             return self._event_evidence.get(event_id, {}).get(filename)
 
+    def tune_proposals(self, reviews: list[dict]) -> dict:
+        """Use recent frozen detections and explicitly checked camera references."""
+        observations: dict[int, list[dict]] = {1: [], 2: [], 3: []}
+        with self._lock:
+            events = {item["id"]: item for item in self._history}
+            for review in reviews:
+                event = events.get(review["event_id"])
+                if not event:
+                    raise ValueError("A reviewed throw has expired. Start a new tuning session")
+                good = set(review["correct_camera_ids"])
+                wrong = set(review["adjust_camera_ids"])
+                if not good or not wrong or good & wrong or not good | wrong <= {1, 2, 3}:
+                    raise ValueError("Mark at least one correct and one incorrect camera for each throw")
+                results = {item["camera_id"]: item for item in event["camera_results"] if "code" in item}
+                if not good | wrong <= results.keys():
+                    raise ValueError("A selected camera did not locate that dart. Review another throw")
+                if any(self.cameras.verification.token(camera_id) != self._event_tokens[event["id"]].get(camera_id)
+                       for camera_id in good | wrong):
+                    raise ValueError("A camera changed since the throw. Reset tuning and collect fresh throws")
+                targets = np.array([[results[camera_id]["board_x_mm"], results[camera_id]["board_y_mm"]] for camera_id in good])
+                if np.linalg.norm(targets[:, None] - targets, axis=2).max() > 8:
+                    raise ValueError("The checked cameras disagree on a throw. Select one reliable reference camera")
+                target = np.median(targets, axis=0).tolist()
+                for camera_id in wrong:
+                    result = results[camera_id]
+                    size = result.get("image_size")
+                    if not size:
+                        image = decode_jpeg(self._event_evidence[event["id"]].get(f"camera-{camera_id}-after.jpg"))
+                        size = [image.shape[1], image.shape[0]] if image is not None else None
+                    if not size:
+                        raise ValueError("The saved throw image is unavailable. Collect a new throw")
+                    observations[camera_id].append({"event_id": event["id"], "tip": result["tip"],
+                                                    "image_size": size, "target": target})
+        proposals, errors = [], []
+        for camera_id, items in observations.items():
+            if not items:
+                continue
+            try:
+                proposals.append(propose_camera_tuning(camera_id, items, self.config.calibration(camera_id)))
+            except ValueError as exc:
+                errors.append({"camera_id": camera_id, "message": str(exc)})
+        return {"cameras": proposals, "errors": errors}
+
     def event_action(self, event_id: str, action: str, correction: dict | None = None) -> dict:
         with self._lock:
             event = next((item for item in self._history if item["id"] == event_id), None)
@@ -411,7 +455,7 @@ class DetectionManager:
             x, y = agreed_tips.get(camera_id, candidate["tip"])
             try:
                 result = score_camera_point(x, y, calibration["points"], frame.shape[1], frame.shape[0], calibration.get("tolerance_mm", 1.0), calibration.get("source_points_mm"))
-                item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "axis": candidate["axis"], "endpoints": candidate["endpoints"], "quality": min(1.0, candidate["elongation"] / 8.0), "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict()}
+                item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "image_size": [frame.shape[1], frame.shape[0]], "axis": candidate["axis"], "endpoints": candidate["endpoints"], "quality": min(1.0, candidate["elongation"] / 8.0), "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict()}
             except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError) as exc:
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "quality": 0.0, "rejected": str(exc)}
             results.append(item)
@@ -468,12 +512,15 @@ class DetectionManager:
     def _encode_evidence(self, event, frames, references, masks):
         encoded = {}
         event["diagnostics"] = {}
-        for result in event["camera_results"]:
-            camera_id = result["camera_id"]
-            frame = frames[camera_id]
+        results = {result["camera_id"]: result for result in event["camera_results"]}
+        for camera_id, frame in frames.items():
+            result = results.get(camera_id, {})
             candidate = result if "endpoints" in result else None
-            annotated = debug_frame(frame, masks[camera_id], candidate, camera_id, 0, 0, 0)
-            samples = {"before": references[camera_id], "after": frame, "mask": masks[camera_id], "annotated": annotated}
+            mask = masks.get(camera_id)
+            if mask is None:
+                mask = np.zeros(frame.shape[:2], dtype=np.uint8)
+            annotated = debug_frame(frame, mask, candidate, camera_id, 0, 0, 0)
+            samples = {"before": references.get(camera_id, frame), "after": frame, "mask": mask, "annotated": annotated}
             files = {}
             for name, image in samples.items():
                 if max(image.shape[:2]) > 1280:

@@ -356,12 +356,17 @@
             </div>
             <nav class="vision-navigation" aria-label="Vision settings">
               <button type="button" class="btn btn-primary" data-vision-section="calibration" aria-pressed="true">Calibration</button>
+              <button type="button" class="btn btn-outline-primary" data-vision-section="tune" aria-pressed="false">Tune with darts</button>
               <button type="button" class="btn btn-outline-primary" data-vision-section="cameras" aria-pressed="false">Camera Settings</button>
               <button type="button" class="btn btn-outline-primary" data-vision-section="diagnostics" aria-pressed="false">Diagnostics</button>
             </nav>
             <div id="vision-message" class="alert" role="status" hidden></div>
 
             <div id="vision-calibration" class="vision-section">
+              <div class="vision-intro"><div><h3>Set up all three cameras</h3><p>Clear the board, capture each view, check one visible numbered field, then save the cameras that pass.</p></div>
+                <button type="button" class="btn btn-primary" id="vision-setup-open">Start camera setup</button></div>
+              <div id="vision-setup-summary" class="vision-setup-grid" aria-live="polite"></div>
+              <details id="vision-advanced-editor" class="vision-advanced-editor"><summary>Advanced calibration editor</summary>
               <div class="vision-toolbar">
                 <label>Scoring camera <select class="form-select" id="vision-camera-select"></select></label>
                 <div class="vision-verification" id="vision-camera-verification" aria-live="polite"></div>
@@ -441,6 +446,21 @@
                   </div>
                 </div>
               </section>
+              </details>
+            </div>
+
+            <div id="vision-tune" class="vision-section" hidden>
+              <div class="vision-intro"><div><h3>Tune with real darts</h3><p>Start with an empty board, then throw in different parts of it. Review each camera’s guess against the real hit.</p></div>
+                <div class="vision-toolbar"><button type="button" class="btn btn-primary" id="vision-tune-start">Start session</button>
+                  <button type="button" class="btn btn-outline-secondary" id="vision-tune-stop">Stop</button></div></div>
+              <div id="vision-tune-message" class="vision-feedback" role="status">Start a session with an empty board.</div>
+              <div class="vision-tune-board" id="vision-tune-board" aria-label="Dartboard with the last detected throw"></div>
+              <div class="vision-tune-history"><label>Throw <select class="form-select" id="vision-tune-event"></select></label>
+                <span id="vision-tune-progress"></span></div>
+              <div class="vision-tune-cameras" id="vision-tune-cameras"></div>
+              <div class="vision-toolbar"><button type="button" class="btn btn-outline-primary" id="vision-tune-review">Use these camera checks</button>
+                <button type="button" class="btn btn-primary" id="vision-tune-propose" disabled>Find camera corrections</button></div>
+              <div id="vision-tune-proposals" aria-live="polite"></div>
             </div>
 
             <div id="vision-cameras" class="vision-section vision-camera-grid" hidden></div>
@@ -506,6 +526,15 @@
                 </div>
               </form>
               <p id="vision-settings-message" class="panel-hint" role="status"></p>
+            </dialog>
+
+            <dialog id="vision-setup-dialog" class="vision-dialog vision-setup-dialog" aria-labelledby="vision-setup-title">
+              <div class="panel-head"><div><h3 id="vision-setup-title" class="panel-title">Set up the cameras</h3>
+                <p class="panel-hint mb-0">1. Clear the board &nbsp; 2. Capture all views &nbsp; 3. Check a numbered field in each view &nbsp; 4. Save passing cameras</p></div>
+                <button type="button" class="btn-close" id="vision-setup-close" aria-label="Close setup"></button></div>
+              <div class="vision-toolbar"><button type="button" class="btn btn-primary" id="vision-setup-capture">Capture and auto fit all cameras</button>
+                <span id="vision-setup-status" role="status"></span></div>
+              <div id="vision-setup-cards" class="vision-setup-grid"></div>
             </dialog>
 
             <dialog id="vision-wizard-dialog" class="vision-dialog vision-wizard-dialog" aria-labelledby="vision-wizard-title">
@@ -640,6 +669,8 @@
     <script src="./js/keypadSettings.js"></script>
     <script src="./js/visionBoard.js"></script>
     <script src="./js/visionCalibrationWizard.js"></script>
+    <script src="./js/visionSetup.js"></script>
+    <script src="./js/visionTune.js"></script>
     <script src="./js/visionSettings.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>

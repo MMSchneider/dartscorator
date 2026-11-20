@@ -524,6 +524,24 @@ def detection_events() -> dict:
     return {"events": detection.events()}
 
 
+class TuneReview(BaseModel):
+    event_id: str
+    correct_camera_ids: list[Annotated[int, Field(ge=1, le=3)]]
+    adjust_camera_ids: list[Annotated[int, Field(ge=1, le=3)]]
+
+
+class TuneRequest(BaseModel):
+    reviews: list[TuneReview]
+
+
+@app.post("/api/detection/tune")
+def detection_tune(request: TuneRequest) -> dict:
+    try:
+        return detection.tune_proposals([review.model_dump() for review in request.reviews])
+    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 class DetectionAction(BaseModel):
     action: str
     correction: dict | None = None
