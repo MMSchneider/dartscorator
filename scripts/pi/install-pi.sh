@@ -9,6 +9,7 @@
 #
 # Options:
 #   --no-build   do not build; use images already loaded with scripts/build-pi-images.ps1
+#   --with-ai-models  install local AI runtime and pinned calibration/tip models (optional)
 #   --swap MB    swap size to configure (default: automatic by RAM, 1 GB -> 1024, 2 GB -> 512, 4 GB+ -> none; 0 = leave unchanged)
 #   --hostname N set the hostname to N without asking (reachable as N.local); without it you are asked
 #   --keep-hostname  do not ask, keep the current hostname (mDNS is still installed)
@@ -24,6 +25,7 @@
 set -euo pipefail
 
 BUILD=1
+WITH_AI_MODELS=0
 SWAP_MB=auto
 KIOSK=auto
 HOST_ARGS=()
@@ -37,6 +39,7 @@ SMTP_PORT_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) BUILD=0 ;;
+    --with-ai-models) WITH_AI_MODELS=1 ;;
     --no-kiosk) KIOSK=0 ;;
     --kiosk) KIOSK=1 ;;
     --replace-host-services) REPLACE_HOST_SERVICES=1 ;;
@@ -49,11 +52,16 @@ while [ $# -gt 0 ]; do
     --swap) SWAP_MB="${2:?--swap needs a value}"; shift ;;
     --hostname) HOST_ARGS=(--name "${2:?--hostname needs a value}"); HOST_OPTION_SET=1; shift ;;
     --keep-hostname) HOST_ARGS=(--keep); HOST_OPTION_SET=1 ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift
 done
+
+if [ "$WITH_AI_MODELS" -eq 1 ] && [ "$BUILD" -eq 0 ]; then
+  echo "--with-ai-models requires a Vision image built with the AI runtime; rerun without --no-build." >&2
+  exit 1
+fi
 
 if [ "$(id -u)" -eq 0 ]; then
   echo "Run as a normal user (it uses sudo where needed), not as root." >&2
@@ -254,6 +262,16 @@ if [ ! -e /dev/snd ]; then
 fi
 if [ -n "$db_port" ]; then compose_files="${compose_files}:docker-compose.db-port.yml"; fi
 env_set COMPOSE_FILE "$compose_files"
+
+if [ "$WITH_AI_MODELS" -eq 1 ]; then
+  log "Installing optional local AI models"
+  env_set VISION_AI_RUNTIME true
+  if ! command -v python3 >/dev/null 2>&1; then sudo apt-get install -y python3; fi
+  sudo mkdir -p /var/lib/dartscorator/vision/models
+  sudo python3 "$PWD/vision/tools/install_throwvision_models.py" both \
+    --root /var/lib/dartscorator/vision/models
+  echo "AI models are installed locally. Enable Hybrid mode later in Settings > Vision > AI Settings."
+fi
 
 if [ "$BUILD" -eq 1 ]; then
   log "Building the images (10-20 minutes on a Pi 3)"

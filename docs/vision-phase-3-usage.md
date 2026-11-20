@@ -17,7 +17,21 @@ No OV9732 scoring accuracy can be claimed yet. On one empty-board image from eac
 
 ## Install the optional runtime and model data
 
-Set `VISION_AI_RUNTIME=true` in the Pi's `.env`, then rebuild only Vision:
+For a fresh Pi installation, opt in when running the installer:
+
+```bash
+bash scripts/pi/install-pi.sh --with-ai-models
+```
+
+When using the bootstrap script, pass the option through after `--`:
+
+```bash
+bash bootstrap-pi.sh -- --with-ai-models
+```
+
+This builds the local AI runtime and downloads both pinned models into persistent Vision storage. The installer verifies their size and Git blob hash. AI detection remains off until enabled in Settings. The opt-in requires a normal image build; it cannot be combined with `--no-build`.
+
+For an existing Pi installation, set `VISION_AI_RUNTIME=true` in the Pi's `.env`, then rebuild only Vision:
 
 ```bash
 docker compose -f docker-compose.pi.yml up -d --build vision

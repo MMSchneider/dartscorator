@@ -16,7 +16,7 @@
 #   --https             use a personal access token over HTTPS instead of an SSH deploy key
 #   --hostname NAME     set the machine's hostname (reachable as NAME.local); without it you are asked on a Pi
 #   --keep-hostname     do not ask, keep the current hostname
-#   --                  everything after this is passed to install-pi.sh (e.g. -- --no-build)
+#   --                  everything after this is passed to install-pi.sh (e.g. -- --with-ai-models)
 set -euo pipefail
 
 REPO="MMSchneider/dartscorator"
