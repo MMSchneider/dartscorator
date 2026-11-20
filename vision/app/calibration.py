@@ -271,9 +271,12 @@ def _perspective_seed(frame, ellipse):
     lines = cv2.HoughLinesP(edges, 1, np.pi / 360, 30, minLineLength=27, maxLineGap=8)
     if lines is None:
         return matrix
-    lines = lines[:, 0].astype(float) - size / 2
+    lines = np.asarray(lines, dtype=float).reshape(-1, 4) - size / 2
     normals = lines[:, 2:] - lines[:, :2]
     lengths = np.linalg.norm(normals, axis=1)
+    if not np.any(lengths > 0):
+        return matrix
+    lines, normals, lengths = lines[lengths > 0], normals[lengths > 0], lengths[lengths > 0]
     normals = normals[:, ::-1] * [1, -1] / lengths[:, None]
     offset = (normals * lines[:, :2]).sum(axis=1)
     near = np.abs(offset) < size * .19

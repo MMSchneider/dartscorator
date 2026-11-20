@@ -22,6 +22,7 @@ from .config import ConfigStore
 from .diagnostics import log
 from .geometry import homography_from_normalized_points, score_board_point, score_camera_point, transform_point
 from .tuning import propose_camera_tuning
+from .ai_tip import combine_tip, new_dart_tip
 
 
 DEFAULT_SETTINGS = {
@@ -119,6 +120,10 @@ def debug_frame(
         cv2.line(output, tuple(endpoints[0]), tuple(endpoints[1]), (255, 180, 0), 3)
         tip = tuple(int(value) for value in candidate["tip"])
         cv2.drawMarker(output, tip, (0, 0, 255), cv2.MARKER_CROSS, 30, 3)
+        for name, color in (("ai_tip", (255, 80, 255)), ("opencv_tip", (255, 220, 50))):
+            if candidate.get(name):
+                point = tuple(round(value) for value in candidate[name])
+                cv2.drawMarker(output, point, color, cv2.MARKER_TILTED_CROSS, 22, 2)
     cv2.rectangle(output, (0, 0), (output.shape[1], 62), (8, 10, 14), -1)
     cv2.putText(output, f"Camera {camera_id}: {state}", (12, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.65, color, 2)
     cv2.putText(output, f"reference {reference_motion * 100:.2f}%  live {live_motion * 100:.2f}%  threshold {threshold}  contours {len(contours)}", (12, 51), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (225, 225, 225), 1)
@@ -131,6 +136,7 @@ class DetectionManager:
         self.config = config
         self.dataset_dir = Path(__import__("os").getenv("VISION_DATASET_DIR", "/data/datasets"))
         self._lock = threading.RLock()
+        self.ai = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._running = False
@@ -410,6 +416,24 @@ class DetectionManager:
                     self._motion_started = now
                 settled = self._motion_started and now - self._motion_started >= float(settings["stabilization_seconds"])
             if settled:
+                if self.ai:
+                    ai_settings = self.ai.settings()
+                    if ai_settings["enabled"] and (ai_settings["mode"] != "opencv" or ai_settings["comparison"]):
+                        for camera_id, frame in current.items():
+                            if not tokens.get(camera_id) or camera_id not in masks:
+                                continue
+                            try:
+                                predictions = self.ai.predict("tip", frame)
+                                ai_candidate = new_dart_tip(predictions, masks[camera_id])
+                                mode = "comparison" if ai_settings["mode"] == "opencv" else ai_settings["mode"]
+                                combined = combine_tip(ai_candidate, candidates.get(camera_id), mode)
+                                if combined:
+                                    combined["model"] = ai_settings["tip_model"]
+                                    candidates[camera_id] = combined
+                                else:
+                                    candidates.pop(camera_id, None)
+                            except ValueError as exc:
+                                log("WARNING", "ai", f"AI tip inference failed; using OpenCV: {exc}", camera_id)
                 if candidates:
                     eligible = {key: item for key, item in candidates.items()
                                 if self.cameras.verification.token(key) == tokens[key]
@@ -455,7 +479,8 @@ class DetectionManager:
             x, y = agreed_tips.get(camera_id, candidate["tip"])
             try:
                 result = score_camera_point(x, y, calibration["points"], frame.shape[1], frame.shape[0], calibration.get("tolerance_mm", 1.0), calibration.get("source_points_mm"))
-                item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "image_size": [frame.shape[1], frame.shape[0]], "axis": candidate["axis"], "endpoints": candidate["endpoints"], "quality": min(1.0, candidate["elongation"] / 8.0), "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict()}
+                item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "image_size": [frame.shape[1], frame.shape[0]], "axis": candidate["axis"], "endpoints": candidate["endpoints"], "quality": candidate.get("ai_confidence", min(1.0, candidate["elongation"] / 8.0)), "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict(),
+                        **{key: candidate[key] for key in ("method", "model", "ai_tip", "opencv_tip", "ai_confidence", "tip_difference_px", "ai_disagreement", "ai_missed", "ai_keypoints") if key in candidate}}
             except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError) as exc:
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "quality": 0.0, "rejected": str(exc)}
             results.append(item)

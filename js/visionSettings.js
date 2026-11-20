@@ -67,6 +67,7 @@
   let socket;
   let draft, connection, frameId, draftChanged = false, landmarkIndex = 0, orienting = false;
   let placedReference = null;
+  let aiResult = null;
   let alignmentIssues = [];
   let width = 0, height = 0, selectionVersion = 0, viewVersion = 0, viewTimer, viewsRequest, lastView = 0;
   let testHit = null;
@@ -132,7 +133,7 @@
 
   async function switchSection(next) {
     section = next;
-    for (const name of ["calibration", "tune", "cameras", "diagnostics"]) $(name).hidden = name !== section;
+    for (const name of ["calibration", "tune", "cameras", "ai", "diagnostics"]) $(name).hidden = name !== section;
     pane.querySelectorAll("[data-vision-section]").forEach((button) => {
       const active = button.dataset.visionSection === section;
       button.classList.toggle("btn-primary", active);
@@ -145,6 +146,7 @@
     if (section === "tune") tune?.activate();
     else tune?.deactivate();
     if (section === "diagnostics") await refreshDiagnostics();
+    if (section === "ai") await refreshAI();
     notice();
   }
 
@@ -152,6 +154,36 @@
     switchSection(button.dataset.visionSection).catch((error) => notice(error.message))));
   bind("refresh", refresh);
   bind("camera-select", (e) => loadCalibration(+e.target.value, true), "change");
+
+  async function refreshAI() {
+    const { settings, models, metrics } = await api("ai");
+    const form = $("ai-form");
+    form.elements.enabled.checked = settings.enabled;
+    form.elements.comparison.checked = settings.comparison;
+    form.elements.mode.value = settings.mode;
+    form.elements.confidence.value = settings.confidence;
+    form.elements.input_width.value = settings.input_width;
+    form.elements.cpu_threads.value = settings.cpu_threads;
+    for (const [field, task] of [["calibration_model", "calibration"], ["tip_model", "tip"]]) {
+      form.elements[field].innerHTML = options([["", "No model selected"], ...models.filter((item) => item.task === task && item.installed)
+        .map((item) => [item.id, item.id + " · " + item.status])], settings[field]);
+    }
+    $("ai-models").innerHTML = models.length ? models.map((item) => "<p><strong>" + escape(item.id) + "</strong> · " +
+      escape(item.task) + " · " + escape(item.version) + " · " + escape(item.status) + " · " + escape(item.license) + "</p>").join("") :
+      "No local AI models are registered. Place a model and manifest in the Vision model directory. OpenCV remains available.";
+    $("ai-metrics").innerHTML = Object.entries(metrics).map(([name, metric]) => "<p><strong>" + escape(name) + "</strong> · " +
+      escape(metric.error || ((metric.inference_ms ?? "—") + " ms inference · " + (metric.load_ms ?? "—") + " ms load")) + "</p>").join("") ||
+      "Inference metrics appear after a model runs.";
+  }
+  bind("ai-form", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget.elements;
+    const result = await api("ai", "PUT", { enabled: form.enabled.checked, comparison: form.comparison.checked, mode: form.mode.value,
+      calibration_model: form.calibration_model.value, tip_model: form.tip_model.value,
+      confidence: +form.confidence.value, input_width: +form.input_width.value, cpu_threads: +form.cpu_threads.value });
+    $("ai-message").textContent = "AI settings saved locally. " + (result.settings.enabled ? "AI is enabled." : "OpenCV is active.");
+    await refreshAI();
+  }, "submit", (message) => { $("ai-message").textContent = message; });
 
   function renderCards() {
     for (const camera of cameras) {
@@ -286,7 +318,12 @@
         if (cameraMark) highlight += draw(geometry, toOriginal, testHit.code, false, false);
       } catch (_) { /* The draft may be temporarily singular during point editing. */ }
     }
-    original.innerHTML = highlight + markers + (cameraMark ? '<svg viewBox="0 0 1000 1000" width="' + width + '" height="' + height + '" preserveAspectRatio="none">' + cameraMark + "</svg>" : "");
+    const aiMarks = aiResult && $("show-ai-points").checked ? (aiResult.ai_predictions || []).map((point) =>
+      '<circle class="vision-ai-point" cx="' + point.x + '" cy="' + point.y + '" r="' + 6 * pixels + '"><title>' +
+      escape(point.class) + ' · ' + Math.round(point.confidence * 100) + '%</title></circle>').join("") : "";
+    const opencvMarks = aiResult && $("show-opencv-points").checked ? (aiResult.opencv_points || []).map(([x, y]) =>
+      '<circle class="vision-opencv-point" cx="' + x * width + '" cy="' + y * height + '" r="' + 6 * pixels + '"/>').join("") : "";
+    original.innerHTML = highlight + aiMarks + opencvMarks + markers + (cameraMark ? '<svg viewBox="0 0 1000 1000" width="' + width + '" height="' + height + '" preserveAspectRatio="none">' + cameraMark + "</svg>" : "");
     if (!$("show-rectified").checked) return;
     const overlay = $("rectified-overlay");
     overlay.setAttribute("viewBox", "0 0 1000 1000");
@@ -365,6 +402,8 @@
 
   bind("zoom", () => applyZoom(), "input");
   bind("grid", renderCalibration, "change");
+  bind("show-ai-points", renderCalibration, "change");
+  bind("show-opencv-points", renderCalibration, "change");
   bind("show-rectified", (event) => {
     const show = event.target.checked;
     $("rectified-view").hidden = !show;
@@ -478,6 +517,7 @@
     connection = image.connection;
     frameId = image.frame_id;
     placedReference = null;
+    aiResult = null;
     alignmentIssues = [];
     setOrientationMode(false);
     viewVersion++;
@@ -490,7 +530,7 @@
   }
 
   async function withCalibrationCapture(action) {
-    $("auto").disabled = $("capture").disabled = true;
+    $("auto").disabled = $("ai-auto").disabled = $("capture").disabled = true;
     showPreviewStatus("Sampling fresh camera frames…");
     try {
       if (await captureDraftImage()) await action();
@@ -498,7 +538,7 @@
       showPreviewStatus(frameId ? "Editing a frozen camera image." : "");
       throw error;
     } finally {
-      $("auto").disabled = $("capture").disabled = false;
+      $("auto").disabled = $("ai-auto").disabled = $("capture").disabled = false;
     }
   }
 
@@ -559,6 +599,21 @@
       changeDraft();
       showQuality(proposal.quality, "Proposal · ellipse fit " + Math.round(proposal.confidence * 100) + "%");
       setOrientationMode(false, "Choose a clearly visible reference field to confirm the numbering.");
+    });
+  });
+  bind("ai-auto", async () => {
+    await withCalibrationCapture(async () => {
+      const id = selected, version = viewVersion;
+      const { proposal, model } = await api(draftApi("/ai?frame_id=" + encodeURIComponent(frameId)), "POST");
+      if (id !== selected || version !== viewVersion) return;
+      pushUndo();
+      aiResult = proposal;
+      Object.assign(draft, { points: proposal.points, source_points_mm: proposal.source_points_mm, point_labels: proposal.point_labels });
+      landmarkIndex = 0;
+      updateLandmarks();
+      changeDraft();
+      showQuality(proposal.quality, (proposal.ai_used ? "AI + OpenCV" : "OpenCV") + " proposal · " + model);
+      setOrientationMode(false, "Review the model points, then choose a visible reference field to confirm numbering.");
     });
   });
 
@@ -1010,9 +1065,11 @@
     const cameraLinks = Object.entries(chosen.diagnostics || {}).map(([camera, files]) =>
       '<li>Camera ' + escape(camera) + " · " + Object.entries(files).map(([stage, file]) => '<a href="' +
         escape(url("detection/events/" + encodeURIComponent(chosen.id) + "/diagnostics/" + encodeURIComponent(file))) + '" target="_blank" rel="noopener">' +
-        escape({ before: "Before", after: "After", mask: "Mask", annotated: "Tip and shaft" }[stage]) + "</a>").join(" · ") + "</li>").join("");
+        escape({ before: "Before", after: "After", mask: "Mask", annotated: "Tip comparison" }[stage]) + "</a>").join(" · ") + "</li>").join("");
     const evidence = (chosen.camera_results || []).map((result) =>
-      "Camera " + result.camera_id + " " + (result.code || result.rejected) + " (" + Math.round(result.quality * 100) + "%)").join(" · ");
+      "Camera " + result.camera_id + " " + (result.code || result.rejected) + " (" + Math.round(result.quality * 100) + "%)" +
+      (result.method ? " · " + result.method : "") + (result.tip_difference_px != null ? " · AI/OpenCV " + result.tip_difference_px + " px apart" : "") +
+      (result.ai_missed ? " · AI missed" : "")).join(" · ");
     $("detection-latest").innerHTML = "<strong>" + escape(hit.code) + " · " + hit.score + " points</strong><p>" +
       escape(kind(chosen)) + " · (" + hit.board_x_mm + ", " + hit.board_y_mm + ") mm" + (hit.uncertain ? " · near a wire" : "") + "</p>" +
       (chosen.confidence ? "<p>" + escape(chosen.confidence) + " camera agreement · " + Math.round(chosen.quality * 100) + "% detection quality · " + escape(evidence) + "</p>" : "") +
@@ -1379,6 +1436,7 @@
     const cpu = info.cpu;
     $("metrics").innerHTML = '<p><strong>Detection</strong> · ' + metrics.processing_fps + " processed frames/s · " + metrics.latency_ms +
       " ms processing · CPU " + cpu.cores + " cores" + (cpu.load_average ? " · load " + cpu.load_average[0].toFixed(2) : "") +
+      (cpu.memory_rss_mb ? " · Vision memory " + cpu.memory_rss_mb + " MB" : "") +
       (metrics.latest?.confidence ? " · last camera agreement " + escape(metrics.latest.confidence) : "") +
       "</p>" + metrics.cameras.map((camera) => "<p>Camera " + camera.id + " · " + camera.measured_fps + " capture FPS · " +
         camera.dropped_frames + " read failures · " + escape(camera.capture_format || "format unavailable") + " · " + stateLabel(camera) +

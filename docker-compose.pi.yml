@@ -105,6 +105,8 @@ services:
     build:
       context: .
       dockerfile: vision/Dockerfile
+      args:
+        VISION_AI_RUNTIME: ${VISION_AI_RUNTIME:-false}
     restart: unless-stopped
     ports:
       - "${VISION_PORT:-8001}:8001"

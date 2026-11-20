@@ -57,10 +57,17 @@ def logs():
 
 
 def cpu_info():
+    info = {"cores": os.cpu_count()}
     try:
-        return {"cores": os.cpu_count(), "load_average": os.getloadavg()}
+        info["load_average"] = os.getloadavg()
     except (AttributeError, OSError):
-        return {"cores": os.cpu_count()}
+        pass
+    try:
+        pages = int(Path("/proc/self/statm").read_text().split()[1])
+        info["memory_rss_mb"] = round(pages * os.sysconf("SC_PAGE_SIZE") / 1048576, 1)
+    except (OSError, ValueError, IndexError, AttributeError):
+        pass
+    return info
 
 
 def processing_stage(frame, stage, calibration):

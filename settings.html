@@ -358,6 +358,7 @@
               <button type="button" class="btn btn-primary" data-vision-section="calibration" aria-pressed="true">Calibration</button>
               <button type="button" class="btn btn-outline-primary" data-vision-section="tune" aria-pressed="false">Tune with darts</button>
               <button type="button" class="btn btn-outline-primary" data-vision-section="cameras" aria-pressed="false">Camera Settings</button>
+              <button type="button" class="btn btn-outline-primary" data-vision-section="ai" aria-pressed="false">AI Settings</button>
               <button type="button" class="btn btn-outline-primary" data-vision-section="diagnostics" aria-pressed="false">Diagnostics</button>
             </nav>
             <div id="vision-message" class="alert" role="status" hidden></div>
@@ -399,6 +400,7 @@
               </div>
               <div class="vision-toolbar">
                 <button type="button" class="btn btn-outline-primary" id="vision-auto">Auto Calibrate</button>
+                <button type="button" class="btn btn-outline-primary" id="vision-ai-auto">AI Auto Calibrate</button>
                 <button type="button" class="btn btn-outline-secondary" id="vision-capture">Capture image</button>
                 <button type="button" class="btn btn-outline-primary" id="vision-manual">Place landmarks</button>
                 <button type="button" class="btn btn-outline-secondary" id="vision-extra-points" title="Add four outer-triple landmarks">Add triple points</button>
@@ -407,6 +409,10 @@
                 <button type="button" class="btn btn-outline-secondary" id="vision-undo" disabled>Undo</button>
                 <button type="button" class="btn btn-outline-secondary" id="vision-reset">Reset draft</button>
                 <button type="button" class="btn btn-outline-secondary" id="vision-load">Load saved</button>
+              </div>
+              <div class="vision-toolbar">
+                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-show-ai-points" checked /> AI predictions</label>
+                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-show-opencv-points" /> OpenCV proposal</label>
               </div>
               <div class="vision-toolbar">
                 <label>Reference field <select class="form-select" id="vision-reference-sector"></select></label>
@@ -463,6 +469,24 @@
             </div>
 
             <div id="vision-cameras" class="vision-section vision-camera-grid" hidden></div>
+
+            <div id="vision-ai" class="vision-section" hidden>
+              <div class="vision-intro"><div><h3>Local AI models</h3><p>AI runs only on this device. OpenCV remains available when a model is missing or fails.</p></div></div>
+              <form id="vision-ai-form" class="vision-camera-form">
+                <label class="form-check"><input type="checkbox" class="form-check-input" name="enabled" /> Enable local AI</label>
+                <label class="form-check"><input type="checkbox" class="form-check-input" name="comparison" /> Compare OpenCV and AI on the same throws</label>
+                <label>Processing mode <select name="mode" class="form-select"><option value="opencv">OpenCV only</option><option value="hybrid">Hybrid AI + OpenCV</option><option value="ai">AI only</option></select></label>
+                <label>Calibration model <select name="calibration_model" class="form-select"></select></label>
+                <label>Dart-tip model <select name="tip_model" class="form-select"></select></label>
+                <label>Minimum confidence <input name="confidence" class="form-control" type="number" min="0.05" max="0.95" step="0.05" /></label>
+                <label>Inference width <select name="input_width" class="form-select"><option value="0">Model default</option><option value="320">320</option><option value="640">640</option><option value="960">960</option><option value="1280">1280</option></select></label>
+                <label>CPU threads <input name="cpu_threads" class="form-control" type="number" min="1" max="4" step="1" /></label>
+                <button type="submit" class="btn btn-primary">Save AI settings</button>
+              </form>
+              <p id="vision-ai-message" class="panel-hint" role="status"></p>
+              <div id="vision-ai-models" class="vision-feedback"></div>
+              <div id="vision-ai-metrics" class="vision-feedback"></div>
+            </div>
 
             <div id="vision-diagnostics" class="vision-section" hidden>
               <div class="vision-toolbar">

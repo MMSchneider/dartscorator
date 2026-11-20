@@ -19,6 +19,9 @@ ENV PATH="/opt/vision-venv/bin:$PATH"
 WORKDIR /app
 COPY vision/requirements-container.txt ./requirements.txt
 RUN pip install --no-cache-dir --timeout 180 --retries 10 -r requirements.txt
+ARG VISION_AI_RUNTIME=false
+COPY vision/requirements-ai.txt ./requirements-ai.txt
+RUN if [ "$VISION_AI_RUNTIME" = "true" ]; then pip install --no-cache-dir --timeout 180 --retries 10 -r requirements-ai.txt; fi
 COPY vision/app ./app
 COPY vision/main.py ./main.py
 

@@ -552,6 +552,8 @@ body {
 .vision-reference-field { fill: #158bdd; fill-opacity: .2; stroke: #9ce4ff; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
 .vision-landmark { cursor: move; }
 .vision-landmark-marker { fill: #14203a; stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.vision-ai-point { fill: rgba(250, 124, 65, .28); stroke: #ff985f; stroke-width: 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.vision-opencv-point { fill: rgba(62, 196, 237, .22); stroke: #5fdafa; stroke-width: 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 .vision-landmark-hit { fill: transparent; }
 .vision-landmark.selected .vision-landmark-marker { fill: #51340d; stroke: #ffcf76; stroke-width: 3; }
 .vision-landmark text, .vision-hit text, .vision-hit-sector, .vision-grid-label {

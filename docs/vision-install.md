@@ -2,6 +2,8 @@
 
 Dart Scorator Vision is an independent FastAPI/OpenCV service for up to three V4L2 scoring cameras. See the [calibration and administration guide](vision-calibration.md) for setup, verification, detection review and diagnostics.
 
+Optional local model inference and its installation steps are described in [Phase 3 AI usage](vision-phase-3-usage.md).
+
 ## Docker installation
 
 The normal Linux installation includes the `vision` service. Its browser-facing port defaults to `8001`:

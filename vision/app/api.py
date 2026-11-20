@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import math
+import os
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -21,6 +22,8 @@ import numpy as np
 from .calibration import (AlignmentError, alignment_comparison, alignment_quality, auto_calibration,
                           landmark_template, rectified_frame, refine_alignment, refine_proposal)
 from .calibration_capture import CalibrationCaptures, sharp_image
+from .ai import AIManager
+from .ai_calibration import propose_ai_calibration
 from .camera import CameraManager
 from .config import ConfigStore, DEFAULT_CALIBRATION
 from .geometry import (BOARD_CORNERS_MM, DOUBLE_OUTER_RADIUS_MM, RECTIFIED_MARGIN, geometry_payload,
@@ -131,6 +134,8 @@ config = ConfigStore()
 manager = CameraManager(config)
 detection = DetectionManager(manager, config)
 calibration_captures = CalibrationCaptures()
+ai = AIManager(os.getenv("VISION_MODEL_DIR", config.path.parent / "models"))
+detection.ai = ai
 
 
 @asynccontextmanager
@@ -297,6 +302,11 @@ def save_calibration(camera_id: int, calibration: CalibrationSettings) -> dict:
         raise HTTPException(422, {"message": str(exc), "quality": exc.quality}) from exc
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
+    if capture and detection.settings()["record_dataset"]:
+        try:
+            ai.save_calibration_record(calibration.frame_id, camera_id, capture, saved, config.camera(camera_id))
+        except OSError as exc:
+            log("WARNING", "dataset", str(exc), camera_id)
     return {"camera_id": camera_id, "calibration": saved, "quality": quality}
 
 
@@ -321,6 +331,52 @@ def propose_auto_calibration(camera_id: int, frame_id: str | None = None) -> dic
         raise HTTPException(422, str(exc)) from exc
     log("INFO", "calibration", "Generated calibration proposal", camera_id, quality=proposal["quality"])
     return {"camera_id": camera_id, "proposal": proposal}
+
+
+@app.post("/api/cameras/{camera_id}/calibration/ai")
+def propose_ai_auto_calibration(camera_id: int, frame_id: str | None = None) -> dict:
+    valid_camera(camera_id)
+    try:
+        worker = manager.workers[camera_id]
+        frame = calibration_captures.get(worker, frame_id).image if frame_id else sharp_image(worker)[1]
+        try:
+            detections = ai.predict("calibration", frame)
+            proposal = propose_ai_calibration(frame, detections, config.calibration(camera_id))
+        except ValueError as exc:
+            if ai.settings()["mode"] != "hybrid":
+                raise
+            proposal = refine_proposal(frame, auto_calibration(frame), config.calibration(camera_id))
+            proposal.update({"ai_used": False, "ai_predictions": [], "opencv_points": proposal["points"],
+                             "fallback_reason": str(exc), "requires_review": True})
+        if frame_id:
+            ai.remember_calibration(frame_id, camera_id, ai.settings()["calibration_model"], proposal)
+        return {"camera_id": camera_id, "proposal": proposal, "model": ai.settings()["calibration_model"]}
+    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+class AISettings(BaseModel):
+    enabled: bool | None = None
+    comparison: bool | None = None
+    mode: Literal["opencv", "ai", "hybrid"] | None = None
+    calibration_model: str | None = None
+    tip_model: str | None = None
+    confidence: Annotated[float | None, Field(ge=.05, le=.95)] = None
+    input_width: Literal[0, 320, 640, 960, 1280] | None = None
+    cpu_threads: Annotated[int | None, Field(ge=1, le=4)] = None
+
+
+@app.get("/api/ai")
+def ai_status():
+    return ai.status()
+
+
+@app.put("/api/ai")
+def update_ai_settings(settings: AISettings):
+    try:
+        return {"settings": ai.update(settings.model_dump(exclude_none=True))}
+    except (ValueError, OSError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.post("/api/cameras/{camera_id}/calibration/capture")
