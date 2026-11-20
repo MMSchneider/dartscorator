@@ -566,7 +566,8 @@
       returnToSetup = true;
       startWizard({ camera: getCamera(id), draft: session?.draft || draft, geo: geometry, landmarks,
         sector: session?.sector || $("reference-sector").value,
-        capture: session?.capture, seed: session?.fitted ? session.draft : null });
+        capture: session?.capture, seed: session?.fitted ? session.draft : null,
+        placement: session?.placement, fitMethod: session?.fitMethod });
     },
     onDraft: (session) => {
       if (session.quality && session.camera.id === selected)

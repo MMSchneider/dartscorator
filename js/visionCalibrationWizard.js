@@ -25,7 +25,7 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
     const { step, busy, saving, quality, oriented, index, targets } = session;
     $("back").hidden = step === "ready";
     $("back").disabled = busy;
-    $("retake").hidden = step !== "review" || quality?.ok;
+    $("retake").hidden = step !== "placement" && (step !== "review" || quality?.ok);
     $("retake").disabled = busy;
     $("close").disabled = saving;
     $("next").disabled = busy ||
@@ -37,7 +37,7 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
     $("zoom").disabled = busy;
     $("confirm").disabled = busy;
     $("next").textContent = saving ? "Saving…" : {
-      ready: session.initialCapture ? "Use checked image" : "Capture and calibrate", orient: "Check alignment",
+      ready: session.initialCapture ? "Use checked image" : "Capture and check view", placement: "Continue to field check", orient: "Check alignment",
       mark: index === targets.length - 1 ? "Fit reference points" : "Next point",
       review: "Save calibration"
     }[step];
@@ -45,11 +45,11 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
 
   function render(session) {
     const { step, camera, quality, index, targets } = session;
-    $("step").textContent = "Camera " + camera.id + " · Step " + ({ ready: 1, orient: 2, mark: 3, review: 4 }[step]) + " of 4";
+    $("step").textContent = "Camera " + camera.id + " · Step " + ({ ready: 1, placement: 2, orient: 3, mark: 3, review: 4 }[step]) + " of 4";
     $("orientation").hidden = step !== "orient";
     $("magnification").hidden = step !== "mark";
     $("position").hidden = step !== "mark";
-    $("image").hidden = step !== "orient" && step !== "mark";
+    $("image").hidden = step !== "placement" && step !== "orient" && step !== "mark";
     $("image").classList.toggle("marking", step === "mark");
     $("target").hidden = step !== "mark";
     $("review").hidden = step !== "review" || !session.rectified;
@@ -61,6 +61,15 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
         "This uses the same frozen camera image and draft from the three-camera setup. Continue to confirm its direction and wire fit." :
         "Remove all darts and make sure the bull and outer scoring band are visible. The wizard takes a still image and starts with an automatic fit.";
       if (!camera.connected) feedback("Reconnect this camera, then reopen the wizard.");
+    } else if (step === "placement") {
+      $("title").textContent = "Check camera placement";
+      $("guide").textContent = session.placement.ready ?
+        "This image can be fitted. Review any framing warnings, or retake after moving the camera." :
+        "The camera view needs attention. Reposition or adjust lighting and retake. You can still try guided reference points if the board is visible to you.";
+      const checks = session.placement.checks.map((item) => item.label + ": " + item.message);
+      checks.push("AI: " + session.placement.ai.message);
+      feedback(checks.join("\n"));
+      drawImage(session, true);
     } else if (step === "orient") {
       $("title").textContent = "Tell Vision which way the board faces";
       $("guide").textContent = "Choose any number you can see clearly. Click inside its scoring wedge, near the middle. The blue highlight shows the selected wedge.";
@@ -80,13 +89,13 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
       drawTarget(session, target);
     } else {
       $("title").textContent = "Review the fit";
-      $("guide").textContent = quality.ok
+      $("guide").textContent = (session.fitMethod ? session.fitMethod + " fit. " : "") + (quality.ok
         ? "Check that the blue field and its neighbors match the printed numbers. Confirm the numbering to save this camera’s calibration."
         : session.targets.length >= 9
           ? "Some wires are still outside tolerance. Use Back to review your marks. If the same wires are off, check whether they are blurred, hidden or curved by lens distortion."
           : session.targets.length
             ? "The five reference points have been fitted. Add triple-ring marks to guide the fit inside the scoring area."
-            : "Mark the bull and four known intersections so Vision can fit them together.";
+            : "Mark the bull and four known intersections so Vision can fit them together.");
       if (!quality.ok) {
         $("secondary").textContent = session.targets.length >= 9 ? "Open draft in editor" :
           session.targets.length ? "Add triple-ring points" : "Mark reference points";
@@ -180,24 +189,42 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
   }
 
   async function captureBoard(session) {
-    feedback("Taking a sharp image and estimating the board geometry…");
+    feedback("Taking a sharp image and checking camera placement…");
     const capture = session.initialCapture || await api(path(session, "/capture"), "POST");
     const image = new Image();
     image.src = "data:image/jpeg;base64," + capture.original;
     await image.decode();
     if (!active(session)) return;
-    let seed = session.initialSeed || session.draft;
+    const placement = session.initialPlacement || await api(path(session, "/placement?frame_id=" + encodeURIComponent(capture.frame_id)));
+    if (!active(session)) return;
+    Object.assign(session, { capture, image, placement, step: "placement", targets: [], index: 0 });
+    session.initialPlacement = null;
+  }
+
+  async function estimateBoard(session) {
+    feedback("Estimating the board geometry from this checked image…");
+    const capture = session.capture;
+    let seed = session.initialSeed || session.seed || session.draft;
     let fallback = "";
-    if (!session.initialSeed) {
+    if (!session.initialSeed && !session.seed) {
       try {
-        const { proposal } = await api(path(session, "/auto?frame_id=" + encodeURIComponent(capture.frame_id)), "POST");
+        const useAI = session.placement.ai.status === "ready";
+        let proposal;
+        try {
+          ({ proposal } = await api(path(session, (useAI ? "/ai" : "/auto") + "?frame_id=" + encodeURIComponent(capture.frame_id)), "POST"));
+        } catch (error) {
+          if (!useAI) throw error;
+          ({ proposal } = await api(path(session, "/auto?frame_id=" + encodeURIComponent(capture.frame_id)), "POST"));
+          fallback = "AI fit was unavailable; using OpenCV. " + error.message;
+        }
         seed = { ...session.draft, points: proposal.points, source_points_mm: proposal.source_points_mm, point_labels: proposal.point_labels };
+        session.fitMethod = useAI && proposal.ai_used ? "AI + OpenCV" : "OpenCV";
       } catch (error) {
         fallback = "Using the current outline as a starting point. " + error.message;
       }
     }
     if (!active(session)) return;
-    Object.assign(session, { capture, image, seed, oriented: null, step: "orient", targets: [], index: 0 });
+    Object.assign(session, { seed, oriented: null, step: "orient", targets: [], index: 0 });
     session.initialCapture = session.initialSeed = null;
     updateNeighbours(session);
     feedback(fallback);
@@ -289,6 +316,7 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
     setControls(session);
     try {
       if (session.step === "ready") await captureBoard(session);
+      else if (session.step === "placement") await estimateBoard(session);
       else if (session.step === "orient" && session.oriented) await reviewFit(session, false);
       else if (session.step === "mark") {
         if (session.index + 1 === session.targets.length) await reviewFit(session, true);
@@ -317,7 +345,8 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
   $("retake").addEventListener("click", () => {
     if (!run || run.busy) return;
     if (run.targets.length && !window.confirm("Replace the image and discard the reference marks from this wizard?")) return;
-    run.initialCapture = run.initialSeed = null;
+    run.initialCapture = run.initialSeed = run.initialPlacement = run.seed = null;
+    run.fitMethod = "";
     run.step = "ready";
     render(run);
     next();
@@ -329,7 +358,8 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
     else if (session.step === "review" && session.targets.length) {
       session.step = "mark";
       session.index = session.targets.length - 1;
-    } else if (session.step === "orient") session.step = "ready";
+    } else if (session.step === "orient") session.step = "placement";
+    else if (session.step === "placement") { session.step = "ready"; session.seed = null; session.fitMethod = ""; }
     else session.step = "orient";
     feedback();
     render(session);
@@ -411,10 +441,11 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
     $("rectified").removeAttribute("src");
     onClose();
   });
-  return ({ camera, draft, geo, landmarks, sector, capture = null, seed = null }) => {
+  return ({ camera, draft, geo, landmarks, sector, capture = null, seed = null, placement = null, fitMethod = "" }) => {
     if (dialog.open) return;
     run = { camera, draft: structuredClone(draft), geo, landmarks, initialCapture: capture,
-      initialSeed: seed ? structuredClone(seed) : null, step: "ready", targets: [], index: 0 };
+      initialSeed: seed ? structuredClone(seed) : null, initialPlacement: placement, fitMethod,
+      step: "ready", targets: [], index: 0 };
     $("sector").innerHTML = [...geo.sector_order].sort((a, b) => a - b).map((value) =>
       '<option value="' + value + '">' + value + "</option>").join("");
     $("sector").value = sector;
