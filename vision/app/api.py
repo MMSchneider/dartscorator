@@ -660,12 +660,17 @@ def snapshot_file(filename: str):
 
 
 def mjpeg_frames(camera_id: int):
+    import time
+
     worker = manager.workers[camera_id]
     sequence = -1
+    next_frame_at = 0.0
     while True:
+        time.sleep(max(0.0, next_frame_at - time.monotonic()))
         next_sequence, jpeg = worker.frame(after_sequence=sequence, wait_seconds=2.0)
         if jpeg and next_sequence > sequence:
             sequence = next_sequence
+            next_frame_at = time.monotonic() + 1 / 8
             yield b"--frame\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\n\r\n" + jpeg + b"\r\n"
         else:
             time_wait = 0.25
@@ -681,10 +686,13 @@ def stream(camera_id: int):
 
 def rectified_mjpeg_frames(camera_id: int, calibration: dict):
     import cv2
+    import time
 
     worker = manager.workers[camera_id]
     sequence = -1
+    next_frame_at = 0.0
     while True:
+        time.sleep(max(0.0, next_frame_at - time.monotonic()))
         _, next_sequence, frame = worker.corrected_image(after_sequence=sequence, wait_seconds=2.0)
         if frame is not None and next_sequence > sequence:
             sequence = next_sequence
@@ -694,9 +702,9 @@ def rectified_mjpeg_frames(camera_id: int, calibration: dict):
                 continue
             ok, encoded = cv2.imencode(".jpg", corrected, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
             if ok:
+                next_frame_at = time.monotonic() + 1 / 8
                 yield b"--frame\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\n\r\n" + encoded.tobytes() + b"\r\n"
         else:
-            import time
             time.sleep(0.25)
 
 

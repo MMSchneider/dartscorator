@@ -115,7 +115,8 @@ class VerificationManager:
             return
         with self._lock:
             previous = self._states.get(camera_id)
-            if camera_id in self._suspended or (previous and previous[0] == generation and time.monotonic() - previous[1] < 3):
+            interval = 8 if previous and previous[2]["state"] == "verified" else 12
+            if camera_id in self._suspended or (previous and previous[0] == generation and time.monotonic() - previous[1] < interval):
                 return
             settings = self.config.camera(camera_id)
             identified, reason = self._physical_identity(camera_id, status, device, devices, settings)
@@ -123,11 +124,6 @@ class VerificationManager:
             reference = self._reference(camera_id)
         if not identified:
             state = {"state": "matching", "reason": reason}
-            if reference is not None and calibration["verification_version"] == VERSION:
-                try:
-                    state["viewpoint"] = view_match(reference, frame, calibration)
-                except (cv2.error, ValueError, RuntimeError):
-                    state["viewpoint"] = {"ok": False, "reason": "Saved viewpoint cannot be compared"}
         elif not calibration.get("reference"):
             state = {"state": "recalibration_required", "reason": "Save a verified calibration and reference image"}
         elif calibration.get("reference_identity") != fingerprint(device):
