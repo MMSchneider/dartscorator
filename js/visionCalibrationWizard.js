@@ -37,7 +37,7 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
     $("zoom").disabled = busy;
     $("confirm").disabled = busy;
     $("next").textContent = saving ? "Saving…" : {
-      ready: "Capture and calibrate", orient: "Check alignment",
+      ready: session.initialCapture ? "Use checked image" : "Capture and calibrate", orient: "Check alignment",
       mark: index === targets.length - 1 ? "Fit reference points" : "Next point",
       review: "Save calibration"
     }[step];
@@ -57,7 +57,9 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
     $("secondary").hidden = true;
     if (step === "ready") {
       $("title").textContent = "Prepare the board";
-      $("guide").textContent = "Remove all darts and make sure the bull and outer scoring band are visible. The wizard takes a still image and starts with an automatic fit.";
+      $("guide").textContent = session.initialCapture ?
+        "This uses the same frozen camera image and draft from the three-camera setup. Continue to confirm its direction and wire fit." :
+        "Remove all darts and make sure the bull and outer scoring band are visible. The wizard takes a still image and starts with an automatic fit.";
       if (!camera.connected) feedback("Reconnect this camera, then reopen the wizard.");
     } else if (step === "orient") {
       $("title").textContent = "Tell Vision which way the board faces";
@@ -179,21 +181,24 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
 
   async function captureBoard(session) {
     feedback("Taking a sharp image and estimating the board geometry…");
-    const capture = await api(path(session, "/capture"), "POST");
+    const capture = session.initialCapture || await api(path(session, "/capture"), "POST");
     const image = new Image();
     image.src = "data:image/jpeg;base64," + capture.original;
     await image.decode();
     if (!active(session)) return;
-    let seed = session.draft;
+    let seed = session.initialSeed || session.draft;
     let fallback = "";
-    try {
-      const { proposal } = await api(path(session, "/auto?frame_id=" + encodeURIComponent(capture.frame_id)), "POST");
-      seed = { ...session.draft, points: proposal.points, source_points_mm: proposal.source_points_mm, point_labels: proposal.point_labels };
-    } catch (error) {
-      fallback = "Using the current outline as a starting point. " + error.message;
+    if (!session.initialSeed) {
+      try {
+        const { proposal } = await api(path(session, "/auto?frame_id=" + encodeURIComponent(capture.frame_id)), "POST");
+        seed = { ...session.draft, points: proposal.points, source_points_mm: proposal.source_points_mm, point_labels: proposal.point_labels };
+      } catch (error) {
+        fallback = "Using the current outline as a starting point. " + error.message;
+      }
     }
     if (!active(session)) return;
     Object.assign(session, { capture, image, seed, oriented: null, step: "orient", targets: [], index: 0 });
+    session.initialCapture = session.initialSeed = null;
     updateNeighbours(session);
     feedback(fallback);
   }
@@ -312,6 +317,7 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
   $("retake").addEventListener("click", () => {
     if (!run || run.busy) return;
     if (run.targets.length && !window.confirm("Replace the image and discard the reference marks from this wizard?")) return;
+    run.initialCapture = run.initialSeed = null;
     run.step = "ready";
     render(run);
     next();
@@ -405,9 +411,10 @@ window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
     $("rectified").removeAttribute("src");
     onClose();
   });
-  return ({ camera, draft, geo, landmarks, sector }) => {
+  return ({ camera, draft, geo, landmarks, sector, capture = null, seed = null }) => {
     if (dialog.open) return;
-    run = { camera, draft: structuredClone(draft), geo, landmarks, step: "ready", targets: [], index: 0 };
+    run = { camera, draft: structuredClone(draft), geo, landmarks, initialCapture: capture,
+      initialSeed: seed ? structuredClone(seed) : null, step: "ready", targets: [], index: 0 };
     $("sector").innerHTML = [...geo.sector_order].sort((a, b) => a - b).map((value) =>
       '<option value="' + value + '">' + value + "</option>").join("");
     $("sector").value = sector;

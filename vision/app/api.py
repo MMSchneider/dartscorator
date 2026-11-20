@@ -22,6 +22,7 @@ import numpy as np
 from .calibration import (AlignmentError, alignment_comparison, alignment_quality, auto_calibration,
                           landmark_template, rectified_frame, refine_alignment, refine_proposal)
 from .calibration_capture import CalibrationCaptures, sharp_image
+from .placement import assess_placement
 from .ai import AIManager
 from .ai_calibration import propose_ai_calibration
 from .camera import CameraManager
@@ -390,6 +391,28 @@ def capture_calibration_image(camera_id: int):
         "frame_id": capture.id, "original": base64.b64encode(capture.jpeg).decode(),
         **{key: capture.status[key] for key in ("connection", "width", "height")},
     }
+
+
+@app.get("/api/cameras/{camera_id}/calibration/placement")
+def calibration_placement(camera_id: int, frame_id: str):
+    valid_camera(camera_id)
+    try:
+        frame = calibration_captures.get(manager.workers[camera_id], frame_id).image
+        result = assess_placement(frame)
+        settings = ai.settings()
+        if settings["enabled"] and settings["mode"] != "opencv" and settings["calibration_model"]:
+            from .ai_calibration import ai_seed
+            try:
+                detections = ai.predict("calibration", frame)
+                ai_seed(frame, detections)
+                result["ai"] = {"status": "ready", "message": "AI found the bull and outer scoring ring in this view."}
+            except (ValueError, RuntimeError, cv2.error) as exc:
+                result["ai"] = {"status": "warning", "message": "AI could not locate enough board landmarks: " + str(exc)}
+        else:
+            result["ai"] = {"status": "off", "message": "AI placement was not checked. Select and enable a calibration model in AI Settings to include it."}
+        return result
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.get("/api/calibration/landmarks")

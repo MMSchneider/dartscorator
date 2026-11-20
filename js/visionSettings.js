@@ -60,7 +60,8 @@
   let devices = [];
   let geometry, landmarks, defaults;
   let section = "calibration";
-  let setup, tune;
+  let setup, tune, returnToSetup = false;
+  let aiState = null, aiCalibrationAvailable = false;
   let selected = 1;
   let visible = false;
   let polling = false;
@@ -108,6 +109,7 @@
         [geometry, landmarks, { calibration: defaults }] = await Promise.all([api("geometry"), api("calibration/landmarks"), api("cameras/1/calibration/reset", "POST")]);
         $("reference-sector").innerHTML = options([...geometry.sector_order].sort((a, b) => a - b).map((sector) => [sector, sector]), 20);
       }
+      if (!aiState) await refreshAI();
       for (const [id, current] of [["camera-select", selected], ["debug-camera", +$("debug-camera").value || selected]]) {
         const html = cameraOptions(current);
         if ($(id).dataset.options !== html) {
@@ -157,6 +159,12 @@
 
   async function refreshAI() {
     const { settings, models, metrics } = await api("ai");
+    aiState = settings;
+    aiCalibrationAvailable = Boolean(settings.enabled && settings.mode !== "opencv" && settings.calibration_model &&
+      models.some((item) => item.id === settings.calibration_model && item.status === "ready"));
+    $("ai-auto").disabled = !aiCalibrationAvailable;
+    $("ai-auto").title = aiCalibrationAvailable ? "Capture and compare AI and OpenCV board fits" :
+      "Enable AI, choose Hybrid or AI mode, and select a ready calibration model in AI Settings";
     const form = $("ai-form");
     form.elements.enabled.checked = settings.enabled;
     form.elements.comparison.checked = settings.comparison;
@@ -174,6 +182,10 @@
     $("ai-metrics").innerHTML = Object.entries(metrics).map(([name, metric]) => "<p><strong>" + escape(name) + "</strong> · " +
       escape(metric.error || ((metric.inference_ms ?? "—") + " ms inference · " + (metric.load_ms ?? "—") + " ms load")) + "</p>").join("") ||
       "Inference metrics appear after a model runs.";
+    $("ai-message").textContent = !settings.enabled ? "AI is off. Setup and throws use OpenCV." :
+      "Calibration: " + (aiCalibrationAvailable ? settings.calibration_model : "OpenCV (select a ready calibration model and Hybrid or AI mode for AI fit)") +
+      ". Throws: " + (settings.tip_model ? settings.tip_model + (settings.mode === "opencv" && !settings.comparison ? " selected but unused in OpenCV mode" : " active when a dart settles") :
+        "OpenCV only until a dart-tip model is selected") + ".";
   }
   bind("ai-form", async (event) => {
     event.preventDefault();
@@ -181,7 +193,6 @@
     const result = await api("ai", "PUT", { enabled: form.enabled.checked, comparison: form.comparison.checked, mode: form.mode.value,
       calibration_model: form.calibration_model.value, tip_model: form.tip_model.value,
       confidence: +form.confidence.value, input_width: +form.input_width.value, cpu_threads: +form.cpu_threads.value });
-    $("ai-message").textContent = "AI settings saved locally. " + (result.settings.enabled ? "AI is enabled." : "OpenCV is active.");
     await refreshAI();
   }, "submit", (message) => { $("ai-message").textContent = message; });
 
@@ -258,6 +269,7 @@
     const data = await api("cameras/" + id + "/calibration");
     if (version !== selectionVersion) return;
     selected = id;
+    aiResult = null;
     $("camera-select").value = id;
     $("camera-verification").innerHTML = badge(getCamera(id));
     draft = { ...data.calibration, ...data.lens };
@@ -538,16 +550,27 @@
       showPreviewStatus(frameId ? "Editing a frozen camera image." : "");
       throw error;
     } finally {
-      $("auto").disabled = $("ai-auto").disabled = $("capture").disabled = false;
+      $("auto").disabled = $("capture").disabled = false;
+      $("ai-auto").disabled = !aiCalibrationAvailable;
     }
   }
 
   bind("capture", () => withCalibrationCapture(() => notice()));
-  const startWizard = window.createVisionCalibrationWizard(api, finishWizard, () => queueViews(0));
+  const startWizard = window.createVisionCalibrationWizard(api, finishWizard, () => {
+    queueViews(0);
+    if (returnToSetup) { returnToSetup = false; setup.open(); }
+  });
   setup = window.createVisionSetup({ api, cameras: () => cameras, geometry: () => geometry,
-    openGuided: async (id) => {
+    openGuided: async (id, session) => {
       await loadCalibration(id);
-      startWizard({ camera: getCamera(id), draft, geo: geometry, landmarks, sector: $("reference-sector").value });
+      returnToSetup = true;
+      startWizard({ camera: getCamera(id), draft: session?.draft || draft, geo: geometry, landmarks,
+        sector: session?.sector || $("reference-sector").value,
+        capture: session?.capture, seed: session?.fitted ? session.draft : null });
+    },
+    onDraft: (session) => {
+      if (session.quality && session.camera.id === selected)
+        finishWizard(session.camera.id, session.capture, session.draft, session.quality, session.sector, false);
     },
     onSaved: async (id) => { if (id === selected) await loadCalibration(id); await refresh(); }
   });
@@ -561,6 +584,7 @@
   });
 
   function finishWizard(id, capture, result, quality, sector, saved) {
+    if (returnToSetup) setup.applyGuidedResult(id, capture, result, quality, sector, saved);
     if (id !== selected) return;
     if (saved) {
       undo.length = 0;
@@ -569,6 +593,7 @@
       pushUndo();
     }
     draft = { ...draft, ...result };
+    aiResult = null;
     connection = capture.connection;
     frameId = capture.frame_id;
     width = capture.width;

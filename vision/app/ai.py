@@ -136,7 +136,7 @@ class AIManager:
         with self._lock:
             settings = dict(self._settings)
             selected = settings["calibration_model" if task == "calibration" else "tip_model"]
-            if not settings["enabled"] or settings["mode"] == "opencv" or not selected:
+            if not settings["enabled"] or (settings["mode"] == "opencv" and not settings["comparison"]) or not selected:
                 raise ValueError(f"No active local {task} model")
             model = next((item for item in self.models() if item["id"] == selected and item["task"] == task), None)
             if not model or not model["installed"]:

@@ -629,6 +629,23 @@ body {
 .vision-advanced-editor { margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 1rem; }
 .vision-advanced-editor > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .vision-advanced-editor[open] > summary { margin-bottom: 1rem; }
+.vision-editor-step { margin-top: 1rem; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: 9px; }
+.vision-editor-step h4 { margin: 0 0 .3rem; font-size: 1rem; }
+.vision-editor-step p { margin: 0 0 .6rem; }
+.vision-editor-tools { margin-top: .8rem; padding: .7rem .9rem; border: 1px solid var(--border); border-radius: 9px; }
+.vision-editor-tools > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.vision-editor-tools[open] > summary { margin-bottom: .7rem; }
+.vision-ai-guide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
+.vision-ai-guide article { padding: .85rem; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
+.vision-ai-guide p, #vision-ai-form small { color: var(--muted); font-size: .86rem; }
+.vision-ai-guide p { margin: .4rem 0 0; }
+.vision-placement-checks { display: grid; gap: .3rem; }
+.vision-placement-checks p { margin: 0; padding: .4rem .55rem; border-radius: 6px; background: #173125; font-size: .82rem; }
+.vision-placement-checks p[data-level="warn"] { background: #382b15; }
+.vision-placement-checks p[data-level="fail"] { background: #3b2025; }
+.vision-tune-result { font-weight: 650; }
+.vision-tune-score-check[data-match="true"] { color: #7ce1a5; }
+.vision-tune-score-check[data-match="false"] { color: #ffca76; }
 .vision-setup-dialog { width: min(1240px, calc(100vw - 1.5rem)); }
 .vision-setup-card-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .vision-setup-card h4, .vision-tune-camera h4, .vision-tune-proposal h4 { margin: 0; font-size: 1.04rem; }
@@ -645,6 +662,7 @@ body {
 .vision-tune-board svg { display: block; width: 100%; filter: drop-shadow(0 8px 24px rgb(0 0 0 / .3)); }
 .vision-tune-history { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .7rem; }
 .vision-tune-history select { min-width: 12rem; }
+.vision-tune-history input { min-width: 12rem; }
 .vision-tune-history span { color: var(--muted); font-size: .88rem; }
 .vision-tune-camera img, .vision-tune-empty { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9;
   margin: .7rem 0; border-radius: 8px; background: #07090c; object-fit: contain; }
@@ -656,6 +674,9 @@ body {
 .vision-tune-replay div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: .4rem .6rem;
   background: var(--bg); border-radius: 6px; font-size: .84rem; }
 .vision-tune-proposal-status { min-height: 1.2rem; }
+@media (max-width: 850px) {
+  .vision-ai-guide, .vision-setup-grid, .vision-tune-cameras { grid-template-columns: 1fr; }
+}
 .vision-point-dialog { width: min(500px, calc(100vw - 1.5rem)); }
 .vision-wizard-dialog { width: min(900px, calc(100vw - 1.5rem)); }
 .vision-wizard-dialog .vision-toolbar { margin-block: .6rem; }

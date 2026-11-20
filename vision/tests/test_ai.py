@@ -30,6 +30,9 @@ class AIModelTests(unittest.TestCase):
             self.assertEqual(AIManager(root.parent).settings()["tip_model"], "test-tip")
             with self.assertRaisesRegex(ValueError, "files are missing"):
                 manager.predict("tip", np.zeros((64, 64, 3), np.uint8))
+            manager.update({"mode": "opencv", "comparison": True})
+            with self.assertRaisesRegex(ValueError, "files are missing"):
+                manager.predict("tip", np.zeros((64, 64, 3), np.uint8))
 
     def test_yolo_pose_coordinates_and_schema(self):
         # One detection with one named contact keypoint, encoded at double size.
