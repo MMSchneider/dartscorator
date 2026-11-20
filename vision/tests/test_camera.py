@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.camera import CameraManager, CameraWorker, _device_candidates, _is_camera_capture_node
 from app.config import ConfigStore
+from app.identity import connection_key, fingerprint
 
 
 class CameraDiscoveryTests(unittest.TestCase):
@@ -72,6 +73,52 @@ class CameraDiscoveryTests(unittest.TestCase):
             ]
 
             self.assertEqual(manager.assigned_device(1), "/by-path/new-port")
+
+    def test_identical_cameras_reconnect_to_saved_usb_ports(self):
+        def camera(path, topology):
+            return {"path": path, "real_path": path, "usb": {"vid": "0bda", "pid": "5844", "product": "USB Camera", "topology": topology}}
+
+        with TemporaryDirectory() as directory:
+            config = ConfigStore(Path(directory) / "config.json")
+            first, second = camera("/dev/video0", "1-2"), camera("/dev/video2", "1-3")
+            config.save_calibration_identity(1, config.calibration(1), {"fingerprint": fingerprint(first), "topology": "1-2"})
+            config.save_calibration_identity(2, config.calibration(2), {"fingerprint": fingerprint(second), "topology": "1-3"})
+            manager = CameraManager(config)
+            inventory = [camera("/dev/video8", "1-3"), camera("/dev/video6", "1-2")]
+            self.assertEqual(manager._assign(inventory), {1: "/dev/video6", 2: "/dev/video8"})
+
+    def test_calibration_and_camera_identity_save_atomically(self):
+        with TemporaryDirectory() as directory:
+            config = ConfigStore(Path(directory) / "config.json")
+            before = config.camera(1)
+            with patch.object(config, "_save", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    config.save_calibration_identity(1, {"reference": "new.jpg"}, {"fingerprint": {"serial": "new"}})
+            self.assertEqual(config.camera(1), before)
+
+    def test_saved_board_views_reassign_identical_cameras_after_port_swap(self):
+        def camera(path, topology):
+            return {"path": path, "real_path": path, "usb": {"vid": "0bda", "pid": "5844", "product": "USB Camera", "topology": topology}}
+
+        with TemporaryDirectory() as directory:
+            config = ConfigStore(Path(directory) / "config.json")
+            first, second = camera("/dev/video0", "1-2"), camera("/dev/video2", "1-3")
+            for slot, item in enumerate((first, second), 1):
+                config.save_calibration_identity(slot, {"reference": f"camera-{slot}.jpg", "reference_identity": fingerprint(item),
+                                                        "verification_version": 1},
+                                                 {"fingerprint": fingerprint(item), "topology": item["usb"]["topology"]})
+            manager = CameraManager(config)
+            frames = {1: np.full((8, 8, 3), 1, np.uint8), 2: np.full((8, 8, 3), 2, np.uint8)}
+            for slot, item, viewed_camera in ((1, first, 2), (2, second, 1)):
+                worker = manager.workers[slot]
+                worker._device = item["path"]
+                worker._attachment = connection_key(item)
+                worker._publish(frames[viewed_camera], "connected", deque(), frames[viewed_camera])
+            with patch.object(manager.verification, "reference_image", side_effect=lambda slot: frames[slot]), \
+                 patch("app.identity.raw_view_match", side_effect=lambda reference, frame: np.array_equal(reference, frame)), \
+                 patch("app.identity.view_match", side_effect=lambda reference, frame, calibration: {"ok": np.array_equal(reference, frame)}):
+                manager._reconcile_viewpoints([first, second])
+            self.assertEqual(manager._assign([first, second]), {1: second["path"], 2: first["path"]})
 
     def test_orientation_rotation_and_flip(self):
         frame = np.array([[1, 2], [3, 4]], dtype=np.uint8)

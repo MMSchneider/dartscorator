@@ -1,5 +1,5 @@
 // Guided calibration uses one capture for orientation, reference marks and review.
-window.createVisionCalibrationWizard = (api, onFinish, onIdentity, onClose) => {
+window.createVisionCalibrationWizard = (api, onFinish, onClose) => {
   "use strict";
   const { clamp, polar, transform, orientLandmarks, draw, drawReferenceField, referenceFieldPath,
     drawAlignmentIssues } = window.VisionBoard;
@@ -58,10 +58,6 @@ window.createVisionCalibrationWizard = (api, onFinish, onIdentity, onClose) => {
     if (step === "ready") {
       $("title").textContent = "Prepare the board";
       $("guide").textContent = "Remove all darts and make sure the bull and outer scoring band are visible. The wizard takes a still image and starts with an automatic fit.";
-      if (camera.verification?.state === "identification_required") {
-        $("secondary").textContent = "Check camera identity";
-        $("secondary").hidden = false;
-      }
       if (!camera.connected) feedback("Reconnect this camera, then reopen the wizard.");
     } else if (step === "orient") {
       $("title").textContent = "Tell Vision which way the board faces";
@@ -335,10 +331,7 @@ window.createVisionCalibrationWizard = (api, onFinish, onIdentity, onClose) => {
   $("secondary").addEventListener("click", () => {
     const session = run;
     if (!session || session.busy) return;
-    if (session.step === "ready") {
-      dialog.close();
-      onIdentity(session.camera.id);
-    } else if (session.step === "mark") {
+    if (session.step === "mark") {
       nextDivider(session);
     } else if (session.targets.length >= 9) {
       dialog.close();

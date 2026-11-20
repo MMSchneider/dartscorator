@@ -35,6 +35,41 @@ def matching_devices(profile: dict, devices: list[dict]) -> list[dict]:
     return [device for device in devices if profile and fingerprint(device) == profile]
 
 
+def raw_view_match(reference, frame) -> bool:
+    """Recognize the same physical viewpoint before comparing rectified board geometry."""
+    if reference is None or frame is None or reference.shape != frame.shape:
+        return False
+    height, width = frame.shape[:2]
+    scale = min(1.0, 640 / max(height, width))
+    size = (round(width * scale), round(height * scale))
+    old, live = [cv2.cvtColor(cv2.resize(image, size), cv2.COLOR_BGR2GRAY) for image in (reference, frame)]
+    orb = cv2.ORB_create(nfeatures=1000, fastThreshold=12)
+    old_points, old_desc = orb.detectAndCompute(old, None)
+    live_points, live_desc = orb.detectAndCompute(live, None)
+    if old_desc is None or live_desc is None:
+        return False
+    matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
+    forward = matcher.knnMatch(old_desc, live_desc, k=2)
+    reverse = matcher.knnMatch(live_desc, old_desc, k=2)
+
+    def distinct(pairs):
+        return {match.queryIdx: match.trainIdx for match, other in (pair for pair in pairs if len(pair) == 2)
+                if match.distance < other.distance * .72}
+
+    backward = distinct(reverse)
+    matches = [(a, b) for a, b in distinct(forward).items() if backward.get(b) == a]
+    if len(matches) < 24:
+        return False
+    source = np.float32([old_points[a].pt for a, _ in matches])
+    target = np.float32([live_points[b].pt for _, b in matches])
+    matrix, inliers = cv2.findHomography(source, target, cv2.RANSAC, 3.0)
+    if matrix is None or inliers is None or inliers.sum() < 20 or inliers.mean() < .55:
+        return False
+    probes = np.float32([[[size[0] * x, size[1] * y] for x, y in ((.2, .2), (.8, .2), (.5, .5), (.2, .8), (.8, .8))]])
+    movement = np.linalg.norm(cv2.perspectiveTransform(probes, matrix) - probes, axis=2).max()
+    return bool(np.isfinite(movement) and movement <= max(5, size[0] * .01))
+
+
 def geometry_signature(settings: dict, capture: dict, calibration: dict) -> dict:
     return {
         **{key: settings[key] for key in GEOMETRY_FIELDS},

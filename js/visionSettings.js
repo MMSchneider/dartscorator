@@ -46,10 +46,10 @@
   }
 
   const states = {
-    verified: ["✓", "Verified"], identification_required: ["?", "Identification Required"],
+    verified: ["✓", "Verified"], matching: ["…", "Matching Camera"],
     recalibration_required: ["!", "Recalibration Required"]
   };
-  const state = (camera) => camera?.verification || { state: "identification_required", reason: "Waiting for camera status" };
+  const state = (camera) => camera?.verification || { state: "matching", reason: "Waiting for camera status" };
   const stateLabel = (camera) => states[state(camera).state].join(" ");
   function badge(camera) {
     const check = state(camera);
@@ -107,7 +107,7 @@
         [geometry, landmarks, { calibration: defaults }] = await Promise.all([api("geometry"), api("calibration/landmarks"), api("cameras/1/calibration/reset", "POST")]);
         $("reference-sector").innerHTML = options([...geometry.sector_order].sort((a, b) => a - b).map((sector) => [sector, sector]), 20);
       }
-      for (const [id, current] of [["camera-select", selected], ["identity-slot", +$("identity-slot").value || selected], ["debug-camera", +$("debug-camera").value || selected]]) {
+      for (const [id, current] of [["camera-select", selected], ["debug-camera", +$("debug-camera").value || selected]]) {
         const html = cameraOptions(current);
         if ($(id).dataset.options !== html) {
           $(id).innerHTML = html;
@@ -117,7 +117,6 @@
       $("camera-verification").innerHTML = badge(getCamera(selected));
       $("camera-verification").title = state(getCamera(selected)).reason;
       if (section === "cameras") renderCards();
-      if ($("identity-dialog").open) renderIdentity(false);
       if (!draft) await loadCalibration(selected);
       setup?.updateSummary();
       updateDetection(detection);
@@ -163,7 +162,7 @@
         card.dataset.camera = camera.id;
         card.innerHTML = '<div class="vision-camera-head"><h3>Camera ' + camera.id + '</h3></div><img class="vision-stream" alt="Live camera ' + camera.id +
           '"><div class="vision-card-details"></div><div class="vision-camera-actions">' + btn("Settings", "camera-action", "settings") +
-          btn("Identity", "camera-action", "identity") + btn("Snapshot", "camera-action", "snapshot") + btn("Reconnect", "camera-action", "reconnect") + "</div>";
+          btn("Snapshot", "camera-action", "snapshot") + btn("Reconnect", "camera-action", "reconnect") + "</div>";
         $("cameras").append(card);
       }
       const image = card.querySelector("img");
@@ -186,7 +185,6 @@
     if (!button) return;
     const id = +button.closest("[data-camera]").dataset.camera;
     const action = button.dataset.cameraAction;
-    if (action === "identity") openIdentity(id);
     if (action === "settings") await openSettings(id);
     if (action === "reconnect") {
       await api("cameras/" + id + "/reconnect", "POST");
@@ -505,9 +503,8 @@
   }
 
   bind("capture", () => withCalibrationCapture(() => notice()));
-  const startWizard = window.createVisionCalibrationWizard(api, finishWizard, openIdentity, () => queueViews(0));
+  const startWizard = window.createVisionCalibrationWizard(api, finishWizard, () => queueViews(0));
   setup = window.createVisionSetup({ api, cameras: () => cameras, geometry: () => geometry,
-    identify: openIdentity,
     openGuided: async (id) => {
       await loadCalibration(id);
       startWizard({ camera: getCamera(id), draft, geo: geometry, landmarks, sector: $("reference-sector").value });
@@ -1103,65 +1100,6 @@
   }, "submit", (message) => { $("correct-error").textContent = message; });
 
 
-  function openIdentity(id) {
-    if (!getCamera(id)) return;
-    $("identity-slot").innerHTML = cameraOptions(id);
-    $("identity-error").textContent = "";
-    renderIdentity(true);
-    $("identity-dialog").showModal();
-  }
-
-  function renderIdentity(reload) {
-    const id = +$("identity-slot").value;
-    const camera = getCamera(id);
-    if (!camera) return;
-    $("identity-state").innerHTML = badge(camera);
-    const device = getDevice(camera.device);
-    const usb = device?.usb;
-    const viewpoint = state(camera).viewpoint;
-    $("identity-device").textContent = [
-      device?.name, camera.device, usb && (usb.vid + ":" + usb.pid + " · " + usb.product + " · serial " + (usb.serial || "unavailable")),
-      usb && ("USB port " + usb.topology + " · device revision " + usb.revision),
-      device?.duplicate_identity && "Identical USB descriptors detected. Confirm against the physical camera and live view.",
-      viewpoint && (viewpoint.reason + (viewpoint.matches != null ? " · " + viewpoint.matches + " matching features" : "") +
-      (viewpoint.drift_mm != null ? " · " + viewpoint.drift_mm + " mm viewpoint drift" : ""))
-    ].filter(Boolean).join("\n");
-    $("identity-confirm").disabled = !camera.connected || (!reload && $("identity-images").dataset.connection !== camera.connection);
-    if (!reload) return;
-    const images = $("identity-images");
-    images.dataset.connection = camera.connection;
-    images.innerHTML = '<figure><figcaption>Current live view</figcaption><div class="vision-preview"><img alt="Current camera preview"' +
-      (camera.connected ? ' src="' + escape(stream(id)) + '"' : "") + '></div></figure><figure><figcaption>Saved reference</figcaption>' +
-      '<div class="vision-preview"><img id="vision-identity-reference" alt="Saved calibration reference"><span hidden>No saved reference image</span></div></figure>';
-    const reference = $("identity-reference");
-    reference.addEventListener("error", () => { reference.hidden = true; reference.nextElementSibling.hidden = false; }, { once: true });
-    reference.src = url("cameras/" + id + "/reference?image=" + Date.now());
-    $("identity-comparison").textContent = "";
-    if (camera.connected && state(camera).state === "identification_required") {
-      const connection = camera.connection;
-      api("cameras/" + id + "/identity/candidates?connection=" + encodeURIComponent(connection)).then(({ viewpoints }) => {
-        if (!$("identity-dialog").open || +$("identity-slot").value !== id || getCamera(id).connection !== connection) return;
-        const suggested = viewpoints.filter((item) => item.ok).map((item) => "Camera " + item.camera_id + " (" + item.matches + " matches)");
-        $("identity-comparison").textContent = suggested.length ? "Matching saved viewpoints: " + suggested.join(", ") + ". Confirm the physical camera before continuing." : "";
-      }).catch(() => {});
-    }
-  }
-  bind("identify", () => openIdentity(selected));
-  bind("identity-slot", () => renderIdentity(true), "change");
-  bind("identity-confirm", async () => {
-    const id = +$("identity-slot").value;
-    const connection = $("identity-images").dataset.connection;
-    if (!getCamera(id)?.connected || getCamera(id).connection !== connection) throw new Error("Camera reconnected. Reopen identity and check its preview.");
-    const result = await api("cameras/" + id + "/identify", "POST", { connection });
-    $("identity-error").textContent = result.reason;
-    await refresh();
-  }, "click", (message) => { $("identity-error").textContent = message; });
-  bind("identity-assign", async () => {
-    const id = +$("identity-slot").value;
-    $("identity-dialog").close();
-    await openSettings(id);
-  });
-
   let settings = null;
   let previewQueue = Promise.resolve();
   let previewTimer, pendingSlider;
@@ -1382,7 +1320,6 @@
     }
     if (settings === session) settings = null;
   });
-  $("identity-dialog").addEventListener("close", () => $("identity-images").replaceChildren());
   pane.querySelectorAll("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
 
 

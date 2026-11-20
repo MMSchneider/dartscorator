@@ -6,7 +6,7 @@ Open **Settings → Vision**. **Calibration** shows the three-camera setup and s
 
 1. Remove every dart and choose **Start camera setup** → **Capture and auto fit all cameras**. Each camera receives its own sharp frozen image and automatic outline.
 2. For each connected camera, choose any numbered field you can see clearly, then click inside that field in its camera image. Check that the blue highlight matches the printed number. Choose **Check alignment**.
-3. Confirm the field and save each passing camera. If a camera has an ambiguous USB identity, use **Camera identity** on its card. If the wire fit still fails, choose **Guided points** for that camera. The other camera results remain independent.
+3. Confirm the field and save each passing camera. The service remembers its USB port and board view automatically. If the wire fit still fails, choose **Guided points** for that camera. The other camera results remain independent.
 
 ## Tune with real darts
 
@@ -18,21 +18,21 @@ After at least four reviewed throws spread left/right and top/bottom, choose **F
 
 Select a camera and open **Calibration wizard**. Clear the board, then choose **Capture and calibrate**. Pick any visible number and click inside its wedge. If the automatic fit passes, check the numbering on the rectified board and save.
 
-If the wizard still finds misaligned wires, choose **Mark reference points**. It shows the bull and four known double-ring intersections one at a time on the same frozen image. Use the zoom or arrow keys to place each crosshair directly on the named feature. The wizard fits all five marks together once you finish. If needed, add the four guided triple-ring marks or retake a clearer image. Saving requires the board alignment checks and camera identification to pass.
+If the wizard still finds misaligned wires, choose **Mark reference points**. It shows the bull and four known double-ring intersections one at a time on the same frozen image. Use the zoom or arrow keys to place each crosshair directly on the named feature. The wizard fits all five marks together once you finish. If needed, add the four guided triple-ring marks or retake a clearer image. Saving requires the board alignment and automatic camera match checks to pass.
 
-## Assign the cameras
+## Camera assignment
 
-1. Connect the USB cameras. In **Camera Settings**, open a slot’s **Settings** and choose its capture device, pixel format, resolution and frame rate. Choose **Unassigned** to free a slot before moving its camera to another slot.
-2. Open **Camera identity** for that slot. Check that the live view belongs to the intended physical camera. Use the saved reference, USB details and viewpoint comparison when available. Click **Confirm assignment**.
-3. Calibrate the slot. A Verified camera can participate in detection. Test clicks and camera previews remain available during setup.
+1. Connect the USB cameras. The service assigns Camera 1–3 automatically. In **Camera Settings**, adjust pixel format, resolution and frame rate if needed.
+2. Calibrate each new camera once. Saving stores its USB descriptor, port and board reference together. A Verified camera can participate in detection.
+3. If identical cameras change USB ports, leave the board clear while the service compares their live images with saved views. A camera whose view cannot be matched stays in **Matching Camera** and cannot score until it can be recognized or recalibrated.
 
 | Status | Meaning and next action |
 | --- | --- |
 | ✓ Verified | The assignment and board alignment passed. The camera is eligible for automatic detection. |
-| ? Identification Required | Connect a camera or verify the physical slot using **Camera identity**. Identical USB descriptors require confirmation for each connection. |
+| … Matching Camera | Connect a camera or wait while its saved board view is matched. Keep the board clear and well lit. |
 | ! Recalibration Required | The physical slot is known. Follow the reason shown to fix alignment, capture settings, lighting or obstructions. Load the saved points to start a new draft. |
 
-Slots have persistent UUIDs. The service considers the complete USB descriptor combination and reserves each physical device for one slot. Port paths assist preview assignment. After a USB move or restart, distinguishable cameras can return to Verified if the current image matches the saved viewpoint and scoring wires. Known descriptor duplicates require confirmation even when only one member is present.
+Slots have persistent UUIDs. The service considers USB descriptors, saved USB topology and the camera's board view, reserving each physical device for one slot. A camera returning to its saved port is assigned immediately; after a port change, the service compares saved and live board views. Scoring also requires the current view and wire alignment to pass verification.
 
 The **USB and camera identification** panel shows USB descriptors, topology, video endpoints, interfaces and advertised UVC extension units. Realtek modules sharing a serial can be distinguished when their product strings differ. The application reads descriptors from Linux sysfs and writes standard V4L2 camera controls.
 

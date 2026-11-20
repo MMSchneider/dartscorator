@@ -504,7 +504,7 @@ body {
   white-space: nowrap;
 }
 .vision-badge.verified, .vision-status.connected { color: #7ce1a5; background: #143024; }
-.vision-badge.identification_required { color: #ffda81; background: #382b15; }
+.vision-badge.matching { color: #ffda81; background: #382b15; }
 .vision-badge.recalibration_required { color: #ff9b9b; background: #3b2025; }
 .vision-reason, .vision-save-state, .vision-status { color: var(--muted); font-size: .82rem; }
 .vision-workspace {

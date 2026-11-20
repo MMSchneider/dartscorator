@@ -14,7 +14,7 @@ from app.camera import CameraManager, CameraWorker
 from app.config import ConfigStore
 from app.geometry import homography_from_normalized_points, transform_point
 from app.hardware import capture_endpoint, parse_controls, parse_modes
-from app.identity import connection_key, fingerprint, view_match
+from app.identity import connection_key, fingerprint, raw_view_match, view_match
 from app.diagnostics import log, logs, processing_stage
 
 
@@ -63,14 +63,13 @@ class VerificationTests(unittest.TestCase):
 
     def confirm_and_save(self):
         connection = self.worker.status()["connection"]
-        self.verification.confirm(1, connection)
         self.assertEqual(self.verification.status(1)["state"], "recalibration_required")
         self.verification.save(1, self.calibration, connection)
         self.verification.refresh(1, self.first, self.inventory)
         self.assertEqual(self.verification.status(1)["state"], "verified")
 
-    def test_manual_identity_and_calibration_restore_after_port_change(self):
-        self.assertEqual(self.verification.status(1)["state"], "identification_required")
+    def test_unique_camera_restores_calibration_after_port_change(self):
+        self.assertEqual(self.verification.status(1)["state"], "recalibration_required")
         self.confirm_and_save()
         reference = self.config.calibration(1)["reference"]
         uuid = self.config.camera(1)["uuid"]
@@ -79,7 +78,6 @@ class VerificationTests(unittest.TestCase):
         self.manager.config = self.config
         self.verification.config = self.config
         self.verification._states.clear()
-        self.verification._manual.clear()
         moved = device(6, "1-5")
         self.inventory[0] = moved
         self.assertNotEqual(fingerprint(moved), fingerprint(self.inventory[1]))
@@ -90,21 +88,16 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(self.config.calibration(1)["reference"], reference)
         self.assertEqual(self.config.camera(1)["uuid"], uuid)
 
-    def test_identical_device_swap_requires_confirmation_and_matching_view(self):
+    def test_identical_camera_returns_to_saved_port_automatically(self):
         duplicate = device(4, "1-7")
         self.inventory[1] = duplicate
         self.confirm_and_save()
         self.assertNotEqual(self.manager.assigned_device(1), self.manager.assigned_device(2))
-        shifted = np.roll(self.frame, 26, axis=1)
-        self.publish(duplicate, shifted)
-        self.assertEqual(self.verification.status(1)["state"], "identification_required")
-        self.assertIsNone(self.verification.token(1))
-        self.verification.confirm(1, self.worker.status()["connection"])
-        self.assertEqual(self.verification.status(1)["state"], "recalibration_required")
         self.publish(self.first, self.frame)
-        self.assertEqual(self.verification.status(1)["state"], "identification_required")
-        self.verification.confirm(1, self.worker.status()["connection"])
         self.assertEqual(self.verification.status(1)["state"], "verified")
+        self.publish(duplicate, np.roll(self.frame, 26, axis=1))
+        self.assertEqual(self.verification.status(1)["state"], "matching")
+        self.assertIsNone(self.verification.token(1))
 
     def test_failed_save_preserves_previous_calibration_and_reference(self):
         self.confirm_and_save()
@@ -141,8 +134,8 @@ class VerificationTests(unittest.TestCase):
         self.publish(self.first, self.frame)
         self.assertEqual(self.verification.status(1)["state"], "recalibration_required")
         self.assertIsNone(self.verification.token(1))
-        with self.assertRaisesRegex(ValueError, "connection changed"):
-            self.verification.confirm(1, stale)
+        with self.assertRaisesRegex(ValueError, "current camera preview"):
+            self.verification.save(1, self.calibration, stale)
 
     def test_display_zoom_and_pan_persist_without_calibration_changes(self):
         self.confirm_and_save()
@@ -163,6 +156,10 @@ class VerificationTests(unittest.TestCase):
         forward, inverse = homography_from_normalized_points(proposal["points"], frame.shape[1], frame.shape[0], proposal["source_points_mm"])
         self.assertTrue(np.allclose(transform_point(inverse, *transform_point(forward, 33, -145)), [33, -145]))
         self.assertFalse(view_match(frame, np.roll(frame, 25, axis=1), proposal)["ok"])
+
+    def test_original_view_match_distinguishes_camera_angles(self):
+        self.assertTrue(raw_view_match(self.frame, self.frame.copy()))
+        self.assertFalse(raw_view_match(self.frame, np.roll(self.frame, 35, axis=1)))
 
     def test_control_preview_is_reverted_on_cancel(self):
         description = "brightness 0x00980900 (int) : min=-64 max=64 step=1 default=0 value=4"

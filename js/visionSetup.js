@@ -1,5 +1,5 @@
 // Three-camera setup. Every camera keeps its own frozen image and draft.
-window.createVisionSetup = ({ api, cameras, geometry, openGuided, identify, onSaved }) => {
+window.createVisionSetup = ({ api, cameras, geometry, openGuided, onSaved }) => {
   const dialog = document.getElementById("vision-setup-dialog");
   const cards = document.getElementById("vision-setup-cards");
   const status = document.getElementById("vision-setup-status");
@@ -38,17 +38,16 @@ window.createVisionSetup = ({ api, cameras, geometry, openGuided, identify, onSa
     return `<article class="vision-setup-card" data-camera="${camera.id}">
       <div class="vision-setup-card-head"><h4>Camera ${camera.id}</h4><span class="vision-status ${camera.connected ? "connected" : ""}">${camera.connected ? "Connected" : "Disconnected"}</span></div>
       <p class="panel-hint">${escape(saved ? "Saved and verified" : session.error || (capture ? qualityText(quality) : "Waiting for a clear-board capture"))}</p>
-      ${camera.verification?.state === "identification_required" ? `<p class="vision-setup-identity-hint">Confirm this camera’s identity before saving.</p>` : ""}
+      ${camera.verification?.state === "matching" ? `<p class="vision-setup-identity-hint">Matching this camera to its saved board view…</p>` : ""}
       <div class="vision-setup-image">${capture ? `<img src="data:image/jpeg;base64,${capture.original}" alt="Frozen view from Camera ${camera.id}">
         <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${outline}</svg>` : `<span>Camera view appears after capture</span>`}</div>
       ${capture ? `<label>Visible numbered field <select class="form-select" data-sector="${camera.id}">${sectorOptions()}</select></label>
         <p class="panel-hint">Click inside that field on the camera image. The blue area must match the printed number.</p>
         <div class="vision-setup-card-actions"><button type="button" class="btn btn-outline-primary" data-action="check">Check alignment</button>
-          <button type="button" class="btn btn-outline-secondary" data-action="identity">Camera identity</button>
           <button type="button" class="btn btn-outline-secondary" data-action="guided">Guided points</button></div>
         <label class="form-check"><input class="form-check-input" type="checkbox" data-confirm="${camera.id}" ${saved ? "checked disabled" : ""}> The blue field matches the printed number</label>
         <button type="button" class="btn btn-primary" data-action="save" ${!quality?.ok || !session.oriented || !session.confirmed || saved ? "disabled" : ""}>${saved ? "Saved" : "Save Camera " + camera.id}</button>` :
-        `<div class="vision-setup-card-actions"><button type="button" class="btn btn-outline-secondary" data-action="identity">Camera identity</button></div>`}
+        ""}
     </article>`;
   }
 
@@ -139,7 +138,6 @@ window.createVisionSetup = ({ api, cameras, geometry, openGuided, identify, onSa
     const session = sessions.get(+card.dataset.camera);
     const action = event.target.closest("[data-action]")?.dataset.action;
     try {
-      if (action === "identity") return identify(+card.dataset.camera);
       if (action === "guided") { dialog.close(); return openGuided(+card.dataset.camera); }
       if (!session?.capture) return;
       if (action === "check") return await check(session);

@@ -204,10 +204,6 @@ def update_camera(camera_id: int, settings: CameraSettings) -> dict:
     return {"camera": updated}
 
 
-class CameraConnection(BaseModel):
-    connection: str
-
-
 class PreviewControls(BaseModel):
     token: str
     values: dict[str, int] = Field(default_factory=dict, max_length=64)
@@ -255,24 +251,6 @@ def reconnect(camera_id: int):
     valid_camera(camera_id)
     manager.reconfigure(camera_id)
     return {"ok": True}
-
-
-@app.post("/api/cameras/{camera_id}/identify")
-def identify(camera_id: int, request: CameraConnection):
-    valid_camera(camera_id)
-    try:
-        return manager.verification.confirm(camera_id, request.connection)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-
-
-@app.get("/api/cameras/{camera_id}/identity/candidates")
-def candidate_viewpoints(camera_id: int, connection: str):
-    valid_camera(camera_id)
-    try:
-        return {"viewpoints": manager.verification.candidate_viewpoints(camera_id, connection)}
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
 
 
 @app.get("/api/cameras/{camera_id}/reference")

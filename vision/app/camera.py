@@ -436,6 +436,10 @@ class CameraManager:
         self.snapshot_dir = Path(os.getenv("VISION_SNAPSHOT_DIR", "/data/snapshots"))
         self._assignment_lock = threading.RLock()
         self._auto_assignments: dict[int, str] = {}
+        self._visual_assignments: dict[int, str] = {}
+        self._visual_checked_at = 0.0
+        self._visual_last_connections = ()
+        self._visual_last_scan = 0.0
         self._inventory_lock = threading.Lock()
         self._inventory: list[dict] = []
         self._inventory_at = 0.0
@@ -492,6 +496,11 @@ class CameraManager:
                 devices = self.devices()
                 with self._assignment_lock:
                     assignments = self._assign(devices)
+                if time.monotonic() - self._visual_checked_at >= 10.0:
+                    self._visual_checked_at = time.monotonic()
+                    self._reconcile_viewpoints(devices)
+                    with self._assignment_lock:
+                        assignments = self._assign(devices)
                 for camera_id, worker in self.workers.items():
                     status = worker.status()
                     device = self.find_device(status["device"], devices)
@@ -524,10 +533,19 @@ class CameraManager:
                 assigned[slot] = item["path"]
                 used.add(physical_key(item))
 
+        for slot, path in self._visual_assignments.items():
+            claim(slot, self.find_device(path, devices))
         for slot, camera in settings.items():
             profile = camera["identity"]
-            matches = [] if profile.get("requires_confirmation") else matching_devices(profile.get("fingerprint", {}), devices)
-            if len({physical_key(device) for device in matches}) == 1:
+            if profile.get("fingerprint") and profile.get("topology"):
+                claim(slot, next((item for item in devices if fingerprint(item) == profile["fingerprint"]
+                                  and physical_key(item) == profile["topology"]), None))
+        for slot, camera in settings.items():
+            profile = camera["identity"]
+            matches = matching_devices(profile.get("fingerprint", {}), devices)
+            competing = sum(other["identity"].get("fingerprint") == profile.get("fingerprint")
+                            for other in settings.values()) > 1
+            if not competing and len({physical_key(device) for device in matches}) == 1:
                 claim(slot, matches[0])
         for slot, camera in settings.items():
             claim(slot, self.find_device(camera["device"], devices))
@@ -537,6 +555,78 @@ class CameraManager:
             claim(slot, next((device for device in devices if physical_key(device) not in used), None))
         self._auto_assignments = assigned
         return assigned
+
+    def _reconcile_viewpoints(self, devices):
+        """Match saved views after a camera moves between ports or identical modules swap."""
+        import cv2
+        import numpy as np
+        from .identity import raw_view_match, view_match
+        connections = tuple((slot, worker.status()["connection"], worker.status()["device"])
+                            for slot, worker in self.workers.items() if worker.status()["connected"])
+        if connections == self._visual_last_connections:
+            if time.monotonic() - self._visual_last_scan < 60 or len(self._visual_assignments) >= len(connections):
+                return
+        self._visual_last_connections = connections
+        self._visual_last_scan = time.monotonic()
+        settings = {item["id"]: item for item in self.config.all()["cameras"]}
+        proposals = {}
+        for worker in self.workers.values():
+            status = worker.status()
+            device = self.find_device(status["device"], devices)
+            raw = worker.raw_frame() if status["connected"] else None
+            if device is None or raw is None:
+                continue
+            signature = fingerprint(device)
+            candidates = []
+            for slot, target in settings.items():
+                calibration = target["calibration"]
+                if (not calibration.get("reference") or calibration.get("reference_identity") != signature
+                        or calibration.get("verification_version") != 1):
+                    continue
+                reference = self.verification.reference_image(slot)
+                if reference is None:
+                    continue
+                try:
+                    frame = self._correct_for_slot(raw, target)
+                    if not raw_view_match(reference, frame):
+                        continue
+                    result = view_match(reference, frame, calibration)
+                    if result["ok"]:
+                        candidates.append((slot, result))
+                except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError):
+                    continue
+            if len(candidates) == 1:
+                slot, result = candidates[0]
+                if worker.status()["connection"] != status["connection"]:
+                    continue
+                proposals.setdefault(slot, []).append((device["path"], result))
+        unique = {slot: items[0][0] for slot, items in proposals.items() if len(items) == 1}
+        present = {device["path"] for device in devices}
+        with self._assignment_lock:
+            retained = {slot: path for slot, path in self._visual_assignments.items()
+                        if path in present and path not in unique.values() and slot not in unique}
+            resolved = {**retained, **unique}
+            if resolved != self._visual_assignments:
+                self._visual_assignments = resolved
+                log("INFO", "identity", "Matched cameras to saved board views", assignments=resolved)
+
+    @staticmethod
+    def _correct_for_slot(raw, settings):
+        """Apply a saved slot's image correction to a candidate camera without altering its worker."""
+        import cv2
+        import numpy as np
+        lens = settings.get("lens") or settings["calibration"]
+        k1, k2 = float(lens.get("distortion_k1", 0)), float(lens.get("distortion_k2", 0))
+        matrix, coefficients = lens.get("lens_matrix"), lens.get("lens_coefficients")
+        image = raw
+        if matrix and coefficients:
+            image = cv2.undistort(image, np.asarray(matrix, np.float32), np.asarray(coefficients, np.float32))
+        elif abs(k1) > 1e-8 or abs(k2) > 1e-8:
+            height, width = image.shape[:2]
+            focal = float(max(width, height))
+            camera_matrix = np.asarray([[focal, 0, width / 2], [0, focal, height / 2], [0, 0, 1]], np.float32)
+            image = cv2.undistort(image, camera_matrix, np.asarray([k1, k2, 0, 0, 0], np.float32))
+        return CameraWorker._orient(image, settings)
 
     def statuses(self) -> list[dict]:
         return [{**worker.status(), "verification": self.verification.status(camera_id)} for camera_id, worker in self.workers.items()]

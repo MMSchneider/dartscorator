@@ -121,6 +121,22 @@ class ConfigStore:
             self._commit(current, {key: value for key, value in calibration.items() if key in DEFAULT_CALIBRATION})
             return deepcopy(current)
 
+    def save_calibration_identity(self, camera_id: int, calibration: dict, identity: dict) -> dict:
+        """Persist a calibration and its physical camera assignment together."""
+        with self._lock:
+            camera = self._data["cameras"][camera_id - 1]
+            previous_calibration = deepcopy(camera["calibration"])
+            previous_identity = deepcopy(camera["identity"])
+            camera["calibration"].update({key: value for key, value in calibration.items() if key in DEFAULT_CALIBRATION})
+            camera["identity"] = deepcopy(identity)
+            try:
+                self._save()
+            except OSError:
+                camera["calibration"] = previous_calibration
+                camera["identity"] = previous_identity
+                raise
+            return deepcopy(camera["calibration"])
+
     def _commit(self, target: dict, changes: dict) -> None:
         previous = dict(target)
         target.update(changes)

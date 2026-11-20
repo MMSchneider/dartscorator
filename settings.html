@@ -370,7 +370,6 @@
               <div class="vision-toolbar">
                 <label>Scoring camera <select class="form-select" id="vision-camera-select"></select></label>
                 <div class="vision-verification" id="vision-camera-verification" aria-live="polite"></div>
-                <button type="button" class="btn btn-outline-secondary" id="vision-identify">Camera identity</button>
                 <button type="button" class="btn btn-primary" id="vision-start-wizard">Calibration wizard</button>
               </div>
               <div class="vision-workspace vision-calibration-workspace" id="vision-calibration-workspace">
@@ -496,22 +495,6 @@
                 <pre id="vision-log-entries" role="log"></pre>
               </section>
             </div>
-
-            <dialog id="vision-identity-dialog" class="vision-dialog" aria-labelledby="vision-identity-title">
-              <div class="panel-head"><h3 id="vision-identity-title" class="panel-title">Camera identity</h3><button type="button" class="btn-close" data-close-dialog aria-label="Close"></button></div>
-              <div class="vision-toolbar">
-                <label>Logical slot <select class="form-select" id="vision-identity-slot"></select></label>
-                <div class="vision-verification" id="vision-identity-state"></div>
-              </div>
-              <div class="vision-workspace" id="vision-identity-images"></div>
-              <pre id="vision-identity-device" class="vision-identity-device"></pre>
-              <p class="panel-hint" id="vision-identity-comparison" role="status"></p>
-              <div class="vision-toolbar">
-                <button type="button" class="btn btn-outline-secondary" id="vision-identity-assign">Assign / reassign device</button>
-                <button type="button" class="btn btn-primary" id="vision-identity-confirm">Confirm assignment</button>
-              </div>
-              <p class="panel-hint" id="vision-identity-error" role="status"></p>
-            </dialog>
 
             <dialog id="vision-settings-dialog" class="vision-dialog" aria-labelledby="vision-settings-title">
               <div class="panel-head"><h3 id="vision-settings-title" class="panel-title">Camera settings</h3><button type="button" class="btn-close" data-close-dialog aria-label="Cancel and close"></button></div>
