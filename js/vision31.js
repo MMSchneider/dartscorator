@@ -10,6 +10,14 @@
   if (!proxy) base.port = window.DartScoratorConfig?.visionPort || 8001;
   const url = (path) => new URL(path, base).href;
   const stream = (id) => url(`cameras/${id}/stream?session=${Date.now()}`);
+  const zoomTransform = (zoom, pan) => {
+    const scale = Math.max(1, Math.min(10, Number(zoom) || 1));
+    const x = Math.max(0, Math.min(1, Number(pan?.[0]) || 0));
+    const y = Math.max(0, Math.min(1, Number(pan?.[1]) || 0));
+    return `translate(${-100 * (scale - 1) * x}%, ${-100 * (scale - 1) * y}%) scale(${scale})`;
+  };
+  const livePreview = (id, zoom = 1, pan = [.5, .5], label = `Camera ${id} live view`, previewId = "") =>
+    `<div class="vision31-preview-frame" ${previewId ? `id="${previewId}"` : ""}><img class="vision31-preview" src="${stream(id)}" style="transform:${zoomTransform(zoom, pan)}" alt="${esc(label)}"></div>`;
   const photo = (base64) => `data:image/jpeg;base64,${base64}`;
   const cam = (id) => `cameras/${id}`;
   const state = { tab: "overview", cameras: [], ai: null, detection: null, geometry: null,
@@ -18,12 +26,13 @@
     savedSessions: [], comparison: null, algorithmComparison: null, calibrationComparison: null,
     replayEvent: null, manualMisses: 0, lastRefresh: 0 };
 
-  async function api(path, method = "GET", body) {
+  async function api(path, method = "GET", body, timeoutMs = 0) {
     let response;
     try {
       response = await fetch(url(path), { method, cache: "no-store",
+        ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
         ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
-    } catch (_) { throw new Error("Vision service is unreachable. Check the service and try Refresh status."); }
+    } catch (error) { throw new Error(error.name === "TimeoutError" ? "The Vision service is taking too long. Check the camera connection and try again." : "Vision service is unreachable. Check the service and try Refresh status."); }
     const type = response.headers.get("content-type") || "";
     const result = type.includes("json") ? await response.json() : await response.text();
     if (!response.ok) {
@@ -102,7 +111,7 @@
   function renderCameras() {
     $("cameras").innerHTML = `<h3>Camera setup</h3><p class="vision31-intro">Connect up to three cameras. Check each live view, rotate it until the numbered board is upright, and optimize the image before calibration. A camera with uncertain identity needs your confirmation.</p>
       <div class="vision31-grid">${state.cameras.map((camera) => `<article class="vision31-card vision31-camera-card"><h4>Camera ${camera.id} ${badge(camera)}</h4>
-        <img class="vision31-preview" src="${camera.connected ? stream(camera.id) : ""}" alt="Live view for camera ${camera.id}">
+        ${camera.connected ? livePreview(camera.id, camera.display_zoom, camera.display_pan) : '<div class="vision31-preview-frame vision31-muted">Camera disconnected</div>'}
         <p class="vision31-small">${esc(statusText(camera))}</p><p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · requested ${esc(camera.fps)} fps · measured ${esc(camera.measured_fps || "—")} fps</p>
         ${state.savedCalibration[camera.id]?.geometry_signature?.rotation !== undefined && state.savedCalibration[camera.id].geometry_signature.rotation !== camera.rotation ? `<p class="vision31-status warning">Saved calibration used ${esc(state.savedCalibration[camera.id].geometry_signature.rotation)}°; current view uses ${esc(camera.rotation)}°.</p><div class="vision31-actions">${button("Restore saved orientation", "restore-orientation", camera.id)}</div>` : ""}
         <div class="vision31-actions">${button("Settings", "camera-settings", camera.id)}${button("Auto orientation", "orientation", camera.id)}${button("Auto optimize", "optimize", camera.id)}${button("Snapshot", "snapshot", camera.id)}${button("Reconnect", "reconnect", camera.id)}</div>
@@ -274,6 +283,7 @@
     if (!$("dialog").open) $("dialog").showModal();
   }
   function closeDialog(resumeStreams = true) {
+    clearDialogBusy();
     $("dialog-body").querySelectorAll("img[src*='/stream']").forEach((image) => image.removeAttribute("src"));
     $("dialog").close();
     $("dialog-body").innerHTML = "";
@@ -343,31 +353,112 @@
       `${item.pixel_format}|${item.width}|${item.height}|${fps}`,
       `${item.width} × ${item.height} · ${fps} fps · ${item.pixel_format}`]));
     openDialog(`<h3>Camera ${id} settings</h3><p class="vision31-muted">Choose a supported capture mode. Rotation and flips affect calibration and scoring together; check the board again after changing them.</p>
-      <img class="vision31-preview" src="${stream(id)}" alt="Live camera settings preview">
+      ${livePreview(id, camera.display_zoom, camera.display_pan, `Camera ${id} settings preview`, "v31-settings-preview")}
       <form id="v31-camera-form" data-camera="${id}">
       ${select("device", [["auto", "Automatic assignment"], ["disabled", "Disabled"], ...(inventory.devices || []).map((item) => [item.path, `${item.usb?.product || "Camera"} · ${item.path}`])], camera.configured_device || "auto", "Physical device")}
       ${select("mode", options.length ? options : [[mode, mode]], mode, "Capture mode")}
       ${select("rotation", [0, 90, 180, 270].map((n) => [n, `${n}°`]), camera.rotation, "Rotate image")}
       <label><input type="checkbox" name="flip_horizontal" ${camera.flip_horizontal ? "checked" : ""}> Flip horizontally</label>
       <label><input type="checkbox" name="flip_vertical" ${camera.flip_vertical ? "checked" : ""}> Flip vertically</label>
-      <label class="vision31-field">Display zoom only<input name="display_zoom" type="number" min="1" max="10" step="0.1" value="${esc(camera.display_zoom || 1)}"></label>
-      <label class="vision31-field">Display pan X<input name="display_pan_x" type="number" min="0" max="1" step="0.05" value="${esc(camera.display_pan?.[0] ?? .5)}"></label>
-      <label class="vision31-field">Display pan Y<input name="display_pan_y" type="number" min="0" max="1" step="0.05" value="${esc(camera.display_pan?.[1] ?? .5)}"></label>
+      <label class="vision31-field">Display zoom <output id="v31-zoom-value">${esc(camera.display_zoom || 1)}×</output><input name="display_zoom" type="range" min="1" max="10" step="0.1" value="${esc(camera.display_zoom || 1)}"></label>
+      <label class="vision31-field">Move view horizontally<input name="display_pan_x" type="range" min="0" max="1" step="0.01" value="${esc(camera.display_pan?.[0] ?? .5)}"></label>
+      <label class="vision31-field">Move view vertically<input name="display_pan_y" type="range" min="0" max="1" step="0.01" value="${esc(camera.display_pan?.[1] ?? .5)}"></label>
+      <p class="vision31-small">Zoom and pan affect this display only. Calibration and scoring keep the full camera image.</p>
       <div class="vision31-actions"><button class="btn btn-primary" type="submit">Apply</button>${button("Hardware controls", "hardware-controls", id)}${button("Cancel", "close-dialog")}</div></form>`);
   }
   async function hardwareControls(id) {
     const result = await api(`${cam(id)}/settings/preview`, "POST");
-    state.settingsPreview = { id, token: result.token, controls: result.controls || {} };
-    const controls = Object.entries(result.controls || {}).filter(([, item]) => !item.inactive && ["int", "intmenu", "bool", "menu"].includes(item.type));
-    openDialog(`<h3>Camera ${id} hardware controls</h3><p>Changes are temporary until Apply. Cancel restores previous values where the camera supports it.</p>
-      <form id="v31-controls-form" data-camera="${id}">${controls.map(([name, item]) => `<label class="vision31-field">${esc(name.replaceAll("_", " "))}<input name="${esc(name)}" type="number" min="${esc(item.min)}" max="${esc(item.max)}" step="${esc(item.step || 1)}" value="${esc(item.value)}"></label>`).join("")}
-      <div class="vision31-actions">${button("Preview changes", "preview-controls", id)}${button("Preview defaults", "default-controls", id)}${button("Apply", "apply-controls", id, "primary")}${button("Cancel", "cancel-controls", id)}</div></form>`);
+    state.settingsPreview = { id, token: result.token, controls: result.controls || {}, pending: new Map(), timer: null, inFlight: null };
+    const controls = Object.entries(result.controls || {}).filter(([, item]) => ["int", "intmenu", "bool", "menu"].includes(item.type));
+    const controlField = ([name, item]) => {
+      const caption = esc(name.replaceAll("_", " "));
+      const inactive = item.inactive ? "disabled" : "";
+      if (item.type === "bool") return `<label class="vision31-control-toggle"><input data-hardware-control name="${esc(name)}" type="checkbox" ${item.value ? "checked" : ""} ${inactive}> ${caption}</label>`;
+      if (item.type === "menu" || item.type === "intmenu") return `<label class="vision31-field">${caption}<select data-hardware-control name="${esc(name)}" ${inactive}>${Object.entries(item.options || {}).map(([value, label]) => `<option value="${esc(value)}" ${Number(value) === item.value ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`;
+      return `<label class="vision31-field">${caption} <output data-control-value="${esc(name)}">${esc(item.value)}</output><input data-hardware-control name="${esc(name)}" type="range" min="${esc(item.min)}" max="${esc(item.max)}" step="${esc(item.step || 1)}" value="${esc(item.value)}" ${inactive}></label>`;
+    };
+    openDialog(`<h3>Camera ${id} hardware controls</h3><p>Move a slider and watch the live picture. Changes are temporary until Apply; Cancel restores the previous controls where supported.</p>
+      ${livePreview(id, 1, [.5, .5], `Camera ${id} hardware preview`)}
+      <form id="v31-controls-form" data-camera="${id}">${controls.map(controlField).join("") || "No adjustable controls reported by this camera."}
+      <p class="vision31-small" id="v31-control-status" role="status" aria-live="polite">Ready to preview camera controls.</p>
+      <div class="vision31-actions">${button("Restore defaults", "default-controls", id)}${button("Apply", "apply-controls", id, "primary")}${button("Cancel", "cancel-controls", id)}</div></form>`);
+  }
+  function queueHardwarePreview(name, value) {
+    const preview = state.settingsPreview;
+    if (!preview) return;
+    preview.pending.set(name, value);
+    const status = $("control-status");
+    if (status) status.textContent = "Applying temporary camera change…";
+    clearTimeout(preview.timer);
+    preview.timer = setTimeout(() => flushHardwarePreview().catch((error) => {
+      if (status) status.textContent = error.message;
+    }), 220);
+  }
+  async function flushHardwarePreview() {
+    const preview = state.settingsPreview;
+    if (!preview) return;
+    clearTimeout(preview.timer);
+    if (preview.inFlight) return preview.inFlight;
+    preview.inFlight = (async () => {
+      while (preview.pending.size) {
+        const values = Object.fromEntries(preview.pending);
+        preview.pending.clear();
+        const result = await api(`${cam(preview.id)}/settings/preview`, "PUT", { token: preview.token, values }, 15000);
+        preview.controls = result.controls || preview.controls;
+        const form = $("controls-form");
+        if (form) for (const [name, control] of Object.entries(preview.controls)) {
+          const field = form.elements[name];
+          if (field) field.disabled = Boolean(control.inactive);
+        }
+        const status = $("control-status");
+        if (status) status.textContent = "Temporary change shown in the live camera preview.";
+      }
+    })();
+    try { await preview.inFlight; } finally { preview.inFlight = null; }
   }
   async function cancelPreview() {
     if (!state.settingsPreview) return;
-    const { id, token } = state.settingsPreview;
+    const { id, token, timer, inFlight } = state.settingsPreview;
+    clearTimeout(timer);
+    state.settingsPreview.pending.clear();
+    if (inFlight) try { await inFlight; } catch (_) { /* Cancel still restores the controls. */ }
     state.settingsPreview = null;
     await api(`${cam(id)}/settings/cancel`, "POST", { token });
+  }
+  function dialogBusy(message) {
+    const dialog = $("dialog");
+    let overlay = dialog.querySelector(".vision31-dialog-busy");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.className = "vision31-dialog-busy";
+      overlay.innerHTML = '<span class="vision31-spinner" aria-hidden="true"></span><p role="status" aria-live="polite"></p>';
+      dialog.append(overlay);
+    }
+    overlay.querySelector("p").textContent = message;
+    overlay.hidden = false;
+    dialog.setAttribute("aria-busy", "true");
+  }
+  function clearDialogBusy() {
+    const dialog = $("dialog");
+    const overlay = dialog.querySelector(".vision31-dialog-busy");
+    if (overlay) overlay.hidden = true;
+    dialog.removeAttribute("aria-busy");
+  }
+  async function waitForCamera(id, timeoutMs = 20000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      try {
+        const response = await fetch(url("cameras"), { cache: "no-store", signal: AbortSignal.timeout(2500) });
+        if (response.ok) {
+          const result = await response.json();
+          const camera = result.cameras?.find((item) => item.id === id);
+          if (camera?.connected) return true;
+          dialogBusy(`Camera ${id} is reconnecting. Waiting for a fresh video frame…`);
+        } else dialogBusy("Vision is responding, but the camera is not ready yet…");
+      } catch (_) { dialogBusy("Vision service is temporarily unavailable. Retrying…"); }
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    }
+    return false;
   }
   async function optimize(id) {
     const result = await api(`${cam(id)}/optimize`, "POST");
@@ -519,22 +610,36 @@
       case "hardware-controls": await hardwareControls(id); break;
       case "close-dialog": await cancelPreview(); if (state.optimization?.token) await api(`${cam(state.optimization.id)}/settings/cancel`, "POST", { token: state.optimization.token }); state.optimization = null; closeDialog(); break;
       case "preview-controls": {
-        const form = $("controls-form");
-        const values = Object.fromEntries([...new FormData(form)].map(([key, text]) => [key, Number(text)]));
-        await api(`${cam(id)}/settings/preview`, "PUT", { token: state.settingsPreview.token, values });
-        notice("Temporary hardware preview applied. Compare the live picture, then Apply or Cancel.", "success"); break;
+        await flushHardwarePreview(); break;
       }
       case "default-controls": {
-        const values = {};
         for (const [name, control] of Object.entries(state.settingsPreview.controls)) {
           if (control.inactive || control.default == null) continue;
           const field = $("controls-form").elements[name];
-          if (field) { field.value = control.default; values[name] = control.default; }
+          if (field) {
+            if (field.type === "checkbox") field.checked = Boolean(control.default);
+            else field.value = control.default;
+            const label = $("controls-form").querySelector(`[data-control-value="${name}"]`);
+            if (label) label.textContent = control.default;
+            queueHardwarePreview(name, control.default);
+          }
         }
-        await api(`${cam(id)}/settings/preview`, "PUT", { token: state.settingsPreview.token, values });
-        notice("Default values are being previewed. Apply to keep them or Cancel to restore previous values.", "success"); break;
+        await flushHardwarePreview(); break;
       }
-      case "apply-controls": await api(cam(id), "PUT", { preview_token: state.settingsPreview.token }); state.settingsPreview = null; closeDialog(); await refresh(); notice("Camera controls saved.", "success"); break;
+      case "apply-controls": {
+        await flushHardwarePreview();
+        dialogBusy(`Saving Camera ${id} hardware controls…`);
+        try {
+          await api(cam(id), "PUT", { preview_token: state.settingsPreview.token }, 15000);
+          dialogBusy(`Waiting for Camera ${id} video…`);
+          const ready = await waitForCamera(id);
+          state.settingsPreview = null;
+          closeDialog(false);
+          notice(ready ? "Camera controls saved. The live picture is ready." : "Controls saved, but the camera is still reconnecting. Check its status in Camera setup.", ready ? "success" : "error");
+          refresh().catch((error) => notice(error.message, "error"));
+        } finally { clearDialogBusy(); }
+        break;
+      }
       case "cancel-controls": await cancelPreview(); closeDialog(); notice("Camera controls reverted."); break;
       case "orientation": {
         const proposal = await api(`${cam(id)}/orientation/proposal`, "POST");
@@ -772,6 +877,10 @@
     }
   });
   root.addEventListener("change", (event) => {
+    if (event.target.matches('#v31-controls-form [data-hardware-control]:not([type="range"])')) {
+      queueHardwarePreview(event.target.name, event.target.type === "checkbox" ? Number(event.target.checked) : Number(event.target.value));
+      return;
+    }
     if (event.target.id === "v31-precision-zoom" && state.precision) {
       state.precision.zoom = Number(event.target.value);
       drawPrecision(); return;
@@ -787,6 +896,20 @@
     }
   });
   root.addEventListener("input", (event) => {
+    if (event.target.matches('#v31-controls-form [data-hardware-control][type="range"]')) {
+      const label = $("controls-form")?.querySelector(`[data-control-value="${event.target.name}"]`);
+      if (label) label.textContent = event.target.value;
+      queueHardwarePreview(event.target.name, Number(event.target.value));
+      return;
+    }
+    if (event.target.closest("#v31-camera-form") && ["display_zoom", "display_pan_x", "display_pan_y"].includes(event.target.name)) {
+      const form = $("camera-form");
+      const image = $("settings-preview")?.querySelector("img");
+      if (image) image.style.transform = zoomTransform(form.elements.display_zoom.value,
+        [form.elements.display_pan_x.value, form.elements.display_pan_y.value]);
+      $("zoom-value").textContent = `${Number(form.elements.display_zoom.value).toFixed(1)}×`;
+      return;
+    }
     if (event.target.id === "v31-precision-zoom" && state.precision) {
       state.precision.zoom = Number(event.target.value); drawPrecision();
     }
@@ -807,19 +930,18 @@
       if (form.id === "v31-camera-form") {
         const id = Number(form.dataset.camera);
         const [pixel_format, width, height, fps] = form.elements.mode.value.split("|");
-        await api(cam(id), "PUT", { device: form.elements.device.value, pixel_format, width: Number(width), height: Number(height), fps: Number(fps),
+        const changes = { device: form.elements.device.value, pixel_format, width: Number(width), height: Number(height), fps: Number(fps),
           rotation: Number(form.elements.rotation.value), flip_horizontal: form.elements.flip_horizontal.checked,
           flip_vertical: form.elements.flip_vertical.checked, display_zoom: Number(form.elements.display_zoom.value),
-          display_pan: [Number(form.elements.display_pan_x.value), Number(form.elements.display_pan_y.value)] });
-        closeDialog(false);
-        notice(`Camera ${id} settings saved. Refreshing the camera previews…`, "success");
-        // A capture-mode change can reconnect the device. Keep Apply responsive
-        // while the new frames and verification status arrive.
-        refresh().then(() => {
-          notice(`Camera ${id} settings saved. Check calibration again.`, "success");
-          if (!state.cameras.find((camera) => camera.id === id)?.connected)
-            setTimeout(() => refresh().catch((error) => notice(error.message, "error")), 2500);
-        }).catch((error) => notice(error.message, "error"));
+          display_pan: [Number(form.elements.display_pan_x.value), Number(form.elements.display_pan_y.value)] };
+        dialogBusy(`Applying Camera ${id} settings…`);
+        try {
+          await api(cam(id), "PUT", changes, 15000);
+          const ready = changes.device === "disabled" ? true : await waitForCamera(id);
+          closeDialog(false);
+          notice(ready ? `Camera ${id} settings saved. Check calibration again.` : `Settings saved, but Camera ${id} is still reconnecting. Check its status in Camera setup.`, ready ? "success" : "error");
+          refresh().catch((error) => notice(error.message, "error"));
+        } finally { clearDialogBusy(); }
       } else if (form.id === "v31-ai-form") {
         const names = ["enabled", "comparison", "mode", "calibration_model", "tip_model", "confidence"];
         const values = Object.fromEntries(names.map((name) => [name, form.elements[name].type === "checkbox" ? form.elements[name].checked : form.elements[name].value]));
@@ -906,6 +1028,8 @@
     if (document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
     if (state.tab === "test") updateEvents().catch((error) => notice(error.message, "error"));
     if (state.tab === "overview" && Date.now() - state.lastRefresh > 15000) refresh().catch((error) => notice(error.message, "error"));
+    if (state.tab === "cameras" && state.cameras.some((camera) => !camera.connected) && Date.now() - state.lastRefresh > 5000)
+      refresh().catch((error) => notice(error.message, "error"));
   }, 3000);
   refresh().then(() => Promise.all([1, 2, 3].map(async (id) => {
     try { const result = await api(`${cam(id)}/calibration`); if (result.calibration?.points?.length) {
