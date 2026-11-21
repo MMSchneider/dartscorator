@@ -266,8 +266,19 @@
     state.savedSessions = (await api("calibration/sessions")).sessions;
     if (state.tab === "diagnostics") renderDiagnostics();
   }
-  function openDialog(html) { $("dialog-body").innerHTML = html; if (!$("dialog").open) $("dialog").showModal(); }
-  function closeDialog() { $("dialog").close(); $("dialog-body").innerHTML = ""; }
+  function openDialog(html) {
+    // A browser limits concurrent requests to one origin. Release the three
+    // long-lived MJPEG requests before opening a fourth preview in the dialog.
+    if (state.tab === "cameras") $("cameras").querySelectorAll("img[src*='/stream']").forEach((image) => image.removeAttribute("src"));
+    $("dialog-body").innerHTML = html;
+    if (!$("dialog").open) $("dialog").showModal();
+  }
+  function closeDialog(resumeStreams = true) {
+    $("dialog-body").querySelectorAll("img[src*='/stream']").forEach((image) => image.removeAttribute("src"));
+    $("dialog").close();
+    $("dialog-body").innerHTML = "";
+    if (resumeStreams && state.tab === "cameras") renderCameras();
+  }
   async function loadSaved(id) {
     const result = await api(`${cam(id)}/calibration`);
     if (!result.calibration?.points?.length) throw new Error(`Camera ${id} has no saved calibration yet.`);
@@ -800,7 +811,15 @@
           rotation: Number(form.elements.rotation.value), flip_horizontal: form.elements.flip_horizontal.checked,
           flip_vertical: form.elements.flip_vertical.checked, display_zoom: Number(form.elements.display_zoom.value),
           display_pan: [Number(form.elements.display_pan_x.value), Number(form.elements.display_pan_y.value)] });
-        closeDialog(); await refresh(); notice(`Camera ${id} settings saved. Check calibration again.`, "success");
+        closeDialog(false);
+        notice(`Camera ${id} settings saved. Refreshing the camera previews…`, "success");
+        // A capture-mode change can reconnect the device. Keep Apply responsive
+        // while the new frames and verification status arrive.
+        refresh().then(() => {
+          notice(`Camera ${id} settings saved. Check calibration again.`, "success");
+          if (!state.cameras.find((camera) => camera.id === id)?.connected)
+            setTimeout(() => refresh().catch((error) => notice(error.message, "error")), 2500);
+        }).catch((error) => notice(error.message, "error"));
       } else if (form.id === "v31-ai-form") {
         const names = ["enabled", "comparison", "mode", "calibration_model", "tip_model", "confidence"];
         const values = Object.fromEntries(names.map((name) => [name, form.elements[name].type === "checkbox" ? form.elements[name].checked : form.elements[name].value]));
