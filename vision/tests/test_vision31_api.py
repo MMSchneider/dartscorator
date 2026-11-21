@@ -7,8 +7,8 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from vision.app import api
-from vision.app.geometry import BoardProjection
+from app import api
+from app.geometry import BoardProjection
 
 
 class ReferenceFieldTests(unittest.TestCase):
