@@ -15,7 +15,8 @@
   const state = { tab: "overview", cameras: [], ai: null, detection: null, geometry: null,
     draft: {}, capture: {}, placement: {}, quality: {}, views: {}, selectedCamera: 1,
     events: [], settingsPreview: null, optimization: null, diagnostics: null,
-    savedSessions: [], comparison: null, lastRefresh: 0 };
+    savedSessions: [], comparison: null, algorithmComparison: null, calibrationComparison: null,
+    replayEvent: null, manualMisses: 0, lastRefresh: 0 };
 
   async function api(path, method = "GET", body) {
     let response;
@@ -197,7 +198,7 @@
     return `<svg class="vision31-board" viewBox="0 0 500 500" role="img" aria-label="Official dartboard; click to test a score">${draw(geo, project, latest?.code || "", true, true)}${numbers}${markers}</svg>`;
   }
   function renderTest() {
-    const latest = state.events.at(-1) || state.detection?.latest;
+    const latest = state.replayEvent || state.events.at(-1) || state.detection?.latest;
     const count = state.events.length;
     const reviewed = state.events.filter((event) => event.decision !== "pending");
     const groundTruth = reviewed.filter((event) => event.decision === "accept" || event.decision === "correct");
@@ -212,13 +213,14 @@
     const aiAgreement = paired.length ? `${Math.round(paired.filter((item) => item.tip_difference_px <= 28).length / paired.length * 100)}% of ${paired.length} paired guesses` : "No paired AI/OpenCV guesses";
     const verified = state.cameras.filter((camera) => camera.verification?.state === "verified");
     $("test").innerHTML = `<h3>Live scoring test</h3><p class="vision31-intro">Throw darts and review each camera's guess before trusting the fused score. This workspace does not enter hits into an active game. Start with an empty board; clear it before a new turn.</p>
-      <div class="vision31-actions">${button(state.detection?.running ? "Detection running" : "Start detection", "start-test", "", "primary")}${button("Stop", "stop-test")}${button("New test turn", "reset-test")}${button("Refresh throws", "refresh-events")}</div>
-      <div class="vision31-workspace"><article class="vision31-card">${boardMarkup(state.events, latest)}<p class="vision31-small">Click the board to test a position without recording a throw.</p></article>
+      <div class="vision31-actions">${button(state.detection?.running ? "Detection running" : "Start detection", "start-test", "", "primary")}${button("Stop", "stop-test")}${button("New test turn", "reset-test")}${button("Record missed throw", "record-miss")}${button("Refresh throws", "refresh-events")}${button("Replay saved throw", "replay-test")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div>
+      ${state.replayEvent ? '<p class="vision31-status warning">Offline replay · saved throw</p>' : ""}
+      <div class="vision31-workspace"><article class="vision31-card">${boardMarkup(state.replayEvent ? [state.replayEvent] : state.events, latest)}<p class="vision31-small">Click the board to test a position without recording a throw.</p></article>
       <article class="vision31-card"><h4>Fused result</h4><p class="vision31-result">${latest?.code ? `${esc(latest.code)} · ${esc(latest.score)} points` : "Waiting for a throw"}</p>
         <p>${latest ? `Confidence: ${esc(latest.confidence)} · Decision: ${esc(latest.decision)}` : "Only verified cameras contribute to this result."}</p>
         ${latest?.uncertain ? '<p class="vision31-status warning">Near a wire: verify by eye</p>' : ""}
-        <div class="vision31-actions">${latest?.decision === "pending" ? `${button("Accept", "accept", latest.id, "primary")}${button("Correct", "correct", latest.id)}${button("Reject", "reject", latest.id)}` : ""}</div>
-        <h4>Test statistics</h4><p>${count} detected · ${reviewed.filter((event) => event.decision === "accept").length} accepted · ${reviewed.filter((event) => event.decision === "correct").length} corrected · ${reviewed.filter((event) => event.decision === "reject").length} rejected</p>
+        <div class="vision31-actions">${!state.replayEvent && latest?.decision === "pending" ? `${button("Accept", "accept", latest.id, "primary")}${button("Correct", "correct", latest.id)}${button("Reject", "reject", latest.id)}` : ""}</div>
+        <h4>Test statistics</h4><p>${count} detected · ${reviewed.filter((event) => event.decision === "accept").length} accepted · ${reviewed.filter((event) => event.decision === "correct").length} corrected · ${reviewed.filter((event) => event.decision === "reject").length} rejected · ${state.manualMisses} manually recorded misses</p>
         <p class="vision31-small">${verified.length} verified camera${verified.length === 1 ? "" : "s"}. Accuracy needs a verified actual hit for each throw; predictions alone are not ground truth.</p>
         <p class="vision31-small">Verified score accuracy: ${groundTruth.length ? `${Math.round(correct / groundTruth.length * 100)}% of ${groundTruth.length} reviewed throws` : "No reviewed ground truth"}<br>${esc(cameraAccuracy)}<br>AI/OpenCV tip agreement: ${esc(aiAgreement)}<br>Average recognition latency: ${elapsed.length ? `${Math.round(elapsed.reduce((a, b) => a + b, 0) / elapsed.length)} ms` : "not measured"}</p>
         <details><summary>How detection works</summary><p>The detector compares an empty-board reference with a settled frame, locates the new dart tip, projects each camera's point through its saved calibration, and fuses agreeing scores. Disputed or near-wire hits need your review.</p></details></article></div>
@@ -231,7 +233,7 @@
           <p class="vision31-small">${result?.method ? `Method ${esc(result.method)} · quality ${Number(result.quality).toFixed(2)}` : ""}${result?.ai_confidence != null ? ` · AI confidence ${Number(result.ai_confidence).toFixed(2)}` : ""}<br>${result?.board_x_mm != null ? `Board ${esc(result.board_x_mm)}, ${esc(result.board_y_mm)} mm` : ""}</p>
           <label class="vision31-field">Check this camera<select class="v31-camera-review" data-camera="${camera.id}"><option value="skip">Not sure</option><option value="correct">Correct</option><option value="wrong">Wrong</option></select></label>
         </article>`; }).join("")}</div>
-      <div class="vision31-actions">${button("Find corrections from checked cameras", "tune", latest?.id || "")}${button("Open throw diagnostics", "throw-diagnostics", latest?.id || "")}</div>
+      <div class="vision31-actions">${button("Find corrections from checked cameras", "tune", latest?.id || "")}${button("Open throw diagnostics", "throw-diagnostics", latest?.id || "")}${latest && !state.replayEvent ? button("Save to evaluation dataset", "save-evidence", latest.id) : ""}</div>
       <div id="v31-test-feedback"></div>`;
   }
   function renderDiagnostics() {
@@ -244,9 +246,12 @@
         ${button("Capture diagnostic session", "capture-diagnostics", state.selectedCamera, "primary")}${button("Latest throw", "throw-diagnostics", state.events.at(-1)?.id || "")}${button("Refresh logs", "refresh-logs")}</div>
       ${session ? `<p class="vision31-small">Session ${esc(session.id || session.frame_id)} · Camera ${esc(session.camera_id)} · ${esc(session.timestamp || "frozen")}</p>
         <div class="vision31-diagnostics">${panels.map((panel) => `<figure class="vision31-card"><figcaption>${esc(panel.title)}</figcaption>${panel.url ? `<a href="${panel.url}" target="_blank" rel="noopener"><img src="${panel.url}" alt="${esc(panel.title)}"></a>` : `<div class="vision31-preview vision31-muted">${esc(panel.reason || "Stage unavailable")}</div>`}<p class="vision31-small">${esc(panel.explanation || "")}</p></figure>`).join("")}</div>` : '<div class="vision31-card">Capture a session or select a throw to inspect six synchronized stages.</div>'}
+      ${session?.kind === "calibration" ? `<div class="vision31-actions"><a class="btn btn-outline-secondary" href="${url(`calibration/sessions/${session.id}/bundle`)}">Download frozen capture</a></div>` : ""}
       <details><summary>How to read diagnostics</summary><p>Compare the original with preprocessing and fitted geometry to locate calibration errors. For a throw, compare before and after images with the motion mask and camera tip marker. A stage marked unavailable was not produced by the current engine.</p></details>
       <details><summary>Compare saved camera photos</summary><p>Choose two captures from the same camera. This compares measured image quality and camera settings; score accuracy requires reviewed test throws.</p>
-        <div class="vision31-actions">${select("before", options, options[1]?.[0] || options[0]?.[0], "Before")}${select("after", options, options[0]?.[0], "After")}${button("Compare", "compare-sessions")}</div>
+        <div class="vision31-actions">${select("before", options, options[1]?.[0] || options[0]?.[0], "Before")}${select("after", options, options[0]?.[0], "After")}${button("Compare photos", "compare-sessions")}${button("Compare calibrations", "compare-calibrations")}${button("Compare OpenCV and AI on Before", "compare-algorithms")}</div>
+        ${state.algorithmComparison ? `<div class="vision31-card"><h4>Same-photo algorithm comparison</h4><p>${esc(state.algorithmComparison.note)}</p><table><thead><tr><th>Method</th><th>Status</th><th>Wire fit</th><th>Time</th></tr></thead><tbody>${Object.entries(state.algorithmComparison.algorithms).map(([method, item]) => `<tr><td>${esc(method)}${item.model ? ` · ${esc(item.model)}` : ""}</td><td>${esc(item.status)}${item.reason ? ` · ${esc(item.reason)}` : ""}</td><td>${esc(item.quality?.reason || "—")}</td><td>${esc(item.elapsed_ms)} ms</td></tr>`).join("")}</tbody></table></div>` : ""}
+        ${state.calibrationComparison ? `<div class="vision31-card"><h4>Same-photo calibration comparison</h4><p>${esc(state.calibrationComparison.note)}</p><table><thead><tr><th>Profile</th><th>Status</th><th>Wire fit</th></tr></thead><tbody>${Object.entries(state.calibrationComparison.profiles).map(([label, item]) => `<tr><td>${esc(label)}</td><td>${esc(item.status)}${item.reason ? ` · ${esc(item.reason)}` : ""}</td><td>${esc(item.quality?.reason || "—")}</td></tr>`).join("")}</tbody></table></div>` : ""}
         ${comparison ? `<div class="vision31-workspace"><img class="vision31-preview" src="${url(`calibration/sessions/${comparison.before_id}/photo`)}" alt="Before photo"><img class="vision31-preview" src="${url(`calibration/sessions/${comparison.after_id}/photo`)}" alt="After photo"></div>
         <table><thead><tr><th>Measurement</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody>${Object.entries(comparison.measurements).map(([name, item]) => `<tr><td>${esc(name.replaceAll("_", " "))}</td><td>${esc(item.before)}</td><td>${esc(item.after)}</td><td>${esc(item.change)}</td></tr>`).join("")}</tbody></table>
         <pre>${esc(JSON.stringify(comparison.changed_settings, null, 2))}</pre><p>${esc(comparison.interpretation)}</p>` : ""}</details>
@@ -427,7 +432,7 @@
   }
   async function captureDiagnostics(id) {
     const shot = await captureOne(id);
-    state.diagnostics = { id: shot.frame_id, camera_id: id, timestamp: shot.timestamp,
+    state.diagnostics = { kind: "calibration", id: shot.frame_id, camera_id: id, timestamp: shot.timestamp,
       panels: diagnosticPanels(id, shot.frame_id) };
     setTab("diagnostics");
   }
@@ -435,7 +440,7 @@
     const id = state.selectedCamera;
     const files = event?.diagnostics?.[String(id)] || {};
     const source = (name) => files[name] ? url(`detection/events/${event.id}/diagnostics/${files[name]}`) : null;
-    state.diagnostics = { id: event.id, camera_id: id, timestamp: new Date(event.timestamp * 1000).toLocaleString(), panels: [
+    state.diagnostics = { kind: "throw", id: event.id, camera_id: id, timestamp: new Date(event.timestamp * 1000).toLocaleString(), panels: [
       { title: "1 · Before throw", url: source("before"), reason: "No before frame recorded." },
       { title: "2 · Settled after throw", url: source("after"), reason: "No after frame recorded." },
       { title: "3 · Motion mask", url: source("mask"), reason: "No mask recorded." },
@@ -557,6 +562,21 @@
       case "stop-test": await api("detection/stop", "POST"); await updateEvents(true); break;
       case "reset-test": await api("detection/reset", "POST"); await updateEvents(true); notice("New test turn started. Clear the board first."); break;
       case "refresh-events": await updateEvents(true); break;
+      case "record-miss": state.manualMisses++; renderTest(); notice("Missed recognition recorded for this test session. No game score was changed."); break;
+      case "replay-test": {
+        const sessions = (await api("detection/sessions")).sessions;
+        if (!sessions.length) throw new Error("No reviewed throw has been saved yet. Accept, correct, or reject a test throw first.");
+        state.savedThrows = sessions;
+        openDialog(`<h3>Replay a saved throw</h3><p>Inspect a previously reviewed result and its frozen camera images.</p>
+          <div class="vision31-actions">${select("saved-throw", sessions.map((item) => [item.id, `${new Date(item.timestamp * 1000).toLocaleString()} · ${item.code || "No score"} · ${item.decision}`]), sessions[0].id, "Throw")}
+          ${button("Replay", "select-replay", "", "primary")}${button("Cancel", "close-dialog")}</div>`); break;
+      }
+      case "select-replay": {
+        const selected = $("dialog").querySelector('[name="saved-throw"]').value;
+        state.replayEvent = state.savedThrows.find((item) => item.id === selected);
+        closeDialog(); renderTest(); break;
+      }
+      case "live-test": state.replayEvent = null; renderTest(); break;
       case "accept": case "reject": await api(`detection/events/${value}`, "POST", { action }); await updateEvents(true); break;
       case "correct": openDialog(`<h3>Correct the dart position</h3><p>Enter the actual tip position in board millimeters; center is 0, 0. Right and down are positive.</p><form id="v31-correct-form" data-event="${value}"><label class="vision31-field">X (mm)<input name="board_x_mm" type="number" step="0.1" required></label><label class="vision31-field">Y (mm)<input name="board_y_mm" type="number" step="0.1" required></label><div class="vision31-actions"><button class="btn btn-primary">Save correction</button>${button("Cancel", "close-dialog")}</div></form>`); break;
       case "tune": {
@@ -567,6 +587,7 @@
         const result = await api("detection/tune", "POST", { reviews: [{ event_id: value, correct_camera_ids: good, adjust_camera_ids: wrong }] });
         $("test-feedback").innerHTML = `<pre>${esc(JSON.stringify(result, null, 2))}</pre>`; break;
       }
+      case "save-evidence": await api(`detection/events/${value}/save`, "POST"); notice("Frozen throw and camera evidence saved for evaluation.", "success"); break;
       case "capture-diagnostics": await captureDiagnostics(id); break;
       case "throw-diagnostics": {
         const event = state.events.find((item) => item.id === value) || state.detection?.latest;
@@ -584,6 +605,20 @@
         const after_id = area.querySelector('[name="after"]')?.value;
         if (!before_id || !after_id || before_id === after_id) throw new Error("Choose two different saved photos from one camera.");
         state.comparison = await api("calibration/sessions/compare", "POST", { before_id, after_id });
+        renderDiagnostics(); break;
+      }
+      case "compare-algorithms": {
+        const frameId = $("diagnostics").querySelector('[name="before"]')?.value;
+        if (!frameId) throw new Error("Capture a photo before comparing algorithms.");
+        state.algorithmComparison = await api(`calibration/sessions/${frameId}/compare-algorithms`, "POST");
+        renderDiagnostics(); break;
+      }
+      case "compare-calibrations": {
+        const area = $("diagnostics");
+        const before_id = area.querySelector('[name="before"]')?.value;
+        const after_id = area.querySelector('[name="after"]')?.value;
+        if (!before_id || !after_id || before_id === after_id) throw new Error("Choose two different saved photos from one camera.");
+        state.calibrationComparison = await api("calibration/sessions/compare-calibrations", "POST", { before_id, after_id });
         renderDiagnostics(); break;
       }
       default: throw new Error(`Unknown Vision action: ${action}`);
