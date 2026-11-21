@@ -23,9 +23,10 @@ from .calibration import (AlignmentError, alignment_comparison, alignment_qualit
                           landmark_template, rectified_frame, refine_alignment, refine_proposal)
 from .calibration_capture import CalibrationCaptures, sharp_image
 from .placement import assess_placement
+from .orientation import propose_orientation
 from .ai import AIManager
 from .ai_calibration import propose_ai_calibration
-from .camera import CameraManager
+from .camera import CameraManager, CameraWorker
 from .config import ConfigStore, DEFAULT_CALIBRATION
 from .geometry import BOARD_CORNERS_MM, BoardProjection, geometry_payload
 from .detection import DetectionManager, difference_mask, sensitivity_threshold
@@ -256,6 +257,25 @@ def reconnect(camera_id: int):
     valid_camera(camera_id)
     manager.reconfigure(camera_id)
     return {"ok": True}
+
+
+@app.post("/api/cameras/{camera_id}/orientation/proposal")
+def camera_orientation_proposal(camera_id: int):
+    valid_camera(camera_id)
+    try:
+        _, frame = sharp_image(manager.workers[camera_id])
+        settings = config.camera(camera_id)
+        detections = ai.predict("calibration", frame)
+        proposal = propose_orientation(detections, frame.shape[1], frame.shape[0], settings)
+        if proposal["status"] == "proposal":
+            transformed = CameraWorker._orient(frame, {"rotation": proposal["relative_rotation"]})
+            ok, encoded = cv2.imencode(".jpg", transformed, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            if ok:
+                proposal["preview"] = base64.b64encode(encoded).decode()
+        return proposal
+    except (ValueError, cv2.error) as exc:
+        return {"status": "manual", "reason": "Automatic orientation is unavailable: " + str(exc) +
+                ". Set rotation and flips by eye, then confirm a numbered field during calibration."}
 
 
 @app.get("/api/cameras/{camera_id}/reference")
