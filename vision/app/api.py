@@ -22,12 +22,12 @@ from pydantic import BaseModel, Field, FiniteFloat, field_validator
 import cv2
 import numpy as np
 
-from .calibration import (AlignmentError, alignment_comparison, alignment_quality, auto_calibration,
+from .calibration import (AlignmentError, alignment_comparison, alignment_quality, auto_calibration, complete_auto_proposal,
                           landmark_template, rectified_frame, refine_alignment, refine_proposal)
 from .calibration_capture import CalibrationCaptures, sharp_image
 from .placement import assess_placement
 from .orientation import propose_orientation
-from .camera_optimize import analyze_image, candidate_control
+from .camera_optimize import analyze_image, candidate_control, quality_stage
 from .ai import AIManager
 from .ai_calibration import propose_ai_calibration
 from .camera import CameraManager, CameraWorker
@@ -411,7 +411,7 @@ def propose_auto_calibration(camera_id: int, frame_id: str | None = None) -> dic
             frame = calibration_captures.get(worker, frame_id).image
         else:
             _, frame = sharp_image(worker)
-        proposal = refine_proposal(frame, auto_calibration(frame), config.calibration(camera_id))
+        proposal = complete_auto_proposal(frame, refine_proposal(frame, auto_calibration(frame), config.calibration(camera_id)))
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         log("WARNING", "calibration", str(exc), camera_id)
         raise HTTPException(422, str(exc)) from exc
@@ -427,11 +427,11 @@ def propose_ai_auto_calibration(camera_id: int, frame_id: str | None = None) -> 
         frame = calibration_captures.get(worker, frame_id).image if frame_id else sharp_image(worker)[1]
         try:
             detections = ai.predict("calibration", frame)
-            proposal = propose_ai_calibration(frame, detections, config.calibration(camera_id))
+            proposal = complete_auto_proposal(frame, propose_ai_calibration(frame, detections, config.calibration(camera_id)))
         except ValueError as exc:
             if ai.settings()["mode"] != "hybrid":
                 raise
-            proposal = refine_proposal(frame, auto_calibration(frame), config.calibration(camera_id))
+            proposal = complete_auto_proposal(frame, refine_proposal(frame, auto_calibration(frame), config.calibration(camera_id)))
             proposal.update({"ai_used": False, "ai_predictions": [], "opencv_points": proposal["points"],
                              "fallback_reason": str(exc), "requires_review": True})
         if frame_id:
@@ -499,6 +499,32 @@ def frozen_calibration_stage(camera_id: int, frame_id: str, stage: str):
         raise HTTPException(409, str(exc)) from exc
 
 
+@app.get("/api/cameras/{camera_id}/calibration/sessions/{frame_id}/quality/{stage}")
+def frozen_camera_quality(camera_id: int, frame_id: str, stage: str):
+    valid_camera(camera_id)
+    if not re.fullmatch(r"[0-9a-f]{32}", frame_id) or stage not in {"exposure", "edges", "sharpness", "noise"}:
+        raise HTTPException(404, "Quality stage not found")
+    try:
+        frame = calibration_captures.get(manager.workers[camera_id], frame_id).image
+        image = quality_stage(frame, stage)
+        ok, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if not ok:
+            raise ValueError("Could not encode the camera quality image")
+        return Response(data.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except (ValueError, cv2.error) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/cameras/{camera_id}/calibration/sessions/{frame_id}/quality-report")
+def frozen_camera_quality_report(camera_id: int, frame_id: str):
+    valid_camera(camera_id)
+    try:
+        frame = calibration_captures.get(manager.workers[camera_id], frame_id).image
+        return analyze_image(frame)
+    except (ValueError, cv2.error) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.get("/api/calibration/sessions")
 def saved_calibration_sessions(camera_id: int | None = None):
     if camera_id is not None:
@@ -546,14 +572,14 @@ def compare_calibration_algorithms(frame_id: str):
             started = time.monotonic()
             try:
                 if method == "opencv":
-                    proposal = refine_proposal(frame, auto_calibration(frame), previous)
+                    proposal = complete_auto_proposal(frame, refine_proposal(frame, auto_calibration(frame), previous))
                     model = None
                 else:
                     settings = ai.settings()
                     if not settings["enabled"] or not settings["calibration_model"]:
                         raise ValueError("No local calibration model is enabled")
                     model = settings["calibration_model"]
-                    proposal = propose_ai_calibration(frame, ai.predict("calibration", frame), previous)
+                    proposal = complete_auto_proposal(frame, propose_ai_calibration(frame, ai.predict("calibration", frame), previous))
                 results[method] = {"status": "complete", "model": model,
                                    "quality": proposal["quality"], "confidence": proposal.get("confidence"),
                                    "points": proposal["points"],

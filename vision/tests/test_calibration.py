@@ -1,16 +1,26 @@
 import unittest
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.calibration import alignment_comparison, auto_calibration, rectified_frame
+from app.calibration import alignment_comparison, auto_calibration, complete_auto_proposal, rectified_frame
 
 
 class AutoCalibrationTests(unittest.TestCase):
+    def test_automatic_proposal_includes_safe_joint_wire_refinement(self):
+        before = {"ok": False, "checks": [{"label": "Double", "ok": False, "value": 5, "limit": 3}]}
+        after = {"ok": True, "checks": [{"label": "Double", "ok": True, "value": 2, "limit": 3}]}
+        initial = {"points": [[.1, .1], [.9, .1], [.9, .9], [.1, .9]], "quality": before}
+        with patch("app.calibration.refine_alignment", return_value={"quality": after, "proposal": {"points": [[.2, .2]]}}):
+            result = complete_auto_proposal(np.zeros((240, 320, 3), np.uint8), initial)
+        self.assertEqual(result["quality"], after)
+        self.assertTrue(result["auto_refined"])
+
     def test_alignment_cannot_trade_failures_between_wires(self):
         def checks(inner, outer):
             return {"checks": [

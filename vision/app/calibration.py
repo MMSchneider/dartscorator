@@ -333,6 +333,21 @@ def refine_proposal(frame: np.ndarray, proposal: dict, previous: dict | None = N
     return min(results, key=lambda item: sum(error ** 2 for error in item["quality"]["wire_errors_mm"].values()))
 
 
+def complete_auto_proposal(frame: np.ndarray, proposal: dict) -> dict:
+    """Try one protected joint wire fit before presenting an automatic draft."""
+    if proposal.get("quality", {}).get("ok"):
+        return proposal
+    try:
+        candidate = refine_alignment(frame, {
+            **proposal, "source_points_mm": proposal.get("source_points_mm") or [list(point) for point in BOARD_CORNERS_MM]
+        })
+    except (ValueError, cv2.error, np.linalg.LinAlgError):
+        return proposal
+    if candidate["proposal"] and alignment_comparison(proposal["quality"], candidate["quality"])["improved"]:
+        return {**proposal, **candidate["proposal"], "quality": candidate["quality"], "auto_refined": True}
+    return proposal
+
+
 def _refine_seed(frame, proposal, matrix, chroma, *, max_orientation_degrees=SECTOR_ANGLE_DEGREES / 2):
     height, width = frame.shape[:2]
     size = 480

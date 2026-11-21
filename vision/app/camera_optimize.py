@@ -46,6 +46,28 @@ def analyze_image(image: np.ndarray) -> dict:
     return {"measurements": measured, "recommendations": advice}
 
 
+def quality_stage(image: np.ndarray, stage: str) -> np.ndarray:
+    """Measured quality maps from one frozen corrected camera image."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    if stage == "exposure":
+        result = image.copy()
+        result[gray < 12] = (180, 60, 20)
+        result[gray > 245] = (20, 40, 230)
+        return result
+    if stage == "edges":
+        edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 35, 110)
+        return cv2.cvtColor(edges, cv2.COLOR_GRAY2BGR)
+    if stage == "sharpness":
+        laplacian = cv2.Laplacian(gray, cv2.CV_32F)
+        magnitude = np.clip(np.abs(laplacian) * 3, 0, 255).astype(np.uint8)
+        return cv2.applyColorMap(magnitude, cv2.COLORMAP_TURBO)
+    if stage == "noise":
+        residual = cv2.absdiff(gray, cv2.GaussianBlur(gray, (5, 5), 0))
+        magnitude = np.clip(residual.astype(np.float32) * 6, 0, 255).astype(np.uint8)
+        return cv2.applyColorMap(magnitude, cv2.COLORMAP_TURBO)
+    raise ValueError("Unknown camera quality stage")
+
+
 def candidate_control(report: dict, controls: dict) -> dict | None:
     """Choose one reversible supported control; never guess a private UVC write."""
     data = report["measurements"]
