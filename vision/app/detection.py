@@ -29,6 +29,7 @@ DEFAULT_SETTINGS = {
     "record_dataset": False,
     "mode": "preview",
 }
+TEST_DART_LIMIT = 3
 
 
 def decode_jpeg(payload: bytes | None) -> np.ndarray | None:
@@ -182,6 +183,7 @@ class DetectionManager:
         self._event_evidence = {}
         self._turn_id = uuid.uuid4().hex
         self._throw_number = 0
+        self._test_darts: list[dict[str, Any]] = []
         self._metrics = {"processing_fps": 0.0, "processing_cycles": 0.0, "latency_ms": 0.0}
         self._last_frames: dict[int, np.ndarray] = {}
         self._motion_started: float | None = None
@@ -217,6 +219,11 @@ class DetectionManager:
         with self._lock:
             last = self._last_event
             status = {"running": self._running, "settings": dict(self._settings), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error, "debug_cameras": list(self._debug_status.values()), "turn_id": self._turn_id, **self._metrics}
+            status["test_darts"] = []
+            for dart in self._test_darts:
+                result = dart.get("correction", dart)
+                status["test_darts"].append({"id": dart["id"], "code": result["code"], "score": result["score"],
+                                             "manual": dart.get("manual", False)})
         status["cameras"] = self.cameras.statuses()
         return status
 
@@ -249,12 +256,26 @@ class DetectionManager:
         with self._lock:
             self._turn_id = uuid.uuid4().hex
             self._throw_number = 0
+            self._test_darts.clear()
             self._references.clear()
             self._camera_tokens.clear()
             self._last_event = None
             self._motion_started = None
             self._last_error = ""
             self._last_frames.clear()
+            return self.status()
+
+    def record_test_miss(self, turn_id: str, dart_ids: list[str]) -> dict:
+        with self._lock:
+            if not self._running or self._settings["mode"] != "preview":
+                raise ValueError("Start live test detection before recording a miss")
+            if turn_id != self._turn_id or dart_ids != [dart["id"] for dart in self._test_darts]:
+                raise ValueError("The test turn changed. Review the dart slots before recording a miss")
+            if len(self._test_darts) >= TEST_DART_LIMIT:
+                raise ValueError("Reset the test turn before recording another dart")
+            if self._motion_started is not None:
+                raise ValueError("Wait for the cameras to settle before recording a miss")
+            self._test_darts.append({"id": uuid.uuid4().hex, "code": "Miss", "score": 0, "manual": True})
             return self.status()
 
     def diagnostic_frames(self, camera_id):
@@ -375,6 +396,8 @@ class DetectionManager:
                 reviewed["correction"] = correction
             self._persist_dataset(reviewed)
             event.update(reviewed)
+            if action == "reject":
+                self._test_darts = [dart for dart in self._test_darts if dart["id"] != event_id]
             return reviewed
 
     def _run(self) -> None:
@@ -555,25 +578,28 @@ class DetectionManager:
 
     def _emit_event(self, event: dict, frames: dict[int, np.ndarray], references: dict[int, np.ndarray], masks: dict[int, np.ndarray], turn_id, tokens) -> None:
         with self._lock:
+            preview = event.get("mode", self._settings["mode"]) == "preview"
             if event["id"] in self._event_tokens or turn_id != self._turn_id or not self._running or any(
                 self.cameras.verification.token(key) != tokens[key] for key in event["camera_ids"]
-            ):
+            ) or (preview and len(self._test_darts) >= TEST_DART_LIMIT):
                 return
             event["turn_id"] = turn_id
-            self._throw_number += 1
-            event["throw_number"] = self._throw_number
         # Encoding several full camera frames can take seconds on a Pi. Keep
         # status, review, and test requests responsive while that work runs.
         evidence = self._encode_evidence(event, frames, references, masks)
         with self._lock:
             if turn_id != self._turn_id or not self._running or any(
                 self.cameras.verification.token(key) != tokens[key] for key in event["camera_ids"]
-            ):
+            ) or (preview and len(self._test_darts) >= TEST_DART_LIMIT):
                 return
+            self._throw_number += 1
+            event["throw_number"] = self._throw_number
             self._event_tokens[event["id"]] = {key: tokens[key] for key in event["camera_ids"]}
             self._event_evidence[event["id"]] = evidence
             self._last_event = event
             self._history.append(event)
+            if preview and "score" in event:
+                self._test_darts.append(event)
             self._event_tokens = {item["id"]: self._event_tokens[item["id"]] for item in self._history}
             self._event_evidence = {item["id"]: self._event_evidence[item["id"]] for item in self._history}
             try:

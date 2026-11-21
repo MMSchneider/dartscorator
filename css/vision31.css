@@ -97,3 +97,22 @@
   .vision31-calibration-layout { grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
   .vision31-calibration-tools { border-left: 0; border-top: 1px solid #354253; }
 }
+
+.vision31-test-turn { margin-bottom: 1rem; }
+.vision31-turn-darts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+  margin: .75rem 0;
+  padding: 0;
+  list-style: none;
+}
+.vision31-turn-darts li {
+  display: grid;
+  align-content: start;
+  gap: .2rem;
+  padding: .5rem .65rem;
+  border: 1px solid #45566b;
+  border-radius: 6px;
+}
+.vision31-turn-darts span, .vision31-turn-darts small { color: #b5c3d5; }

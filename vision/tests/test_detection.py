@@ -13,6 +13,46 @@ from app.detection import DetectionManager, debug_frame, decode_jpeg, detect_tip
 
 
 class DetectionTests(unittest.TestCase):
+    def test_preview_turn_counts_manual_misses_and_resets_without_losing_history(self):
+        with TemporaryDirectory() as directory:
+            manager = DetectionManager(Mock(), ConfigStore(Path(directory) / "config.json"))
+            manager._running = True
+            manager._persist_dataset = Mock()
+            turn = manager.status()["turn_id"]
+
+            def detect(event_id, score=20, mode="preview"):
+                event = {"id": event_id, "score": score, "code": "S20", "mode": mode,
+                         "decision": "pending", "camera_ids": [], "camera_results": [],
+                         "confidence": "uncertain", "quality": .5}
+                manager._emit_event(event, {}, {}, {}, turn, {})
+
+            detect("first")
+            with self.assertRaisesRegex(ValueError, "turn changed"):
+                manager.record_test_miss(turn, [])
+            status = manager.record_test_miss(turn, ["first"])
+            miss = status["test_darts"][1]
+            self.assertEqual((miss["code"], miss["score"], miss["manual"]), ("Miss", 0, True))
+            self.assertEqual(len(manager.events()), 1)
+            detect("third")
+            detect("extra")
+            self.assertEqual([event["id"] for event in manager.events()], ["first", "third"])
+            self.assertEqual([dart["score"] for dart in manager.status()["test_darts"]], [20, 0, 20])
+            with self.assertRaisesRegex(ValueError, "Reset the test turn"):
+                manager.record_test_miss(turn, ["first", miss["id"], "third"])
+
+            manager.event_action("third", "correct", {"board_x_mm": 0, "board_y_mm": -103})
+            self.assertEqual(manager.status()["test_darts"][-1]["score"], 60)
+            manager.event_action("first", "reject")
+            detect("replacement")
+            detect("game", mode="game")
+            self.assertEqual([dart["score"] for dart in manager.status()["test_darts"]], [0, 60, 20])
+            self.assertEqual(len(manager.events()), 4)
+
+            reset = manager.reset()
+            self.assertNotEqual(reset["turn_id"], turn)
+            self.assertEqual(reset["test_darts"], [])
+            self.assertEqual(len(manager.events()), 4)
+
     def test_event_image_encoding_does_not_block_status(self):
         with TemporaryDirectory() as directory:
             cameras = Mock()

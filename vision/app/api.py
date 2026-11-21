@@ -927,6 +927,19 @@ def detection_reset() -> dict:
     return detection.reset()
 
 
+class TestMissRequest(BaseModel):
+    turn_id: str
+    dart_ids: list[str] = Field(max_length=3)
+
+
+@app.post("/api/detection/test/miss")
+def detection_test_miss(request: TestMissRequest) -> dict:
+    try:
+        return detection.record_test_miss(request.turn_id, request.dart_ids)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.get("/api/detection/events")
 def detection_events() -> dict:
     return {"events": detection.events()}

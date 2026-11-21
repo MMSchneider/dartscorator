@@ -25,7 +25,7 @@
     references: {}, selectedPoints: {}, showAI: {},
     events: [], settingsPreview: null, optimization: null, diagnostics: null, diagnosticMode: "calibration",
     savedSessions: [], comparison: null, algorithmComparison: null, calibrationComparison: null,
-    replayEvent: null, manualMisses: 0, lastRefresh: 0, testMode: "review",
+    replayEvent: null, lastRefresh: 0, testMode: "review",
     placedDarts: { entries: [], current: null, proposals: null } };
   try { const saved = JSON.parse(sessionStorage.getItem("v31-placed-darts") || "null");
     if (saved && Array.isArray(saved.entries)) state.placedDarts = { ...state.placedDarts, entries: saved.entries, current: saved.current || null };
@@ -79,6 +79,7 @@
   const statusText = (camera) => camera.verification?.reason || camera.error || "Check the live view and calibration.";
   function setTab(tab) {
     state.tab = tab;
+    if (tab !== "test") clearTestAudio();
     root.querySelectorAll("[data-v31-tab]").forEach((node) => node.setAttribute("aria-current", node.dataset.v31Tab === tab ? "page" : "false"));
     ["overview", "cameras", "calibration", "test", "diagnostics"].forEach((name) => { $(name).hidden = name !== tab; });
     render();
@@ -320,7 +321,19 @@
   }
   function renderTest() {
     if (state.testMode === "refine") { renderPlacedDarts(); return; }
-    const latest = state.replayEvent || state.events.at(-1) || state.detection?.latest;
+    const darts = state.detection?.test_darts || [];
+    const currentEvents = new Map(state.events.filter((event) => event.turn_id === state.detection?.turn_id)
+      .map((event) => [event.id, event]));
+    const latestDetection = state.detection?.latest;
+    if (latestDetection?.turn_id === state.detection?.turn_id && latestDetection && !currentEvents.has(latestDetection.id))
+      currentEvents.set(latestDetection.id, latestDetection);
+    const boardDarts = darts.map((dart) => {
+      const event = currentEvents.get(dart.id);
+      return event?.correction || event || dart;
+    });
+    const latest = state.replayEvent || [...darts].reverse().map((dart) => currentEvents.get(dart.id)).find(Boolean);
+    const turnTotal = darts.reduce((sum, dart) => sum + dart.score, 0);
+    const missDisabled = !state.detection?.running || state.detection.settings?.mode === "game" || darts.length >= 3 || testCommand;
     const count = state.events.length;
     const reviewed = state.events.filter((event) => event.decision !== "pending");
     const groundTruth = reviewed.filter((event) => event.decision === "accept" || event.decision === "correct");
@@ -337,14 +350,24 @@
     const multiAgreement = multi.length ? `${Math.round(multi.filter((event) => new Set(event.camera_results.filter((item) => item.code).map((item) => item.code)).size === 1).length / multi.length * 100)}% of ${multi.length} multi-camera throws` : "No multi-camera throws";
     const verified = state.cameras.filter((camera) => camera.verification?.state === "verified");
     $("test").innerHTML = `<h3>Test scoring</h3><div class="vision31-actions">${button("Review live throws", "review-test", "", "primary")}${button("Improve calibration with placed darts", "placed-test")}</div><p class="vision31-intro">The large board shows the combined score from all verified cameras. Review that score once below. Camera cards show each camera's guess so you can see which view may need calibration. This test does not enter hits into an active game.</p>
-      <div class="vision31-actions">${button(state.detection?.running ? "Detection running" : "Start detection", "start-test", "", "primary")}${button("Stop", "stop-test")}${button("New test turn", "reset-test")}${button("Record missed throw", "record-miss")}${button("Refresh throws", "refresh-events")}${button("Replay saved throw", "replay-test")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div>
+      <div class="vision31-actions">${button(state.detection?.running ? "Detection running" : "Start detection", "start-test", "", "primary")}${button("Stop", "stop-test")}${button("Reset test turn", "reset-test")}${button("Refresh throws", "refresh-events")}${button("Replay saved throw", "replay-test")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div>
       ${state.replayEvent ? '<p class="vision31-status warning">Offline replay · saved throw</p>' : ""}
-      <div class="vision31-workspace"><article class="vision31-card"><h4>Combined position</h4>${boardMarkup(state.replayEvent ? [state.replayEvent] : state.events, latest)}<p class="vision31-small">Click the board to test a position without recording a throw.</p></article>
+      ${state.replayEvent ? "" : `<section class="vision31-card vision31-test-turn" aria-labelledby="v31-test-turn-title">
+        <h4 id="v31-test-turn-title">Test turn</h4>
+        <ol class="vision31-turn-darts">${Array.from({ length: 3 }, (_, index) => {
+          const dart = darts[index];
+          return `<li><span>Dart ${index + 1}</span><strong>${dart ? `${esc(dart.code)} · ${esc(dart.score)}` : "Waiting"}</strong>${dart?.manual ? "<small>Manually recorded</small>" : ""}</li>`;
+        }).join("")}</ol>
+        <p id="v31-turn-total" role="status"><strong>${darts.length === 3 ? "Turn total" : "Running total"} · ${turnTotal}</strong>${darts.length === 3 ? " · Clear the board, then reset for a new turn." : ""}</p>
+        <button type="button" class="btn btn-outline-primary" data-action="record-miss" ${missDisabled ? "disabled" : ""}>Record miss (0)</button>
+        ${testAudioBlocked ? button("Enable announcements", "enable-test-audio") : ""}
+      </section>`}
+      <div class="vision31-workspace"><article class="vision31-card"><h4>Combined position</h4>${boardMarkup(state.replayEvent ? [state.replayEvent] : boardDarts, latest?.correction || latest)}<p class="vision31-small">Click the board to test a position without recording a throw.</p></article>
       <article class="vision31-card"><h4>Combined score to review</h4><p class="vision31-result">${latest?.code ? `${esc(latest.code)} · ${esc(latest.score)} points` : "Waiting for a throw"}</p>
         <p>${latest ? `Confidence: ${esc(latest.confidence)} · Decision: ${esc(latest.decision)}` : "Only verified cameras contribute to this result."}</p>
         ${latest?.uncertain ? '<p class="vision31-status warning">Near a wire: verify by eye</p>' : ""}
         <div class="vision31-actions">${!state.replayEvent && latest?.decision === "pending" ? `${button("Score is right", "accept", latest.id, "primary")}${button("Choose actual hit", "correct", latest.id)}${button("No new dart", "reject", latest.id)}` : ""}</div><p class="vision31-small">These buttons review the combined result only. Use “Choose actual hit” when a dart was detected at the wrong location.</p>
-        <h4>Test statistics</h4><p>${count} detected · ${reviewed.filter((event) => event.decision === "accept").length} accepted · ${reviewed.filter((event) => event.decision === "correct").length} corrected · ${reviewed.filter((event) => event.decision === "reject").length} rejected · ${state.manualMisses} manually recorded misses</p>
+        <h4>Test statistics</h4><p>${count} detected · ${reviewed.filter((event) => event.decision === "accept").length} accepted · ${reviewed.filter((event) => event.decision === "correct").length} corrected · ${reviewed.filter((event) => event.decision === "reject").length} rejected</p>
         <p class="vision31-small">${verified.length} verified camera${verified.length === 1 ? "" : "s"}. Accuracy needs a verified actual hit for each throw; predictions alone are not ground truth.</p>
         <p class="vision31-small">Verified score accuracy: ${groundTruth.length ? `${Math.round(correct / groundTruth.length * 100)}% of ${groundTruth.length} reviewed throws` : "No reviewed ground truth"}<br>${esc(cameraAccuracy)}<br>AI/OpenCV tip agreement: ${esc(aiAgreement)}<br>Multi-camera score agreement: ${esc(multiAgreement)}<br>Average recognition latency: ${elapsed.length ? `${Math.round(elapsed.reduce((a, b) => a + b, 0) / elapsed.length)} ms` : "not measured"}</p>
         <details><summary>How detection works</summary><p>The detector compares an empty-board reference with a settled frame, locates the new dart tip, projects each camera's point through its saved calibration, and fuses agreeing scores. Disputed or near-wire hits need your review.</p></details></article></div>
@@ -749,18 +772,113 @@
     ] };
     setTab("diagnostics");
   }
+  const testAudioQueue = [];
+  let testAnnouncement = null, testAudio = null, testAudioBlocked = false;
+  let announcedTurn = null, announcedTotal = null;
+  const announcedDarts = new Set();
+  let testCommand = false;
+
+  function clearTestAudio() {
+    testAudioQueue.length = 0;
+    testAudioBlocked = false;
+    if (!testAnnouncement) return;
+    testAnnouncement = null;
+    window.speechSynthesis?.cancel();
+    testAudio?.pause();
+    testAudio = null;
+  }
+  function playTestAudio() {
+    if (testAnnouncement || testAudioBlocked || !testAudioQueue.length) return;
+    const announcement = testAnnouncement = testAudioQueue.shift();
+    const finish = () => {
+      if (testAnnouncement !== announcement) return;
+      testAnnouncement = testAudio = null;
+      playTestAudio();
+    };
+    const useRecording = () => {
+      if (testAnnouncement !== announcement) return;
+      const path = announcement.score ? `audio/en/en-${announcement.score}.wav` : "audio/events/bust/no%20score.wav";
+      const audio = testAudio = new Audio(path);
+      audio.onended = finish;
+      audio.onerror = finish;
+      audio.play().catch((error) => {
+        if (testAnnouncement !== announcement) return;
+        if (error.name !== "NotAllowedError") { finish(); return; }
+        testAudioBlocked = true;
+        testAudioQueue.unshift(announcement);
+        finish();
+        if (state.tab === "test" && state.testMode === "review") renderTest();
+      });
+    };
+    if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+      const speech = new SpeechSynthesisUtterance(announcement.text);
+      speech.lang = "en";
+      speech.onend = finish;
+      speech.onerror = useRecording;
+      window.speechSynthesis.speak(speech);
+    } else {
+      useRecording();
+    }
+  }
+  function announceTestDarts(status, live) {
+    const darts = status.test_darts || [];
+    const audible = announcedTurn !== null && live && status.running && state.tab === "test" &&
+      state.testMode === "review" && !state.replayEvent && !document.hidden;
+    if (status.turn_id !== announcedTurn) {
+      clearTestAudio();
+      announcedTurn = status.turn_id;
+      announcedDarts.clear();
+      announcedTotal = null;
+    }
+    darts.forEach((dart, index) => {
+      if (audible && !announcedDarts.has(dart.id))
+        testAudioQueue.push({ text: `Dart ${index + 1}, ${dart.score ? dart.score : "miss"}.`, score: dart.score });
+      announcedDarts.add(dart.id);
+    });
+    const total = darts.length === 3 ? darts.reduce((sum, dart) => sum + dart.score, 0) : null;
+    if (audible && total !== null && announcedTotal !== total)
+      testAudioQueue.push({ text: `${announcedTotal === null ? "Turn total" : "Corrected turn total"}, ${total}.`, score: total });
+    announcedTotal = total;
+    playTestAudio();
+  }
   let eventsRequest = null;
   async function updateEvents(force = false) {
-    if (eventsRequest) return eventsRequest;
+    while (eventsRequest) {
+      if (!force) return eventsRequest;
+      await eventsRequest.catch(() => {});
+    }
     eventsRequest = (async () => {
       const [events, status] = await Promise.all([api("detection/events"), api("detection")]);
-      const before = state.events.at(-1)?.id;
-      const after = events.events.at(-1)?.id;
+      const signature = (history, detection) => JSON.stringify([
+        history.map((event) => [event.id, event.decision]), detection?.turn_id, detection?.running, detection?.test_darts
+      ]);
+      const changed = signature(state.events, state.detection) !== signature(events.events, status);
       state.events = events.events;
       state.detection = status;
-      if (state.tab === "test" && state.testMode === "review" && (force || before !== after)) renderTest();
+      announceTestDarts(status, true);
+      if (state.tab === "test" && state.testMode === "review" && (force || changed)) renderTest();
     })();
     try { return await eventsRequest; } finally { eventsRequest = null; }
+  }
+  async function changeTest(command, message, body) {
+    if (testCommand) return;
+    testCommand = true;
+    try {
+      await eventsRequest?.catch(() => {});
+      const status = await api(`detection/${command}`, "POST", body);
+      if (command === "reset" || command === "start") state.replayEvent = null;
+      if (command === "stop") clearTestAudio();
+      state.detection = status;
+      announceTestDarts(status, command === "test/miss");
+      notice(message, "success");
+      await updateEvents(true);
+    } catch (error) {
+      await updateEvents(true).catch(() => {});
+      throw error;
+    } finally {
+      testCommand = false;
+      if (state.tab === "test" && state.testMode === "review") renderTest();
+    }
   }
   async function handleAction(action, value, buttonNode) {
     const id = Number(value) || state.selectedCamera;
@@ -905,11 +1023,14 @@
         state.draft[id] = { ...state.draft[id], ...result.proposal, orientation_confirmed: false };
         state.quality[id] = result.quality; await updateViews(id); break;
       }
-      case "start-test": await api("detection/start", "POST"); await updateEvents(true); notice("Detection started. Throw one dart and wait for the cameras to settle.", "success"); break;
-      case "stop-test": await api("detection/stop", "POST"); await updateEvents(true); break;
-      case "reset-test": await api("detection/reset", "POST"); await updateEvents(true); notice("New test turn started. Clear the board first."); break;
+      case "start-test": await changeTest("start", "Detection started. Throw one dart and wait for the cameras to settle."); break;
+      case "stop-test": await changeTest("stop", "Detection stopped."); break;
+      case "reset-test": await changeTest("reset", "New test turn. Three dart slots are ready."); break;
       case "refresh-events": await updateEvents(true); break;
-      case "record-miss": state.manualMisses++; renderTest(); notice("Missed recognition recorded for this test session. No game score was changed."); break;
+      case "record-miss": await changeTest("test/miss", "Miss recorded as zero points.", {
+        turn_id: state.detection.turn_id, dart_ids: (state.detection.test_darts || []).map((dart) => dart.id)
+      }); break;
+      case "enable-test-audio": testAudioBlocked = false; playTestAudio(); renderTest(); break;
       case "replay-test": {
         const sessions = (await api("detection/sessions")).sessions;
         if (!sessions.length) throw new Error("No reviewed throw has been saved yet. Accept, correct, or reject a test throw first.");
@@ -921,12 +1042,13 @@
       case "select-replay": {
         const selected = $("dialog").querySelector('[name="saved-throw"]').value;
         state.replayEvent = state.savedThrows.find((item) => item.id === selected);
-        closeDialog(); renderTest(); break;
+        clearTestAudio(); closeDialog(); renderTest(); break;
       }
       case "live-test": state.replayEvent = null; renderTest(); break;
       case "review-test": state.testMode = "review"; renderTest(); break;
       case "placed-test":
         if (state.detection?.running) { await api("detection/stop", "POST"); state.detection.running = false; }
+        clearTestAudio();
         state.testMode = "refine"; renderTest();
         notice("Live detection paused. Place one dart and mark its actual position."); break;
       case "capture-placed": {
@@ -1325,7 +1447,11 @@
   });
   setInterval(() => {
     if (document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
-    if (state.tab === "test" && state.testMode === "review") updateEvents().catch((error) => notice(error.message, "error"));
+    if (state.tab === "test" && state.testMode === "review" && !testCommand)
+      updateEvents().catch((error) => notice(error.message, "error"));
+  }, 1000);
+  setInterval(() => {
+    if (document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
     if (state.tab === "overview" && Date.now() - state.lastRefresh > 15000) refresh().catch((error) => notice(error.message, "error"));
     if (state.tab === "cameras" && state.cameras.some((camera) => !camera.connected) && Date.now() - state.lastRefresh > 5000)
       refresh().catch((error) => notice(error.message, "error"));
