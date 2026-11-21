@@ -4,6 +4,7 @@
 .vision31-preview-frame{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:#080c11;border-radius:8px;display:flex;align-items:center;justify-content:center}
 .vision31-preview-frame .vision31-preview{display:block;width:100%;height:100%;aspect-ratio:auto;object-fit:contain;transform-origin:top left;border-radius:0}
 .vision31-dialog{position:relative;overflow:auto}.vision31-dialog .vision31-preview-frame{margin:.6rem 0 1rem;max-height:42vh}
+.v31-tip-photo{position:relative;background:#080c11;border-radius:8px;overflow:hidden}.v31-tip-photo img{display:block;width:100%;height:auto;cursor:crosshair}.v31-tip-marker{position:absolute;width:18px;height:18px;border:3px solid #ffdb58;border-radius:50%;background:#17171799;transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 0 0 2px #171717}.vision31-board .v31-actual-marker{fill:#ffdb58;stroke:#111;stroke-width:3;pointer-events:none}.vision31-dialog .vision31-board{width:min(100%,420px);cursor:crosshair}
 .vision31-dialog input[type=range]{width:100%;accent-color:#3484ff}.vision31-dialog output{color:#9ec7ff;font-variant-numeric:tabular-nums}
 .vision31-control-toggle{display:flex;align-items:center;gap:.5rem;min-height:2.5rem}.vision31-control-toggle input{accent-color:#3484ff}
 #v31-controls-form{max-height:37vh;overflow:auto;align-items:start;padding-right:.35rem}#v31-controls-form .vision31-actions,#v31-controls-form #v31-control-status{grid-column:1/-1}

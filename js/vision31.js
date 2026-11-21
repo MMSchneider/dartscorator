@@ -24,7 +24,15 @@
     draft: {}, savedCalibration: {}, capture: {}, placement: {}, quality: {}, views: {}, selectedCamera: 1,
     events: [], settingsPreview: null, optimization: null, diagnostics: null, diagnosticMode: "calibration",
     savedSessions: [], comparison: null, algorithmComparison: null, calibrationComparison: null,
-    replayEvent: null, manualMisses: 0, lastRefresh: 0 };
+    replayEvent: null, manualMisses: 0, lastRefresh: 0, testMode: "review",
+    placedDarts: { entries: [], current: null, proposals: null } };
+  try { const saved = JSON.parse(sessionStorage.getItem("v31-placed-darts") || "null");
+    if (saved && Array.isArray(saved.entries)) state.placedDarts = { ...state.placedDarts, entries: saved.entries, current: saved.current || null };
+  } catch (_) { /* A private browser session may disallow storage. */ }
+  function storePlacedDarts() {
+    try { sessionStorage.setItem("v31-placed-darts", JSON.stringify({ entries: state.placedDarts.entries, current: state.placedDarts.current })); }
+    catch (_) { /* The current tab can still finish the test. */ }
+  }
 
   async function api(path, method = "GET", body, timeoutMs = 0) {
     let response;
@@ -71,7 +79,7 @@
     root.querySelectorAll("[data-v31-tab]").forEach((node) => node.setAttribute("aria-current", node.dataset.v31Tab === tab ? "page" : "false"));
     ["overview", "cameras", "calibration", "test", "diagnostics"].forEach((name) => { $(name).hidden = name !== tab; });
     render();
-    if (tab === "calibration" && currentDraft(state.selectedCamera)?.points?.length && !state.views[state.selectedCamera])
+    if (tab === "calibration" && state.capture[state.selectedCamera] && currentDraft(state.selectedCamera)?.points?.length && !state.views[state.selectedCamera])
       updateViews(state.selectedCamera).catch((error) => notice(error.message, "error"));
     if (tab === "diagnostics") loadSessions().catch((error) => notice(error.message, "error"));
   }
@@ -192,7 +200,7 @@
         <details><summary>How calibration works</summary><p>OpenCV or local AI suggests board landmarks in the frozen photo. Manual edits adjust the same draft. Alignment checks measure how its projected wires match the photo. Saving also checks that the live board still matches this photo. The previous calibration stays active until a new one passes.</p></details>
         <details><summary>Advanced point coordinates</summary><pre>${draft?.points ? esc(JSON.stringify(draft.points, null, 2)) : "No draft"}</pre></details></div>`;
   }
-  function boardMarkup(events = [], latest = null) {
+  function boardMarkup(events = [], latest = null, target = null) {
     const geo = state.geometry;
     const r = geo.double_outer_radius_mm;
     const project = (x, y) => [250 + x * 210 / r, 250 + y * 210 / r];
@@ -205,9 +213,11 @@
       const [x, y] = project(event.board_x_mm, event.board_y_mm);
       return `<g><circle class="v31-marker" cx="${x}" cy="${y}" r="10" opacity="${event.decision === "reject" ? .4 : 1}"/><text x="${x}" y="${y + 1}" text-anchor="middle" dominant-baseline="middle">${index + 1}</text></g>`;
     }).join("");
-    return `<svg class="vision31-board" viewBox="0 0 500 500" role="img" aria-label="Official dartboard; click to test a score">${draw(geo, project, latest?.code || "", true, true)}${numbers}${markers}</svg>`;
+    const actual = target ? `<circle class="v31-actual-marker" cx="${project(target.x, target.y)[0]}" cy="${project(target.x, target.y)[1]}" r="9"/>` : "";
+    return `<svg class="vision31-board" viewBox="0 0 500 500" role="img" aria-label="Official dartboard; click to mark the actual dart position">${draw(geo, project, latest?.code || "", true, true)}${numbers}${markers}${actual}</svg>`;
   }
   function renderTest() {
+    if (state.testMode === "refine") { renderPlacedDarts(); return; }
     const latest = state.replayEvent || state.events.at(-1) || state.detection?.latest;
     const count = state.events.length;
     const reviewed = state.events.filter((event) => event.decision !== "pending");
@@ -224,29 +234,52 @@
     const multi = state.events.filter((event) => (event.camera_results || []).filter((item) => item.code).length >= 2);
     const multiAgreement = multi.length ? `${Math.round(multi.filter((event) => new Set(event.camera_results.filter((item) => item.code).map((item) => item.code)).size === 1).length / multi.length * 100)}% of ${multi.length} multi-camera throws` : "No multi-camera throws";
     const verified = state.cameras.filter((camera) => camera.verification?.state === "verified");
-    $("test").innerHTML = `<h3>Live scoring test</h3><p class="vision31-intro">Throw darts and review each camera's guess before trusting the fused score. This workspace does not enter hits into an active game. Start with an empty board; clear it before a new turn.</p>
+    $("test").innerHTML = `<h3>Test scoring</h3><div class="vision31-actions">${button("Review live throws", "review-test", "", "primary")}${button("Improve calibration with placed darts", "placed-test")}</div><p class="vision31-intro">The large board shows the combined score from all verified cameras. Review that score once below. Camera cards show each camera's guess so you can see which view may need calibration. This test does not enter hits into an active game.</p>
       <div class="vision31-actions">${button(state.detection?.running ? "Detection running" : "Start detection", "start-test", "", "primary")}${button("Stop", "stop-test")}${button("New test turn", "reset-test")}${button("Record missed throw", "record-miss")}${button("Refresh throws", "refresh-events")}${button("Replay saved throw", "replay-test")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div>
       ${state.replayEvent ? '<p class="vision31-status warning">Offline replay · saved throw</p>' : ""}
-      <div class="vision31-workspace"><article class="vision31-card">${boardMarkup(state.replayEvent ? [state.replayEvent] : state.events, latest)}<p class="vision31-small">Click the board to test a position without recording a throw.</p></article>
-      <article class="vision31-card"><h4>Fused result</h4><p class="vision31-result">${latest?.code ? `${esc(latest.code)} · ${esc(latest.score)} points` : "Waiting for a throw"}</p>
+      <div class="vision31-workspace"><article class="vision31-card"><h4>Combined position</h4>${boardMarkup(state.replayEvent ? [state.replayEvent] : state.events, latest)}<p class="vision31-small">Click the board to test a position without recording a throw.</p></article>
+      <article class="vision31-card"><h4>Combined score to review</h4><p class="vision31-result">${latest?.code ? `${esc(latest.code)} · ${esc(latest.score)} points` : "Waiting for a throw"}</p>
         <p>${latest ? `Confidence: ${esc(latest.confidence)} · Decision: ${esc(latest.decision)}` : "Only verified cameras contribute to this result."}</p>
         ${latest?.uncertain ? '<p class="vision31-status warning">Near a wire: verify by eye</p>' : ""}
-        <div class="vision31-actions">${!state.replayEvent && latest?.decision === "pending" ? `${button("Accept", "accept", latest.id, "primary")}${button("Correct", "correct", latest.id)}${button("Reject", "reject", latest.id)}` : ""}</div>
+        <div class="vision31-actions">${!state.replayEvent && latest?.decision === "pending" ? `${button("Score is right", "accept", latest.id, "primary")}${button("Choose actual hit", "correct", latest.id)}${button("No new dart", "reject", latest.id)}` : ""}</div><p class="vision31-small">These buttons review the combined result only. Use “Choose actual hit” when a dart was detected at the wrong location.</p>
         <h4>Test statistics</h4><p>${count} detected · ${reviewed.filter((event) => event.decision === "accept").length} accepted · ${reviewed.filter((event) => event.decision === "correct").length} corrected · ${reviewed.filter((event) => event.decision === "reject").length} rejected · ${state.manualMisses} manually recorded misses</p>
         <p class="vision31-small">${verified.length} verified camera${verified.length === 1 ? "" : "s"}. Accuracy needs a verified actual hit for each throw; predictions alone are not ground truth.</p>
         <p class="vision31-small">Verified score accuracy: ${groundTruth.length ? `${Math.round(correct / groundTruth.length * 100)}% of ${groundTruth.length} reviewed throws` : "No reviewed ground truth"}<br>${esc(cameraAccuracy)}<br>AI/OpenCV tip agreement: ${esc(aiAgreement)}<br>Multi-camera score agreement: ${esc(multiAgreement)}<br>Average recognition latency: ${elapsed.length ? `${Math.round(elapsed.reduce((a, b) => a + b, 0) / elapsed.length)} ms` : "not measured"}</p>
         <details><summary>How detection works</summary><p>The detector compares an empty-board reference with a settled frame, locates the new dart tip, projects each camera's point through its saved calibration, and fuses agreeing scores. Disputed or near-wire hits need your review.</p></details></article></div>
-      <h4 style="margin-top:1rem">Camera guesses for the latest throw</h4><div class="vision31-grid">${state.cameras.map((camera) => {
+      <h4 style="margin-top:1rem">What each camera saw</h4><p class="vision31-small">Compare these guesses with the actual hit. For calibration help, use the placed-dart test above; it asks for marked positions across the board.</p><div class="vision31-grid">${state.cameras.map((camera) => {
         const result = latest?.camera_results?.find((item) => item.camera_id === camera.id);
         const after = latest?.diagnostics?.[String(camera.id)]?.after;
         return `<article class="vision31-card"><h4>Camera ${camera.id} ${badge(camera)}</h4>
           <img class="vision31-preview" ${after ? "" : `data-camera-frame="${camera.id}"`} src="${after ? url(`detection/events/${latest.id}/diagnostics/${after}`) : frameUrl(camera.id)}" alt="Camera ${camera.id} ${after ? "frozen throw" : "live view"}">
           <p>${result?.code ? `${esc(result.code)} · ${esc(result.score)} points` : esc(result?.rejected || "No tip located")}</p>
           <p class="vision31-small">${result?.method ? `Method ${esc(result.method)} · quality ${Number(result.quality).toFixed(2)}` : ""}${result?.ai_confidence != null ? ` · AI confidence ${Number(result.ai_confidence).toFixed(2)}` : ""}<br>${result?.board_x_mm != null ? `Board ${esc(result.board_x_mm)}, ${esc(result.board_y_mm)} mm` : ""}</p>
-          <label class="vision31-field">Check this camera<select class="v31-camera-review" data-camera="${camera.id}"><option value="skip">Not sure</option><option value="correct">Correct</option><option value="wrong">Wrong</option></select></label>
         </article>`; }).join("")}</div>
-      <div class="vision31-actions">${button("Find corrections from checked cameras", "tune", latest?.id || "")}${button("Open throw diagnostics", "throw-diagnostics", latest?.id || "")}${latest && !state.replayEvent ? button("Save to evaluation dataset", "save-evidence", latest.id) : ""}</div>
+      <div class="vision31-actions">${button("Open throw diagnostics", "throw-diagnostics", latest?.id || "")}${latest && !state.replayEvent ? button("Save to evaluation dataset", "save-evidence", latest.id) : ""}</div>
       <div id="v31-test-feedback"></div>`;
+  }
+  function renderPlacedDarts() {
+    const session = state.placedDarts;
+    const current = session.current;
+    const cameras = state.cameras.filter((camera) => camera.connected && camera.verification?.state === "verified");
+    const photoCard = (camera) => {
+      const sample = current?.photos?.[camera.id];
+      return `<article class="vision31-card"><h4>Camera ${camera.id} ${sample?.tip ? "· tip marked" : "· mark dart tip"}</h4>
+        ${sample ? `<div class="v31-tip-photo"><img data-placed-tip="${camera.id}" src="${url(`calibration/sessions/${sample.frame_id}/photo`)}" alt="Frozen Camera ${camera.id} dart photo">${sample.tip ? `<span class="v31-tip-marker" style="left:${sample.tip[0] / sample.width * 100}%;top:${sample.tip[1] / sample.height * 100}%"></span>` : ""}</div><p class="vision31-small">Click the point where the dart enters the board in this frozen photo. Click again to move the mark.</p>` : `<p class="vision31-muted">Capture the placed dart to see this camera's frozen photo.</p>`}</article>`;
+    };
+    const results = session.proposals;
+    $("test").innerHTML = `<h3>Improve calibration with placed darts</h3><div class="vision31-actions">${button("Review live throws", "review-test")}${button("Improve calibration with placed darts", "placed-test", "", "primary")}</div>
+      <p class="vision31-intro">Use five stationary darts at different locations: top, right, bottom, left and near the center. Place one dart at a time, mark its actual contact point on the front board, capture all cameras, and mark the tip in each frozen photo. Keep marks inside a field, away from wires. Remove each dart before the next placement.</p>
+      <div class="vision31-steps"><span class="vision31-step">1 · Place one dart</span><span class="vision31-step">2 · Mark actual hit on board</span><span class="vision31-step">3 · Capture and mark each camera tip</span><span class="vision31-step">4 · Repeat across the board</span><span class="vision31-step">5 · Review draft</span></div>
+      <p class="vision31-status">${session.entries.length} placement${session.entries.length === 1 ? "" : "s"} recorded · ${cameras.length} verified camera${cameras.length === 1 ? "" : "s"}</p>
+      <div class="vision31-workspace"><article class="vision31-card"><h4>Where the dart actually landed</h4>${boardMarkup([], null, current?.target)}<p class="vision31-small">Click the exact entry point on the board. The yellow dot is your mark. Choose a clear scoring field, not a wire.</p></article>
+        <article class="vision31-card"><h4>Current placement</h4><p>${current?.target ? `Actual hit: ${esc(current.target.code)} · ${current.target.x.toFixed(1)}, ${current.target.y.toFixed(1)} mm` : "Mark the actual hit on the board at left."}</p>
+          <p>Wait for the dart to stop moving before capturing. Keep it in place until every tip is marked.</p><div class="vision31-actions">${button("Capture all camera photos", "capture-placed", "", "primary")}${current ? button("Discard this placement", "discard-placed") : ""}</div>
+          ${current?.photos ? `<p class="vision31-small">${Object.values(current.photos).filter((item) => item.tip).length}/${cameras.length} camera tips marked</p><div class="vision31-actions">${button("Save this placement", "save-placed", "", "primary")}</div>` : ""}
+          <p class="vision31-small">Recommended next area: ${["top", "right", "bottom", "left", "center"][session.entries.length % 5]}. You can add more placements if a camera needs wider coverage.</p></article></div>
+      <h4 style="margin-top:1rem">Frozen camera photos</h4><div class="vision31-grid">${cameras.map(photoCard).join("")}</div>
+      <div class="vision31-actions">${button("Analyze marked positions", "analyze-placed", "", "primary")}${button("Start over", "reset-placed")}</div>
+      ${results ? `<div class="vision31-grid">${results.cameras.map((item) => `<article class="vision31-card"><h4>Camera ${item.camera_id} draft</h4><p>Marked-position error: ${item.before_error_mm} → ${item.after_error_mm} mm</p><p class="vision31-small">This is a fit to the same photos you marked. Check it on a new empty-board photo before saving.</p>${button("Open draft in calibration", "apply-placed", item.camera_id, "primary")}</article>`).join("")}</div>${results.errors.map((item) => `<p class="vision31-status warning">Camera ${item.camera_id}: ${esc(item.message)}</p>`).join("")}` : ""}
+      <p class="vision31-small">The analysis makes a bounded draft for each camera. It does not save calibration. Remove all darts, capture a fresh empty-board photo, check wire alignment and printed numbering, then save each camera.</p>`;
   }
   function renderDiagnostics() {
     const session = state.diagnostics;
@@ -594,13 +627,18 @@
     ] };
     setTab("diagnostics");
   }
+  let eventsRequest = null;
   async function updateEvents(force = false) {
-    const [events, status] = await Promise.all([api("detection/events"), api("detection")]);
-    const before = state.events.at(-1)?.id;
-    const after = events.events.at(-1)?.id;
-    state.events = events.events;
-    state.detection = status;
-    if (state.tab === "test" && (force || before !== after)) renderTest();
+    if (eventsRequest) return eventsRequest;
+    eventsRequest = (async () => {
+      const [events, status] = await Promise.all([api("detection/events"), api("detection")]);
+      const before = state.events.at(-1)?.id;
+      const after = events.events.at(-1)?.id;
+      state.events = events.events;
+      state.detection = status;
+      if (state.tab === "test" && state.testMode === "review" && (force || before !== after)) renderTest();
+    })();
+    try { return await eventsRequest; } finally { eventsRequest = null; }
   }
   async function handleAction(action, value, buttonNode) {
     const id = Number(value) || state.selectedCamera;
@@ -752,8 +790,54 @@
         closeDialog(); renderTest(); break;
       }
       case "live-test": state.replayEvent = null; renderTest(); break;
+      case "review-test": state.testMode = "review"; renderTest(); break;
+      case "placed-test":
+        if (state.detection?.running) { await api("detection/stop", "POST"); state.detection.running = false; }
+        state.testMode = "refine"; renderTest();
+        notice("Live detection paused. Place one dart and mark its actual position."); break;
+      case "capture-placed": {
+        const current = state.placedDarts.current;
+        if (!current?.target) throw new Error("Mark the actual hit on the large board first.");
+        const cameras = state.cameras.filter((camera) => camera.connected && camera.verification?.state === "verified");
+        if (!cameras.length) throw new Error("At least one verified camera is needed. Complete camera setup first.");
+        current.photos = {};
+        const problems = [];
+        for (const camera of cameras) {
+          try { const shot = await api(`${cam(camera.id)}/calibration/capture`, "POST", undefined, 12000);
+            current.photos[camera.id] = { frame_id: shot.frame_id }; }
+          catch (error) { problems.push(`Camera ${camera.id}: ${error.message}`); }
+        }
+        storePlacedDarts(); renderTest();
+        notice(problems.length ? `Some photos failed. ${problems.join(" ")}` : "Frozen photos captured. Mark the dart tip in every photo.", problems.length ? "error" : "success"); break;
+      }
+      case "discard-placed": state.placedDarts.current = null; storePlacedDarts(); renderTest(); break;
+      case "save-placed": {
+        const current = state.placedDarts.current;
+        const cameras = state.cameras.filter((camera) => camera.connected && camera.verification?.state === "verified");
+        if (!current?.photos || cameras.some((camera) => !current.photos[camera.id]?.tip))
+          throw new Error("Mark the dart tip in each verified camera photo first.");
+        state.placedDarts.entries.push(current); state.placedDarts.current = null; state.placedDarts.proposals = null;
+        storePlacedDarts(); renderTest(); notice("Placement recorded. Remove this dart, then place one in a different part of the board.", "success"); break;
+      }
+      case "reset-placed": state.placedDarts = { entries: [], current: null, proposals: null }; storePlacedDarts(); renderTest(); break;
+      case "analyze-placed": {
+        if (state.placedDarts.entries.length < 5) throw new Error("Record at least five placements across top, right, bottom, left and center first.");
+        const samples = state.placedDarts.entries.flatMap((entry) => Object.entries(entry.photos).map(([camera_id, item]) => ({
+          camera_id: Number(camera_id), frame_id: item.frame_id, tip_x_px: item.tip[0], tip_y_px: item.tip[1],
+          board_x_mm: entry.target.x, board_y_mm: entry.target.y })));
+        state.placedDarts.proposals = await api("calibration/placed-darts/refine", "POST", { samples }, 20000);
+        renderTest(); notice(state.placedDarts.proposals.cameras.length ? "Drafts ready. Review each camera result below." : "No safe draft found. Check the marked tips and board positions.", state.placedDarts.proposals.cameras.length ? "success" : "error"); break;
+      }
+      case "apply-placed": {
+        const candidate = state.placedDarts.proposals?.cameras.find((item) => item.camera_id === id);
+        if (!candidate) throw new Error("Analyze the marked positions again before opening a draft.");
+        state.draft[id] = { ...candidate.proposal, orientation_confirmed: false };
+        delete state.capture[id]; delete state.views[id]; delete state.quality[id];
+        state.selectedCamera = id; setTab("calibration");
+        notice(`Camera ${id} draft opened. Remove all darts, capture a new empty-board photo, check alignment and printed numbering, then save.`, "success"); break;
+      }
       case "accept": case "reject": await api(`detection/events/${value}`, "POST", { action }); await updateEvents(true); break;
-      case "correct": openDialog(`<h3>Correct the dart position</h3><p>Enter the actual tip position in board millimeters; center is 0, 0. Right and down are positive.</p><form id="v31-correct-form" data-event="${value}"><label class="vision31-field">X (mm)<input name="board_x_mm" type="number" step="0.1" required></label><label class="vision31-field">Y (mm)<input name="board_y_mm" type="number" step="0.1" required></label><div class="vision31-actions"><button class="btn btn-primary">Save correction</button>${button("Cancel", "close-dialog")}</div></form>`); break;
+      case "correct": openDialog(`<h3>Choose the actual hit</h3><p>Click the dart's entry point on this front-facing board. The corrected score will be saved as test ground truth.</p>${boardMarkup()}<form id="v31-correct-form" data-event="${value}"><label class="vision31-field">X (mm)<input name="board_x_mm" type="number" step="0.1" required></label><label class="vision31-field">Y (mm)<input name="board_y_mm" type="number" step="0.1" required></label><div class="vision31-actions"><button class="btn btn-primary">Save actual hit</button>${button("Cancel", "close-dialog")}</div></form>`); break;
       case "tune": {
         if (!value) throw new Error("Throw a dart before tuning.");
         const reviews = [...root.querySelectorAll(".v31-camera-review")];
@@ -814,15 +898,34 @@
     }
     const action = event.target.closest("[data-action]");
     if (action) { event.preventDefault(); task(action, () => handleAction(action.dataset.action, action.dataset.value, action)); return; }
+    const tipPhoto = event.target.closest("img[data-placed-tip]");
+    if (tipPhoto && state.testMode === "refine") {
+      const sample = state.placedDarts.current?.photos?.[tipPhoto.dataset.placedTip];
+      if (!sample || !tipPhoto.naturalWidth) return;
+      const rect = tipPhoto.getBoundingClientRect();
+      sample.width = tipPhoto.naturalWidth; sample.height = tipPhoto.naturalHeight;
+      sample.tip = [(event.clientX - rect.left) / rect.width * sample.width,
+        (event.clientY - rect.top) / rect.height * sample.height];
+      storePlacedDarts(); renderTest(); return;
+    }
     const board = event.target.closest(".vision31-board");
     if (board) {
-      const rect = board.getBoundingClientRect();
-      const x = (event.clientX - rect.left) / rect.width * 500;
-      const y = (event.clientY - rect.top) / rect.height * 500;
+      const point = board.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
+      const local = point.matrixTransform(board.getScreenCTM().inverse());
+      const x = local.x, y = local.y;
       const radius = state.geometry.double_outer_radius_mm;
       task(null, async () => {
-        const score = await api("board/score", "POST", { x_mm: (x - 250) * radius / 210, y_mm: (y - 250) * radius / 210 });
-        notice(`Manual test: ${score.code} · ${score.score} points${score.uncertain ? " · near a wire" : ""}. No throw was recorded.`, "success");
+        const x_mm = (x - 250) * radius / 210, y_mm = (y - 250) * radius / 210;
+        const score = await api("board/score", "POST", { x_mm, y_mm, tolerance_mm: state.testMode === "refine" ? 3 : 1 });
+        if (state.testMode === "refine" && !board.closest("dialog")) {
+          if (score.uncertain || Math.hypot(x_mm, y_mm) > radius) throw new Error("Choose a point inside a scoring field, away from a wire.");
+          state.placedDarts.current = { target: { x: x_mm, y: y_mm, code: score.code }, photos: null };
+          storePlacedDarts(); renderTest(); notice(`Actual hit marked as ${score.code}. Capture the stationary dart photos.`, "success");
+        } else if (board.closest("dialog")) {
+          const form = $("correct-form"); form.elements.board_x_mm.value = x_mm.toFixed(1);
+          form.elements.board_y_mm.value = y_mm.toFixed(1);
+          notice(`Actual hit chosen: ${score.code}. Save the correction.`, "success");
+        } else notice(`Manual test: ${score.code} · ${score.score} points${score.uncertain ? " · near a wire" : ""}. No throw was recorded.`, "success");
       });
       return;
     }
@@ -997,7 +1100,7 @@
       if (image.dataset.paused || !image.getClientRects().length || !image.complete) return;
       image.src = frameUrl(image.dataset.cameraFrame);
     });
-  }, 900);
+  }, 1500);
   async function updateFooterMetrics() {
     const cpu = $("footer-cpu"), memory = $("footer-memory");
     if (!cpu || !memory) return;
@@ -1015,9 +1118,7 @@
       memory.title = result.memory_used_mb != null && result.memory_total_mb != null
         ? `System memory ${result.memory_used_mb} of ${result.memory_total_mb} MB used` : "Memory usage unavailable";
     } catch (_) {
-      cpu.querySelector("span").textContent = "CPU —";
-      memory.querySelector("span").textContent = "RAM —";
-      cpu.title = memory.title = "Vision system status unavailable";
+      cpu.title = memory.title = "Latest system reading is temporarily unavailable";
     }
   }
   updateFooterMetrics();
@@ -1038,7 +1139,7 @@
   });
   setInterval(() => {
     if (document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
-    if (state.tab === "test") updateEvents().catch((error) => notice(error.message, "error"));
+    if (state.tab === "test" && state.testMode === "review") updateEvents().catch((error) => notice(error.message, "error"));
     if (state.tab === "overview" && Date.now() - state.lastRefresh > 15000) refresh().catch((error) => notice(error.message, "error"));
     if (state.tab === "cameras" && state.cameras.some((camera) => !camera.connected) && Date.now() - state.lastRefresh > 5000)
       refresh().catch((error) => notice(error.message, "error"));
