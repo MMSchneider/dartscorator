@@ -13,6 +13,7 @@
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
     />
     <link rel="stylesheet" href="./css/settings.css" />
+    <link rel="stylesheet" href="./css/vision31.css" />
     <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.min.js"></script>
   </head>
@@ -349,286 +350,25 @@
 
         <!-- Vision -->
         <div class="tab-pane fade" id="pane-vision" role="tabpanel">
-          <section class="panel vision-admin">
-            <div class="panel-head">
-              <h2 class="panel-title">Dartboard vision</h2>
-              <button type="button" class="btn btn-outline-secondary" id="vision-refresh">Refresh cameras</button>
-            </div>
-            <nav class="vision-navigation" aria-label="Vision settings">
-              <button type="button" class="btn btn-primary" data-vision-section="calibration" aria-pressed="true">Calibration</button>
-              <button type="button" class="btn btn-outline-primary" data-vision-section="tune" aria-pressed="false">Tune with darts</button>
-              <button type="button" class="btn btn-outline-primary" data-vision-section="cameras" aria-pressed="false">Camera Settings</button>
-              <button type="button" class="btn btn-outline-primary" data-vision-section="ai" aria-pressed="false">AI Settings</button>
-              <button type="button" class="btn btn-outline-primary" data-vision-section="diagnostics" aria-pressed="false">Diagnostics</button>
+          <section class="panel vision31" id="vision31">
+            <header class="vision31-head">
+              <div><p class="vision31-eyebrow">DartScorator Vision 3.1</p><h2>Vision workspace</h2><p>Set up cameras, calibrate the board, and check real throws in one place.</p></div>
+              <button class="btn btn-outline-secondary" type="button" id="v31-refresh">Refresh status</button>
+            </header>
+            <nav class="vision31-nav" aria-label="Vision sections">
+              <button type="button" data-v31-tab="overview" aria-current="page">Overview</button>
+              <button type="button" data-v31-tab="cameras">Camera setup</button>
+              <button type="button" data-v31-tab="calibration">Calibration</button>
+              <button type="button" data-v31-tab="test">Live scoring test</button>
+              <button type="button" data-v31-tab="diagnostics">Diagnostics</button>
             </nav>
-            <div id="vision-message" class="alert" role="status" hidden></div>
-
-            <div id="vision-calibration" class="vision-section">
-              <div class="vision-intro"><div><h3>Set up all three cameras</h3><p>1. Check each camera’s view. 2. Fit the board. 3. Confirm a numbered field and save. The saved result is shared with Advanced calibration and Tune with darts.</p></div>
-                <button type="button" class="btn btn-primary" id="vision-setup-open">Start camera setup</button></div>
-              <div id="vision-setup-summary" class="vision-setup-grid" aria-live="polite"></div>
-              <details id="vision-advanced-editor" class="vision-advanced-editor"><summary>Advanced calibration · edit one camera</summary>
-              <p class="panel-hint">Use this only when guided setup cannot pass the wire check. It edits the same calibration: saving here updates camera setup and future tuning throws.</p>
-              <div class="vision-toolbar">
-                <label>Scoring camera <select class="form-select" id="vision-camera-select"></select></label>
-                <div class="vision-verification" id="vision-camera-verification" aria-live="polite"></div>
-                <button type="button" class="btn btn-outline-primary" id="vision-start-wizard">Guided setup for this camera</button>
-              </div>
-              <div class="vision-workspace vision-calibration-workspace" id="vision-calibration-workspace">
-                <figure>
-                  <figcaption>Original camera view <label><input type="checkbox" id="vision-show-rectified" aria-controls="vision-rectified-view" checked /> Show rectified view</label></figcaption>
-                  <p id="vision-orientation-hint" class="panel-hint" role="status" hidden></p>
-                  <div class="vision-calibration-scroll" id="vision-calibration-scroll">
-                    <div class="vision-calibration-stage" id="vision-calibration-stage">
-                      <img id="vision-calibration-image" alt="Camera image after lens and orientation correction" />
-                      <svg id="vision-calibration-overlay" aria-label="Adjustable calibration landmarks"></svg>
-                    </div>
-                  </div>
-                  <p class="panel-hint mt-2 mb-0" id="vision-landmark-guide">The numbered circles correspond to the landmarks in the list below.</p>
-                </figure>
-                <figure id="vision-rectified-view">
-                  <figcaption>Rectified board <label><input type="checkbox" id="vision-grid" checked /> Scoring grid</label></figcaption>
-                  <div class="vision-rectified-stage">
-                    <img id="vision-rectified-image" alt="Perspective-corrected dartboard" />
-                    <svg id="vision-rectified-overlay" aria-label="Board scoring regions"></svg>
-                  </div>
-                </figure>
-              </div>
-              <details class="vision-editor-tools"><summary>View options and scoring tolerance</summary><div class="vision-toolbar">
-                <label>Display zoom <input type="range" id="vision-zoom" min="1" max="4" step="0.1" value="1" title="Scroll or drag the background to pan the original view" /></label>
-                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-test-mode" /> Click-to-test</label>
-                <label>Scoring tolerance (mm) <input class="form-control" type="number" id="vision-tolerance" min="0" max="10" step="0.1" value="1" title="Sets when a dart score is flagged as near a wire. Alignment checks use their own limits." /></label>
-              </div><p class="panel-hint">Scoring tolerance affects near-wire warnings during throws. It does not relax the calibration alignment check.</p></details>
-              <div class="vision-editor-step"><h4>1. Get a clear image and fit</h4><p class="panel-hint">Auto Calibrate uses OpenCV. AI Auto Calibrate uses the model selected in AI Settings and compares its fit with OpenCV. Both create a draft only.</p>
-              <div class="vision-toolbar">
-                <button type="button" class="btn btn-outline-primary" id="vision-auto">Auto Calibrate</button>
-                <button type="button" class="btn btn-outline-primary" id="vision-ai-auto">AI Auto Calibrate</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-capture">Capture image</button>
-              </div></div>
-              <details class="vision-editor-tools"><summary>Place or adjust reference points manually</summary>
-              <p class="panel-hint">Use these controls only if the automatic fit misses a wire. The numbered markers are reference points, not scoring sectors.</p>
-              <div class="vision-toolbar">
-                <button type="button" class="btn btn-outline-primary" id="vision-manual">Place landmarks</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-extra-points" title="Add four outer-triple landmarks">Add triple points</button>
-                <label>Landmark <select class="form-select" id="vision-landmark"></select></label>
-                <button type="button" class="btn btn-outline-secondary" id="vision-magnify">Magnify</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-undo" disabled>Undo</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-reset">Reset draft</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-load">Load saved</button>
-              </div>
-              <div class="vision-toolbar">
-                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-show-ai-points" checked /> AI predictions</label>
-                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-show-opencv-points" /> OpenCV proposal</label>
-              </div></details>
-              <div class="vision-editor-step"><h4>2. Confirm board direction</h4><p class="panel-hint">Choose any clearly printed number and click inside its scoring field on the original image. The highlighted field must match that number.</p>
-              <div class="vision-toolbar">
-                <label>Reference field <select class="form-select" id="vision-reference-sector"></select></label>
-                <button type="button" class="btn btn-outline-secondary" id="vision-orient" aria-pressed="false">Place reference field</button>
-              </div></div>
-              <div class="vision-editor-step"><h4>3. Check and save</h4><p class="panel-hint">The wire check compares the draft against the frozen image. Saving also checks a live clear-board image before replacing the calibration used for scoring.</p>
-              <div class="vision-toolbar">
-                <button type="button" class="btn btn-outline-primary" id="vision-check">Check alignment</button>
-                <button type="button" class="btn btn-outline-primary" id="vision-refine" title="Fit the bull, rings and sector dividers together">Refine all wires</button>
-                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-confirm-orientation" /> I checked the sector numbering</label>
-                <button type="button" class="btn btn-primary" id="vision-save">Save calibration</button>
-                <span id="vision-draft-state" class="vision-save-state" aria-live="polite"></span>
-              </div></div>
-              <div id="vision-calibration-quality" class="vision-feedback" aria-live="polite" hidden></div>
-              <p id="vision-preview-status" class="panel-hint" role="status" hidden></p>
-              <div id="vision-test-result" class="vision-feedback" aria-live="polite" hidden></div>
-
-              <details class="vision-editor-tools"><summary>Live Hit Map and click-to-test</summary><section class="vision-detection">
-                <div class="panel-head">
-                  <div>
-                    <h3 class="panel-title">Live Hit Map</h3>
-                    <p class="panel-hint">Review detections here. Vision operates in preview mode and leaves game scores untouched.</p>
-                  </div>
-                  <span class="vision-status" id="vision-detection-status">Stopped</span>
-                </div>
-                <div class="vision-toolbar">
-                  <button type="button" class="btn btn-primary" id="vision-detection-start">Start detection</button>
-                  <button type="button" class="btn btn-outline-secondary" id="vision-detection-stop">Stop</button>
-                  <button type="button" class="btn btn-outline-secondary" id="vision-clear-hits">Clear hits</button>
-                  <button type="button" class="btn btn-outline-secondary" id="vision-detection-reset" title="Remove all darts before capturing the empty board reference">Reset turn</button>
-                </div>
-                <div class="vision-hit-layout">
-                  <div id="vision-detection-board" class="vision-detection-board" aria-label="Dartboard entry points"></div>
-                  <div>
-                    <div id="vision-hit-list" class="vision-toolbar" aria-label="Hits this turn"></div>
-                    <div id="vision-detection-latest" class="vision-feedback" aria-live="polite">Waiting for a test click or a detection.</div>
-                  </div>
-                </div>
-              </section></details>
-              </details>
-            </div>
-
-            <div id="vision-tune" class="vision-section" hidden>
-              <div class="vision-intro"><div><h3>Verify throws with real darts</h3><p>Uses the saved calibration and current detection mode, including AI when enabled. Throw a dart, compare each camera’s marker and score with the real hit, then mark each view Correct, Wrong or Skip.</p></div>
-                <div class="vision-toolbar"><button type="button" class="btn btn-primary" id="vision-tune-start">Start session</button>
-                  <button type="button" class="btn btn-outline-secondary" id="vision-tune-stop">Stop</button></div></div>
-              <div id="vision-tune-message" class="vision-feedback" role="status">Start a session with an empty board.</div>
-              <div class="vision-tune-board" id="vision-tune-board" aria-label="Dartboard with the last detected throw"></div>
-              <div class="vision-tune-history"><label>Throw <select class="form-select" id="vision-tune-event"></select></label>
-                <label>Actual score (optional) <input class="form-control" id="vision-tune-actual" placeholder="e.g. T20, D15, 25" autocomplete="off" /></label>
-                <span id="vision-tune-progress"></span></div>
-              <p class="panel-hint">The actual score is a visual cross-check for this session. Mark a camera Correct only when both its board marker and score match the physical dart. Corrections need several throws with at least one trusted camera.</p>
-              <div class="vision-tune-cameras" id="vision-tune-cameras"></div>
-              <div class="vision-toolbar"><button type="button" class="btn btn-outline-primary" id="vision-tune-review">Use these camera checks</button>
-                <button type="button" class="btn btn-primary" id="vision-tune-propose" disabled>Find camera corrections</button></div>
-              <div id="vision-tune-proposals" aria-live="polite"></div>
-            </div>
-
-            <div id="vision-cameras" class="vision-section vision-camera-grid" hidden></div>
-
-            <div id="vision-ai" class="vision-section" hidden>
-              <div class="vision-intro"><div><h3>How Vision uses local AI</h3><p>Calibration AI helps locate a clear board; dart-tip AI helps locate a newly thrown dart. Both run on this device. Saved calibration is shared across setup, Advanced calibration and Tune with darts.</p></div></div>
-              <div class="vision-ai-guide"><article><strong>1. Choose models</strong><p>Calibration model is used by AI Auto Calibrate and the setup placement check. Dart-tip model is used for throws in Tune and Live Hit Map. Installed models show “ready” below.</p></article>
-                <article><strong>2. Choose a mode</strong><p>OpenCV only uses the original detector. Hybrid compares AI with OpenCV and keeps the OpenCV tip when they disagree. AI only tries the model first and falls back to OpenCV if it cannot run.</p></article>
-                <article><strong>3. Check real throws</strong><p>With AI enabled and a tip model selected, comparison records both tip guesses even in OpenCV mode. In Tune with darts, inspect each camera’s marker, score and method before trusting a correction.</p></article></div>
-              <form id="vision-ai-form" class="vision-camera-form">
-                <label class="form-check"><input type="checkbox" class="form-check-input" name="enabled" /> Enable local AI for new calibration checks and throws</label>
-                <label class="form-check"><input type="checkbox" class="form-check-input" name="comparison" /> Record AI and OpenCV guesses side by side</label>
-                <label>Processing mode <select name="mode" class="form-select"><option value="opencv">OpenCV only</option><option value="hybrid">Hybrid AI + OpenCV</option><option value="ai">AI only</option></select></label>
-                <label>Calibration model <select name="calibration_model" class="form-select"></select></label>
-                <label>Dart-tip model <select name="tip_model" class="form-select"></select></label>
-                <label>Minimum model confidence <input name="confidence" class="form-control" type="number" min="0.05" max="0.95" step="0.05" /><small>Higher values ignore uncertain AI detections. Start with 0.45.</small></label>
-                <label>Inference width <select name="input_width" class="form-select"><option value="0">Model default</option><option value="320">320</option><option value="640">640</option><option value="960">960</option><option value="1280">1280</option></select><small>Smaller images are faster but may miss small details. Use Model default first.</small></label>
-                <label>CPU threads <input name="cpu_threads" class="form-control" type="number" min="1" max="4" step="1" /><small>More threads may increase Pi load. Start with 2.</small></label>
-                <button type="submit" class="btn btn-primary">Save AI settings</button>
-              </form>
-              <p id="vision-ai-message" class="panel-hint" role="status"></p>
-              <div id="vision-ai-models" class="vision-feedback"></div>
-              <div id="vision-ai-metrics" class="vision-feedback"></div>
-            </div>
-
-            <div id="vision-diagnostics" class="vision-section" hidden>
-              <div class="vision-toolbar">
-                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-detection-debug" /> Debug Mode</label>
-                <label class="form-check"><input class="form-check-input" type="checkbox" id="vision-detection-record" /> Record datasets</label>
-                <label>Sensitivity <input type="range" id="vision-detection-sensitivity" min="5" max="100" value="30" /></label>
-                <label>Stabilization (s) <input type="number" id="vision-detection-stabilization" class="form-control" min="0.1" max="5" step="0.1" value="0.65" /></label>
-              </div>
-              <div id="vision-metrics" class="vision-feedback"></div>
-              <div class="vision-toolbar">
-                <label>Camera <select class="form-select" id="vision-debug-camera"></select></label>
-                <label>OpenCV stage <select class="form-select" id="vision-debug-stage"></select></label>
-                <button type="button" class="btn btn-outline-secondary" id="vision-freeze">Freeze frame</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-debug-download">Download frame</button>
-              </div>
-              <p id="vision-debug-message" class="panel-hint" role="status"></p>
-              <img id="vision-debug-image" class="vision-debug-image" alt="Selected OpenCV processing stage" hidden />
-              <details class="vision-usb"><summary>USB and camera identification</summary><pre id="vision-usb-devices"></pre></details>
-              <section class="vision-detection-log" aria-labelledby="vision-log-title">
-                <h3 id="vision-log-title" class="panel-title">Vision service log</h3>
-                <div class="vision-toolbar">
-                  <label>Search <input type="search" class="form-control" id="vision-log-search" /></label>
-                  <label>Severity <select class="form-select" id="vision-log-level"><option value="">All</option><option>DEBUG</option><option>INFO</option><option>WARNING</option><option>ERROR</option></select></label>
-                  <label>Camera <select class="form-select" id="vision-log-camera"><option value="">All</option><option value="1">Camera 1</option><option value="2">Camera 2</option><option value="3">Camera 3</option><option value="service">Service</option></select></label>
-                  <label>Component <select class="form-select" id="vision-log-stage"><option value="">All</option></select></label>
-                  <button type="button" class="btn btn-outline-secondary" id="vision-log-pause">Pause</button>
-                  <button type="button" class="btn btn-outline-secondary" id="vision-log-clear">Clear display</button>
-                  <a class="btn btn-outline-secondary" id="vision-log-download">Download logs</a>
-                </div>
-                <pre id="vision-log-entries" role="log"></pre>
-              </section>
-            </div>
-
-            <dialog id="vision-settings-dialog" class="vision-dialog" aria-labelledby="vision-settings-title">
-              <div class="panel-head"><h3 id="vision-settings-title" class="panel-title">Camera settings</h3><button type="button" class="btn-close" data-close-dialog aria-label="Cancel and close"></button></div>
-              <img id="vision-settings-preview" class="vision-settings-preview" alt="Current live camera preview" />
-              <form id="vision-settings-form">
-                <div class="vision-camera-form" id="vision-settings-fields"></div>
-                <details open class="vision-image-controls"><summary>Image controls</summary><div class="vision-camera-form" id="vision-image-controls"></div></details>
-                <div class="vision-toolbar">
-                  <button type="button" class="btn btn-outline-secondary" id="vision-settings-defaults">Restore defaults</button>
-                  <button type="button" class="btn btn-outline-secondary" data-close-dialog>Cancel</button>
-                  <button type="submit" class="btn btn-primary">Apply</button>
-                </div>
-              </form>
-              <p id="vision-settings-message" class="panel-hint" role="status"></p>
-            </dialog>
-
-            <dialog id="vision-setup-dialog" class="vision-dialog vision-setup-dialog" aria-labelledby="vision-setup-title">
-              <div class="panel-head"><div><h3 id="vision-setup-title" class="panel-title">Set up the cameras</h3>
-                <p class="panel-hint mb-0">1. Clear the board and check camera placement &nbsp; 2. Fit all views &nbsp; 3. Check a numbered field &nbsp; 4. Save passing cameras</p></div>
-                <button type="button" class="btn-close" id="vision-setup-close" aria-label="Close setup"></button></div>
-              <div class="vision-toolbar"><button type="button" class="btn btn-primary" id="vision-setup-capture">Check camera placement</button>
-                <button type="button" class="btn btn-outline-primary" id="vision-setup-fit" hidden>Fit cameras using these images</button>
-                <span id="vision-setup-status" role="status"></span></div>
-              <div id="vision-setup-cards" class="vision-setup-grid"></div>
-            </dialog>
-
-            <dialog id="vision-wizard-dialog" class="vision-dialog vision-wizard-dialog" aria-labelledby="vision-wizard-title">
-              <div class="panel-head">
-                <div><p class="panel-hint mb-1" id="vision-wizard-step"></p><h3 class="panel-title" id="vision-wizard-title"></h3></div>
-                <button type="button" class="btn-close" id="vision-wizard-close" aria-label="Close wizard"></button>
-              </div>
-              <p id="vision-wizard-guide"></p>
-              <div class="vision-toolbar" id="vision-wizard-orientation" hidden>
-                <label>Reference field <select class="form-select" id="vision-wizard-sector"></select></label>
-                <p class="panel-hint mb-0" id="vision-wizard-neighbours"></p>
-              </div>
-              <div class="vision-toolbar" id="vision-wizard-magnification" hidden>
-                <label>View <select class="form-select" id="vision-wizard-zoom">
-                  <option value="fit">Entire board</option>
-                  <option value="2">2× zoom</option>
-                  <option value="4">4× zoom</option>
-                  <option value="8">8× zoom</option>
-                </select></label>
-              </div>
-              <div class="vision-wizard-image" id="vision-wizard-image" hidden>
-                <div>
-                  <canvas id="vision-wizard-canvas" width="800" height="450" tabindex="0"
-                    aria-label="Calibration image. Use arrow keys for one-pixel landmark adjustments."></canvas>
-                  <output id="vision-wizard-position" class="panel-hint" hidden></output>
-                </div>
-                <figure class="vision-wizard-target" id="vision-wizard-target" hidden>
-                  <figcaption>Point on the board</figcaption>
-                  <svg id="vision-wizard-target-grid" viewBox="0 0 1000 1000" role="img" aria-label="Location of the requested calibration point"></svg>
-                </figure>
-              </div>
-              <div class="vision-rectified-stage vision-wizard-review" id="vision-wizard-review" hidden>
-                <img id="vision-wizard-rectified" alt="Rectified board for checking calibration" />
-                <svg id="vision-wizard-grid" viewBox="0 0 1000 1000" aria-hidden="true"></svg>
-              </div>
-              <div id="vision-wizard-feedback" class="vision-feedback" role="status" hidden></div>
-              <label class="form-check" id="vision-wizard-confirmation" hidden>
-                <input class="form-check-input" type="checkbox" id="vision-wizard-confirm" /> I checked the sector numbering against the board
-              </label>
-              <div class="vision-toolbar">
-                <button type="button" class="btn btn-outline-secondary" id="vision-wizard-back" hidden>Back</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-wizard-retake" hidden>Retake image</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-wizard-secondary" hidden></button>
-                <button type="button" class="btn btn-primary" id="vision-wizard-next"></button>
-              </div>
-            </dialog>
-
-            <dialog id="vision-point-dialog" class="vision-dialog vision-point-dialog" aria-labelledby="vision-point-title">
-              <div class="panel-head"><h3 id="vision-point-title" class="panel-title">Landmark</h3><button type="button" class="btn-close" data-close-dialog aria-label="Close"></button></div>
-              <p id="vision-point-guide" class="panel-hint" hidden></p>
-              <div id="vision-adjustment-location" class="vision-toolbar" hidden>
-                <label>Wire intersection <select class="form-select" id="vision-adjustment-target"></select></label>
-              </div>
-              <canvas id="vision-point-crop" width="420" height="280" tabindex="0" aria-label="Magnified landmark. Use arrow keys to move by one image pixel."></canvas>
-              <div class="vision-toolbar">
-                <label>Magnification <input type="range" id="vision-point-zoom" min="2" max="10" step="1" value="4" /></label>
-                <output id="vision-point-position"></output>
-                <button type="button" class="btn btn-primary" id="vision-point-done" data-close-dialog>Done</button>
-                <button type="button" class="btn btn-outline-secondary" id="vision-adjustment-cancel" data-close-dialog hidden>Cancel</button>
-                <button type="button" class="btn btn-primary" id="vision-adjustment-apply" hidden>Apply &amp; recheck</button>
-              </div>
-              <p id="vision-adjustment-error" class="panel-hint" role="status" hidden></p>
-            </dialog>
-
-            <dialog id="vision-correct-dialog" class="vision-dialog vision-point-dialog" aria-labelledby="vision-correct-title">
-              <div class="panel-head"><h3 id="vision-correct-title" class="panel-title">Correct hit position</h3><button type="button" class="btn-close" data-close-dialog aria-label="Close"></button></div>
-              <form id="vision-correct-form">
-                <div class="vision-toolbar"><label>X (mm) <input type="number" step="0.1" class="form-control" id="vision-correct-x" required /></label>
-                <label>Y (mm) <input type="number" step="0.1" class="form-control" id="vision-correct-y" required /></label>
-                <button class="btn btn-primary">Confirm correction</button></div>
-              </form>
-              <p class="panel-hint" id="vision-correct-error" role="status"></p>
-            </dialog>
+            <div class="vision31-notice" id="v31-notice" role="status" aria-live="polite" hidden></div>
+            <div id="v31-overview" class="vision31-pane"></div>
+            <div id="v31-cameras" class="vision31-pane" hidden></div>
+            <div id="v31-calibration" class="vision31-pane" hidden></div>
+            <div id="v31-test" class="vision31-pane" hidden></div>
+            <div id="v31-diagnostics" class="vision31-pane" hidden></div>
+            <dialog id="v31-dialog" class="vision31-dialog"><div id="v31-dialog-body"></div></dialog>
           </section>
         </div>
 
@@ -689,10 +429,7 @@
     <script src="./js/slideSettings.js"></script>
     <script src="./js/keypadSettings.js"></script>
     <script src="./js/visionBoard.js"></script>
-    <script src="./js/visionCalibrationWizard.js"></script>
-    <script src="./js/visionSetup.js"></script>
-    <script src="./js/visionTune.js"></script>
-    <script src="./js/visionSettings.js"></script>
+    <script src="./js/vision31.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
     <script src="./js/osUpdateSettings.js"></script>
