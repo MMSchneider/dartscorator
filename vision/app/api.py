@@ -34,6 +34,7 @@ from .camera import CameraManager, CameraWorker
 from .config import ConfigStore, DEFAULT_CALIBRATION
 from .geometry import BOARD_CORNERS_MM, BoardProjection, SECTOR_ORDER, DOUBLE_OUTER_RADIUS_MM, OUTER_BULL_RADIUS_MM, geometry_payload, score_board_point
 from .detection import DetectionManager, difference_mask, sensitivity_threshold
+from .tuning import propose_camera_tuning
 from .diagnostics import close as close_diagnostics
 from .diagnostics import configure, cpu_info, log, logs, processing_stage
 
@@ -961,6 +962,59 @@ def detection_tune(request: TuneRequest) -> dict:
         return detection.tune_proposals([review.model_dump() for review in request.reviews])
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+class PlacedDartSample(BaseModel):
+    camera_id: Annotated[int, Field(ge=1, le=3)]
+    frame_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    tip_x_px: FiniteFloat
+    tip_y_px: FiniteFloat
+    board_x_mm: FiniteFloat
+    board_y_mm: FiniteFloat
+
+
+class PlacedDartRefinement(BaseModel):
+    samples: list[PlacedDartSample] = Field(min_length=5, max_length=60)
+
+
+@app.post("/api/calibration/placed-darts/refine")
+def refine_from_placed_darts(request: PlacedDartRefinement) -> dict:
+    """Fit bounded drafts from user-marked tip pixels and actual board points."""
+    observations = {camera_id: [] for camera_id in range(1, 4)}
+    seen = set()
+    for sample in request.samples:
+        camera_id = sample.camera_id
+        if (camera_id, sample.frame_id) in seen:
+            raise HTTPException(422, "Use a different captured dart position for each observation")
+        seen.add((camera_id, sample.frame_id))
+        board_point = (sample.board_x_mm, sample.board_y_mm)
+        if score_board_point(*board_point, tolerance_mm=3).uncertain or math.hypot(*board_point) > DOUBLE_OUTER_RADIUS_MM:
+            raise HTTPException(422, "Mark a point inside a scoring field, away from the wires")
+        try:
+            metadata, _ = calibration_captures.persisted(sample.frame_id)
+        except ValueError as exc:
+            raise HTTPException(422, "A frozen camera photo is unavailable. Capture this dart again.") from exc
+        status = manager.workers[camera_id].status()
+        if metadata.get("camera_id") != camera_id or metadata.get("connection") != status["connection"] or not status["connected"]:
+            raise HTTPException(422, "A camera changed since capture. Start a new placement test.")
+        width, height = metadata["corrected_size"]
+        if not (0 <= sample.tip_x_px < width and 0 <= sample.tip_y_px < height):
+            raise HTTPException(422, "Mark the dart tip inside its frozen camera photo")
+        observations[camera_id].append({"event_id": sample.frame_id, "tip": [sample.tip_x_px, sample.tip_y_px],
+                                        "image_size": [width, height], "target": list(board_point)})
+    proposals, errors = [], []
+    for camera_id, items in observations.items():
+        if not items:
+            continue
+        if len(items) < 5:
+            errors.append({"camera_id": camera_id, "message": "Mark this camera's dart tip in at least five different board positions"})
+            continue
+        try:
+            proposals.append(propose_camera_tuning(camera_id, items, config.calibration(camera_id)))
+        except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+            errors.append({"camera_id": camera_id, "message": str(exc)})
+    return {"cameras": proposals, "errors": errors,
+            "note": "Proposals are drafts. Capture a new empty-board photo, verify wires and numbering, then save each camera separately."}
 
 
 class DetectionAction(BaseModel):

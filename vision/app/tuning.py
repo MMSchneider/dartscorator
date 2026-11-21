@@ -12,11 +12,11 @@ from .geometry import BOARD_CORNERS_MM, homography_from_normalized_points, score
 def propose_camera_tuning(camera_id: int, observations: list[dict], calibration: dict) -> dict:
     """Fit a small similarity correction to a camera's existing board projection.
 
-    Each observation contains the camera tip and a board point independently
-    checked on another camera. The proposal is never saved here.
+    Each observation contains a camera tip and an independently marked actual
+    board point. The proposal is never saved here.
     """
     if len(observations) < 4:
-        raise ValueError("Review at least four throws with a correct reference camera for this camera")
+        raise ValueError("Mark at least four dart positions for this camera")
     predicted, expected = [], []
     for item in observations:
         width, height = item["image_size"]
@@ -75,6 +75,6 @@ def propose_camera_tuning(camera_id: int, observations: list[dict], calibration:
     before_error = float(np.mean([item["before_error_mm"] for item in replay]))
     after_error = float(np.mean([item["after_error_mm"] for item in replay]))
     if after_error >= before_error - 1 or after_error > 8 or sum(item["after"] == item["expected"] for item in replay) < len(replay) - 1:
-        raise ValueError("The same saved throws do not improve enough with one calibration change. Review the selected cameras or run board setup")
+        raise ValueError("The marked dart positions do not improve enough with one calibration change. Check the marks or run board setup")
     return {"camera_id": camera_id, "proposal": candidate, "replay": replay,
             "before_error_mm": round(before_error, 2), "after_error_mm": round(after_error, 2)}
