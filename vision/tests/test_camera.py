@@ -87,6 +87,25 @@ class CameraDiscoveryTests(unittest.TestCase):
             inventory = [camera("/dev/video8", "1-3"), camera("/dev/video6", "1-2")]
             self.assertEqual(manager._assign(inventory), {1: "/dev/video6", 2: "/dev/video8"})
 
+    @patch.object(CameraManager, "devices")
+    def test_manual_identity_confirmation_keeps_logical_uuid(self, devices):
+        with TemporaryDirectory() as directory:
+            config = ConfigStore(Path(directory) / "config.json")
+            manager = CameraManager(config)
+            camera = {"path": "/dev/video6", "real_path": "/dev/video6",
+                      "usb": {"vid": "0bda", "pid": "5844", "serial": "shared", "topology": "1-2"}}
+            devices.return_value = [camera]
+            worker = manager.workers[1]
+            worker._device = camera["path"]
+            worker._attachment = connection_key(camera)
+            worker._publish(np.zeros((240, 320, 3), np.uint8), "connected", deque())
+            old_uuid = config.camera(1)["uuid"]
+            result = manager.confirm_identity(1, camera["path"])
+            self.assertEqual(result["uuid"], old_uuid)
+            self.assertEqual(config.camera(1)["identity"]["topology"], "1-2")
+            with self.assertRaisesRegex(ValueError, "live camera preview"):
+                manager.confirm_identity(2, camera["path"])
+
     def test_calibration_and_camera_identity_save_atomically(self):
         with TemporaryDirectory() as directory:
             config = ConfigStore(Path(directory) / "config.json")

@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
@@ -24,6 +25,7 @@ from .calibration import (AlignmentError, alignment_comparison, alignment_qualit
 from .calibration_capture import CalibrationCaptures, sharp_image
 from .placement import assess_placement
 from .orientation import propose_orientation
+from .camera_optimize import analyze_image, candidate_control
 from .ai import AIManager
 from .ai_calibration import propose_ai_calibration
 from .camera import CameraManager, CameraWorker
@@ -259,6 +261,19 @@ def reconnect(camera_id: int):
     return {"ok": True}
 
 
+class IdentityConfirmation(BaseModel):
+    device_path: str
+
+
+@app.post("/api/cameras/{camera_id}/identity/confirm")
+def confirm_camera_identity(camera_id: int, request: IdentityConfirmation):
+    valid_camera(camera_id)
+    try:
+        return manager.confirm_identity(camera_id, request.device_path)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.post("/api/cameras/{camera_id}/orientation/proposal")
 def camera_orientation_proposal(camera_id: int):
     valid_camera(camera_id)
@@ -276,6 +291,43 @@ def camera_orientation_proposal(camera_id: int):
     except (ValueError, cv2.error) as exc:
         return {"status": "manual", "reason": "Automatic orientation is unavailable: " + str(exc) +
                 ". Set rotation and flips by eye, then confirm a numbered field during calibration."}
+
+
+@app.post("/api/cameras/{camera_id}/optimize")
+def optimize_camera(camera_id: int):
+    """Try one safe V4L2 control and leave it in a reversible preview."""
+    valid_camera(camera_id)
+    token = None
+    try:
+        worker = manager.workers[camera_id]
+        _, before = sharp_image(worker)
+        baseline = analyze_image(before)
+        controls = manager.settings.capabilities(camera_id)["controls"]
+        candidate = candidate_control(baseline, controls)
+        before_jpeg = cv2.imencode(".jpg", before, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+        if not candidate:
+            return {"status": "no_safe_change", "before": baseline,
+                    "before_image": base64.b64encode(before_jpeg).decode(),
+                    "message": "No supported camera control is likely to improve this image. Review the measured advice and adjust lighting or focus by hand."}
+        token = manager.settings.begin(camera_id)["token"]
+        manager.settings.preview(camera_id, token, {candidate["name"]: candidate["after"]})
+        time.sleep(.35)
+        _, after = sharp_image(worker)
+        trial = analyze_image(after)
+        after_jpeg = cv2.imencode(".jpg", after, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+        return {"status": "preview", "token": token, "control": candidate,
+                "before": baseline, "after": trial,
+                "improved": trial["measurements"]["score"] > baseline["measurements"]["score"],
+                "before_image": base64.b64encode(before_jpeg).decode(),
+                "after_image": base64.b64encode(after_jpeg).decode(),
+                "message": "This is a temporary camera preview. Compare the wire detail, then Keep or Revert."}
+    except (ValueError, cv2.error) as exc:
+        if token:
+            try:
+                manager.settings.cancel(camera_id, token)
+            except ValueError:
+                pass
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.get("/api/cameras/{camera_id}/reference")

@@ -49,6 +49,10 @@ class VerificationManager:
     def _physical_identity(self, camera_id, status, device, devices, settings):
         signature = fingerprint(device)
         profile = settings["identity"]
+        if profile.get("requires_confirmation"):
+            if self.cameras._visual_assignments.get(camera_id) == device["path"]:
+                return True, "Camera matched to its saved board view"
+            return False, "Identify this camera from its live preview before scoring"
         matches = matching_devices(signature, devices)
         duplicate = len({physical_key(item) for item in matches}) > 1
         shared_profile = sum(camera["identity"].get("fingerprint") == signature for camera in self.config.all()["cameras"]) > 1

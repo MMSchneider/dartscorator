@@ -653,3 +653,33 @@ class CameraManager:
 
     def snapshot(self, camera_id: int) -> Path:
         return self.workers[camera_id].snapshot(self.snapshot_dir)
+
+    def confirm_identity(self, camera_id: int, device_path: str) -> dict:
+        """Bind the previewed physical camera to its persistent logical profile."""
+        from datetime import datetime, timezone
+        from .identity import fingerprint, physical_key
+
+        with self._assignment_lock:
+            worker = self.workers[camera_id]
+            status = worker.status()
+            devices = self.devices()
+            device = self.find_device(device_path, devices)
+            if not status["connected"] or not device or not self.find_device(status["device"], devices) == device:
+                raise ValueError("Show the live camera preview before confirming its identity")
+            if connection_key(device) != status["capture_attachment"]:
+                raise ValueError("The camera connection changed. Refresh the preview and try again")
+            for other_id, other in self.workers.items():
+                if other_id == camera_id or not other.status()["connected"]:
+                    continue
+                other_device = self.find_device(other.status()["device"], devices)
+                if other_device and physical_key(other_device) == physical_key(device):
+                    raise ValueError("This physical camera is already assigned to another profile")
+            previous = self.config.camera(camera_id)["identity"]
+            identity = {**previous, "fingerprint": fingerprint(device), "topology": physical_key(device),
+                        "requires_confirmation": False,
+                        "confirmed_at": datetime.now(timezone.utc).isoformat()}
+            self.config.update_camera(camera_id, {"identity": identity})
+            self._visual_assignments[camera_id] = device["path"]
+            self.verification.invalidate(camera_id)
+            log("INFO", "identity", "Camera identity confirmed from live preview", camera_id)
+            return {"camera_id": camera_id, "uuid": self.config.camera(camera_id)["uuid"], "identity": identity}
