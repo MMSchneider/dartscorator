@@ -127,7 +127,7 @@ class VerificationManager:
             calibration = settings["calibration"]
             reference = self._reference(camera_id)
         if not identified:
-            state = {"state": "matching", "reason": reason}
+            state = {"state": "identification_required" if settings["identity"].get("requires_confirmation") else "matching", "reason": reason}
         elif not calibration.get("reference"):
             state = {"state": "recalibration_required", "reason": "Save a verified calibration and reference image"}
         elif calibration.get("reference_identity") != fingerprint(device):

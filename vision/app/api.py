@@ -30,7 +30,7 @@ from .ai import AIManager
 from .ai_calibration import propose_ai_calibration
 from .camera import CameraManager, CameraWorker
 from .config import ConfigStore, DEFAULT_CALIBRATION
-from .geometry import BOARD_CORNERS_MM, BoardProjection, geometry_payload
+from .geometry import BOARD_CORNERS_MM, BoardProjection, SECTOR_ORDER, DOUBLE_OUTER_RADIUS_MM, OUTER_BULL_RADIUS_MM, geometry_payload, score_board_point
 from .detection import DetectionManager, difference_mask, sensitivity_threshold
 from .diagnostics import close as close_diagnostics
 from .diagnostics import configure, cpu_info, log, logs, processing_stage
@@ -178,6 +178,18 @@ def health() -> dict:
 @app.get("/api/geometry")
 def geometry() -> dict:
     return geometry_payload()
+
+
+class BoardScoreRequest(BaseModel):
+    x_mm: FiniteFloat
+    y_mm: FiniteFloat
+    tolerance_mm: Annotated[float, Field(ge=0, le=10)] = 1.0
+
+
+@app.post("/api/board/score")
+def board_score(request: BoardScoreRequest) -> dict:
+    """Score a manual test click with the same geometry as camera predictions."""
+    return score_board_point(request.x_mm, request.y_mm, request.tolerance_mm).as_dict()
 
 
 @app.get("/api/devices")
@@ -465,6 +477,26 @@ def capture_calibration_image(camera_id: int):
     }
 
 
+@app.get("/api/cameras/{camera_id}/calibration/sessions/{frame_id}/{stage}")
+def frozen_calibration_stage(camera_id: int, frame_id: str, stage: str):
+    """Render a real processing stage from one immutable calibration photograph."""
+    valid_camera(camera_id)
+    if not re.fullmatch(r"[0-9a-f]{32}", frame_id) or stage not in {
+        "original", "grayscale", "canny", "landmarks", "ellipses", "rectified"
+    }:
+        raise HTTPException(404, "Diagnostic stage not found")
+    try:
+        frame = calibration_captures.get(manager.workers[camera_id], frame_id).image
+        image = frame if stage == "original" else processing_stage(
+            frame, stage, config.calibration(camera_id))
+        ok, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if not ok:
+            raise ValueError("Could not encode the frozen diagnostic image")
+        return Response(data.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.get("/api/cameras/{camera_id}/calibration/placement")
 def calibration_placement(camera_id: int, frame_id: str):
     valid_camera(camera_id)
@@ -491,6 +523,46 @@ def calibration_placement(camera_id: int, frame_id: str):
 def landmarks():
     labels, points = landmark_template()
     return {"labels": labels, "points": points}
+
+
+class ReferenceFieldRequest(BaseModel):
+    calibration: CalibrationSettings
+    x: Annotated[float, Field(ge=0, le=1)]
+    y: Annotated[float, Field(ge=0, le=1)]
+    sector: int
+
+
+@app.post("/api/cameras/{camera_id}/calibration/reference-field")
+def orient_reference_field(camera_id: int, request: ReferenceFieldRequest):
+    """Rotate a draft's sector grid from a clicked, printed scoring field."""
+    valid_camera(camera_id)
+    if request.sector not in SECTOR_ORDER:
+        raise HTTPException(422, "Select a number printed on the dartboard")
+    try:
+        frame = alignment_frame(camera_id, request.calibration.frame_id)
+        height, width = frame.shape[:2]
+        payload = calibration_payload(request.calibration)
+        projection = BoardProjection.from_calibration(payload, width, height)
+        x_mm, y_mm = projection.image_to_board(request.x * width, request.y * height)
+        radius = math.hypot(x_mm, y_mm)
+        if not OUTER_BULL_RADIUS_MM + 4 < radius < DOUBLE_OUTER_RADIUS_MM - 4:
+            raise ValueError("Click inside the numbered field, between the bull and double ring")
+        measured = round(math.degrees(math.atan2(x_mm, -y_mm)) / 18) % 20
+        desired = SECTOR_ORDER.index(request.sector)
+        angle = math.radians((measured - desired) * 18)
+        cosine, sine = math.cos(angle), math.sin(angle)
+        points = []
+        for bx, by in payload["source_points_mm"]:
+            px, py = projection.board_to_image(cosine * bx - sine * by, sine * bx + cosine * by)
+            nx, ny = px / width, py / height
+            if not 0 <= nx <= 1 or not 0 <= ny <= 1:
+                raise ValueError("This field would move a landmark out of view. Check the current fit")
+            points.append([nx, ny])
+        proposal = {**payload, "points": points}
+        return {"proposal": proposal, "quality": alignment_quality(frame, proposal),
+                "orientation_confirmed": True, "field": request.sector}
+    except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.post("/api/cameras/{camera_id}/calibration/quality")
