@@ -249,6 +249,22 @@ def _color_ellipse(frame):
     return cv2.fitEllipseDirect(points[strongest[1]])
 
 
+def center_projected_circle(matrix, center):
+    """Move the board origin to a point in board coordinates, preserving its outer conic."""
+    normalized = np.asarray(center) / DOUBLE_OUTER_RADIUS_MM
+    radius = np.linalg.norm(normalized)
+    if not 0 < radius < 1:
+        return matrix
+    axis = normalized / radius
+    gamma = 1 / np.sqrt(1 - radius ** 2)
+    boost = np.eye(3)
+    boost[:2, :2] += (gamma - 1) * np.outer(axis, axis)
+    boost[:2, 2] = gamma * normalized * DOUBLE_OUTER_RADIUS_MM
+    boost[2, :2] = gamma * normalized / DOUBLE_OUTER_RADIUS_MM
+    boost[2, 2] = gamma
+    return matrix @ boost
+
+
 def _perspective_seed(frame, ellipse):
     """Recover the projected bull from converging single-sector boundaries."""
     (cx, cy), axes, angle = ellipse
@@ -291,17 +307,11 @@ def _perspective_seed(frame, ellipse):
     if inliers.sum() < 6 or np.linalg.matrix_rank(normals[inliers]) < 2:
         return matrix
     center = np.linalg.lstsq(normals[inliers], offset[inliers], rcond=None)[0]
-    normalized = center / (output[0, 0] * DOUBLE_OUTER_RADIUS_MM)
-    radius = np.linalg.norm(normalized)
+    board_center = center / output[0, 0]
+    radius = np.linalg.norm(board_center) / DOUBLE_OUTER_RADIUS_MM
     if not .005 < radius < .48:
         return matrix
-    gamma = 1 / np.sqrt(1 - radius ** 2)
-    boost = np.eye(3)
-    boost[:2, :2] += (gamma - 1) * np.outer(normalized, normalized) / radius ** 2
-    boost[:2, 2] = gamma * center / output[0, 0]
-    boost[2, :2] = gamma * normalized / DOUBLE_OUTER_RADIUS_MM
-    boost[2, 2] = gamma
-    return matrix @ boost
+    return center_projected_circle(matrix, board_center)
 
 
 def refine_proposal(frame: np.ndarray, proposal: dict, previous: dict | None = None) -> dict:

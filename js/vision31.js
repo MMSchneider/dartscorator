@@ -266,7 +266,7 @@
           ${predictions.length ? `<label><input id="v31-show-ai" type="checkbox" ${state.showAI[id] ? "checked" : ""}> Show AI predictions (${predictions.length})</label>
             <p class="vision31-small" id="v31-ai-legend" ${state.showAI[id] ? "" : "hidden"}>Orange rings are detection centers. Blue dots are keypoints. Dim dots have confidence below 35%. Hover for names and confidence.</p>` : ""}
           <details id="v31-calibration-fit" ${expanded.has("v31-calibration-fit") ? "open" : ""}><summary>Fit and edit points</summary>
-            <div class="vision31-actions">${button("Check placement", "placement", id)}${button("OpenCV fit", "fit-opencv", id)}${button("AI + OpenCV fit", "fit-ai", id)}${button("Place points manually", "manual-fit", id)}${manual ? button("Cancel manual fit", "cancel-manual", id) : ""}
+            <div class="vision31-actions">${button("Check placement", "placement", id)}${button("OpenCV fit", "fit-opencv", id)}${button("AI landmark fit", "fit-ai", id)}${button("Place points manually", "manual-fit", id)}${manual ? button("Cancel manual fit", "cancel-manual", id) : ""}
               ${button("Refine wires", "refine-one", id)}${button("Undo edit", "undo-edit", id)}${button("Load saved", "load-saved", id)}</div>
             ${draft?.points?.length ? `${select("point-index", draft.points.map((_, index) => [index, draft.point_labels?.[index] || `Point ${index + 1}`]), state.selectedPoints[id] ?? 0, "Reference point")}${button("Magnify point", "magnify", id)}
               <p class="vision31-small">Drag a numbered point to its physical landmark. Click elsewhere on the photo to test scoring.</p>` : ""}
@@ -441,6 +441,8 @@
     resetReference(id);
     if (state.draft[id]) {
       delete state.draft[id].ai_predictions;
+      delete state.draft[id].ai_used;
+      delete state.draft[id].fallback_reason;
       state.draft[id].orientation_confirmed = false;
     }
     delete state.quality[id];
@@ -449,7 +451,9 @@
     if (state.draft[id]?.points?.length) await updateViews(id);
     return shot;
   }
-  async function fitOne(id, method = "auto") {
+  async function fitOne(id, method) {
+    const settings = state.ai?.settings;
+    method ??= settings?.enabled && settings.calibration_model && settings.mode !== "opencv" ? "ai" : "auto";
     if (!state.capture[id]) await captureOne(id);
     const result = await api(`${cam(id)}/calibration/${method}?frame_id=${encodeURIComponent(state.capture[id].frame_id)}`, "POST");
     const proposal = result.proposal;
@@ -458,7 +462,9 @@
     resetReference(id);
     state.quality[id] = proposal.quality || null;
     await updateViews(id);
-    notice(`Camera ${id}: draft fitted. Review the wires and printed sector direction before saving.`, "success");
+    const fit = proposal.ai_used ? "AI landmark fit" : proposal.fallback_reason ? "OpenCV fallback" : "OpenCV fit";
+    const review = proposal.fallback_reason || "Review the wires and printed sector direction before saving.";
+    notice(`Camera ${id} · ${fit}. ${review}`, proposal.fallback_reason ? "info" : "success");
   }
   function resetReference(id) {
     reference(id).assigned = null;
@@ -836,9 +842,8 @@
         }
         notice(errors.length ? errors.join(" ") : "Frozen photos captured for connected cameras.", errors.length ? "error" : "success"); break;
       }
-      case "fit-one": await fitOne(id, state.ai?.settings?.enabled && state.ai.settings.calibration_model &&
-        state.ai.settings.mode !== "opencv" ? "ai" : "auto"); break;
-      case "fit-opencv": await fitOne(id); break;
+      case "fit-one": await fitOne(id); break;
+      case "fit-opencv": await fitOne(id, "auto"); break;
       case "fit-ai": await fitOne(id, "ai"); break;
       case "manual-fit": {
         if (!state.capture[id]) await captureOne(id);
@@ -852,7 +857,7 @@
       case "fit-all": {
         const errors = [];
         for (const camera of state.cameras.filter((item) => item.connected)) {
-          try { await fitOne(camera.id, state.ai?.settings?.enabled ? "ai" : "auto"); }
+          try { await fitOne(camera.id); }
           catch (problem) { errors.push(`Camera ${camera.id}: ${problem.message}`); }
         }
         if (errors.length) notice(errors.join(" "), "error"); break;

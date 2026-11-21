@@ -432,19 +432,21 @@ def propose_ai_auto_calibration(camera_id: int, frame_id: str | None = None) -> 
     try:
         worker = manager.workers[camera_id]
         frame = calibration_captures.get(worker, frame_id).image if frame_id else sharp_image(worker)[1]
+        settings = ai.settings()
         detections = []
         try:
             detections = ai.predict("calibration", frame)
-            proposal = complete_auto_proposal(frame, propose_ai_calibration(frame, detections, config.calibration(camera_id)))
-        except ValueError as exc:
-            if ai.settings()["mode"] != "hybrid":
+            proposal = propose_ai_calibration(frame, detections, config.calibration(camera_id),
+                                              comparison=settings["comparison"])
+        except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+            if settings["mode"] != "hybrid":
                 raise
             proposal = complete_auto_proposal(frame, refine_proposal(frame, auto_calibration(frame), config.calibration(camera_id)))
             proposal.update({"ai_used": False, "ai_predictions": detections, "opencv_points": proposal["points"],
                              "fallback_reason": str(exc), "requires_review": True})
         if frame_id:
-            ai.remember_calibration(frame_id, camera_id, ai.settings()["calibration_model"], proposal)
-        return {"camera_id": camera_id, "proposal": proposal, "model": ai.settings()["calibration_model"]}
+            ai.remember_calibration(frame_id, camera_id, settings["calibration_model"], proposal)
+        return {"camera_id": camera_id, "proposal": proposal, "model": settings["calibration_model"]}
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
 

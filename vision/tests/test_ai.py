@@ -4,15 +4,19 @@ import unittest
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.ai import AIManager, decode_yolo
-from app.ai_calibration import ai_seed, propose_ai_calibration
+from app.ai_calibration import AI_RING_RADIUS, ai_seed, propose_ai_calibration
 from app.ai_tip import combine_tip, new_dart_tip
+from app.calibration import board_positions
 from app.camera import CameraWorker
+from app.geometry import BoardProjection
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from export_ai_dataset import export_dataset
 
@@ -46,6 +50,50 @@ class AIModelTests(unittest.TestCase):
 
 
 class AICalibrationTests(unittest.TestCase):
+    def test_oblique_ai_fit_keeps_the_bull_rings_and_number_orientation(self):
+        width, height = 960, 640
+        angle = np.deg2rad(33)
+        rotation = np.array([[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
+        translation = np.array([[1, 0, 475], [0, 1, 300], [0, 0, 1]])
+        truth = translation @ np.array([[1.45, .15, 0], [.12, .85, 0], [.0005, -.0026, 1]]) @ rotation
+        worker = CameraWorker(1, dict, lambda: None, True)
+        scale = int(height * .38) / AI_RING_RADIUS["cal"]
+        front = np.array([[scale, 0, width / 2], [0, scale, height / 2], [0, 0, 1]])
+        frame = cv2.warpPerspective(worker._simulation_frame(width, height),
+                                    truth @ np.linalg.inv(front), (width, height))
+        detections = []
+        noise = np.random.default_rng(0)
+        for ring in ("cal", "cal1", "cal2", "cal3"):
+            points = board_positions(AI_RING_RADIUS[ring], np.arange(9, 360, 18))
+            pixels = cv2.perspectiveTransform(points[None], truth)[0]
+            pixels += noise.normal(0, .8, pixels.shape)
+            detections.extend({"class": ring, "x": x, "y": y, "confidence": .9} for x, y in pixels)
+        markers = cv2.perspectiveTransform(np.array([[[0., 0.], [0., -187.], [0., 190.]]]), truth)[0]
+        detections.extend({"class": label, "x": x, "y": y, "confidence": .95}
+                          for label, (x, y) in zip(("bull", "20", "3"), markers))
+        detections.append({"class": "cal", "x": 120, "y": 420, "confidence": .85})
+        self.assertTrue(propose_ai_calibration(frame, detections)["quality"]["ok"])
+
+        # Give a badly shifted edge-based fit a perfect edge score.
+        failing = {"ok": False, "checks": [{"label": "Wire", "value": 5., "limit": 3., "ok": False}]}
+        passing = {"ok": True, "checks": [{"label": "Wire", "value": 1., "limit": 3., "ok": True}]}
+
+        def displaced_fit(_frame, proposal):
+            return {**proposal, "points": [[x + .1, y] for x, y in proposal["points"]], "quality": passing}
+
+        with patch("app.ai_calibration.alignment_quality", return_value=failing), \
+                patch("app.ai_calibration.complete_auto_proposal", side_effect=displaced_fit), \
+                patch("app.ai_calibration.auto_calibration", return_value={}), \
+                patch("app.ai_calibration.refine_proposal", return_value={"points": [[.1, .1]]}):
+            proposal = propose_ai_calibration(frame, detections, comparison=True)
+        projection = BoardProjection.from_calibration(proposal, width, height)
+        board = np.array([[0., 0.], [0., -103.], [165., 0.], [0., 165.], [-165., 0.]])
+        for (bx, by), expected in zip(board, cv2.perspectiveTransform(board[None], truth)[0]):
+            np.testing.assert_allclose(projection.board_to_image(bx, by), expected, atol=2)
+        self.assertTrue(proposal["ai_used"])
+        self.assertEqual(proposal["opencv_points"], [[.1, .1]])
+        self.assertEqual(projection.score_image(*projection.board_to_image(0, -103)).code, "T20")
+
     def test_synthetic_ring_proposal_and_inconsistent_bull(self):
         worker = CameraWorker(1, dict, lambda: None, True)
         frame = worker._simulation_frame(960, 540)
