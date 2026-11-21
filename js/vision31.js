@@ -346,7 +346,12 @@
   }
   async function cameraSettings(id) {
     const camera = state.cameras.find((item) => item.id === id);
-    const [capabilities, inventory] = await Promise.all([api(`${cam(id)}/capabilities`), api("devices")]);
+    // Free the three long-lived feeds before requesting capabilities; a busy
+    // browser otherwise queues the request behind its own MJPEG connections.
+    $("cameras").querySelectorAll("img[src*='/stream']").forEach((image) => image.removeAttribute("src"));
+    let capabilities, inventory;
+    try { [capabilities, inventory] = await Promise.all([api(`${cam(id)}/capabilities`), api("devices")]); }
+    catch (error) { if (!$("dialog").open) renderCameras(); throw error; }
     const modes = capabilities.modes || [];
     const mode = `${camera.pixel_format}|${camera.width}|${camera.height}|${camera.fps}`;
     const options = modes.flatMap((item) => (item.fps?.length ? item.fps : [camera.fps]).map((fps) => [
@@ -1035,8 +1040,7 @@
     try { const result = await api(`${cam(id)}/calibration`); if (result.calibration?.points?.length) {
       state.savedCalibration[id] = structuredClone(result.calibration);
       state.draft[id] = { ...result.calibration, orientation_confirmed: false };
-      render();
     } }
     catch (_) { /* Unconnected cameras can still appear in Overview. */ }
-  }))).catch((error) => notice(error.message, "error"));
+  })).then(render)).catch((error) => notice(error.message, "error"));
 })();
