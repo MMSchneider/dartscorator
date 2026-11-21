@@ -102,6 +102,8 @@ class DetectionTests(unittest.TestCase):
             manager._emit_event(event, {1: frame, 2: frame}, {1: frame, 2: frame}, {1: mask},
                                 manager._turn_id, {1: ("connection", "calibration"), 2: ("connection", "calibration")})
             self.assertIn("camera-2-annotated.jpg", manager._event_evidence[event["id"]])
+            self.assertIn("camera-1-opencv.jpg", manager._event_evidence[event["id"]])
+            self.assertIn("camera-1-final.jpg", manager._event_evidence[event["id"]])
 
 
 if __name__ == "__main__":

@@ -6,12 +6,20 @@ from unittest.mock import patch
 
 import cv2
 import numpy as np
+from fastapi import HTTPException
 
 from app import api
 from app.geometry import BoardProjection
 
 
 class ReferenceFieldTests(unittest.TestCase):
+    def test_ai_diagnostic_does_not_fabricate_missing_inference(self):
+        with patch.object(api.calibration_captures, "get", return_value=type("Capture", (), {"image": np.zeros((240, 320, 3), np.uint8)})()), \
+                patch.object(api.ai, "settings", return_value={"enabled": False, "calibration_model": ""}):
+            with self.assertRaises(HTTPException) as error:
+                api.frozen_ai_landmarks(1, "a" * 32)
+        self.assertEqual(error.exception.status_code, 409)
+
     def test_two_calibration_profiles_use_one_comparison_photo(self):
         with TemporaryDirectory() as directory:
             photo = Path(directory) / "after.png"

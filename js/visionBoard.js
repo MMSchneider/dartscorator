@@ -9,52 +9,6 @@ window.VisionBoard = (() => {
     return [radius * Math.sin(angle), -radius * Math.cos(angle)];
   };
 
-  function transform(points, source, boardRadius) {
-    // Fit board -> normalized image. Normalize the millimeter input for the least-squares solve.
-    const rows = [];
-    source.forEach(([x, y], i) => {
-      x /= boardRadius;
-      y /= boardRadius;
-      const [u, v] = points[i];
-      rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]);
-    });
-    const matrix = Array.from({ length: 8 }, (_, i) =>
-      Array.from({ length: 9 }, (_, j) => rows.reduce((sum, row) => sum + row[i] * row[j], 0)));
-    for (let i = 0; i < 8; i++) {
-      let pivot = i;
-      for (let row = i + 1; row < 8; row++) {
-        if (Math.abs(matrix[row][i]) > Math.abs(matrix[pivot][i])) pivot = row;
-      }
-      [matrix[i], matrix[pivot]] = [matrix[pivot], matrix[i]];
-      const divisor = matrix[i][i];
-      if (Math.abs(divisor) < 1e-10) throw new Error("Spread at least four landmarks across the board.");
-      matrix[i] = matrix[i].map((value) => value / divisor);
-      for (let row = 0; row < 8; row++) {
-        if (row === i) continue;
-        const scale = matrix[row][i];
-        matrix[row] = matrix[row].map((value, j) => value - scale * matrix[i][j]);
-      }
-    }
-    const [a, b, c, d, e, f, g, h] = matrix.map((row) => row[8]);
-    const project = (x, y) => {
-      x /= boardRadius;
-      y /= boardRadius;
-      const w = g * x + h * y + 1;
-      return [(a * x + b * y + c) / w, (d * x + e * y + f) / w];
-    };
-    project.toBoard = (u, v) => {
-      const ax = a - u * g, ay = b - u * h;
-      const bx = d - v * g, by = e - v * h;
-      const determinant = ax * by - ay * bx;
-      if (Math.abs(determinant) < 1e-10) throw new Error("Check the board outline before placing a reference field.");
-      return [
-        boardRadius * ((u - c) * by - ay * (v - f)) / determinant,
-        boardRadius * (ax * (v - f) - (u - c) * bx) / determinant
-      ];
-    };
-    return project;
-  }
-
   const path = (points) => points.map(([x, y], index) => String(index ? "L" : "M") + x + " " + y).join(" ");
   const sequence = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
   const ringPath = (radius, project) => path(sequence(120, (i) => project(...polar(radius, i * 3)))) + "Z";
@@ -72,21 +26,6 @@ window.VisionBoard = (() => {
   function drawAlignmentIssues(geo, project, checks) {
     return checks.flatMap((check) => alignmentIssuePaths(geo, project, check))
       .map((outline) => '<path class="vision-wire vision-wire-issue" d="' + outline + '"/>').join("");
-  }
-
-  function orientLandmarks(geo, project, clicked, source, sector) {
-    const [x, y] = project.toBoard(...clicked);
-    const radius = Math.hypot(x, y);
-    if (!(radius > geo.outer_bull_radius_mm && radius < geo.double_outer_radius_mm)) {
-      throw new Error("Click inside the numbered scoring field, between the bull and the outer double wire.");
-    }
-    const angle = Math.atan2(x, -y) * 180 / Math.PI;
-    const clickedIndex = Math.round(angle / geo.sector_angle_degrees);
-    const steps = (clickedIndex - geo.sector_order.indexOf(sector)) % geo.sector_order.length;
-    if (!steps) return null;
-    const delta = steps * geo.sector_angle_degrees * Math.PI / 180;
-    const cos = Math.cos(delta), sin = Math.sin(delta);
-    return source.map(([x, y]) => project(cos * x - sin * y, sin * x + cos * y).map(clamp));
   }
 
   function referenceFieldPath(geo, project, sector) {
@@ -128,7 +67,7 @@ window.VisionBoard = (() => {
     return regions + bulls + rings + spokes;
   }
 
-  return { clamp, escape, polar, transform, draw, alignmentIssuePaths, drawAlignmentIssues, orientLandmarks,
+  return { clamp, escape, polar, draw, alignmentIssuePaths, drawAlignmentIssues,
     drawReferenceField, referenceFieldPath };
 })();
 

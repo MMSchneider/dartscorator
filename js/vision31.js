@@ -212,6 +212,8 @@
     const elapsed = state.events.map((event) => event.latency_ms).filter(Number.isFinite);
     const paired = state.events.flatMap((event) => event.camera_results || []).filter((item) => Number.isFinite(item.tip_difference_px));
     const aiAgreement = paired.length ? `${Math.round(paired.filter((item) => item.tip_difference_px <= 28).length / paired.length * 100)}% of ${paired.length} paired guesses` : "No paired AI/OpenCV guesses";
+    const multi = state.events.filter((event) => (event.camera_results || []).filter((item) => item.code).length >= 2);
+    const multiAgreement = multi.length ? `${Math.round(multi.filter((event) => new Set(event.camera_results.filter((item) => item.code).map((item) => item.code)).size === 1).length / multi.length * 100)}% of ${multi.length} multi-camera throws` : "No multi-camera throws";
     const verified = state.cameras.filter((camera) => camera.verification?.state === "verified");
     $("test").innerHTML = `<h3>Live scoring test</h3><p class="vision31-intro">Throw darts and review each camera's guess before trusting the fused score. This workspace does not enter hits into an active game. Start with an empty board; clear it before a new turn.</p>
       <div class="vision31-actions">${button(state.detection?.running ? "Detection running" : "Start detection", "start-test", "", "primary")}${button("Stop", "stop-test")}${button("New test turn", "reset-test")}${button("Record missed throw", "record-miss")}${button("Refresh throws", "refresh-events")}${button("Replay saved throw", "replay-test")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div>
@@ -223,7 +225,7 @@
         <div class="vision31-actions">${!state.replayEvent && latest?.decision === "pending" ? `${button("Accept", "accept", latest.id, "primary")}${button("Correct", "correct", latest.id)}${button("Reject", "reject", latest.id)}` : ""}</div>
         <h4>Test statistics</h4><p>${count} detected · ${reviewed.filter((event) => event.decision === "accept").length} accepted · ${reviewed.filter((event) => event.decision === "correct").length} corrected · ${reviewed.filter((event) => event.decision === "reject").length} rejected · ${state.manualMisses} manually recorded misses</p>
         <p class="vision31-small">${verified.length} verified camera${verified.length === 1 ? "" : "s"}. Accuracy needs a verified actual hit for each throw; predictions alone are not ground truth.</p>
-        <p class="vision31-small">Verified score accuracy: ${groundTruth.length ? `${Math.round(correct / groundTruth.length * 100)}% of ${groundTruth.length} reviewed throws` : "No reviewed ground truth"}<br>${esc(cameraAccuracy)}<br>AI/OpenCV tip agreement: ${esc(aiAgreement)}<br>Average recognition latency: ${elapsed.length ? `${Math.round(elapsed.reduce((a, b) => a + b, 0) / elapsed.length)} ms` : "not measured"}</p>
+        <p class="vision31-small">Verified score accuracy: ${groundTruth.length ? `${Math.round(correct / groundTruth.length * 100)}% of ${groundTruth.length} reviewed throws` : "No reviewed ground truth"}<br>${esc(cameraAccuracy)}<br>AI/OpenCV tip agreement: ${esc(aiAgreement)}<br>Multi-camera score agreement: ${esc(multiAgreement)}<br>Average recognition latency: ${elapsed.length ? `${Math.round(elapsed.reduce((a, b) => a + b, 0) / elapsed.length)} ms` : "not measured"}</p>
         <details><summary>How detection works</summary><p>The detector compares an empty-board reference with a settled frame, locates the new dart tip, projects each camera's point through its saved calibration, and fuses agreeing scores. Disputed or near-wire hits need your review.</p></details></article></div>
       <h4 style="margin-top:1rem">Camera guesses for the latest throw</h4><div class="vision31-grid">${state.cameras.map((camera) => {
         const result = latest?.camera_results?.find((item) => item.camera_id === camera.id);
@@ -323,7 +325,7 @@
   }
   async function cameraSettings(id) {
     const camera = state.cameras.find((item) => item.id === id);
-    const capabilities = await api(`${cam(id)}/capabilities`);
+    const [capabilities, inventory] = await Promise.all([api(`${cam(id)}/capabilities`), api("devices")]);
     const modes = capabilities.modes || [];
     const mode = `${camera.pixel_format}|${camera.width}|${camera.height}|${camera.fps}`;
     const options = modes.flatMap((item) => (item.fps?.length ? item.fps : [camera.fps]).map((fps) => [
@@ -332,20 +334,23 @@
     openDialog(`<h3>Camera ${id} settings</h3><p class="vision31-muted">Choose a supported capture mode. Rotation and flips affect calibration and scoring together; check the board again after changing them.</p>
       <img class="vision31-preview" src="${stream(id)}" alt="Live camera settings preview">
       <form id="v31-camera-form" data-camera="${id}">
+      ${select("device", [["auto", "Automatic assignment"], ["disabled", "Disabled"], ...(inventory.devices || []).map((item) => [item.path, `${item.usb?.product || "Camera"} · ${item.path}`])], camera.configured_device || "auto", "Physical device")}
       ${select("mode", options.length ? options : [[mode, mode]], mode, "Capture mode")}
       ${select("rotation", [0, 90, 180, 270].map((n) => [n, `${n}°`]), camera.rotation, "Rotate image")}
       <label><input type="checkbox" name="flip_horizontal" ${camera.flip_horizontal ? "checked" : ""}> Flip horizontally</label>
       <label><input type="checkbox" name="flip_vertical" ${camera.flip_vertical ? "checked" : ""}> Flip vertically</label>
       <label class="vision31-field">Display zoom only<input name="display_zoom" type="number" min="1" max="10" step="0.1" value="${esc(camera.display_zoom || 1)}"></label>
+      <label class="vision31-field">Display pan X<input name="display_pan_x" type="number" min="0" max="1" step="0.05" value="${esc(camera.display_pan?.[0] ?? .5)}"></label>
+      <label class="vision31-field">Display pan Y<input name="display_pan_y" type="number" min="0" max="1" step="0.05" value="${esc(camera.display_pan?.[1] ?? .5)}"></label>
       <div class="vision31-actions"><button class="btn btn-primary" type="submit">Apply</button>${button("Hardware controls", "hardware-controls", id)}${button("Cancel", "close-dialog")}</div></form>`);
   }
   async function hardwareControls(id) {
     const result = await api(`${cam(id)}/settings/preview`, "POST");
-    state.settingsPreview = { id, token: result.token };
+    state.settingsPreview = { id, token: result.token, controls: result.controls || {} };
     const controls = Object.entries(result.controls || {}).filter(([, item]) => !item.inactive && ["int", "intmenu", "bool", "menu"].includes(item.type));
     openDialog(`<h3>Camera ${id} hardware controls</h3><p>Changes are temporary until Apply. Cancel restores previous values where the camera supports it.</p>
       <form id="v31-controls-form" data-camera="${id}">${controls.map(([name, item]) => `<label class="vision31-field">${esc(name.replaceAll("_", " "))}<input name="${esc(name)}" type="number" min="${esc(item.min)}" max="${esc(item.max)}" step="${esc(item.step || 1)}" value="${esc(item.value)}"></label>`).join("")}
-      <div class="vision31-actions">${button("Preview changes", "preview-controls", id)}${button("Apply", "apply-controls", id, "primary")}${button("Cancel", "cancel-controls", id)}</div></form>`);
+      <div class="vision31-actions">${button("Preview changes", "preview-controls", id)}${button("Preview defaults", "default-controls", id)}${button("Apply", "apply-controls", id, "primary")}${button("Cancel", "cancel-controls", id)}</div></form>`);
   }
   async function cancelPreview() {
     if (!state.settingsPreview) return;
@@ -425,7 +430,7 @@
     precisionTimer = setTimeout(() => updateViews(edit.id).catch((error) => notice(error.message, "error")), 250);
   }
   function diagnosticPanels(id, frameId) {
-    const source = (stage) => url(`${cam(id)}/calibration/sessions/${frameId}/${stage}`);
+    const source = (stage) => url(`${cam(id)}/calibration/sessions/${frameId}/stage/${stage}`);
     return [
       { title: "1 · Frozen camera photo", url: source("original"), explanation: "The same image used for all following stages." },
       { title: "2 · Grayscale preprocessing", url: source("grayscale"), explanation: "Color removed before edge detection." },
@@ -438,7 +443,7 @@
   function qualityPanels(id, frameId) {
     const source = (stage) => url(`${cam(id)}/calibration/sessions/${frameId}/quality/${stage}`);
     return [
-      { title: "1 · Original frame", url: url(`${cam(id)}/calibration/sessions/${frameId}/original`) },
+      { title: "1 · Original frame", url: url(`${cam(id)}/calibration/sessions/${frameId}/stage/original`) },
       { title: "2 · Exposure clipping", url: source("exposure"), explanation: "Red marks near-white pixels; blue marks near-black pixels." },
       { title: "3 · Edge contrast", url: source("edges"), explanation: "Real Canny edges show visible wires and printed detail." },
       { title: "4 · Sharpness detail", url: source("sharpness"), explanation: "Laplacian magnitude highlights fine edge detail." },
@@ -449,8 +454,22 @@
   async function captureDiagnostics(id) {
     const shot = await captureOne(id);
     const report = await api(`${cam(id)}/calibration/sessions/${shot.frame_id}/quality-report`);
+    const panels = diagnosticPanels(id, shot.frame_id);
+    if (state.ai?.settings?.enabled && state.ai.settings.calibration_model) {
+      const response = await fetch(url(`${cam(id)}/calibration/sessions/${shot.frame_id}/ai-landmarks`), { cache: "no-store" });
+      if (response.ok) {
+        if (state.aiDiagnosticUrl) URL.revokeObjectURL(state.aiDiagnosticUrl);
+        state.aiDiagnosticUrl = URL.createObjectURL(await response.blob());
+        panels[3].url = state.aiDiagnosticUrl;
+        panels[3].reason = null;
+        panels[3].explanation = `Actual ${state.ai.settings.calibration_model} predictions on this frozen photo.`;
+      } else {
+        const problem = await response.json();
+        panels[3].reason = problem.detail || "AI predictions unavailable for this photo.";
+      }
+    }
     state.diagnostics = { kind: "calibration", id: shot.frame_id, camera_id: id, timestamp: shot.timestamp,
-      quality: report, panels: diagnosticPanels(id, shot.frame_id) };
+      quality: report, panels };
     state.diagnosticMode = "calibration";
     setTab("diagnostics");
   }
@@ -462,9 +481,9 @@
       { title: "1 · Before throw", url: source("before"), reason: "No before frame recorded." },
       { title: "2 · Settled after throw", url: source("after"), reason: "No after frame recorded." },
       { title: "3 · Motion mask", url: source("mask"), reason: "No mask recorded." },
-      { title: "4 · AI tip", reason: event.camera_results?.find((item) => item.camera_id === id)?.ai_tip ? "AI point is recorded numerically; no separate AI image was produced." : "No AI prediction was produced." },
-      { title: "5 · OpenCV estimate", url: source("annotated"), reason: "No OpenCV annotation recorded." },
-      { title: "6 · Fused result", reason: `${event.code || "No score"} · ${event.confidence || "uncertain"}. Each camera's coordinates are in the test workspace.` },
+      { title: "4 · AI tip", url: source("ai"), reason: "No AI tip prediction was recorded for this camera." },
+      { title: "5 · OpenCV estimate", url: source("opencv"), reason: "No OpenCV tip estimate was recorded for this camera." },
+      { title: "6 · Final fused result", url: source("final"), reason: `${event.code || "No score"} · ${event.confidence || "uncertain"}. This camera did not contribute a final tip.` },
     ] };
     setTab("diagnostics");
   }
@@ -493,6 +512,16 @@
         const values = Object.fromEntries([...new FormData(form)].map(([key, text]) => [key, Number(text)]));
         await api(`${cam(id)}/settings/preview`, "PUT", { token: state.settingsPreview.token, values });
         notice("Temporary hardware preview applied. Compare the live picture, then Apply or Cancel.", "success"); break;
+      }
+      case "default-controls": {
+        const values = {};
+        for (const [name, control] of Object.entries(state.settingsPreview.controls)) {
+          if (control.inactive || control.default == null) continue;
+          const field = $("controls-form").elements[name];
+          if (field) { field.value = control.default; values[name] = control.default; }
+        }
+        await api(`${cam(id)}/settings/preview`, "PUT", { token: state.settingsPreview.token, values });
+        notice("Default values are being previewed. Apply to keep them or Cancel to restore previous values.", "success"); break;
       }
       case "apply-controls": await api(cam(id), "PUT", { preview_token: state.settingsPreview.token }); state.settingsPreview = null; closeDialog(); await refresh(); notice("Camera controls saved.", "success"); break;
       case "cancel-controls": await cancelPreview(); closeDialog(); notice("Camera controls reverted."); break;
@@ -767,9 +796,10 @@
       if (form.id === "v31-camera-form") {
         const id = Number(form.dataset.camera);
         const [pixel_format, width, height, fps] = form.elements.mode.value.split("|");
-        await api(cam(id), "PUT", { pixel_format, width: Number(width), height: Number(height), fps: Number(fps),
+        await api(cam(id), "PUT", { device: form.elements.device.value, pixel_format, width: Number(width), height: Number(height), fps: Number(fps),
           rotation: Number(form.elements.rotation.value), flip_horizontal: form.elements.flip_horizontal.checked,
-          flip_vertical: form.elements.flip_vertical.checked, display_zoom: Number(form.elements.display_zoom.value) });
+          flip_vertical: form.elements.flip_vertical.checked, display_zoom: Number(form.elements.display_zoom.value),
+          display_pan: [Number(form.elements.display_pan_x.value), Number(form.elements.display_pan_y.value)] });
         closeDialog(); await refresh(); notice(`Camera ${id} settings saved. Check calibration again.`, "success");
       } else if (form.id === "v31-ai-form") {
         const names = ["enabled", "comparison", "mode", "calibration_model", "tip_model", "confidence"];

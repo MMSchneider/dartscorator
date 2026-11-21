@@ -479,7 +479,7 @@ def capture_calibration_image(camera_id: int):
     }
 
 
-@app.get("/api/cameras/{camera_id}/calibration/sessions/{frame_id}/{stage}")
+@app.get("/api/cameras/{camera_id}/calibration/sessions/{frame_id}/stage/{stage}")
 def frozen_calibration_stage(camera_id: int, frame_id: str, stage: str):
     """Render a real processing stage from one immutable calibration photograph."""
     valid_camera(camera_id)
@@ -522,6 +522,39 @@ def frozen_camera_quality_report(camera_id: int, frame_id: str):
         frame = calibration_captures.get(manager.workers[camera_id], frame_id).image
         return analyze_image(frame)
     except (ValueError, cv2.error) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/cameras/{camera_id}/calibration/sessions/{frame_id}/ai-landmarks")
+def frozen_ai_landmarks(camera_id: int, frame_id: str):
+    """Draw actual local model predictions on the same frozen photograph."""
+    valid_camera(camera_id)
+    try:
+        capture = calibration_captures.get(manager.workers[camera_id], frame_id)
+        settings = ai.settings()
+        if not settings["enabled"] or not settings["calibration_model"]:
+            raise ValueError("No local calibration AI model is enabled")
+        image = capture.image.copy()
+        predictions = ai.predict("calibration", capture.image)
+        if not predictions:
+            raise ValueError("The local AI model found no board landmarks in this photo")
+        shown = sorted(predictions, key=lambda item: item.get("confidence", 0), reverse=True)[:24]
+        cv2.putText(image, f"AI landmarks: top {len(shown)} of {len(predictions)}", (12, 28),
+                    cv2.FONT_HERSHEY_SIMPLEX, .7, (70, 215, 255), 2, cv2.LINE_AA)
+        for item in shown:
+            x1, y1, width, height = (round(value) for value in item["box"])
+            x2, y2 = x1 + width, y1 + height
+            cv2.rectangle(image, (x1, y1), (x2, y2), (70, 215, 255), 2)
+            cv2.putText(image, f'{item["class"]} {item["confidence"]:.2f}', (x1, max(20, y1 - 5)),
+                        cv2.FONT_HERSHEY_SIMPLEX, .5, (70, 215, 255), 1, cv2.LINE_AA)
+            for point in item.get("keypoints", []):
+                if point.get("confidence", 0) >= .35:
+                    cv2.circle(image, (round(point["x"]), round(point["y"])), 4, (255, 80, 40), -1)
+        ok, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        if not ok:
+            raise ValueError("Could not encode AI landmark overlay")
+        return Response(data.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except (ValueError, RuntimeError, cv2.error) as exc:
         raise HTTPException(409, str(exc)) from exc
 
 
@@ -954,7 +987,7 @@ def save_detection_evidence(event_id: str):
 @app.get("/api/detection/events/{event_id}/diagnostics/{filename}")
 def detection_diagnostic(event_id: str, filename: str):
     safe_name = Path(filename).name
-    if not re.fullmatch(r"[0-9a-f]{32}", event_id) or not re.fullmatch(r"camera-[123]-(before|after|mask|annotated)\.(jpg|png)", filename):
+    if not re.fullmatch(r"[0-9a-f]{32}", event_id) or not re.fullmatch(r"camera-[123]-(before|after|mask|annotated|ai|opencv|final)\.(jpg|png)", filename):
         raise HTTPException(404, "Diagnostic image not found")
     path = detection.dataset_dir / event_id / safe_name
     media_type = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"

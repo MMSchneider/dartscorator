@@ -79,6 +79,17 @@ def restore_prediction_coordinates(predictions: list[dict], offset: tuple[int, i
     return restored
 
 
+def tip_overlay(frame: np.ndarray, point, label: str) -> np.ndarray:
+    """Annotate a recorded tip coordinate without rerunning or inventing inference."""
+    image = frame.copy()
+    x, y = (round(float(value)) for value in point)
+    cv2.drawMarker(image, (x, y), (0, 220, 255), cv2.MARKER_CROSS, 28, 2, cv2.LINE_AA)
+    cv2.circle(image, (x, y), 13, (0, 220, 255), 2, cv2.LINE_AA)
+    cv2.putText(image, label, (max(5, x + 16), max(20, y - 16)),
+                cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 220, 255), 2, cv2.LINE_AA)
+    return image
+
+
 def sensitivity_threshold(sensitivity: int) -> int:
     """Map user-facing sensitivity (100 = most sensitive) to a pixel threshold."""
     level = max(1, min(100, int(sensitivity)))
@@ -583,6 +594,13 @@ class DetectionManager:
                 mask = np.zeros(frame.shape[:2], dtype=np.uint8)
             annotated = debug_frame(frame, mask, candidate, camera_id, 0, 0, 0)
             samples = {"before": references.get(camera_id, frame), "after": frame, "mask": mask, "annotated": annotated}
+            if result.get("ai_tip"):
+                samples["ai"] = tip_overlay(frame, result["ai_tip"], "AI tip")
+            opencv_tip = result.get("opencv_tip") or (result.get("tip") if result.get("method", "opencv") == "opencv" else None)
+            if opencv_tip:
+                samples["opencv"] = tip_overlay(frame, opencv_tip, "OpenCV tip")
+            if result.get("tip"):
+                samples["final"] = tip_overlay(frame, result["tip"], f'Final {event.get("code", "?")}')
             files = {}
             for name, image in samples.items():
                 if max(image.shape[:2]) > 1280:
