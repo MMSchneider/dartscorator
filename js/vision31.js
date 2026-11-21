@@ -864,6 +864,30 @@
     task(null, () => updateViews(id));
   });
   root.querySelectorAll("[data-v31-tab]").forEach((node) => node.addEventListener("click", () => setTab(node.dataset.v31Tab)));
+  async function updateFooterMetrics() {
+    const cpu = $("footer-cpu"), memory = $("footer-memory");
+    if (!cpu || !memory) return;
+    try {
+      const response = await fetch(url("system"), { cache: "no-store", signal: AbortSignal.timeout(4000) });
+      if (!response.ok) throw new Error("System status unavailable");
+      const result = await response.json();
+      const usage = Number(result.usage_percent);
+      const load = Number(result.load_average?.[0]);
+      cpu.querySelector("span").textContent = Number.isFinite(usage) && result.usage_percent != null
+        ? `CPU ${Math.round(usage)}%` : Number.isFinite(load) ? `CPU ${load.toFixed(1)} load` : "CPU —";
+      cpu.title = `CPU usage${Number.isFinite(load) ? ` · 1-minute load ${load.toFixed(2)} across ${result.cores || "?"} cores` : ""}`;
+      const ram = Number(result.memory_percent);
+      memory.querySelector("span").textContent = Number.isFinite(ram) && result.memory_percent != null ? `RAM ${Math.round(ram)}%` : "RAM —";
+      memory.title = result.memory_used_mb != null && result.memory_total_mb != null
+        ? `System memory ${result.memory_used_mb} of ${result.memory_total_mb} MB used` : "Memory usage unavailable";
+    } catch (_) {
+      cpu.querySelector("span").textContent = "CPU —";
+      memory.querySelector("span").textContent = "RAM —";
+      cpu.title = memory.title = "Vision system status unavailable";
+    }
+  }
+  updateFooterMetrics();
+  setInterval(() => { if (!document.hidden) updateFooterMetrics(); }, 10000);
   $("refresh").addEventListener("click", (event) => task(event.currentTarget, refresh));
   $("dialog").addEventListener("cancel", (event) => {
     event.preventDefault(); task(null, async () => {

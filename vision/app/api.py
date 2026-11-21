@@ -177,6 +177,12 @@ def health() -> dict:
     return {"ok": True, "simulation": manager.simulation, "service": "dartscorator-vision"}
 
 
+@app.get("/api/system")
+def system_status() -> dict:
+    """Small, read-only host resource snapshot for the settings footer."""
+    return cpu_info()
+
+
 @app.get("/api/geometry")
 def geometry() -> dict:
     return geometry_payload()

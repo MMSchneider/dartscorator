@@ -56,11 +56,48 @@ def logs():
         return list(history)
 
 
+_cpu_sample = None
+_cpu_sample_lock = threading.Lock()
+
+
+def _cpu_counters(contents: str):
+    fields = contents.splitlines()[0].split()
+    if fields[0] != "cpu" or len(fields) < 5:
+        raise ValueError("CPU counters are unavailable")
+    values = [int(value) for value in fields[1:]]
+    return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+
+
+def _memory_usage(contents: str):
+    values = {line.split(":", 1)[0]: int(line.split(":", 1)[1].split()[0])
+              for line in contents.splitlines() if ":" in line}
+    total = values["MemTotal"]
+    available = values["MemAvailable"]
+    return {"memory_used_mb": round((total - available) / 1024),
+            "memory_total_mb": round(total / 1024),
+            "memory_percent": round(100 * (total - available) / total, 1)}
+
+
 def cpu_info():
+    global _cpu_sample
     info = {"cores": os.cpu_count()}
     try:
         info["load_average"] = os.getloadavg()
     except (AttributeError, OSError):
+        pass
+    try:
+        sample = _cpu_counters(Path("/proc/stat").read_text())
+        with _cpu_sample_lock:
+            previous, _cpu_sample = _cpu_sample, sample
+        if previous:
+            elapsed = sample[0] - previous[0]
+            if elapsed > 0:
+                info["usage_percent"] = round(100 * (1 - (sample[1] - previous[1]) / elapsed), 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        info.update(_memory_usage(Path("/proc/meminfo").read_text()))
+    except (OSError, ValueError, KeyError, ZeroDivisionError):
         pass
     try:
         pages = int(Path("/proc/self/statm").read_text().split()[1])

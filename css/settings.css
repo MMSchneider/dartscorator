@@ -802,6 +802,23 @@ body {
   z-index: 1000;
 }
 
+.footer-metrics {
+  position: absolute;
+  right: 1rem;
+  display: flex;
+  gap: .9rem;
+  align-items: center;
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+.footer-metric { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
+.footer-metric svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+@media (max-width: 850px) {
+  .app-footer { justify-content: space-between; padding: 0 .75rem; font-size: .75rem; }
+  .footer-metrics { position: static; gap: .5rem; }
+}
+@media (max-width: 550px) { .footer-copy { max-width: 48%; line-height: 1.15; } }
+
 /* Modals */
 .modal-content {
   background: var(--surface);
