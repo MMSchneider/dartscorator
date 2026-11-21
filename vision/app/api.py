@@ -497,6 +497,53 @@ def frozen_calibration_stage(camera_id: int, frame_id: str, stage: str):
         raise HTTPException(409, str(exc)) from exc
 
 
+@app.get("/api/calibration/sessions")
+def saved_calibration_sessions(camera_id: int | None = None):
+    if camera_id is not None:
+        valid_camera(camera_id)
+    return {"sessions": calibration_captures.sessions(camera_id)}
+
+
+@app.get("/api/calibration/sessions/{frame_id}/photo")
+def saved_calibration_photo(frame_id: str):
+    try:
+        _, path = calibration_captures.persisted(frame_id)
+        return FileResponse(path, media_type="image/png")
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+class SessionComparison(BaseModel):
+    before_id: str
+    after_id: str
+
+
+@app.post("/api/calibration/sessions/compare")
+def compare_calibration_sessions(request: SessionComparison):
+    """Compare measured quality of two persisted camera captures."""
+    try:
+        before, _ = calibration_captures.persisted(request.before_id)
+        after, _ = calibration_captures.persisted(request.after_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    if before["camera_id"] != after["camera_id"]:
+        raise HTTPException(422, "Choose two photographs from the same logical camera")
+    a = before["quality"]["selected"]
+    b = after["quality"]["selected"]
+    measurements = {name: {"before": a.get(name), "after": b.get(name),
+                           "change": round(b[name] - a[name], 2) if isinstance(a.get(name), (int, float))
+                           and isinstance(b.get(name), (int, float)) else None}
+                    for name in ("sharpness", "median_brightness", "dark_fraction", "bright_fraction", "noise", "frame_change")}
+    keys = ("width", "height", "fps", "pixel_format", "rotation", "flip_horizontal", "flip_vertical", "controls")
+    before_settings = before.get("settings") or {}
+    after_settings = after.get("settings") or {}
+    changed_settings = {key: {"before": before_settings.get(key), "after": after_settings.get(key)}
+                        for key in keys if before_settings.get(key) != after_settings.get(key)}
+    return {"camera_id": before["camera_id"], "before_id": request.before_id, "after_id": request.after_id,
+            "measurements": measurements, "changed_settings": changed_settings,
+            "interpretation": "Compare sharpness, clipped pixels and board detail in both original images. The score accuracy is unknown until verified throws are reviewed."}
+
+
 @app.get("/api/cameras/{camera_id}/calibration/placement")
 def calibration_placement(camera_id: int, frame_id: str):
     valid_camera(camera_id)

@@ -9,6 +9,17 @@ from vision.app.geometry import BoardProjection
 
 
 class ReferenceFieldTests(unittest.TestCase):
+    def test_photo_comparison_reports_measured_change_without_accuracy_claim(self):
+        original = {"camera_id": 1, "quality": {"selected": {"sharpness": 40, "median_brightness": 80}},
+                    "settings": {"fps": 30}}
+        later = {"camera_id": 1, "quality": {"selected": {"sharpness": 60, "median_brightness": 70}},
+                 "settings": {"fps": 20}}
+        with patch.object(api.calibration_captures, "persisted", side_effect=[(original, None), (later, None)]):
+            result = api.compare_calibration_sessions(api.SessionComparison(before_id="a", after_id="b"))
+        self.assertEqual(result["measurements"]["sharpness"]["change"], 20)
+        self.assertEqual(result["changed_settings"]["fps"], {"before": 30, "after": 20})
+        self.assertIn("unknown", result["interpretation"])
+
     def test_clicked_number_rotates_the_same_projection_used_for_scoring(self):
         frame = np.zeros((600, 800, 3), np.uint8)
         calibration = api.CalibrationSettings(points=[[.1, .1], [.9, .1], [.9, .9], [.1, .9]])

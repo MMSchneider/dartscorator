@@ -30,6 +30,10 @@ class CalibrationCaptureTests(unittest.TestCase):
             self.assertEqual(cv2.imread(str(best.directory / "corrected.png")).shape, frame.shape)
             self.assertIn("camera-one", (best.directory / "metadata.json").read_text())
             self.assertIs(captures.get(worker, best.id), best)
+            self.assertEqual(captures.sessions(1)[0]["id"], best.id)
+            metadata, image_path = captures.persisted(best.id)
+            self.assertEqual(metadata["camera_id"], 1)
+            self.assertEqual(cv2.imread(str(image_path)).shape, frame.shape)
             worker.status.return_value = {**status, "connection": "second"}
             with self.assertRaisesRegex(ValueError, "no longer current"):
                 captures.get(worker, best.id)

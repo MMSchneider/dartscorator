@@ -464,6 +464,7 @@ class DetectionManager:
                                 and self.cameras.verification.validate_frame(key, captures[key], current[key])}
                     event = self._score_candidates(eligible, current, masks)
                     if event["camera_ids"]:
+                        event["latency_ms"] = round((time.monotonic() - cycle) * 1000, 1)
                         self._emit_event(event, current, references, masks, turn_id, tokens)
                 with self._lock:
                     if turn_id == self._turn_id:

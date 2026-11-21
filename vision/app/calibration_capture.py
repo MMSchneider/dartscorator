@@ -172,3 +172,34 @@ class CalibrationCaptures:
         if frame is None or not status["connected"] or frame.status["connection"] != status["connection"]:
             raise ValueError("The calibration image is no longer current. Capture a new image and check the landmarks.")
         return frame
+
+    def sessions(self, camera_id: int | None = None, limit: int = 60) -> list[dict]:
+        """List persisted photographs for offline diagnostics and comparisons."""
+        if self.directory is None or not self.directory.is_dir():
+            return []
+        records = []
+        for path in sorted(self.directory.glob("*/metadata.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+            if len(records) >= limit:
+                break
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if data.get("id") != path.parent.name or (camera_id is not None and data.get("camera_id") != camera_id):
+                    continue
+                records.append({key: data.get(key) for key in (
+                    "id", "timestamp", "camera_id", "raw_size", "corrected_size", "capture_format", "quality")})
+            except (OSError, ValueError, TypeError):
+                continue
+        return records
+
+    def persisted(self, frame_id: str) -> tuple[dict, Path]:
+        if len(frame_id) != 32 or any(character not in "0123456789abcdef" for character in frame_id) or self.directory is None:
+            raise ValueError("Diagnostic photograph not found")
+        directory = self.directory / frame_id
+        try:
+            metadata = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
+            image = directory / "corrected.png"
+            if metadata.get("id") != frame_id or not image.is_file():
+                raise ValueError("Diagnostic photograph not found")
+            return metadata, image
+        except (OSError, ValueError) as exc:
+            raise ValueError("Diagnostic photograph not found") from exc
