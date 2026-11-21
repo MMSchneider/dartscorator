@@ -13,8 +13,8 @@
   const photo = (base64) => `data:image/jpeg;base64,${base64}`;
   const cam = (id) => `cameras/${id}`;
   const state = { tab: "overview", cameras: [], ai: null, detection: null, geometry: null,
-    draft: {}, capture: {}, placement: {}, quality: {}, views: {}, selectedCamera: 1,
-    events: [], settingsPreview: null, optimization: null, diagnostics: null,
+    draft: {}, savedCalibration: {}, capture: {}, placement: {}, quality: {}, views: {}, selectedCamera: 1,
+    events: [], settingsPreview: null, optimization: null, diagnostics: null, diagnosticMode: "calibration",
     savedSessions: [], comparison: null, algorithmComparison: null, calibrationComparison: null,
     replayEvent: null, manualMisses: 0, lastRefresh: 0 };
 
@@ -103,7 +103,8 @@
     $("cameras").innerHTML = `<h3>Camera setup</h3><p class="vision31-intro">Connect up to three cameras. Check each live view, rotate it until the numbered board is upright, and optimize the image before calibration. A camera with uncertain identity needs your confirmation.</p>
       <div class="vision31-grid">${state.cameras.map((camera) => `<article class="vision31-card vision31-camera-card"><h4>Camera ${camera.id} ${badge(camera)}</h4>
         <img class="vision31-preview" src="${camera.connected ? stream(camera.id) : ""}" alt="Live view for camera ${camera.id}">
-        <p class="vision31-small">${esc(statusText(camera))}</p><p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · requested ${esc(camera.fps)} fps</p>
+        <p class="vision31-small">${esc(statusText(camera))}</p><p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · requested ${esc(camera.fps)} fps · measured ${esc(camera.measured_fps || "—")} fps</p>
+        ${state.savedCalibration[camera.id]?.geometry_signature?.rotation !== undefined && state.savedCalibration[camera.id].geometry_signature.rotation !== camera.rotation ? `<p class="vision31-status warning">Saved calibration used ${esc(state.savedCalibration[camera.id].geometry_signature.rotation)}°; current view uses ${esc(camera.rotation)}°.</p><div class="vision31-actions">${button("Restore saved orientation", "restore-orientation", camera.id)}</div>` : ""}
         <div class="vision31-actions">${button("Settings", "camera-settings", camera.id)}${button("Auto orientation", "orientation", camera.id)}${button("Auto optimize", "optimize", camera.id)}${button("Snapshot", "snapshot", camera.id)}${button("Reconnect", "reconnect", camera.id)}</div>
         ${camera.identity?.requires_confirmation ? `<div class="vision31-actions">${button("Confirm this camera", "confirm-identity", camera.id, "primary")}</div><p class="vision31-small">Compare the live picture with its saved reference before confirming.</p><img class="vision31-preview" src="${url(`${cam(camera.id)}/reference`)}" alt="Saved reference for camera ${camera.id}">` : ""}
       </article>`).join("")}</div><details><summary>How camera identity works</summary><p>Each logical camera has its own UUID and calibration. The service checks hardware details and the board image together. If two devices cannot be distinguished reliably, confirm the live view before scoring.</p></details>`;
@@ -238,14 +239,16 @@
   }
   function renderDiagnostics() {
     const session = state.diagnostics;
-    const panels = session?.panels || [];
+    const panels = session?.kind === "calibration" && state.diagnosticMode === "quality"
+      ? qualityPanels(session.camera_id, session.id) : session?.panels || [];
     const options = state.savedSessions.map((item) => [item.id, `Camera ${item.camera_id} · ${item.timestamp}`]);
     const comparison = state.comparison;
     $("diagnostics").innerHTML = `<h3>Diagnostics</h3><p class="vision31-intro">Inspect processing stages from one frozen image. Measured issues and unavailable stages are labeled; no intermediate AI image is invented when a model was not run.</p>
       <div class="vision31-actions"><label class="vision31-field">Camera<select id="v31-diag-camera">${state.cameras.map((camera) => `<option value="${camera.id}" ${camera.id === state.selectedCamera ? "selected" : ""}>Camera ${camera.id}</option>`).join("")}</select></label>
-        ${button("Capture diagnostic session", "capture-diagnostics", state.selectedCamera, "primary")}${button("Latest throw", "throw-diagnostics", state.events.at(-1)?.id || "")}${button("Refresh logs", "refresh-logs")}</div>
+        ${button("Capture diagnostic session", "capture-diagnostics", state.selectedCamera, "primary")}${session?.kind === "calibration" ? `${button("Calibration stages", "diag-calibration")}${button("Camera quality", "diag-quality")}` : ""}${button("Latest throw", "throw-diagnostics", state.events.at(-1)?.id || "")}${button("Refresh logs", "refresh-logs")}</div>
       ${session ? `<p class="vision31-small">Session ${esc(session.id || session.frame_id)} · Camera ${esc(session.camera_id)} · ${esc(session.timestamp || "frozen")}</p>
         <div class="vision31-diagnostics">${panels.map((panel) => `<figure class="vision31-card"><figcaption>${esc(panel.title)}</figcaption>${panel.url ? `<a href="${panel.url}" target="_blank" rel="noopener"><img src="${panel.url}" alt="${esc(panel.title)}"></a>` : `<div class="vision31-preview vision31-muted">${esc(panel.reason || "Stage unavailable")}</div>`}<p class="vision31-small">${esc(panel.explanation || "")}</p></figure>`).join("")}</div>` : '<div class="vision31-card">Capture a session or select a throw to inspect six synchronized stages.</div>'}
+      ${session?.kind === "calibration" && state.diagnosticMode === "quality" && session.quality ? `<div class="vision31-card"><h4>Measured camera quality</h4><p>Sharpness ${esc(session.quality.measurements.sharpness)} · brightness ${esc(session.quality.measurements.median_brightness)} · edge contrast ${esc(session.quality.measurements.edge_contrast)}</p><ul class="vision31-checks">${session.quality.recommendations.map((item) => `<li><strong>${esc(item.problem)}</strong> · measured ${esc(item.measurement)}<br>${esc(item.action)} ${esc(item.tradeoff)}</li>`).join("") || "<li>No measured issue crossed the current thresholds.</li>"}</ul></div>` : ""}
       ${session?.kind === "calibration" ? `<div class="vision31-actions"><a class="btn btn-outline-secondary" href="${url(`calibration/sessions/${session.id}/bundle`)}">Download frozen capture</a></div>` : ""}
       <details><summary>How to read diagnostics</summary><p>Compare the original with preprocessing and fitted geometry to locate calibration errors. For a throw, compare before and after images with the motion mask and camera tip marker. A stage marked unavailable was not produced by the current engine.</p></details>
       <details><summary>Compare saved camera photos</summary><p>Choose two captures from the same camera. This compares measured image quality and camera settings; score accuracy requires reviewed test throws.</p>
@@ -267,6 +270,7 @@
     const result = await api(`${cam(id)}/calibration`);
     if (!result.calibration?.points?.length) throw new Error(`Camera ${id} has no saved calibration yet.`);
     state.draft[id] = structuredClone(result.calibration);
+    state.savedCalibration[id] = structuredClone(result.calibration);
     state.draft[id].orientation_confirmed = false;
     delete state.quality[id];
     await updateViews(id);
@@ -302,6 +306,7 @@
     const quality = await checkOne(id);
     if (!quality.ok) throw new Error(`Camera ${id}: ${quality.reason}. Adjust the draft or retake the photo.`);
     const result = await api(`${cam(id)}/calibration`, "PUT", draft);
+    state.savedCalibration[id] = structuredClone(result.calibration);
     state.draft[id] = { ...result.calibration, orientation_confirmed: false };
     await refresh();
     notice(`Camera ${id} calibration saved and activated.`, "success");
@@ -430,10 +435,23 @@
       { title: "6 · Rectified board", url: source("rectified"), explanation: "The saved scoring projection applied to this photo." },
     ];
   }
+  function qualityPanels(id, frameId) {
+    const source = (stage) => url(`${cam(id)}/calibration/sessions/${frameId}/quality/${stage}`);
+    return [
+      { title: "1 · Original frame", url: url(`${cam(id)}/calibration/sessions/${frameId}/original`) },
+      { title: "2 · Exposure clipping", url: source("exposure"), explanation: "Red marks near-white pixels; blue marks near-black pixels." },
+      { title: "3 · Edge contrast", url: source("edges"), explanation: "Real Canny edges show visible wires and printed detail." },
+      { title: "4 · Sharpness detail", url: source("sharpness"), explanation: "Laplacian magnitude highlights fine edge detail." },
+      { title: "5 · High-frequency noise", url: source("noise"), explanation: "Residual from local blur highlights noise and fine texture." },
+      { title: "6 · Optimized preview", reason: "No optimized image belongs to this frozen capture. Run Auto optimize in Camera setup to compare a reversible trial." },
+    ];
+  }
   async function captureDiagnostics(id) {
     const shot = await captureOne(id);
+    const report = await api(`${cam(id)}/calibration/sessions/${shot.frame_id}/quality-report`);
     state.diagnostics = { kind: "calibration", id: shot.frame_id, camera_id: id, timestamp: shot.timestamp,
-      panels: diagnosticPanels(id, shot.frame_id) };
+      quality: report, panels: diagnosticPanels(id, shot.frame_id) };
+    state.diagnosticMode = "calibration";
     setTab("diagnostics");
   }
   function throwDiagnostics(event) {
@@ -496,6 +514,13 @@
       case "confirm-identity": await api(`${cam(id)}/identity/confirm`, "POST", { device_path: state.cameras.find((item) => item.id === id).device }); await refresh(); notice(`Camera ${id} identity confirmed. Calibration still needs independent validation.`, "success"); break;
       case "snapshot": { const shot = await api(`${cam(id)}/snapshot`, "POST"); window.open(url(shot.url.replace(/^\/api\//, "")), "_blank", "noopener"); break; }
       case "reconnect": await api(`${cam(id)}/reconnect`, "POST"); await refresh(); break;
+      case "restore-orientation": {
+        const saved = state.savedCalibration[id]?.geometry_signature;
+        if (!saved) throw new Error("No saved camera orientation was found.");
+        await api(cam(id), "PUT", { rotation: saved.rotation,
+          flip_horizontal: saved.flip_horizontal, flip_vertical: saved.flip_vertical });
+        await refresh(); notice(`Camera ${id} uses its saved orientation again. Wait for board verification.`, "success"); break;
+      }
       case "capture-one": await captureOne(id); notice(`Camera ${id} photo captured.`, "success"); break;
       case "capture-all": {
         const errors = [];
@@ -589,6 +614,8 @@
       }
       case "save-evidence": await api(`detection/events/${value}/save`, "POST"); notice("Frozen throw and camera evidence saved for evaluation.", "success"); break;
       case "capture-diagnostics": await captureDiagnostics(id); break;
+      case "diag-calibration": state.diagnosticMode = "calibration"; renderDiagnostics(); break;
+      case "diag-quality": state.diagnosticMode = "quality"; renderDiagnostics(); break;
       case "throw-diagnostics": {
         const event = state.events.find((item) => item.id === value) || state.detection?.latest;
         if (!event) throw new Error("No throw has been recorded yet.");
@@ -808,7 +835,11 @@
     if (state.tab === "overview" && Date.now() - state.lastRefresh > 15000) refresh().catch((error) => notice(error.message, "error"));
   }, 3000);
   refresh().then(() => Promise.all([1, 2, 3].map(async (id) => {
-    try { const result = await api(`${cam(id)}/calibration`); if (result.calibration?.points?.length) state.draft[id] = { ...result.calibration, orientation_confirmed: false }; }
+    try { const result = await api(`${cam(id)}/calibration`); if (result.calibration?.points?.length) {
+      state.savedCalibration[id] = structuredClone(result.calibration);
+      state.draft[id] = { ...result.calibration, orientation_confirmed: false };
+      render();
+    } }
     catch (_) { /* Unconnected cameras can still appear in Overview. */ }
   }))).catch((error) => notice(error.message, "error"));
 })();
