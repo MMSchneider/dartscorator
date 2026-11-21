@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -19,6 +19,21 @@ class ReferenceFieldTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as error:
                 api.frozen_ai_landmarks(1, "a" * 32)
         self.assertEqual(error.exception.status_code, 409)
+
+    def test_ai_diagnostic_draws_detections_beyond_24_and_low_confidence_keypoints(self):
+        frame = np.zeros((240, 320, 3), np.uint8)
+        predictions = [{"x": 10 + i * 10, "y": 100,
+                        "keypoints": [{"x": 10 + i * 10, "y": 120, "confidence": .2}]}
+                       for i in range(30)]
+        with patch.object(api.calibration_captures, "get", return_value=Mock(image=frame)), \
+                patch.object(api.ai, "settings", return_value={"enabled": True, "calibration_model": "test"}), \
+                patch.object(api.ai, "predict", return_value=predictions):
+            result = api.frozen_ai_landmarks(1, "a" * 32)
+        image = cv2.imdecode(np.frombuffer(result.body, np.uint8), cv2.IMREAD_COLOR)
+        for prediction in predictions:
+            x = prediction["x"]
+            self.assertGreater(int(image[93, x, 2]), 100)
+            self.assertGreater(int(image[120, x, 0]), 60)
 
     def test_two_calibration_profiles_use_one_comparison_photo(self):
         with TemporaryDirectory() as directory:

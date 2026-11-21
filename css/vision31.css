@@ -10,3 +10,90 @@
 #v31-controls-form{max-height:37vh;overflow:auto;align-items:start;padding-right:.35rem}#v31-controls-form .vision31-actions,#v31-controls-form #v31-control-status{grid-column:1/-1}
 .vision31-dialog-busy{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;text-align:center;padding:2rem;background:rgba(13,22,32,.94);font-size:1.05rem}.vision31-dialog-busy[hidden]{display:none}
 .vision31-spinner{width:2.25rem;height:2.25rem;border:3px solid #526e8f;border-top-color:#71b5ff;border-radius:50%;animation:vision31-spin .8s linear infinite}@keyframes vision31-spin{to{transform:rotate(360deg)}}
+
+.vision31-calibration-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+#v31-calibration-workspace {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100%;
+}
+.vision31-calibration-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  padding: .6rem .85rem;
+  border-bottom: 1px solid #354253;
+}
+.vision31-calibration-head h3 { margin: 0; }
+.vision31-camera-buttons { display: flex; flex-wrap: wrap; gap: .4rem; flex: 1; }
+#v31-calibration-notice { margin: .35rem .75rem; padding: .4rem .7rem; }
+.vision31-calibration-layout {
+  display: grid;
+  grid-row: 3;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 21rem);
+  min-height: 0;
+}
+.vision31-calibration-stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  min-width: 0;
+  container-type: size;
+  background: #080c11;
+}
+.vision31-calibration-stage .vision31-photo {
+  width: min(100cqw, calc(100cqh * var(--photo-ratio, 1.5)));
+  overflow: hidden;
+  border-radius: 0;
+}
+.vision31-calibration-stage p { padding: 1rem; text-align: center; }
+.vision31-calibration-tools {
+  overflow: auto;
+  padding: .75rem 1rem;
+  border-left: 1px solid #354253;
+}
+.vision31-calibration-tools .vision31-actions { margin: .6rem 0; }
+.vision31-rectified-photo { width: min(100%, 62vh); margin: .75rem auto; }
+.vision31-photo .vision-reference-field {
+  fill: #ffcf47;
+  fill-opacity: .28;
+  stroke: #ffcf47;
+  stroke-width: 2;
+}
+.v31-sector-number, .v31-fit-point text {
+  fill: #fff;
+  stroke: #111;
+  stroke-width: 3;
+  paint-order: stroke;
+  font-weight: 700;
+}
+.v31-sector-number {
+  font-size: var(--sector-label-size);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.v31-sector-number.selected { fill: #ffdb61; }
+.v31-fit-point text { font-size: 17px; }
+.v31-fit-point circle { fill: #ecf6ff; stroke: #12202e; stroke-width: 2; }
+.v31-fit-point.selected circle { fill: #ffdf66; stroke: #fff; stroke-width: 3; }
+.vision31-photo .v31-edit-overlay circle:not([data-point]) { cursor: inherit; }
+.vision31-photo .v31-edit-overlay .v31-fit-point circle:not([data-point]) { pointer-events: none; }
+.v31-ai-center { fill: none; stroke: #ff9a3f; stroke-width: 2.5; }
+.v31-ai-keypoint { fill: #5ac8ff; stroke: #102535; stroke-width: 1; }
+.v31-ai-keypoint.low-confidence { opacity: .45; }
+@media (max-width: 760px) {
+  .vision31-calibration-layout { grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+  .vision31-calibration-tools { border-left: 0; border-top: 1px solid #354253; }
+}

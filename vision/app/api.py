@@ -432,6 +432,7 @@ def propose_ai_auto_calibration(camera_id: int, frame_id: str | None = None) -> 
     try:
         worker = manager.workers[camera_id]
         frame = calibration_captures.get(worker, frame_id).image if frame_id else sharp_image(worker)[1]
+        detections = []
         try:
             detections = ai.predict("calibration", frame)
             proposal = complete_auto_proposal(frame, propose_ai_calibration(frame, detections, config.calibration(camera_id)))
@@ -439,7 +440,7 @@ def propose_ai_auto_calibration(camera_id: int, frame_id: str | None = None) -> 
             if ai.settings()["mode"] != "hybrid":
                 raise
             proposal = complete_auto_proposal(frame, refine_proposal(frame, auto_calibration(frame), config.calibration(camera_id)))
-            proposal.update({"ai_used": False, "ai_predictions": [], "opencv_points": proposal["points"],
+            proposal.update({"ai_used": False, "ai_predictions": detections, "opencv_points": proposal["points"],
                              "fallback_reason": str(exc), "requires_review": True})
         if frame_id:
             ai.remember_calibration(frame_id, camera_id, ai.settings()["calibration_model"], proposal)
@@ -545,18 +546,20 @@ def frozen_ai_landmarks(camera_id: int, frame_id: str):
         predictions = ai.predict("calibration", capture.image)
         if not predictions:
             raise ValueError("The local AI model found no board landmarks in this photo")
-        shown = sorted(predictions, key=lambda item: item.get("confidence", 0), reverse=True)[:24]
-        cv2.putText(image, f"AI landmarks: top {len(shown)} of {len(predictions)}", (12, 28),
-                    cv2.FONT_HERSHEY_SIMPLEX, .7, (70, 215, 255), 2, cv2.LINE_AA)
-        for item in shown:
-            x1, y1, width, height = (round(value) for value in item["box"])
-            x2, y2 = x1 + width, y1 + height
-            cv2.rectangle(image, (x1, y1), (x2, y2), (70, 215, 255), 2)
-            cv2.putText(image, f'{item["class"]} {item["confidence"]:.2f}', (x1, max(20, y1 - 5)),
-                        cv2.FONT_HERSHEY_SIMPLEX, .5, (70, 215, 255), 1, cv2.LINE_AA)
+        height, width = image.shape[:2]
+        orange = (63, 154, 255)
+        for item in predictions:
+            center = (round(item["x"]), round(item["y"]))
+            cv2.circle(image, center, 7, (25, 25, 25), 4, cv2.LINE_AA)
+            cv2.circle(image, center, 7, orange, 2, cv2.LINE_AA)
             for point in item.get("keypoints", []):
-                if point.get("confidence", 0) >= .35:
-                    cv2.circle(image, (round(point["x"]), round(point["y"])), 4, (255, 80, 40), -1)
+                x, y = round(point["x"]), round(point["y"])
+                if 0 <= x < width and 0 <= y < height:
+                    color = (255, 200, 90) if point["confidence"] >= .35 else (150, 105, 50)
+                    cv2.circle(image, (x, y), 3, color, -1, cv2.LINE_AA)
+        caption = f"AI detections: {len(predictions)}"
+        cv2.putText(image, caption, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, .7, (25, 25, 25), 4, cv2.LINE_AA)
+        cv2.putText(image, caption, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, .7, orange, 2, cv2.LINE_AA)
         ok, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 88])
         if not ok:
             raise ValueError("Could not encode AI landmark overlay")
