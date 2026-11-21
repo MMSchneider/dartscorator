@@ -1134,6 +1134,16 @@ def stream(camera_id: int):
     return StreamingResponse(mjpeg_frames(camera_id), media_type="multipart/x-mixed-replace; boundary=frame")
 
 
+@app.get("/api/cameras/{camera_id}/frame")
+def camera_preview_frame(camera_id: int):
+    """Return one bounded preview response so browsers cannot exhaust connections."""
+    valid_camera(camera_id)
+    jpeg = manager.workers[camera_id].jpeg(wait_seconds=0)
+    if not jpeg:
+        raise HTTPException(503, "Camera is reconnecting")
+    return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
 def rectified_mjpeg_frames(camera_id: int, calibration: dict):
     import cv2
     import time

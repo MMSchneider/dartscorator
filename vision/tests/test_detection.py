@@ -1,4 +1,6 @@
 import unittest
+import threading
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
@@ -11,6 +13,33 @@ from app.detection import DetectionManager, debug_frame, decode_jpeg, detect_tip
 
 
 class DetectionTests(unittest.TestCase):
+    def test_event_image_encoding_does_not_block_status(self):
+        with TemporaryDirectory() as directory:
+            cameras = Mock()
+            cameras.statuses.return_value = []
+            manager = DetectionManager(cameras, ConfigStore(Path(directory) / "config.json"))
+            manager._running = True
+            started, release = threading.Event(), threading.Event()
+
+            def slow_encoding(*_):
+                started.set()
+                release.wait(2)
+                return {}
+
+            manager._encode_evidence = slow_encoding
+            event = {"id": "slow", "code": "S20", "decision": "pending", "confidence": "uncertain",
+                     "quality": .5, "camera_ids": [], "camera_results": []}
+            worker = threading.Thread(target=manager._emit_event, args=(event, {}, {}, {}, manager._turn_id, {}))
+            worker.start()
+            try:
+                self.assertTrue(started.wait(1))
+                before = time.monotonic()
+                self.assertTrue(manager.status()["running"])
+                self.assertLess(time.monotonic() - before, .2)
+            finally:
+                release.set()
+                worker.join(2)
+
     def test_motion_crop_restores_ai_tip_to_full_camera_coordinates(self):
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
         mask = np.zeros(frame.shape[:2], dtype=np.uint8)

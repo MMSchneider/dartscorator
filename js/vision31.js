@@ -9,7 +9,7 @@
   const base = new URL(proxy || "/api/", location.href);
   if (!proxy) base.port = window.DartScoratorConfig?.visionPort || 8001;
   const url = (path) => new URL(path, base).href;
-  const stream = (id) => url(`cameras/${id}/stream?session=${Date.now()}`);
+  const frameUrl = (id) => url(`cameras/${id}/frame?t=${Date.now()}`);
   const zoomTransform = (zoom, pan) => {
     const scale = Math.max(1, Math.min(10, Number(zoom) || 1));
     const x = Math.max(0, Math.min(1, Number(pan?.[0]) || 0));
@@ -17,7 +17,7 @@
     return `translate(${-100 * (scale - 1) * x}%, ${-100 * (scale - 1) * y}%) scale(${scale})`;
   };
   const livePreview = (id, zoom = 1, pan = [.5, .5], label = `Camera ${id} live view`, previewId = "") =>
-    `<div class="vision31-preview-frame" ${previewId ? `id="${previewId}"` : ""}><img class="vision31-preview" src="${stream(id)}" style="transform:${zoomTransform(zoom, pan)}" alt="${esc(label)}"></div>`;
+    `<div class="vision31-preview-frame" ${previewId ? `id="${previewId}"` : ""}><img class="vision31-preview" data-camera-frame="${id}" src="${frameUrl(id)}" style="transform:${zoomTransform(zoom, pan)}" alt="${esc(label)}"></div>`;
   const photo = (base64) => `data:image/jpeg;base64,${base64}`;
   const cam = (id) => `cameras/${id}`;
   const state = { tab: "overview", cameras: [], ai: null, detection: null, geometry: null,
@@ -240,7 +240,7 @@
         const result = latest?.camera_results?.find((item) => item.camera_id === camera.id);
         const after = latest?.diagnostics?.[String(camera.id)]?.after;
         return `<article class="vision31-card"><h4>Camera ${camera.id} ${badge(camera)}</h4>
-          <img class="vision31-preview" src="${after ? url(`detection/events/${latest.id}/diagnostics/${after}`) : stream(camera.id)}" alt="Camera ${camera.id} ${after ? "frozen throw" : "live view"}">
+          <img class="vision31-preview" ${after ? "" : `data-camera-frame="${camera.id}"`} src="${after ? url(`detection/events/${latest.id}/diagnostics/${after}`) : frameUrl(camera.id)}" alt="Camera ${camera.id} ${after ? "frozen throw" : "live view"}">
           <p>${result?.code ? `${esc(result.code)} · ${esc(result.score)} points` : esc(result?.rejected || "No tip located")}</p>
           <p class="vision31-small">${result?.method ? `Method ${esc(result.method)} · quality ${Number(result.quality).toFixed(2)}` : ""}${result?.ai_confidence != null ? ` · AI confidence ${Number(result.ai_confidence).toFixed(2)}` : ""}<br>${result?.board_x_mm != null ? `Board ${esc(result.board_x_mm)}, ${esc(result.board_y_mm)} mm` : ""}</p>
           <label class="vision31-field">Check this camera<select class="v31-camera-review" data-camera="${camera.id}"><option value="skip">Not sure</option><option value="correct">Correct</option><option value="wrong">Wrong</option></select></label>
@@ -278,13 +278,13 @@
   function openDialog(html) {
     // A browser limits concurrent requests to one origin. Release the three
     // long-lived MJPEG requests before opening a fourth preview in the dialog.
-    if (state.tab === "cameras") $("cameras").querySelectorAll("img[src*='/stream']").forEach((image) => image.removeAttribute("src"));
+    if (state.tab === "cameras") $("cameras").querySelectorAll("img[data-camera-frame]").forEach((image) => { image.dataset.paused = "true"; image.removeAttribute("src"); });
     $("dialog-body").innerHTML = html;
     if (!$("dialog").open) $("dialog").showModal();
   }
   function closeDialog(resumeStreams = true) {
     clearDialogBusy();
-    $("dialog-body").querySelectorAll("img[src*='/stream']").forEach((image) => image.removeAttribute("src"));
+    $("dialog-body").querySelectorAll("img[data-camera-frame]").forEach((image) => image.removeAttribute("src"));
     $("dialog").close();
     $("dialog-body").innerHTML = "";
     if (resumeStreams && state.tab === "cameras") renderCameras();
@@ -348,7 +348,7 @@
     const camera = state.cameras.find((item) => item.id === id);
     // Free the three long-lived feeds before requesting capabilities; a busy
     // browser otherwise queues the request behind its own MJPEG connections.
-    $("cameras").querySelectorAll("img[src*='/stream']").forEach((image) => image.removeAttribute("src"));
+    $("cameras").querySelectorAll("img[data-camera-frame]").forEach((image) => { image.dataset.paused = "true"; image.removeAttribute("src"); });
     let capabilities, inventory;
     try { [capabilities, inventory] = await Promise.all([api(`${cam(id)}/capabilities`), api("devices")]); }
     catch (error) { if (!$("dialog").open) renderCameras(); throw error; }
@@ -991,6 +991,13 @@
     task(null, () => updateViews(id));
   });
   root.querySelectorAll("[data-v31-tab]").forEach((node) => node.addEventListener("click", () => setTab(node.dataset.v31Tab)));
+  setInterval(() => {
+    if (document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
+    root.querySelectorAll("img[data-camera-frame]").forEach((image) => {
+      if (image.dataset.paused || !image.getClientRects().length || !image.complete) return;
+      image.src = frameUrl(image.dataset.cameraFrame);
+    });
+  }, 900);
   async function updateFooterMetrics() {
     const cpu = $("footer-cpu"), memory = $("footer-memory");
     if (!cpu || !memory) return;

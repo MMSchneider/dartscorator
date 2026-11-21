@@ -216,7 +216,9 @@ class DetectionManager:
     def status(self) -> dict:
         with self._lock:
             last = self._last_event
-            return {"running": self._running, "settings": dict(self._settings), "cameras": self.cameras.statuses(), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error, "debug_cameras": list(self._debug_status.values()), "turn_id": self._turn_id, **self._metrics}
+            status = {"running": self._running, "settings": dict(self._settings), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error, "debug_cameras": list(self._debug_status.values()), "turn_id": self._turn_id, **self._metrics}
+        status["cameras"] = self.cameras.statuses()
+        return status
 
     def start(self) -> dict:
         with self._lock:
@@ -560,8 +562,16 @@ class DetectionManager:
             event["turn_id"] = turn_id
             self._throw_number += 1
             event["throw_number"] = self._throw_number
+        # Encoding several full camera frames can take seconds on a Pi. Keep
+        # status, review, and test requests responsive while that work runs.
+        evidence = self._encode_evidence(event, frames, references, masks)
+        with self._lock:
+            if turn_id != self._turn_id or not self._running or any(
+                self.cameras.verification.token(key) != tokens[key] for key in event["camera_ids"]
+            ):
+                return
             self._event_tokens[event["id"]] = {key: tokens[key] for key in event["camera_ids"]}
-            self._event_evidence[event["id"]] = self._encode_evidence(event, frames, references, masks)
+            self._event_evidence[event["id"]] = evidence
             self._last_event = event
             self._history.append(event)
             self._event_tokens = {item["id"]: self._event_tokens[item["id"]] for item in self._history}
