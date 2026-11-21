@@ -15,7 +15,8 @@ from .geometry import (
     SECTOR_ANGLE_DEGREES,
     TRIPLE_OUTER_RADIUS_MM,
     RING_BOUNDARIES_MM,
-    RECTIFIED_MARGIN,
+    BoardProjection,
+    board_to_rectified_matrix,
     homography_from_normalized_points,
 )
 
@@ -32,8 +33,7 @@ class AlignmentError(ValueError):
 
 
 def board_output_matrix(size: int) -> np.ndarray:
-    scale = size * (1 - 2 * RECTIFIED_MARGIN) / (2 * DOUBLE_OUTER_RADIUS_MM)
-    return np.array([[scale, 0, size / 2], [0, scale, size / 2], [0, 0, 1]], dtype=float)
+    return board_to_rectified_matrix(size)
 
 
 def board_positions(radius, angles):
@@ -71,7 +71,7 @@ def wire_intersection(radius: float, divider: int) -> dict:
 def alignment_quality(frame, calibration: dict) -> dict:
     """Measure visible wire agreement across every quadrant of the scoring area."""
     height, width = frame.shape[:2]
-    matrix, _ = homography_from_normalized_points(calibration["points"], width, height, calibration.get("source_points_mm"))
+    matrix = BoardProjection.from_calibration(calibration, width, height).board_to_image_matrix
     source = calibration.get("source_points_mm") or BOARD_CORNERS_MM
     projected = cv2.perspectiveTransform(np.float32(source)[None], matrix)[0]
     residual = np.linalg.norm(projected - np.float32(calibration["points"]) * [width, height], axis=1)
@@ -445,12 +445,10 @@ def rectified_frame(frame: np.ndarray, calibration: dict, size: int = 640, draw_
     if frame is None or frame.size == 0:
         raise ValueError("No camera frame is available")
     height, width = frame.shape[:2]
-    _, pixel_to_board = homography_from_normalized_points(
-        calibration["points"], width, height, calibration.get("source_points_mm")
-    )
-    board_to_output = board_output_matrix(size)
+    projection = BoardProjection.from_calibration(calibration, width, height)
+    board_to_output = board_to_rectified_matrix(size)
     scale = board_to_output[0, 0]
-    transform = board_to_output @ pixel_to_board
+    transform = projection.image_to_rectified_matrix(size)
     output = cv2.warpPerspective(frame, transform, (size, size), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
     if not draw_grid:
         return output

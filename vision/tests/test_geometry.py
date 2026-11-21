@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.geometry import score_board_point, score_camera_point
+from app.geometry import BoardProjection, score_board_point, score_camera_point
 
 
 class GeometryTests(unittest.TestCase):
@@ -33,6 +33,21 @@ class GeometryTests(unittest.TestCase):
         image = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9], [0.5, 0.5]]
         result = score_camera_point(500, 500, image, 1000, 1000, source_points_mm=source)
         self.assertEqual(result.code, "Bull")
+
+    def test_calibration_preview_and_scoring_share_forward_inverse_transform(self):
+        calibration = {"points": [[.12, .18], [.88, .12], [.81, .89], [.18, .83]],
+                       "source_points_mm": [[-170, -170], [170, -170], [170, 170], [-170, 170]]}
+        projection = BoardProjection.from_calibration(calibration, 1280, 720)
+        payload = projection.payload(480)
+        self.assertEqual(payload["space"], "lens-corrected-oriented")
+        for board in ((0, 0), (0, -103), (0, -166), (65, 45), (-120, 75)):
+            image = projection.board_to_image(*board)
+            recovered = projection.image_to_board(*image)
+            self.assertAlmostEqual(recovered[0], board[0], places=3)
+            self.assertAlmostEqual(recovered[1], board[1], places=3)
+            rectified = projection.board_to_rectified(*board, 480)
+            self.assertEqual(projection.score_image(*image).code, projection.score_rectified(*rectified, 480).code)
+            self.assertEqual(projection.score_image(*image).code, score_board_point(*board).code)
 
 
 if __name__ == "__main__":

@@ -27,8 +27,7 @@ from .ai import AIManager
 from .ai_calibration import propose_ai_calibration
 from .camera import CameraManager
 from .config import ConfigStore, DEFAULT_CALIBRATION
-from .geometry import (BOARD_CORNERS_MM, DOUBLE_OUTER_RADIUS_MM, RECTIFIED_MARGIN, geometry_payload,
-                       homography_from_normalized_points, score_board_point, score_camera_point, transform_point)
+from .geometry import BOARD_CORNERS_MM, BoardProjection, geometry_payload
 from .detection import DetectionManager, difference_mask, sensitivity_threshold
 from .diagnostics import close as close_diagnostics
 from .diagnostics import configure, cpu_info, log, logs, processing_stage
@@ -500,9 +499,16 @@ def calibration_views(camera_id: int, calibration: CalibrationSettings, include_
             rectified_error = exc.detail
         except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
             rectified_error = str(exc)
+    transforms = None
+    try:
+        transforms = BoardProjection.from_calibration(
+            calibration_payload(calibration), status["width"], status["height"]).payload(480)
+    except (ValueError, RuntimeError, np.linalg.LinAlgError):
+        pass
     return {
         "original": original, "rectified": rectified,
-        "rectified_error": rectified_error, **{key: status[key] for key in ("connection", "width", "height")},
+        "rectified_error": rectified_error, "transforms": transforms,
+        **{key: status[key] for key in ("connection", "width", "height")},
     }
 
 
@@ -517,14 +523,15 @@ def test_score(camera_id: int, request: ScoreRequest) -> dict:
     tolerance = request.tolerance_mm if request.tolerance_mm is not None else calibration.get("tolerance_mm", 1.0)
     camera_x, camera_y = request.x, request.y
     try:
+        projection = BoardProjection.from_calibration(
+            {"points": points, "source_points_mm": source_points}, request.width, request.height)
         if request.space == "rectified":
-            scale = DOUBLE_OUTER_RADIUS_MM / (0.5 - RECTIFIED_MARGIN)
-            board_x, board_y = (request.x - .5) * scale, (request.y - .5) * scale
-            forward, _ = homography_from_normalized_points(points, request.width, request.height, source_points)
-            camera_x, camera_y = transform_point(forward, board_x, board_y)
-            result = score_board_point(board_x, board_y, tolerance)
+            size = 480
+            board_x, board_y = projection.rectified_to_board(request.x * size, request.y * size, size)
+            camera_x, camera_y = projection.board_to_image(board_x, board_y)
+            result = projection.score_rectified(request.x * size, request.y * size, size, tolerance)
         else:
-            result = score_camera_point(camera_x, camera_y, points, request.width, request.height, tolerance, source_points)
+            result = projection.score_image(camera_x, camera_y, tolerance)
     except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
     payload = result.as_dict()

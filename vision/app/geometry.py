@@ -141,6 +141,64 @@ def transform_point(matrix, x: float, y: float) -> tuple[float, float]:
     return float(vector[0] / vector[2]), float(vector[1] / vector[2])
 
 
+def board_to_rectified_matrix(size: int):
+    """Board millimeters to pixels in the square front-facing preview."""
+    import numpy as np
+
+    scale = size * (1 - 2 * RECTIFIED_MARGIN) / (2 * DOUBLE_OUTER_RADIUS_MM)
+    return np.asarray([[scale, 0, size / 2], [0, scale, size / 2], [0, 0, 1]], dtype=float)
+
+
+@dataclass(frozen=True)
+class BoardProjection:
+    """Board/corrected-image projection shared by validation, preview and scoring.
+
+    Calibration points are normalized coordinates in the lens-corrected and
+    oriented image. Raw sensor pixels first pass through CameraWorker exactly
+    once. Display zoom and pan never alter this coordinate space.
+    """
+
+    width: int
+    height: int
+    board_to_image_matrix: object
+    image_to_board_matrix: object
+
+    @classmethod
+    def from_calibration(cls, calibration: dict, width: int, height: int):
+        forward, inverse = homography_from_normalized_points(
+            calibration["points"], width, height, calibration.get("source_points_mm"))
+        return cls(width, height, forward, inverse)
+
+    def board_to_image(self, x_mm: float, y_mm: float):
+        return transform_point(self.board_to_image_matrix, x_mm, y_mm)
+
+    def image_to_board(self, x_px: float, y_px: float):
+        return transform_point(self.image_to_board_matrix, x_px, y_px)
+
+    def board_to_rectified(self, x_mm: float, y_mm: float, size: int):
+        return transform_point(board_to_rectified_matrix(size), x_mm, y_mm)
+
+    def rectified_to_board(self, x_px: float, y_px: float, size: int):
+        import numpy as np
+
+        return transform_point(np.linalg.inv(board_to_rectified_matrix(size)), x_px, y_px)
+
+    def image_to_rectified_matrix(self, size: int):
+        return board_to_rectified_matrix(size) @ self.image_to_board_matrix
+
+    def score_image(self, x_px: float, y_px: float, tolerance_mm: float = 1.0):
+        return score_board_point(*self.image_to_board(x_px, y_px), tolerance_mm)
+
+    def score_rectified(self, x_px: float, y_px: float, size: int, tolerance_mm: float = 1.0):
+        return score_board_point(*self.rectified_to_board(x_px, y_px, size), tolerance_mm)
+
+    def payload(self, size: int) -> dict:
+        return {"space": "lens-corrected-oriented", "image_size": [self.width, self.height],
+                "rectified_size": size, "board_to_image": self.board_to_image_matrix.tolist(),
+                "image_to_board": self.image_to_board_matrix.tolist(),
+                "board_to_rectified": board_to_rectified_matrix(size).tolist()}
+
+
 def score_camera_point(
     x_px: float,
     y_px: float,
@@ -150,9 +208,9 @@ def score_camera_point(
     tolerance_mm: float = 1.0,
     source_points_mm: Sequence[Sequence[float]] | None = None,
 ) -> ScoreResult:
-    _, inverse = homography_from_normalized_points(normalized_points, width, height, source_points_mm)
-    board_x, board_y = transform_point(inverse, x_px, y_px)
-    return score_board_point(board_x, board_y, tolerance_mm)
+    projection = BoardProjection.from_calibration(
+        {"points": normalized_points, "source_points_mm": source_points_mm}, width, height)
+    return projection.score_image(x_px, y_px, tolerance_mm)
 
 
 def geometry_payload() -> dict:
