@@ -1,9 +1,4 @@
-"""OpenCV-based Phase 2 dart detection and multi-camera scoring.
-
-The detector is deliberately model-free: it uses a stable-board reference,
-frame differencing and elongated-contour geometry.  A later AI detector can
-replace ``detect_tip`` without changing the API or scoring pipeline.
-"""
+"""Local OpenCV/AI dart detection and multi-camera scoring."""
 from __future__ import annotations
 
 import json
@@ -20,7 +15,7 @@ import numpy as np
 from .camera import CameraManager
 from .config import ConfigStore
 from .diagnostics import log
-from .geometry import homography_from_normalized_points, score_board_point, score_camera_point, transform_point
+from .geometry import BoardProjection, score_board_point
 from .tuning import propose_camera_tuning
 from .ai_tip import combine_tip, new_dart_tip
 
@@ -53,6 +48,35 @@ def difference_mask(before: np.ndarray, after: np.ndarray, sensitivity: int = 30
     mask = cv2.threshold(delta, max(1, int(sensitivity)), 255, cv2.THRESH_BINARY)[1]
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     return cv2.morphologyEx(cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel), cv2.MORPH_CLOSE, kernel)
+
+
+def motion_crop(frame: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, tuple[int, int]]:
+    """Keep full camera resolution around the changed dart, with context."""
+    points = cv2.findNonZero(mask)
+    if points is None:
+        return frame, (0, 0)
+    x, y, width, height = cv2.boundingRect(points)
+    side = max(320, width + 120, height + 120)
+    side = min(side, max(frame.shape[:2]))
+    center_x, center_y = x + width // 2, y + height // 2
+    left = max(0, min(frame.shape[1] - min(side, frame.shape[1]), center_x - side // 2))
+    top = max(0, min(frame.shape[0] - min(side, frame.shape[0]), center_y - side // 2))
+    right = min(frame.shape[1], left + side)
+    bottom = min(frame.shape[0], top + side)
+    return frame[top:bottom, left:right], (left, top)
+
+
+def restore_prediction_coordinates(predictions: list[dict], offset: tuple[int, int]) -> list[dict]:
+    """Translate crop detections back to the corrected full-frame coordinate space."""
+    left, top = offset
+    restored = []
+    for item in predictions:
+        box = item.get("box", [])
+        restored.append({**item,
+                         "box": [box[0] + left, box[1] + top, box[2] + left, box[3] + top] if len(box) == 4 else box,
+                         "keypoints": [{**point, "x": point["x"] + left, "y": point["y"] + top}
+                                       for point in item.get("keypoints", [])]})
+    return restored
 
 
 def sensitivity_threshold(sensitivity: int) -> int:
@@ -390,8 +414,7 @@ class DetectionManager:
                     centre = None
                     if token:
                         calibration = self.config.calibration(camera_id)
-                        matrix, _ = homography_from_normalized_points(calibration["points"], frame.shape[1], frame.shape[0], calibration["source_points_mm"])
-                        centre = transform_point(matrix, 0, 0)
+                        centre = BoardProjection.from_calibration(calibration, frame.shape[1], frame.shape[0]).board_to_image(0, 0)
                     candidate["tip"] = choose_tip(candidate, frame.shape[1], frame.shape[0], centre)
                     if token:
                         candidates[camera_id] = candidate
@@ -423,7 +446,8 @@ class DetectionManager:
                             if not tokens.get(camera_id) or camera_id not in masks:
                                 continue
                             try:
-                                predictions = self.ai.predict("tip", frame)
+                                crop, offset = motion_crop(frame, masks[camera_id])
+                                predictions = restore_prediction_coordinates(self.ai.predict("tip", crop), offset)
                                 ai_candidate = new_dart_tip(predictions, masks[camera_id])
                                 mode = "comparison" if ai_settings["mode"] == "opencv" else ai_settings["mode"]
                                 combined = combine_tip(ai_candidate, candidates.get(camera_id), mode)
@@ -454,8 +478,8 @@ class DetectionManager:
             frame = frames[camera_id]
             calibration = self.config.calibration(camera_id)
             try:
-                _, inverse = homography_from_normalized_points(calibration["points"], frame.shape[1], frame.shape[0], calibration["source_points_mm"])
-                observations[camera_id] = [(point, np.array(transform_point(inverse, *point))) for point in candidate["endpoints"]]
+                projection = BoardProjection.from_calibration(calibration, frame.shape[1], frame.shape[0])
+                observations[camera_id] = [(point, np.array(projection.image_to_board(*point))) for point in candidate["endpoints"]]
             except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError):
                 continue
         best = (1, 0.0)
@@ -478,7 +502,8 @@ class DetectionManager:
             calibration = self.config.calibration(camera_id)
             x, y = agreed_tips.get(camera_id, candidate["tip"])
             try:
-                result = score_camera_point(x, y, calibration["points"], frame.shape[1], frame.shape[0], calibration.get("tolerance_mm", 1.0), calibration.get("source_points_mm"))
+                projection = BoardProjection.from_calibration(calibration, frame.shape[1], frame.shape[0])
+                result = projection.score_image(x, y, calibration.get("tolerance_mm", 1.0))
                 quality = (candidate.get("ai_confidence", 0.0) if candidate.get("method") in {"ai", "hybrid"}
                            else min(1.0, candidate["elongation"] / 8.0))
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "image_size": [frame.shape[1], frame.shape[0]], "axis": candidate["axis"], "endpoints": candidate["endpoints"], "quality": quality, "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict(),

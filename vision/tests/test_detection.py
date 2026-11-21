@@ -7,10 +7,21 @@ import cv2
 import numpy as np
 
 from app.config import ConfigStore
-from app.detection import DetectionManager, debug_frame, decode_jpeg, detect_tip, difference_mask, sensitivity_threshold
+from app.detection import DetectionManager, debug_frame, decode_jpeg, detect_tip, difference_mask, motion_crop, restore_prediction_coordinates, sensitivity_threshold
 
 
 class DetectionTests(unittest.TestCase):
+    def test_motion_crop_restores_ai_tip_to_full_camera_coordinates(self):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        mask = np.zeros(frame.shape[:2], dtype=np.uint8)
+        cv2.line(mask, (955, 430), (1035, 500), 255, 8)
+        crop, (left, top) = motion_crop(frame, mask)
+        self.assertLess(crop.shape[1], frame.shape[1])
+        restored = restore_prediction_coordinates([{"box": [20, 30, 80, 90],
+            "keypoints": [{"name": "tip", "x": 50, "y": 60}]}], (left, top))
+        self.assertEqual(restored[0]["keypoints"][0]["x"], left + 50)
+        self.assertEqual(restored[0]["box"][1], top + 30)
+
     def test_difference_mask_finds_new_shape(self):
         before = np.zeros((240, 320, 3), dtype=np.uint8)
         after = before.copy()
