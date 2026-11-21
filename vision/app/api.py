@@ -1112,23 +1112,20 @@ def snapshot_file(filename: str):
     return FileResponse(path, media_type="image/jpeg", filename=safe_name)
 
 
-def mjpeg_frames(camera_id: int):
-    import time
-
+async def mjpeg_frames(camera_id: int):
+    """Poll without holding an API worker thread for the lifetime of a viewer."""
     worker = manager.workers[camera_id]
     sequence = -1
     next_frame_at = 0.0
     while True:
-        time.sleep(max(0.0, next_frame_at - time.monotonic()))
-        next_sequence, jpeg = worker.frame(after_sequence=sequence, wait_seconds=2.0)
+        await asyncio.sleep(max(0.0, next_frame_at - time.monotonic()))
+        next_sequence, jpeg = await asyncio.to_thread(worker.frame, sequence, 0.0)
         if jpeg and next_sequence > sequence:
             sequence = next_sequence
             next_frame_at = time.monotonic() + 1 / 8
             yield b"--frame\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\n\r\n" + jpeg + b"\r\n"
         else:
-            time_wait = 0.25
-            import time
-            time.sleep(time_wait)
+            await asyncio.sleep(0.12)
 
 
 @app.get("/api/cameras/{camera_id}/stream")
