@@ -78,6 +78,8 @@ class DetectionTests(unittest.TestCase):
             manager._emit_event(dict(event), {1: frame}, {1: frame}, {1: mask}, manager._turn_id, tokens)
             self.assertEqual(len(manager.events()), 1)
             self.assertIsNotNone(manager.event_image("test", "camera-1-after.jpg"))
+            manager.save_event("test")
+            self.assertTrue((manager.dataset_dir / "test" / "event.json").is_file())
             cameras.verification.token.return_value = ("new connection", "calibration")
             with self.assertRaisesRegex(ValueError, "contributing camera changed"):
                 manager.event_action("test", "accept")

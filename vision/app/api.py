@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import math
 import os
 import re
 import time
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
@@ -513,6 +515,58 @@ def saved_calibration_photo(frame_id: str):
         raise HTTPException(404, str(exc)) from exc
 
 
+@app.get("/api/calibration/sessions/{frame_id}/bundle")
+def calibration_session_bundle(frame_id: str):
+    try:
+        _, path = calibration_captures.persisted(frame_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for name in ("metadata.json", "raw.png", "corrected.png"):
+            file = path.parent / name
+            if file.is_file():
+                bundle.write(file, name)
+    return Response(content.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="vision-calibration-{frame_id}.zip"'})
+
+
+@app.post("/api/calibration/sessions/{frame_id}/compare-algorithms")
+def compare_calibration_algorithms(frame_id: str):
+    """Run OpenCV and configured local AI against exactly one saved photograph."""
+    try:
+        metadata, path = calibration_captures.persisted(frame_id)
+        frame = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if frame is None:
+            raise ValueError("Saved image cannot be decoded")
+        camera_id = valid_camera(metadata["camera_id"])
+        previous = config.calibration(camera_id)
+        results = {}
+        for method in ("opencv", "ai"):
+            started = time.monotonic()
+            try:
+                if method == "opencv":
+                    proposal = refine_proposal(frame, auto_calibration(frame), previous)
+                    model = None
+                else:
+                    settings = ai.settings()
+                    if not settings["enabled"] or not settings["calibration_model"]:
+                        raise ValueError("No local calibration model is enabled")
+                    model = settings["calibration_model"]
+                    proposal = propose_ai_calibration(frame, ai.predict("calibration", frame), previous)
+                results[method] = {"status": "complete", "model": model,
+                                   "quality": proposal["quality"], "confidence": proposal.get("confidence"),
+                                   "points": proposal["points"],
+                                   "elapsed_ms": round((time.monotonic() - started) * 1000, 1)}
+            except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError) as exc:
+                results[method] = {"status": "unavailable", "reason": str(exc),
+                                   "elapsed_ms": round((time.monotonic() - started) * 1000, 1)}
+        return {"session_id": frame_id, "camera_id": camera_id, "algorithms": results,
+                "note": "Both methods used the same saved photo. Neither proposal was activated."}
+    except (ValueError, cv2.error) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 class SessionComparison(BaseModel):
     before_id: str
     after_id: str
@@ -542,6 +596,33 @@ def compare_calibration_sessions(request: SessionComparison):
     return {"camera_id": before["camera_id"], "before_id": request.before_id, "after_id": request.after_id,
             "measurements": measurements, "changed_settings": changed_settings,
             "interpretation": "Compare sharpness, clipped pixels and board detail in both original images. The score accuracy is unknown until verified throws are reviewed."}
+
+
+@app.post("/api/calibration/sessions/compare-calibrations")
+def compare_saved_calibrations(request: SessionComparison):
+    """Evaluate two recorded calibration profiles against one identical image."""
+    try:
+        before, _ = calibration_captures.persisted(request.before_id)
+        after, path = calibration_captures.persisted(request.after_id)
+        if before["camera_id"] != after["camera_id"]:
+            raise ValueError("Choose two photographs from the same logical camera")
+        frame = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if frame is None:
+            raise ValueError("The comparison image cannot be decoded")
+        results = {}
+        for label, metadata in (("before", before), ("after", after)):
+            profile = (metadata.get("settings") or {}).get("calibration") or {}
+            if len(profile.get("points", [])) < 4:
+                results[label] = {"status": "unavailable", "reason": "No calibration was recorded with this photo"}
+                continue
+            try:
+                results[label] = {"status": "complete", "quality": alignment_quality(frame, profile)}
+            except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+                results[label] = {"status": "unavailable", "reason": str(exc)}
+        return {"camera_id": before["camera_id"], "image_id": request.after_id,
+                "profiles": results, "note": "Both recorded profiles were measured on the same after photo; neither calibration was changed."}
+    except (ValueError, cv2.error) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.get("/api/cameras/{camera_id}/calibration/placement")
@@ -780,6 +861,25 @@ def detection_events() -> dict:
     return {"events": detection.events()}
 
 
+@app.get("/api/detection/sessions")
+def saved_detection_sessions():
+    """Reviewed or explicitly recorded throw sessions for offline replay."""
+    directory = detection.dataset_dir
+    if not directory.is_dir():
+        return {"sessions": []}
+    sessions = []
+    for path in sorted(directory.glob("*/event.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+        if len(sessions) >= 60:
+            break
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data.get("id") == path.parent.name:
+                sessions.append(data)
+        except (OSError, ValueError, TypeError):
+            continue
+    return {"sessions": sessions}
+
+
 class TuneReview(BaseModel):
     event_id: str
     correct_camera_ids: list[Annotated[int, Field(ge=1, le=3)]]
@@ -813,6 +913,16 @@ def detection_event_action(event_id: str, action: DetectionAction) -> dict:
         raise HTTPException(404, "Detection event not found") from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/detection/events/{event_id}/save")
+def save_detection_evidence(event_id: str):
+    try:
+        return {"event": detection.save_event(event_id)}
+    except KeyError as exc:
+        raise HTTPException(404, "Detection event not found") from exc
+    except OSError as exc:
+        raise HTTPException(500, str(exc)) from exc
 
 
 @app.get("/api/detection/events/{event_id}/diagnostics/{filename}")

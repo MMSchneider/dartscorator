@@ -283,6 +283,15 @@ class DetectionManager:
         with self._lock:
             return self._event_evidence.get(event_id, {}).get(filename)
 
+    def save_event(self, event_id: str) -> dict:
+        """Persist one frozen throw and its camera evidence for evaluation."""
+        with self._lock:
+            event = next((item for item in self._history if item["id"] == event_id), None)
+            if event is None:
+                raise KeyError(event_id)
+            self._persist_dataset(event, force=True)
+            return event
+
     def tune_proposals(self, reviews: list[dict]) -> dict:
         """Use recent frozen detections and explicitly checked camera references."""
         observations: dict[int, list[dict]] = {1: [], 2: [], 3: []}
@@ -588,8 +597,8 @@ class DetectionManager:
             event["diagnostics"][str(camera_id)] = files
         return encoded
 
-    def _persist_dataset(self, event: dict) -> None:
-        if not (self._settings["record_dataset"] or self._settings["debug"] or event.get("decision") != "pending"):
+    def _persist_dataset(self, event: dict, *, force: bool = False) -> None:
+        if not (force or self._settings["record_dataset"] or self._settings["debug"] or event.get("decision") != "pending"):
             return
         directory = self.dataset_dir / str(event["id"])
         directory.mkdir(parents=True, exist_ok=True)

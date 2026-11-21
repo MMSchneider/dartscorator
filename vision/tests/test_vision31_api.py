@@ -1,7 +1,10 @@
 """The UI's reference-field and manual scoring APIs share the scoring projection."""
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import cv2
 import numpy as np
 
 from vision.app import api
@@ -9,6 +12,19 @@ from vision.app.geometry import BoardProjection
 
 
 class ReferenceFieldTests(unittest.TestCase):
+    def test_two_calibration_profiles_use_one_comparison_photo(self):
+        with TemporaryDirectory() as directory:
+            photo = Path(directory) / "after.png"
+            cv2.imwrite(str(photo), np.zeros((600, 800, 3), np.uint8))
+            profile = {"points": [[.1, .1], [.9, .1], [.9, .9], [.1, .9]]}
+            before = {"camera_id": 1, "settings": {"calibration": profile}}
+            after = {"camera_id": 1, "settings": {"calibration": profile}}
+            with patch.object(api.calibration_captures, "persisted", side_effect=[(before, None), (after, photo)]), \
+                    patch.object(api, "alignment_quality", side_effect=[{"ok": False}, {"ok": True}]) as check:
+                result = api.compare_saved_calibrations(api.SessionComparison(before_id="a", after_id="b"))
+            self.assertEqual(check.call_count, 2)
+            self.assertEqual(result["profiles"]["after"]["quality"]["ok"], True)
+
     def test_photo_comparison_reports_measured_change_without_accuracy_claim(self):
         original = {"camera_id": 1, "quality": {"selected": {"sharpness": 40, "median_brightness": 80}},
                     "settings": {"fps": 30}}
