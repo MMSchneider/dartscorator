@@ -179,6 +179,21 @@ class CameraWorker:
             status = self.status()
             return status, self._sequence, self._corrected_frame if status["connected"] else None
 
+    def capture_pair(self, after_sequence=None, wait_seconds=0):
+        """Copy raw and corrected frames from one capture generation atomically."""
+        with self._frame_ready:
+            ready = lambda: self._corrected_frame is not None and (
+                after_sequence is None or self._sequence > after_sequence
+            )
+            if not self._frame_ready.wait_for(ready, timeout=wait_seconds):
+                return self.status(), self._sequence, None, None
+            status = self.status()
+            if not status["connected"]:
+                return status, self._sequence, None, None
+            corrected = self._corrected_frame.copy()
+            raw = self._raw_frame.copy() if self._raw_frame is not None else corrected.copy()
+            return status, self._sequence, raw, corrected
+
     def status(self) -> dict:
         settings = self._settings_provider()
         with self._lock:

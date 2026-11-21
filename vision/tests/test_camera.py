@@ -166,6 +166,18 @@ class CameraDiscoveryTests(unittest.TestCase):
             worker.reconfigure()
             self.assertIsNone(worker.frame(wait_seconds=0)[1])
 
+    def test_capture_pair_copies_raw_and_corrected_from_one_frame(self):
+        worker = CameraWorker(1, dict, lambda: None, False)
+        raw = np.full((32, 64, 3), 42, np.uint8)
+        corrected = np.full((32, 64, 3), 84, np.uint8)
+        worker._publish(corrected, "connected", deque(), raw)
+        status, sequence, saved_raw, saved_corrected = worker.capture_pair()
+        self.assertTrue(status["connected"])
+        self.assertGreater(sequence, 0)
+        raw[:] = corrected[:] = 0
+        self.assertEqual(int(saved_raw[0, 0, 0]), 42)
+        self.assertEqual(int(saved_corrected[0, 0, 0]), 84)
+
 
 if __name__ == "__main__":
     unittest.main()

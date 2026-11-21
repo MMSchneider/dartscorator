@@ -134,7 +134,7 @@ class ScoreRequest(BaseModel):
 config = ConfigStore()
 manager = CameraManager(config)
 detection = DetectionManager(manager, config)
-calibration_captures = CalibrationCaptures()
+calibration_captures = CalibrationCaptures(config.path.parent / "calibration-sessions")
 ai = AIManager(os.getenv("VISION_MODEL_DIR", config.path.parent / "models"))
 detection.ai = ai
 
@@ -384,11 +384,12 @@ def update_ai_settings(settings: AISettings):
 def capture_calibration_image(camera_id: int):
     valid_camera(camera_id)
     try:
-        capture = calibration_captures.capture(manager.workers[camera_id])
+        capture = calibration_captures.capture(manager.workers[camera_id], config.camera(camera_id))
     except (ValueError, cv2.error) as exc:
         raise HTTPException(409, str(exc)) from exc
     return {
         "frame_id": capture.id, "original": base64.b64encode(capture.jpeg).decode(),
+        "quality": capture.quality, "timestamp": capture.timestamp,
         **{key: capture.status[key] for key in ("connection", "width", "height")},
     }
 
