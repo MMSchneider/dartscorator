@@ -22,6 +22,13 @@ let lastError = "";
 let connecting = false;
 let availablePorts = [];
 
+function devicePath(portPath) {
+  if (DEVICE_ROOT !== "/dev" && portPath.startsWith("/dev/")) {
+    return path.join(DEVICE_ROOT, portPath.slice(5));
+  }
+  return portPath;
+}
+
 function readSelectedPort() {
   let savedPort = "";
   try {
@@ -32,10 +39,7 @@ function readSelectedPort() {
   }
   // Older installations stored the host path. Inside the new container the
   // same device tree is mounted below DEVICE_ROOT.
-  if (DEVICE_ROOT !== "/dev" && savedPort.startsWith("/dev/")) {
-    return path.join(DEVICE_ROOT, savedPort.slice(5));
-  }
-  return savedPort;
+  return devicePath(savedPort);
 }
 
 function saveSelectedPort(portPath) {
@@ -72,8 +76,11 @@ async function scanPorts() {
   const ports = new Map();
   for (const port of listed) {
     if (!isUsbSerialPort(port)) continue;
-    ports.set(port.path, {
-      path: port.path,
+    const mountedPath = devicePath(port.path);
+    // Linux can report host paths via sysfs even when /dev is mounted elsewhere.
+    if (mountedPath !== port.path && !fs.existsSync(mountedPath)) continue;
+    ports.set(mountedPath, {
+      path: mountedPath,
       label: portLabel(port),
       manufacturer: port.manufacturer || "",
       serialNumber: port.serialNumber || "",
@@ -197,6 +204,7 @@ async function connectToPort(portPath) {
 }
 
 async function choosePort(portPath) {
+  portPath = devicePath(portPath);
   await scanPorts();
   if (!availablePorts.some((port) => port.path === portPath)) {
     lastError = `Serial port ${portPath} is not available.`;
