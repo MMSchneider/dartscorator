@@ -11,6 +11,7 @@
 // answer, a crash or a power loss. Used by php/finishGame.php (and later by the tournament matches).
 
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/cricket_stats.php';
 
 // Connect Four Darts (js/connectFourGame.js): game_type is a varchar(10)
 const GAME_TYPE_CONNECT_FOUR = 'connect4';
@@ -147,6 +148,9 @@ function finishGameRecord(PDO $pdo, array $gameInfo, array $players): array
 
     $recorded = 0;
     $countsForAverages = gfCountsForAverages((string) $gameInfo['gameType']);
+    if ((string) $gameInfo['gameType'] === GAME_TYPE_CRICKET && !$pdo->inTransaction()) {
+        cricketEnsureStatsTable($pdo);
+    }
     // inside a transaction of the caller (tournament match) the caller decides about commit and rollback
     $owner = !$pdo->inTransaction();
     if ($owner) {
@@ -198,6 +202,14 @@ function finishGameRecord(PDO $pdo, array $gameInfo, array $players): array
             }
 
             gfInsert($pdo, 'game_player_stats', gfPlayerStatsRow($gameId, $playerId, $stats));
+            if ((string) $gameInfo['gameType'] === GAME_TYPE_CRICKET) {
+                gfInsert($pdo, 'cricket_player_stats', [
+                    'game_id' => $gameId,
+                    'player_id' => $playerId,
+                    'marks' => max(0, gfInt($player['cricketMarks'] ?? 0)),
+                    'target_hits' => json_encode(cricketTargetHits($player['cricketTargetHits'] ?? [])),
+                ]);
+            }
             // Connect Four is recorded, but it is no darts score: the all-time averages and the average history stay as they are
             if (!$countsForAverages) {
                 $recorded++;

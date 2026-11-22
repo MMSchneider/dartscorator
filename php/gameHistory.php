@@ -31,7 +31,7 @@ try {
     [$tournamentOfGame, $tournaments] = historyTournaments();
 
     $games = [];
-    foreach (array_reverse(statsGroupByGame($rows), true) as $game) {
+    foreach (array_reverse(statsGroupByGame(statsLoadRows($db, null, true)), true) as $game) {
         $g = $game['game'];
         $players = [];
         foreach ($game['rows'] as $r) {

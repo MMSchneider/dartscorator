@@ -59,10 +59,10 @@
     const t = data.totals;
     const r = data.records;
     const tiles = [
-      [t.games, "Games", t.first_ts ? `since ${dateParts(t.first_ts).day}` : ""],
+      [data.games.length, "Games", data.games.length ? `including Cricket` : ""],
       [t.players, "Players", ""],
       [fmtTotalTime(t.seconds), "Time at the board", ""],
-      [num(t.darts), "Darts thrown", `Average ${num(t.average, 1)}`],
+      [num(t.darts), "X01 darts thrown", `Average ${num(t.average, 1)}`],
       [t.n180, "180s", t.highest ? `Highest round ${t.highest}` : ""],
       [r.best_average ? num(r.best_average.value, 1) : "-", "Best game average", r.best_average ? r.best_average.name : ""],
     ];
@@ -158,7 +158,7 @@
         <div class="g-date"><b>${escapeHtml(d.day)}</b><small>${escapeHtml(d.time)} &middot; ${fmtDuration(game.duration)} min</small></div>
         <div class="g-players">${chips}</div>
         <div class="g-meta"><span class="type-badge">${escapeHtml(game.type)}</span><small>${escapeHtml(format)}</small>${tournamentTag(game)}</div>
-        <div class="g-avg"><b>${winner ? num(winner.average, 1) : "-"}</b><small>${game.winner_id ? "winner avg" : "avg"}</small></div>
+        <div class="g-avg"><b>${winner ? num(winner.average, game.type === "cricket" ? 2 : 1) : "-"}</b><small>${game.type === "cricket" ? "winner MPR" : game.winner_id ? "winner avg" : "avg"}</small></div>
         <i class="fas fa-chevron-down chev"></i>
       </button>
       <div class="game-details" hidden></div>
@@ -166,6 +166,14 @@
   }
 
   function detailsHtml(game) {
+    if (game.type === "cricket") {
+      const rows = game.players.map((p) => `<tr class="${p.id === game.winner_id ? "win" : ""}"><td class="name">${escapeHtml(p.name)}</td><td class="num">${num(p.average, 2)}</td><td class="num">${p.points}</td><td class="num">${p.darts}</td><td class="num">${p.legs_won}-${p.legs_lost}</td></tr>`).join("");
+      return `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th class="num">MPR</th><th class="num">Points</th><th class="num">Darts</th><th class="num">Legs</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="game-facts"><span>Variant <b>${escapeHtml(game.checkout)}</b></span><span>Duration <b>${fmtDuration(game.duration)} min</b></span></div>
+        <div class="game-actions"><a class="btn btn-sm btn-outline-primary" href="gameCompletionStats.html?gameId=${encodeURIComponent(game.id)}"><i class="fas fa-chart-column me-2"></i>Cricket statistics</a>
+        <button type="button" class="btn btn-sm btn-outline-primary send-mail"><i class="fas fa-envelope me-2"></i>E-mail report</button><span class="send-result"></span>
+        <button type="button" class="btn btn-sm btn-outline-danger delete-game ms-auto"><i class="fas fa-trash me-2"></i>Delete</button></div>`;
+    }
     const withSets = game.sets > 1;
     const rows = game.players
       .map(

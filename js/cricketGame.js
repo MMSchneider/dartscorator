@@ -16,7 +16,6 @@
       this.checkoutRule = K.VARIANTS[K.DEFAULT_CONFIG.variant].label;
       this.cricketConfig = K.normalizeConfig();
       this.cricket = null;
-      this.emailSummary = false; // the statistics mail is about darts scores
     }
 
     // The settings are loaded into a normal GameData first (js/loadData.js); the game takes them over
@@ -41,7 +40,6 @@
       this.cricketConfig = K.normalizeConfig(this.cricketConfig);
       this.checkinRule = "-";
       this.checkoutRule = K.VARIANTS[this.variant].label;
-      this.emailSummary = false;
       this.cricket = K.newLeg(this.cricketConfig, Math.max(1, this.players.length), 0);
       this.currentLeg = 1;
       this.currentSet = 1;
@@ -66,6 +64,7 @@
       if (wholeGame) {
         player.crMarks = 0;
         player.crPoints = 0;
+        player.crTargetHits = {};
         player.gameThrows = 0;
         player.setThrows = 0;
       }
@@ -125,6 +124,12 @@
       player.playerStats.currentGameThrows += 1;
       player.crMarks = (player.crMarks || 0) + result.marks;
       player.crSetMarks = (player.crSetMarks || 0) + result.marks;
+      if (result.type === "marks") {
+        const target = result.number;
+        player.crTargetHits ||= {};
+        player.crTargetHits[target] = (player.crTargetHits[target] || 0) + 1;
+      }
+      const turnComplete = this.cricket.dart === 0 && !result.complete;
       this.syncCurrent();
       const note = this.noteOf(result, player);
       if (result.complete) {
@@ -135,6 +140,7 @@
       // a number that is closed by everybody is dead; closed by the first ones it is open for scoring
       if (result.dead) playEventSound("cricket_closed");
       else if (result.closed) playEventSound("cricket_open");
+      if (turnComplete) playEventSound("cricket_turn_end");
       this.createSnapshot();
       updatePlayerCards();
     }
@@ -264,6 +270,7 @@
       const saved = await finishGameOnServer();
       window.DartScoratorResult.setSave(saved ? "saved" : "retry");
       if (!saved) showStatus("Game not saved yet - it will be sent again automatically");
+      if (saved && this.emailSummary) sendGameStatEmail(this.gameId);
       updatePlayerCards();
     }
 

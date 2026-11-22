@@ -36,6 +36,7 @@ const SOUND_EVENTS = [
     'shanghai' => ['label' => 'Shanghai', 'description' => 'T20, 20 and D20 in one round', 'default' => 'shanghai.wav'],
     'cricket_open' => ['label' => 'Cricket: number open', 'description' => 'Cricket: a player closes a number that is still open for the others (points can be scored)', 'default' => 'open2.wav'],
     'cricket_closed' => ['label' => 'Cricket: number closed', 'description' => 'Cricket: the last player closes a number, it is dead', 'default' => 'closed2.wav'],
+    'cricket_turn_end' => ['label' => 'Cricket: next player', 'description' => 'After three darts in Cricket, when the next player is on turn', 'default' => ''],
 ];
 
 $audioRoot = realpath(__DIR__ . '/../audio') ?: (__DIR__ . '/../audio');

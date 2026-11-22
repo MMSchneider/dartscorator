@@ -98,6 +98,40 @@ function reportPct(float $value): string
 // ---------------------------------------------------------------------------------------------------------------
 // Game report
 // ---------------------------------------------------------------------------------------------------------------
+function buildCricketMail(array $report): array
+{
+    $g = $report['game'];
+    $winner = current(array_filter($report['players'], fn($p) => $p['won']));
+    $title = $winner ? $winner['name'] . ' wins Cricket' : 'Cricket game report';
+    $subtitle = mailDate($g['end_ts']) . ' · ' . $g['variant'];
+    $inner = mailHeader('Cricket game report', $title, $subtitle);
+    $inner .= mailSection('The game in numbers', mailKpis([
+        ['value' => statsFormatDuration($g['duration']), 'label' => 'Duration'],
+        ['value' => (string) $g['legs_total'], 'label' => 'Legs played'],
+        ['value' => (string) $g['darts_total'], 'label' => 'Darts entered'],
+    ]));
+    $metrics = [
+        ['label' => 'Marks per round', 'value' => fn($p) => $p['mpr'], 'format' => fn($v) => mailNumber($v, 2), 'best' => 'max'],
+        ['label' => 'Marks', 'value' => fn($p) => $p['marks'], 'format' => fn($v) => (string) $v, 'best' => 'max'],
+        ['label' => 'Points', 'value' => fn($p) => $p['points'], 'format' => fn($v) => (string) $v, 'best' => $g['variant'] === 'Cut-Throat' ? 'min' : 'max'],
+        ['label' => 'Darts entered', 'value' => fn($p) => $p['darts'], 'format' => fn($v) => (string) $v, 'best' => null],
+        ['label' => 'Legs won', 'value' => fn($p) => $p['legs_won'], 'format' => fn($v) => (string) $v, 'best' => 'max'],
+    ];
+    foreach ([20, 19, 18, 17, 16, 15, 25] as $number) {
+        $metrics[] = ['label' => $number === 25 ? 'Bull hits' : $number . ' hits',
+            'value' => fn($p) => $p['target_hits_available'] ? $p['target_hits'][(string) $number] : null, 'format' => fn($v) => (string) $v, 'best' => 'max'];
+    }
+    $inner .= mailSection('Player statistics', reportCompareTable($report['players'], $metrics), 'Target hits count singles, doubles and triples once each. Misses are omitted.');
+    $inner .= mailFooter('Sent automatically by Dart Scorator after the game.');
+    $text = $title . "\n" . $subtitle . "\n\n";
+    foreach ($report['players'] as $p) {
+        $text .= $p['name'] . ($p['won'] ? ' [WINNER]' : '') . ': ' . mailNumber($p['mpr'], 2) . ' MPR, ' . $p['marks'] . ' marks, ' . $p['points'] . ' points, ' . $p['darts'] . " darts\n";
+        if ($p['target_hits_available']) foreach ($p['target_hits'] as $number => $hits) $text .= ($number === 25 ? 'Bull' : $number) . ': ' . $hits . ' hits; ';
+        $text .= "\n";
+    }
+    return ['subject' => $title, 'preheader' => $subtitle, 'html' => mailDocument($title, $subtitle, $inner), 'text' => $text, 'images' => []];
+}
+
 function buildGameMail(array $report): array
 {
     $g = $report['game'];

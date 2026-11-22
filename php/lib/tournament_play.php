@@ -275,6 +275,7 @@ function tournamentMatchPlay(PDO $pdo, int $tid, int $matchId): array
  */
 function tournamentFinishMatch(PDO $pdo, int $tid, int $matchId, string $client, array $gameInfo, array $players): array
 {
+    if (($gameInfo['gameType'] ?? '') === 'cricket') cricketEnsureStatsTable($pdo);
     return tournamentPlayRun($pdo, function () use ($pdo, $tid, $matchId, $client, $gameInfo, $players) {
         $tournament = tournamentLockRow($pdo, $tid);
         $match = tournamentLockMatch($pdo, $tid, $matchId);

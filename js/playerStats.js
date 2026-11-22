@@ -200,6 +200,8 @@ function buildFinishPayload() {
       id: player.id,
       name: player.name,
       playerStats: player.playerStats,
+      cricketTargetHits: gameData.gameType === "cricket" ? player.crTargetHits || {} : undefined,
+      cricketMarks: gameData.gameType === "cricket" ? player.crMarks || 0 : undefined,
     })),
   };
 }

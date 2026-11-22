@@ -29,6 +29,19 @@ CREATE TABLE `game_history` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `cricket_player_stats` (
+  `game_id` varchar(50) NOT NULL,
+  `player_id` int(11) NOT NULL,
+  `marks` int(11) NOT NULL DEFAULT 0,
+  `target_hits` text NOT NULL,
+  PRIMARY KEY (`game_id`,`player_id`),
+  KEY `cricket_player_id` (`player_id`),
+  CONSTRAINT `cricket_stats_game` FOREIGN KEY (`game_id`) REFERENCES `game_history` (`game_id`) ON DELETE CASCADE,
+  CONSTRAINT `cricket_stats_player` FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `game_player_stats` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `game_id` varchar(50) NOT NULL,
