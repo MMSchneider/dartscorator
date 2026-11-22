@@ -146,6 +146,7 @@ class CameraWorker:
         self._restart.set()
         if self._thread:
             self._thread.join(timeout=3)
+        self._invalidate("disabled", "Vision is off")
 
     def reconfigure(self) -> None:
         self._restart.set()
@@ -477,6 +478,8 @@ class CameraManager:
         self.settings = CameraSettingsManager(self, config)
 
     def start(self) -> None:
+        if self._monitor and self._monitor.is_alive():
+            return
         self._monitor_stop.clear()
         for worker in self.workers.values():
             worker.start()

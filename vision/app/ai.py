@@ -111,6 +111,11 @@ class AIManager:
                     "models": installed + [dict(item) for item in CATALOG if item["id"] not in names],
                     "metrics": dict(self._metrics)}
 
+    def unload(self):
+        with self._lock:
+            self._loaded.clear()
+            self._calibration_runs.clear()
+
     def remember_calibration(self, frame_id, camera_id, model, proposal):
         with self._lock:
             self._calibration_runs[(frame_id, camera_id)] = {"model": model, "proposal": proposal}

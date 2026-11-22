@@ -246,6 +246,9 @@ class DetectionManager:
         with self._lock:
             self._running = False
             self._references.clear()
+            self._last_frames.clear()
+            self._debug_jpegs.clear()
+            self._debug_status.clear()
             self._stop.set()
             thread = self._thread
         if thread and thread.is_alive():

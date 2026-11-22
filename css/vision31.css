@@ -116,3 +116,8 @@
   border-radius: 6px;
 }
 .vision31-turn-darts span, .vision31-turn-darts small { color: #b5c3d5; }
+.vision31[hidden] { display: none !important; }
+.vision-experimental { display: inline-block; vertical-align: middle; margin-left: .35rem; padding: .2rem .5rem; border: 1px solid #ad7a2d; border-radius: 100px; color: #ffcd7a; font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; }
+.vision-power-switch { display: flex; align-items: center; gap: .65rem; white-space: nowrap; cursor: pointer; font-weight: 600; }
+.vision-power-switch input { width: 1.25rem; height: 1.25rem; accent-color: #3484ff; }
+.vision-power .panel-head { align-items: center; flex-wrap: wrap; gap: 1.5rem; }

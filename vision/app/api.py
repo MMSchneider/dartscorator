@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import threading
 import time
 import zipfile
 from contextlib import asynccontextmanager
@@ -16,7 +17,7 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, FiniteFloat, field_validator
 
 import cv2
@@ -142,6 +143,26 @@ detection = DetectionManager(manager, config)
 calibration_captures = CalibrationCaptures(config.path.parent / "calibration-sessions")
 ai = AIManager(os.getenv("VISION_MODEL_DIR", config.path.parent / "models"))
 detection.ai = ai
+vision_lock = threading.RLock()
+
+
+def set_vision_enabled(enabled: bool) -> bool:
+    with vision_lock:
+        if enabled == config.enabled():
+            return enabled
+        if enabled:
+            manager.start()
+            try:
+                config.set_enabled(True)
+            except Exception:
+                manager.stop()
+                raise
+        else:
+            config.set_enabled(False)
+            detection.stop()
+            manager.stop()
+            ai.unload()
+        return config.enabled()
 
 
 @asynccontextmanager
@@ -150,7 +171,8 @@ async def lifespan(_: FastAPI):
     config.ensure_persisted()
     configure(config.path.parent / "logs")
     try:
-        manager.start()
+        if config.enabled():
+            manager.start()
         yield
     finally:
         detection.stop()
@@ -159,6 +181,32 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Dart Scorator Vision", version="1.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_vision_enabled(request, call_next):
+    if (request.url.path.startswith("/api/") and request.url.path not in
+            {"/api/health", "/api/system", "/api/vision"} and not config.enabled()):
+        return JSONResponse({"detail": "Vision is off. Turn on experimental Vision in Settings."}, status_code=503)
+    return await call_next(request)
+
+
+class VisionSwitch(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/vision")
+def vision_status() -> dict:
+    return {"enabled": config.enabled(), "experimental": True}
+
+
+@app.put("/api/vision")
+def update_vision(request: VisionSwitch) -> dict:
+    try:
+        return {"enabled": set_vision_enabled(request.enabled), "experimental": True}
+    except OSError as exc:
+        raise HTTPException(500, f"Could not save Vision setting: {exc}") from exc
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -914,7 +962,10 @@ def detection_settings(settings: DetectionSettings) -> dict:
 
 @app.post("/api/detection/start")
 def detection_start() -> dict:
-    return detection.start()
+    with vision_lock:
+        if not config.enabled():
+            raise HTTPException(503, "Vision is off")
+        return detection.start()
 
 
 @app.post("/api/detection/stop")
@@ -1079,6 +1130,9 @@ def detection_diagnostic(event_id: str, filename: str):
 
 @app.websocket("/api/detection/ws")
 async def detection_websocket(websocket: WebSocket):
+    if not config.enabled():
+        await websocket.close(code=1008, reason="Vision is off")
+        return
     await websocket.accept()
     queue: asyncio.Queue = asyncio.Queue(maxsize=8)
     subscription = asyncio.get_running_loop(), queue
@@ -1088,7 +1142,10 @@ async def detection_websocket(websocket: WebSocket):
         receive = asyncio.create_task(websocket.receive())
         pending_event = asyncio.create_task(queue.get())
         while True:
-            done, _ = await asyncio.wait((receive, pending_event), return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait((receive, pending_event), timeout=1, return_when=asyncio.FIRST_COMPLETED)
+            if not config.enabled():
+                await websocket.close(code=1001, reason="Vision switched off")
+                break
             if receive in done:
                 if receive.result()["type"] == "websocket.disconnect":
                     break

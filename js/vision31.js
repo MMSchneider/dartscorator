@@ -3,6 +3,9 @@
   "use strict";
   const root = document.getElementById("vision31");
   if (!root) return;
+  const power = document.getElementById("v31-enabled");
+  const powerStatus = document.getElementById("v31-power-status");
+  let visionEnabled = false;
   const $ = (id) => document.getElementById("v31-" + id);
   const { escape: esc, draw, polar, drawReferenceField } = window.VisionBoard;
   const proxy = window.DartScoratorConfig?.visionProxyPath;
@@ -78,6 +81,7 @@
   const select = (name, items, current, label) => `<label class="vision31-field">${esc(label)}<select name="${name}">${items.map(([v, text]) => `<option value="${esc(v)}" ${String(v) === String(current) ? "selected" : ""}>${esc(text)}</option>`).join("")}</select></label>`;
   const statusText = (camera) => camera.verification?.reason || camera.error || "Check the live view and calibration.";
   function setTab(tab) {
+    if (!visionEnabled) return;
     state.tab = tab;
     if (tab !== "test") clearTestAudio();
     root.querySelectorAll("[data-v31-tab]").forEach((node) => node.setAttribute("aria-current", node.dataset.v31Tab === tab ? "page" : "false"));
@@ -88,6 +92,7 @@
     if (tab === "diagnostics") loadSessions().catch((error) => notice(error.message, "error"));
   }
   async function refresh() {
+    if (!visionEnabled) return;
     const [cameras, ai, detection, geometry] = await Promise.all([
       api("cameras"), api("ai"), api("detection"), state.geometry ? Promise.resolve(state.geometry) : api("geometry")]);
     state.cameras = cameras.cameras;
@@ -98,7 +103,7 @@
     render();
   }
   function render() {
-    if (!state.geometry) return;
+    if (!visionEnabled || !state.geometry) return;
     ({ overview: renderOverview, cameras: renderCameras, calibration: renderCalibration,
       test: renderTest, diagnostics: renderDiagnostics })[state.tab]();
   }
@@ -1402,8 +1407,36 @@
     if (state.tab === "calibration") $("calibration").querySelector("button")?.focus();
   });
   root.querySelectorAll("[data-v31-tab]").forEach((node) => node.addEventListener("click", () => setTab(node.dataset.v31Tab)));
+  function showPower(enabled) {
+    visionEnabled = enabled;
+    power.checked = enabled;
+    root.hidden = !enabled;
+    powerStatus.textContent = enabled ? "Vision is on. Cameras and detection are available." : "Vision is off. Cameras are disconnected and detection is stopped.";
+    if (!enabled) {
+      root.querySelectorAll("img[data-camera-frame]").forEach((image) => image.removeAttribute("src"));
+      if ($("calibration-dialog").open) $("calibration-dialog").close();
+      if ($("dialog").open) $("dialog").close();
+      state.cameras = [];
+      state.ai = state.detection = state.geometry = null;
+    }
+  }
+  power.addEventListener("change", async () => {
+    const desired = power.checked;
+    power.disabled = true;
+    powerStatus.textContent = desired ? "Starting Vision and connecting cameras…" : "Stopping detection and disconnecting cameras…";
+    try {
+      const result = await api("vision", "PUT", { enabled: desired }, 15000);
+      showPower(result.enabled);
+      if (result.enabled) await refresh();
+    } catch (error) {
+      power.checked = visionEnabled;
+      powerStatus.textContent = error.message;
+    } finally {
+      power.disabled = false;
+    }
+  });
   setInterval(() => {
-    if (document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
+    if (!visionEnabled || document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
     root.querySelectorAll("img[data-camera-frame]").forEach((image) => {
       if (image.dataset.paused || !image.getClientRects().length || !image.complete) return;
       image.src = frameUrl(image.dataset.cameraFrame);
@@ -1446,21 +1479,25 @@
     });
   });
   setInterval(() => {
-    if (document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
+    if (!visionEnabled || document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
     if (state.tab === "test" && state.testMode === "review" && !testCommand)
       updateEvents().catch((error) => notice(error.message, "error"));
   }, 1000);
   setInterval(() => {
-    if (document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
+    if (!visionEnabled || document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
     if (state.tab === "overview" && Date.now() - state.lastRefresh > 15000) refresh().catch((error) => notice(error.message, "error"));
     if (state.tab === "cameras" && state.cameras.some((camera) => !camera.connected) && Date.now() - state.lastRefresh > 5000)
       refresh().catch((error) => notice(error.message, "error"));
   }, 3000);
-  refresh().then(() => Promise.all([1, 2, 3].map(async (id) => {
+  api("vision").then((result) => {
+    showPower(result.enabled);
+    power.disabled = false;
+    return result.enabled ? refresh() : null;
+  }).then(() => visionEnabled && Promise.all([1, 2, 3].map(async (id) => {
     try { const result = await api(`${cam(id)}/calibration`); if (result.calibration?.points?.length) {
       state.savedCalibration[id] = structuredClone(result.calibration);
       state.draft[id] ??= { ...result.calibration, orientation_confirmed: false };
     } }
     catch (_) { /* Unconnected cameras can still appear in Overview. */ }
-  })).then(render)).catch((error) => notice(error.message, "error"));
+  })).then(render)).catch((error) => { powerStatus.textContent = error.message; notice(error.message, "error"); });
 })();

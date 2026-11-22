@@ -102,7 +102,7 @@
             type="button"
             role="tab"
           >
-            <i class="fas fa-camera me-2"></i>Vision
+            <i class="fas fa-camera me-2"></i>Vision <small>Experimental</small>
           </button>
         </li>
         <li class="nav-item" role="presentation">
@@ -366,6 +366,19 @@
 
         <!-- Vision -->
         <div class="tab-pane fade" id="pane-vision" role="tabpanel">
+          <section class="panel vision-power">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Vision <span class="vision-experimental">Experimental</span></h2>
+                <p class="panel-hint mb-0">Turn on camera calibration and automatic dart detection. Turning Vision off disconnects cameras and stops AI and OpenCV detection.</p>
+              </div>
+              <label class="vision-power-switch" for="v31-enabled">
+                <input id="v31-enabled" type="checkbox" role="switch" disabled aria-describedby="v31-power-status">
+                <span>Vision enabled</span>
+              </label>
+            </div>
+            <p id="v31-power-status" class="panel-hint mb-0" role="status" aria-live="polite">Checking Vision status…</p>
+          </section>
           <section class="panel vision31" id="vision31">
             <header class="vision31-head">
               <div><p class="vision31-eyebrow">DartScorator Vision 3.1</p><h2>Vision workspace</h2><p>Set up cameras, calibrate the board, and check real throws in one place.</p></div>

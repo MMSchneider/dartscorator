@@ -61,7 +61,7 @@ class ConfigStore:
                 self._needs_migration = False
 
     def _defaults(self) -> dict:
-        return {"cameras": [_camera_default(i) for i in range(1, 4)]}
+        return {"enabled": False, "cameras": [_camera_default(i) for i in range(1, 4)]}
 
     def _load(self) -> dict:
         defaults = self._defaults()
@@ -74,6 +74,10 @@ class ConfigStore:
             return defaults
         if not isinstance(loaded, dict) or not isinstance(loaded.get("cameras"), list):
             return defaults
+        # Existing installations already had Vision running on startup. Preserve that
+        # behavior until the user explicitly switches it off.
+        defaults["enabled"] = loaded.get("enabled", True) is True
+        self._needs_migration = "enabled" not in loaded
         by_id = {str(item.get("id")): item for item in loaded["cameras"] if isinstance(item, dict)}
         for camera in defaults["cameras"]:
             incoming = by_id.get(str(camera["id"]), {})
@@ -98,6 +102,15 @@ class ConfigStore:
     def all(self) -> dict:
         with self._lock:
             return deepcopy(self._data)
+
+    def enabled(self) -> bool:
+        with self._lock:
+            return self._data["enabled"]
+
+    def set_enabled(self, enabled: bool) -> bool:
+        with self._lock:
+            self._commit(self._data, {"enabled": enabled})
+            return self._data["enabled"]
 
     def camera(self, camera_id: int) -> dict:
         if camera_id not in (1, 2, 3):
