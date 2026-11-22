@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script src="./js/uiScale.js"></script>
     <title>Dart Scorator - Settings</title>
     <link
       rel="stylesheet"
@@ -122,6 +123,20 @@
       <div class="tab-content">
         <!-- General -->
         <div class="tab-pane fade show active" id="pane-general" role="tabpanel">
+          <section class="panel">
+            <div class="panel-head"><h2 class="panel-title">Display scale</h2></div>
+            <div class="settings-row align-items-center">
+              <div>
+                <label class="settings-row-title" for="ui-scale-range">Text and controls on this browser</label>
+                <p class="panel-hint mb-0">Adjusts app pages on this screen. Each browser keeps its own scale.</p>
+              </div>
+              <div class="ui-scale-control">
+                <input id="ui-scale-range" type="range" min="80" max="180" step="10" value="100" aria-describedby="ui-scale-value" />
+                <output id="ui-scale-value" data-ui-scale-value for="ui-scale-range">100%</output>
+                <button id="ui-scale-reset" type="button" class="btn btn-outline-secondary btn-sm">Reset</button>
+              </div>
+            </div>
+          </section>
           <section class="panel">
             <div class="panel-head">
               <h2 class="panel-title">Desktop startup</h2>

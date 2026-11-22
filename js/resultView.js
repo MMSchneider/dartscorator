@@ -237,7 +237,8 @@
     const el = root();
     if (!el) return;
     const header = document.querySelector(".title-card") || document.querySelector(".title-content");
-    const top = header ? Math.max(0, Math.round(header.getBoundingClientRect().bottom + 8)) : 0;
+    const scale = (window.DartScoratorUIScale?.get() || 100) / 100;
+    const top = header ? Math.max(0, Math.round(header.getBoundingClientRect().bottom / scale + 8)) : 0;
     el.style.setProperty("--rv-top", `${top}px`);
   }
 

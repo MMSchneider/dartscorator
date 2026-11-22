@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script src="./js/uiScale.js"></script>
 
     <title>Darts Scorator</title>
     <link
@@ -88,6 +89,11 @@
               <option value="2">Theme 2</option>
               <option value="3">Theme 3 (Focus)</option>
             </select>
+            <div class="game-scale-control" role="group" aria-label="Display scale">
+              <button type="button" class="btn btn-secondary" data-ui-scale-step="-10" aria-label="Decrease display scale">−</button>
+              <output data-ui-scale-value aria-live="polite">100%</output>
+              <button type="button" class="btn btn-secondary" data-ui-scale-step="10" aria-label="Increase display scale">+</button>
+            </div>
             <!-- <button id="toggleButtons" class="btn btn-primary">
               Toggle Input
             </button> -->
@@ -357,14 +363,15 @@
         const gameMenuToggle = document.getElementById("gameMenuToggle");
         const gameMenu = document.getElementById("gameMenu");
         const compactMenu = window.matchMedia("(max-width: 1100px)");
+        const isCompactMenu = () => compactMenu.matches || document.documentElement.hasAttribute("data-ui-compact");
 
         const setMenuOpen = (open, returnFocus = false) => {
-          const visible = compactMenu.matches && open;
+          const visible = isCompactMenu() && open;
           gameMenu.classList.toggle("is-open", visible);
           gameMenuToggle.setAttribute("aria-expanded", String(visible));
           gameMenuToggle.setAttribute("aria-label", visible ? "Close game menu" : "Open game menu");
           gameMenuToggle.querySelector("i").className = visible ? "fas fa-xmark" : "fas fa-bars";
-          if (!visible && returnFocus && compactMenu.matches) gameMenuToggle.focus();
+          if (!visible && returnFocus && isCompactMenu()) gameMenuToggle.focus();
         };
 
         const setKeypadVisible = (visible) => {
@@ -403,7 +410,7 @@
           }
         });
         document.getElementById("gameKeypadModal").addEventListener("hidden.bs.modal", () => {
-          if (compactMenu.matches) gameMenuToggle.focus();
+          if (isCompactMenu()) gameMenuToggle.focus();
         });
         compactMenu.addEventListener?.("change", () => setMenuOpen(false));
       });

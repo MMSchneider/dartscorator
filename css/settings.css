@@ -1473,3 +1473,6 @@ body {
     display: none;
   }
 }
+.ui-scale-control { display: flex; align-items: center; gap: .75rem; min-width: min(100%, 320px); }
+.ui-scale-control input { flex: 1 1 180px; min-width: 100px; accent-color: #4c9aff; }
+.ui-scale-control output { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
