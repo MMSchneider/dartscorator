@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Install or open the DartScorator launcher for a Linux desktop session."""
+
+import configparser
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import build_opener, ProxyHandler
+
+
+ROOT = Path(__file__).resolve().parents[2]
+HOME = Path.home()
+DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+FILENAME = "dartscorator.desktop"
+MANAGED = "X-DartScorator-Launcher=true"
+AUTOSTART_STATE = Path("/var/lib/dartscorator/update/desktop-autostart")
+
+
+def desktop_directory():
+    if shutil.which("xdg-user-dir"):
+        desktop = subprocess.check_output(["xdg-user-dir", "DESKTOP"], text=True).strip()
+        if desktop:
+            return Path(desktop)
+    return HOME / "Desktop"
+
+
+def desktop_argument(value):
+    value = str(value).replace("%", "%%")
+    value = re.sub(r'([\\"$`])', r'\\\1', value)
+    return '"' + value.replace("\\", "\\\\") + '"'
+
+
+def configure_launcher(remove=False):
+    desktop = desktop_directory()
+    has_desktop = desktop != HOME and desktop.is_dir()
+    desktop_installed = has_desktop or any(
+        any(Path("/usr/share", session_dir).glob("*.desktop"))
+        for session_dir in ("xsessions", "wayland-sessions")
+    )
+    if not desktop_installed and not remove:
+        return
+    data = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=DartScorator\n"
+        "Comment=Open DartScorator in fullscreen\n"
+        f"Exec={desktop_argument(sys.executable)} {desktop_argument(Path(__file__).resolve())}\n"
+        f"Icon={ROOT / 'images/dartscorator_icon.png'}\n"
+        "Terminal=false\n"
+        "Categories=Game;\n"
+        f"{MANAGED}\n"
+    )
+    entries = [DATA_HOME / "applications" / FILENAME]
+    if has_desktop:
+        entries.append(desktop / FILENAME)
+    startup_entry = CONFIG_HOME / "autostart" / FILENAME
+    if remove and AUTOSTART_STATE.exists():
+        AUTOSTART_STATE.unlink(missing_ok=True)
+    if remove or AUTOSTART_STATE.parent.is_dir():
+        entries.append(startup_entry)
+    for entry in entries:
+        if entry.exists() and MANAGED not in entry.read_text(encoding="utf-8"):
+            print(f"Keeping existing launcher at {entry}")
+            continue
+        if remove:
+            entry.unlink(missing_ok=True)
+            continue
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        contents = data
+        if entry == startup_entry:
+            contents = data.replace("\nIcon=", " --autostart\nIcon=", 1)
+            try:
+                with AUTOSTART_STATE.open("x", encoding="ascii") as state:
+                    state.write("0")
+            except FileExistsError:
+                pass
+            AUTOSTART_STATE.chmod(0o664)
+        entry.write_text(contents, encoding="utf-8")
+        if entry.parent == desktop:
+            entry.chmod(0o755)
+            # GNOME desktop icons require launchers to be marked trusted in the user's session.
+            bus = Path(f"/run/user/{os.getuid()}/bus")
+            if shutil.which("gio") and bus.is_socket():
+                subprocess.run(["gio", "set", "-t", "string", str(entry), "metadata::trusted", "true"],
+                               env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={bus}"},
+                               stderr=subprocess.DEVNULL, check=False)
+    if not remove:
+        print(f"DartScorator launcher installed in {desktop}" if has_desktop else
+              "DartScorator launcher installed in the applications menu.")
+
+
+def app_url():
+    settings = (ROOT / ".env").read_text(encoding="utf-8") if (ROOT / ".env").is_file() else ""
+    ports = re.findall(r"^WEB_PORT=([0-9]+)\s*$", settings, re.MULTILINE)
+    port = ports[-1] if ports else "80"
+    return f"http://localhost{':' + port if port != '80' else ''}/"
+
+
+def fullscreen_command(desktop_id, command_line):
+    browser_id = desktop_id.lower()
+    command = shlex.split(command_line)
+    if not command:
+        return None
+    if re.search(r"firefox|librewolf|waterfox", browser_id):
+        family = "firefox"
+    elif re.search(r"chromium|chrome|msedge|microsoft-edge|brave|vivaldi", browser_id):
+        family = "chromium"
+    else:
+        return None
+
+    # Use an app-specific profile so a running browser does not ignore the fullscreen flags.
+    profile = DATA_HOME / "dartscorator" / "browser" / browser_id.removesuffix(".desktop")
+    snap = next((arg for arg in command if arg.startswith("/snap/bin/")), None)
+    if snap:
+        profile = HOME / "snap" / Path(snap).name.split(".")[0] / "common" / "dartscorator"
+    elif Path(command[0]).name == "flatpak":
+        profile = HOME / ".var/app" / desktop_id.removesuffix(".desktop") / "data/dartscorator"
+    profile.mkdir(parents=True, exist_ok=True, mode=0o700)
+    command = [arg for arg in command if arg not in {"%u", "%U", "%f", "%F", "%i", "%c", "%k", "@@", "@@u", "--file-forwarding"}]
+    if family == "firefox":
+        return [*command, "--profile", str(profile), "--kiosk", app_url()]
+    return [*command, f"--user-data-dir={profile}", "--no-first-run", "--start-fullscreen", "--new-window", app_url()]
+
+
+def default_browser():
+    try:
+        from gi.repository import Gio
+    except ImportError:
+        Gio = None
+    app = Gio.AppInfo.get_default_for_uri_scheme("http") if Gio else None
+    if app:
+        return app.get_id() or "", app.get_commandline() or ""
+    if shutil.which("xdg-mime"):
+        result = subprocess.run(["xdg-mime", "query", "default", "x-scheme-handler/http"],
+                                capture_output=True, text=True, check=False)
+        desktop_id = result.stdout.strip()
+        if desktop_id and Path(desktop_id).name == desktop_id:
+            data_dirs = (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+            for directory in (DATA_HOME, *map(Path, data_dirs), Path("/var/lib/snapd/desktop")):
+                entry = directory / "applications" / desktop_id
+                if entry.is_file():
+                    desktop_file = configparser.ConfigParser(interpolation=None, strict=False)
+                    desktop_file.read(entry, encoding="utf-8")
+                    return desktop_id, desktop_file.get("Desktop Entry", "Exec", fallback="")
+    return "", ""
+
+
+def open_app():
+    command = fullscreen_command(*default_browser())
+    if command:
+        os.execvp(command[0], command)
+    os.execlp("xdg-open", "xdg-open", app_url())
+
+
+def desktop_autostart():
+    # A desktop session can start before Docker has brought the web service up.
+    opener = build_opener(ProxyHandler({}))
+    url = app_url()
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        try:
+            if AUTOSTART_STATE.read_text(encoding="ascii") != "1":
+                return
+        except FileNotFoundError:
+            return
+        try:
+            with opener.open(url, timeout=3):
+                pass
+        except (OSError, URLError):
+            time.sleep(2)
+        else:
+            if AUTOSTART_STATE.is_file() and AUTOSTART_STATE.read_text(encoding="ascii") == "1":
+                open_app()
+            return
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] in (["--install"], ["--remove"]):
+        configure_launcher(remove=sys.argv[1] == "--remove")
+    elif sys.argv[1:] == ["--autostart"]:
+        desktop_autostart()
+    else:
+        open_app()

@@ -87,9 +87,12 @@ bash scripts/pi/setup-updates.sh --user "$OWNER"
 echo "==> Checking swap"
 bash scripts/pi/setup-swap.sh || echo "Swap could not be set up (continuing)."
 
-# Refresh the kiosk scripts and services when the kiosk is installed
-if systemctl list-unit-files dartscorator-kiosk.service 2>/dev/null | grep -q dartscorator-kiosk; then
+# Refresh the kiosk only on installations using it.
+if systemctl is-enabled --quiet dartscorator-kiosk.service 2>/dev/null ||
+   systemctl is-active --quiet dartscorator-kiosk.service 2>/dev/null; then
   echo "==> Updating the kiosk"
   bash scripts/pi/setup-kiosk.sh --user "$OWNER"
+elif command -v python3 >/dev/null 2>&1; then
+  "${AS_OWNER[@]}" python3 scripts/pi/desktop-launcher.py --install
 fi
 "${DOCKER[@]}" compose ps

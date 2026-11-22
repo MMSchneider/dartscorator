@@ -124,6 +124,22 @@
         <div class="tab-pane fade show active" id="pane-general" role="tabpanel">
           <section class="panel">
             <div class="panel-head">
+              <h2 class="panel-title">Desktop startup</h2>
+            </div>
+            <div class="settings-row">
+              <div>
+                <label class="settings-row-title" for="desktop-autostart">Open DartScorator fullscreen at sign-in</label>
+                <p class="panel-hint mb-0">Starts the app in the default browser when the installation account signs in to the Linux desktop.</p>
+                <div class="panel-hint" id="desktop-autostart-status" role="status"></div>
+              </div>
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="desktop-autostart" aria-describedby="desktop-autostart-status" disabled>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
               <h2 class="panel-title">Beamer display</h2>
             </div>
             <div class="settings-row">
@@ -439,6 +455,7 @@
     <script src="./js/vision31.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
+    <script src="./js/desktopAutostart.js"></script>
     <script src="./js/osUpdateSettings.js"></script>
     <script src="./js/databaseBackup.js"></script>
     <script>

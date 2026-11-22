@@ -189,6 +189,14 @@ sudo systemctl daemon-reload
 sudo systemctl enable dartscorator-kiosk.service
 sudo systemctl enable --now dartscorator-display.path
 sudo systemctl restart dartscorator-kiosk.service
+sudo rm -f /var/lib/dartscorator/update/desktop-autostart
+if command -v python3 >/dev/null 2>&1; then
+  if [ "$(id -un)" = "$KIOSK_USER" ]; then
+    python3 "$here/desktop-launcher.py" --remove
+  else
+    sudo -H -u "$KIOSK_USER" python3 "$here/desktop-launcher.py" --remove
+  fi
+fi
 sleep 3
 systemctl is-active dartscorator-kiosk.service || true
 

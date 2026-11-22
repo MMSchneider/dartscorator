@@ -297,6 +297,11 @@ bash "$PWD/scripts/pi/setup-updates.sh"
 if [ "$KIOSK" -eq 1 ]; then
   log "Setting up the Chromium kiosk (starts automatically on boot)"
   bash "$PWD/scripts/pi/setup-kiosk.sh"
+elif command -v python3 >/dev/null 2>&1 &&
+     ! systemctl is-enabled --quiet dartscorator-kiosk.service 2>/dev/null &&
+     ! systemctl is-active --quiet dartscorator-kiosk.service 2>/dev/null; then
+  log "Setting up the desktop launcher"
+  python3 scripts/pi/desktop-launcher.py --install
 fi
 
 port=$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)
