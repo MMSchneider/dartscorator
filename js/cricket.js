@@ -121,7 +121,7 @@
     const text = dartText(n, multiplier);
     const player = leg.current;
     const index = leg.numbers.indexOf(n);
-    const result = { ok: true, type: "none", player, text, marks: 0, applied: 0, surplus: 0, points: 0, closed: null, dead: null, complete: null, winner: null };
+    const result = { ok: true, type: "none", player, number: n, text, marks: 0, applied: 0, surplus: 0, points: 0, closed: null, dead: null, complete: null, winner: null };
 
     if (index >= 0) {
       const hit = MARKS_OF[multiplier];

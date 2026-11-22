@@ -53,8 +53,26 @@ fi
 bash scripts/pi/setup-kiosk.sh --prepare --user "$OWNER"
 bash scripts/pi/setup-updates.sh --prepare --user "$OWNER"
 
-echo "==> Rebuilding and restarting"
-"${DOCKER[@]}" compose up -d --build
+build_images() (
+  build_log="$(mktemp)"
+  trap 'rm -f "$build_log"' EXIT
+  for attempt in 1 2 3; do
+    if "${DOCKER[@]}" compose build 2>&1 | tee "$build_log"; then
+      exit 0
+    fi
+    if [ "$attempt" -eq 3 ] || ! grep -Eiq 'lookup .* (i/o timeout|server misbehaving)|temporary failure in name resolution' "$build_log"; then
+      exit 1
+    fi
+    delay=$((attempt * 5))
+    echo "==> DNS lookup failed during the Docker build. Retrying in ${delay}s"
+    sleep "$delay"
+  done
+)
+
+echo "==> Rebuilding images"
+build_images
+echo "==> Restarting with the rebuilt images"
+"${DOCKER[@]}" compose up -d --no-build
 "${DOCKER[@]}" image prune -f >/dev/null
 
 # The app stores its state in data/ (live state, keypad keys, the secret for the tournament admin tokens): make sure the web server may write there
@@ -69,9 +87,12 @@ bash scripts/pi/setup-updates.sh --user "$OWNER"
 echo "==> Checking swap"
 bash scripts/pi/setup-swap.sh || echo "Swap could not be set up (continuing)."
 
-# Refresh the kiosk scripts and services when the kiosk is installed
-if systemctl list-unit-files dartscorator-kiosk.service 2>/dev/null | grep -q dartscorator-kiosk; then
+# Refresh the kiosk only on installations using it.
+if systemctl is-enabled --quiet dartscorator-kiosk.service 2>/dev/null ||
+   systemctl is-active --quiet dartscorator-kiosk.service 2>/dev/null; then
   echo "==> Updating the kiosk"
   bash scripts/pi/setup-kiosk.sh --user "$OWNER"
+elif command -v python3 >/dev/null 2>&1; then
+  "${AS_OWNER[@]}" python3 scripts/pi/desktop-launcher.py --install
 fi
 "${DOCKER[@]}" compose ps

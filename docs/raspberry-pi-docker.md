@@ -207,6 +207,14 @@ new sounds shipped with an update are added to that volume; existing and uploade
 The web container receives `/dev/snd` and joins the `audio` group, so device-speaker playback and the
 ALSA mixer slider under Settings → Sounds work inside Docker. The Pi must have an ALSA sound device;
 check it on the host with `aplay -l` and `amixer scontrols`.
+Both volume sliders save their values in the persistent app-data volume. The selected ALSA mixer level is
+restored when the web container starts, including after a Pi reboot.
+
+The Pi web container proxies Vision requests at `/vision-api/`, so Settings and Vision use the same browser
+origin even when `.local` resolves to an IPv6 address. The direct Vision port remains available for diagnostics.
+The `dartscorator-vision-watchdog.timer` checks the container 90 seconds after boot and every minute afterward.
+It starts a missing or stopped container and restarts one marked unhealthy by Docker. Inspect recovery attempts
+with `journalctl -u dartscorator-vision-watchdog.service`.
 
 ## Backup and restore
 

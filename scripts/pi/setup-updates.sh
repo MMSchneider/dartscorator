@@ -52,8 +52,10 @@ fi
 if [ "$UNINSTALL" -eq 1 ]; then
   sudo systemctl disable --now dartscorator-update.path 2>/dev/null || true
   sudo systemctl disable --now dartscorator-os-update.path 2>/dev/null || true
+  sudo systemctl disable --now dartscorator-vision-watchdog.timer 2>/dev/null || true
   sudo rm -f /etc/systemd/system/dartscorator-update.path /etc/systemd/system/dartscorator-update.service \
         /etc/systemd/system/dartscorator-os-update.path /etc/systemd/system/dartscorator-os-update.service \
+        /etc/systemd/system/dartscorator-vision-watchdog.service /etc/systemd/system/dartscorator-vision-watchdog.timer \
         /usr/local/bin/dartscorator-update /usr/local/bin/dartscorator-diagnose /usr/local/bin/dartscorator-import-db
   echo "Update tooling removed."
   exit 0
@@ -123,7 +125,33 @@ PathChanged=$UPDATE_DIR/os-request
 WantedBy=multi-user.target
 EOF
 
+sudo tee /etc/systemd/system/dartscorator-vision-watchdog.service >/dev/null <<EOF
+[Unit]
+Description=Check and recover Dart Scorator Vision
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $root/scripts/pi/vision-watchdog.sh
+TimeoutStartSec=90s
+EOF
+
+sudo tee /etc/systemd/system/dartscorator-vision-watchdog.timer >/dev/null <<'EOF'
+[Unit]
+Description=Check Dart Scorator Vision after boot and every minute
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=1min
+Unit=dartscorator-vision-watchdog.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
 sudo systemctl daemon-reload
 sudo systemctl enable --now dartscorator-update.path
 sudo systemctl enable --now dartscorator-os-update.path
+sudo systemctl enable --now dartscorator-vision-watchdog.timer
 echo "Update tooling installed: use Settings > General, or run 'dartscorator-update' for the application."

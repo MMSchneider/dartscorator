@@ -50,6 +50,7 @@ const closeAll = (leg, player, except = []) => K.NUMBERS.forEach((n, i) => (leg.
 {
   const g = game();
   let r = hit(g, 20);
+  equal(r.number, 20, "target number is available for aggregate statistics");
   equal([r.ok, r.type, r.marks, r.applied, r.surplus, r.points, r.closed], [true, "marks", 1, 1, 0, 0, null], "a single is one mark");
   equal(g.leg.marks[0][at(20)], 1, "marked");
   r = hit(g, 20, "D");

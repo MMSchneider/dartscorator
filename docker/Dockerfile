@@ -27,6 +27,13 @@ RUN a2enmod headers \
       > /etc/apache2/conf-available/dartscorator-cache.conf \
     && a2enconf dartscorator-cache
 
+# Serve Vision through the same origin as the settings page. Direct browser
+# requests to :8001 can be blocked when .local resolves to a different IP space.
+RUN a2enmod proxy proxy_http proxy_wstunnel \
+    && printf 'ProxyPass "/vision-api/detection/ws" "ws://vision:8001/api/detection/ws"\nProxyPass "/vision-api/" "http://vision:8001/api/" timeout=300\nProxyPassReverse "/vision-api/" "http://vision:8001/api/"\n' \
+      > /etc/apache2/conf-available/dartscorator-vision.conf \
+    && a2enconf dartscorator-vision
+
 # Local development: the project folder is bind-mounted by docker-compose.yml
 FROM base AS dev
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \

@@ -21,17 +21,21 @@ The historical `bootstrap-pi.sh` filename is retained so existing Raspberry Pi i
 
 On Ubuntu, Mint and Debian computers, setup keeps the current hostname and does not replace the desktop with a kiosk. The application runs in Docker and the final message prints its browser address.
 
-Setup also leaves existing Apache, MySQL and MariaDB host services alone on these computers. During a new interactive installation it asks for the web and hardware-keypad ports, checks whether each host port is already occupied, and suggests the next free port when necessary.
+On a desktop installation, open **DartScorator** from the desktop or applications menu. The launcher uses your default browser and starts fullscreen with Firefox and Chromium-based browsers. It uses a separate browser profile for the app. Close the window with **Alt+F4** to return to the desktop. For other default browsers, use their fullscreen shortcut after opening the launcher.
+
+Enable **Settings → General → Desktop startup** to open the app automatically when the installation account next signs in. This also works on Raspberry Pi OS Desktop installed with `--no-kiosk`. If the machine already signs in to the desktop automatically, the app opens after boot.
+
+Setup also leaves existing Apache, MySQL and MariaDB host services alone on these computers. During a new interactive installation it asks for the web, hardware-keypad and Vision camera-service ports, checks whether each host port is already occupied, and suggests the next free port when necessary.
 
 MariaDB remains private to the Docker network by default, so an existing database on the Linux host does not conflict with it. Setup can optionally publish the bundled database on a configurable `127.0.0.1` port for local administration tools; it is never exposed to the LAN by this option. The SMTP port is the destination on the mail server rather than a listening host port, so it is configurable but does not participate in the local conflict check.
 
 For an unattended installation, pass the choices after `--`:
 
 ```sh
-bash bootstrap-pi.sh -- --web-port 8088 --keyserver-port 8181 --db-port 3307 --smtp-port 587
+bash bootstrap-pi.sh -- --web-port 8088 --keyserver-port 8181 --vision-port 8001 --db-port 3307 --smtp-port 587
 ```
 
-Use `--db-port off` to keep the database private. The selected values are stored in `.env` as `WEB_PORT`, `KEYSERVER_PORT`, `DB_HOST_PORT`, and `SMTP_PORT`.
+Use `--db-port off` to keep the database private. The selected values are stored in `.env` as `WEB_PORT`, `KEYSERVER_PORT`, `VISION_PORT`, `DB_HOST_PORT`, and `SMTP_PORT`.
 
 On a headless host without `/dev/snd`, setup automatically omits host audio passthrough; browser audio and the rest of the application remain available.
 
@@ -51,7 +55,9 @@ From an already cloned repository, run:
 bash scripts/pi/install-pi.sh
 ```
 
-Useful options are `--hostname NAME`, `--keep-hostname`, `--kiosk`, `--no-kiosk`, `--web-port N`, `--keyserver-port N`, `--db-port N|off`, `--smtp-port N`, `--replace-host-services`, `--keep-host-services`, `--swap MB`, and `--no-build`.
+Useful options are `--hostname NAME`, `--keep-hostname`, `--kiosk`, `--no-kiosk`, `--web-port N`, `--keyserver-port N`, `--vision-port N`, `--db-port N|off`, `--smtp-port N`, `--replace-host-services`, `--keep-host-services`, `--swap MB`, and `--no-build`.
+
+See [Vision Phase 1](vision-install.md) for camera discovery, simulation, calibration and hardware checks.
 
 ## Supported systems
 

@@ -1,0 +1,2 @@
+# Optional CPU inference runtime for ARM64 and x86-64. OpenCV mode does not need it.
+openvino==2025.4.1

@@ -40,10 +40,11 @@ function statsPeriodSince(string $period): ?int
     return null;
 }
 
-// All player results of all games, oldest game first. Each row = one player in one game. The statistics are about darts scores:
-// Connect Four and Cricket games (game_type connect4, cricket) are recorded in game_history but not counted here.
-function statsLoadRows(mysqli $db, ?int $sinceTs = null): array
+// All player results of scored games, oldest game first. Cricket is included only for the game-history list;
+// X01 aggregate averages and records keep their own population.
+function statsLoadRows(mysqli $db, ?int $sinceTs = null, bool $includeCricket = false): array
 {
+    $filter = $includeCricket ? "g.game_type <> 'connect4'" : "g.game_type NOT IN ('connect4', 'cricket')";
     $sql = "SELECT g.game_id, g.game_type, g.game_format, g.checkin_rule, g.checkout_rule, g.num_sets, g.num_legs,
                    g.game_start_datetime, g.game_end_datetime, g.game_duration, g.winner_id,
                    s.player_id, p.name, p.email,
@@ -53,7 +54,7 @@ function statsLoadRows(mysqli $db, ?int $sinceTs = null): array
             FROM game_history g
             JOIN game_player_stats s ON s.game_id = g.game_id
             JOIN players p ON p.id = s.player_id
-            WHERE g.game_type NOT IN ('connect4', 'cricket')
+            WHERE $filter
             ORDER BY g.game_end_datetime ASC, g.game_id ASC, s.id ASC";
     $result = $db->query($sql);
     if (!$result) {

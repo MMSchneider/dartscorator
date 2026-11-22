@@ -1,0 +1,233 @@
+"""Optional, local-only AI model management and YOLO OpenVINO inference."""
+from __future__ import annotations
+
+import json
+import importlib.util
+import os
+import threading
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+
+DEFAULT_AI = {
+    "enabled": False, "mode": "opencv", "comparison": False, "calibration_model": "", "tip_model": "",
+    "confidence": 0.45, "input_width": 0, "cpu_threads": 2,
+}
+
+CATALOG = (
+    {"id": "throwvision-calibration", "task": "calibration", "format": "openvino_yolo", "version": "pinned source",
+     "classes": ["20", "3", "bull", "cal", "cal1", "cal2", "cal3"], "keypoints": [],
+     "license": "AGPL-3.0 model metadata", "status": "available for local install", "installed": False},
+    {"id": "throwvision-tip", "task": "tip", "format": "openvino_yolo", "version": "pinned source",
+     "classes": ["tip"], "keypoints": ["0"],
+     "license": "AGPL-3.0 model metadata", "status": "available for local install", "installed": False},
+    {"id": "deepdarts-tflite", "task": "calibration", "format": "tflite", "version": "unverified",
+     "classes": [], "keypoints": [], "license": "unspecified", "status": "unsupported schema", "installed": False},
+)
+
+
+class AIManager:
+    def __init__(self, directory: str | Path | None = None):
+        self.directory = Path(directory or os.getenv("VISION_MODEL_DIR", "/data/models"))
+        self.settings_path = self.directory.parent / "ai-settings.json"
+        self._lock = threading.RLock()
+        self._loaded = {}
+        self._metrics = {}
+        self._calibration_runs = {}
+        self._settings = dict(DEFAULT_AI)
+        try:
+            saved = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            self._settings.update({key: value for key, value in saved.items() if key in DEFAULT_AI})
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def models(self):
+        results = []
+        if not self.directory.is_dir():
+            return results
+        for path in sorted(self.directory.glob("*/manifest.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                name = path.parent.name
+                if (not name.replace("-", "").replace("_", "").isalnum() or
+                        data.get("task") not in {"calibration", "tip"} or data.get("format") != "openvino_yolo"):
+                    continue
+                file = data.get("file", "model.xml")
+                if Path(file).name != file or not file.endswith(".xml"):
+                    continue
+                installed = (path.parent / file).is_file() and (path.parent / file.replace(".xml", ".bin")).is_file()
+                ready = installed and importlib.util.find_spec("openvino") is not None
+                results.append({"id": name, "task": data["task"], "format": data["format"],
+                                "version": str(data.get("version", "unknown")), "classes": data.get("classes", []),
+                                "keypoints": data.get("keypoints", []), "license": data.get("license", "unspecified"),
+                                "installed": installed, "status": "ready" if ready else "runtime missing" if installed else "weights missing",
+                                "input_size": data.get("input_size", [736, 1280])})
+            except (OSError, ValueError, TypeError):
+                continue
+        return results
+
+    def settings(self):
+        with self._lock:
+            return dict(self._settings)
+
+    def update(self, changes):
+        with self._lock:
+            updated = {**self._settings, **changes}
+            if updated["mode"] not in {"opencv", "ai", "hybrid"}:
+                raise ValueError("Choose OpenCV, AI or Hybrid mode")
+            if not 0.05 <= float(updated["confidence"]) <= 0.95:
+                raise ValueError("Confidence must be between 0.05 and 0.95")
+            if int(updated["input_width"]) not in {0, 320, 640, 960, 1280}:
+                raise ValueError("Choose a supported inference width")
+            if not 1 <= int(updated["cpu_threads"]) <= 4:
+                raise ValueError("CPU threads must be between 1 and 4")
+            models = {item["id"]: item for item in self.models()}
+            for field, task in (("calibration_model", "calibration"), ("tip_model", "tip")):
+                selected = updated[field]
+                if selected and (selected not in models or models[selected]["task"] != task):
+                    raise ValueError(f"{field.replace('_', ' ').capitalize()} is unavailable")
+            updated["enabled"] = bool(updated["enabled"])
+            updated["comparison"] = bool(updated["comparison"])
+            updated["confidence"] = float(updated["confidence"])
+            updated["input_width"] = int(updated["input_width"])
+            updated["cpu_threads"] = int(updated["cpu_threads"])
+            self.directory.mkdir(parents=True, exist_ok=True)
+            temporary = self.settings_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(self.settings_path)
+            if any(updated[key] != self._settings[key] for key in ("cpu_threads", "input_width")):
+                self._loaded.clear()
+            self._settings = updated
+            return dict(updated)
+
+    def status(self):
+        with self._lock:
+            installed = self.models()
+            names = {item["id"] for item in installed}
+            return {"settings": dict(self._settings),
+                    "models": installed + [dict(item) for item in CATALOG if item["id"] not in names],
+                    "metrics": dict(self._metrics)}
+
+    def unload(self):
+        with self._lock:
+            self._loaded.clear()
+            self._calibration_runs.clear()
+
+    def remember_calibration(self, frame_id, camera_id, model, proposal):
+        with self._lock:
+            self._calibration_runs[(frame_id, camera_id)] = {"model": model, "proposal": proposal}
+            if len(self._calibration_runs) > 12:
+                self._calibration_runs.pop(next(iter(self._calibration_runs)))
+
+    def save_calibration_record(self, frame_id, camera_id, capture, calibration, camera):
+        with self._lock:
+            run = self._calibration_runs.pop((frame_id, camera_id), None)
+        if not run:
+            return
+        directory = self.directory.parent / "datasets" / "calibration" / frame_id
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "camera.jpg").write_bytes(capture.jpeg)
+        record = {"camera_id": camera_id, "model": run["model"], "ai_predictions": run["proposal"].get("ai_predictions", []),
+                  "ai_seed_points": run["proposal"].get("ai_seed_points", []),
+                  "opencv_points": run["proposal"].get("opencv_points", []),
+                  "final_calibration": calibration, "identity": camera["identity"],
+                  "lens": camera.get("lens"), "capture": {"width": capture.status["width"], "height": capture.status["height"]}}
+        (directory / "annotation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+    def predict(self, task: str, frame: np.ndarray):
+        with self._lock:
+            settings = dict(self._settings)
+            selected = settings["calibration_model" if task == "calibration" else "tip_model"]
+            if not settings["enabled"] or (settings["mode"] == "opencv" and not settings["comparison"]) or not selected:
+                raise ValueError(f"No active local {task} model")
+            model = next((item for item in self.models() if item["id"] == selected and item["task"] == task), None)
+            if not model or not model["installed"]:
+                raise ValueError(f"Local {task} model files are missing")
+            started = time.perf_counter()
+            try:
+                if selected not in self._loaded:
+                    self._loaded[selected] = OpenVINOYOLO(self.directory / selected,
+                                                          settings["cpu_threads"], settings["input_width"])
+                    loaded_ms = (time.perf_counter() - started) * 1000
+                else:
+                    loaded_ms = self._metrics.get(selected, {}).get("load_ms", 0.0)
+                inference_start = time.perf_counter()
+                detections = self._loaded[selected].predict(frame, settings["confidence"])
+                self._metrics[selected] = {"load_ms": round(loaded_ms, 1),
+                                           "inference_ms": round((time.perf_counter() - inference_start) * 1000, 1),
+                                           "detections": len(detections), "error": ""}
+                return detections
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                self._loaded.pop(selected, None)
+                self._metrics[selected] = {"error": str(exc)}
+                raise ValueError(f"{selected}: {exc}") from exc
+
+
+class OpenVINOYOLO:
+    def __init__(self, directory: Path, threads: int, width: int):
+        import openvino as ov  # Optional dependency; OpenCV works without it.
+
+        manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+        self.classes = list(manifest["classes"])
+        self.keypoints = list(manifest.get("keypoints", []))
+        self.task = manifest["task"]
+        size = manifest.get("input_size", [736, 1280])
+        self.height, self.width = map(int, size)
+        if width:
+            self.width = width
+            self.height = max(32, round(size[0] * width / size[1] / 32) * 32)
+        core = ov.Core()
+        model = core.read_model(str(directory / manifest.get("file", "model.xml")))
+        if width:
+            model.reshape({model.input(0): [1, 3, self.height, self.width]})
+        self.compiled = core.compile_model(model, "CPU", {"INFERENCE_NUM_THREADS": str(threads),
+                                                           "PERFORMANCE_HINT": "LATENCY"})
+
+    def predict(self, frame, confidence):
+        height, width = frame.shape[:2]
+        scale = min(self.width / width, self.height / height)
+        scaled = cv2.resize(frame, (round(width * scale), round(height * scale)))
+        left, top = (self.width - scaled.shape[1]) // 2, (self.height - scaled.shape[0]) // 2
+        image = np.full((self.height, self.width, 3), 114, np.uint8)
+        image[top:top + scaled.shape[0], left:left + scaled.shape[1]] = scaled
+        blob = np.ascontiguousarray(image[:, :, ::-1].transpose(2, 0, 1)[None], dtype=np.float32) / 255.0
+        outputs = self.compiled(blob)
+        result = np.asarray(next(iter(outputs.values()))).squeeze()
+        return decode_yolo(result, self.classes, self.keypoints, confidence, scale, left, top, width, height)
+
+
+def decode_yolo(output, classes, keypoints, confidence, scale, left, top, width, height):
+    """Decode class scores, boxes and optional pose keypoints into source pixels."""
+    columns = 4 + len(classes) + 3 * len(keypoints)
+    if output.ndim != 2:
+        raise ValueError("Unexpected YOLO output shape")
+    rows = output.T if output.shape[0] == columns else output
+    if rows.shape[1] != columns:
+        raise ValueError("Model output does not match the declared classes and keypoints")
+    boxes, scores, names, points = [], [], [], []
+    for row in rows:
+        cls = int(np.argmax(row[4:4 + len(classes)]))
+        score = float(row[4 + cls])
+        if score < confidence:
+            continue
+        cx, cy, bw, bh = map(float, row[:4])
+        x1, y1 = (cx - bw / 2 - left) / scale, (cy - bh / 2 - top) / scale
+        x2, y2 = (cx + bw / 2 - left) / scale, (cy + bh / 2 - top) / scale
+        boxes.append([x1, y1, x2 - x1, y2 - y1])
+        scores.append(score)
+        names.append(classes[cls])
+        points.append([{"name": name, "x": round((float(row[4 + len(classes) + i * 3]) - left) / scale, 2),
+                        "y": round((float(row[5 + len(classes) + i * 3]) - top) / scale, 2),
+                        "confidence": round(float(row[6 + len(classes) + i * 3]), 3)}
+                       for i, name in enumerate(keypoints)])
+    if not boxes:
+        return []
+    kept = cv2.dnn.NMSBoxes(boxes, scores, confidence, 0.45)
+    return [{"class": names[i], "confidence": round(scores[i], 3),
+             "x": round(float(np.clip(boxes[i][0] + boxes[i][2] / 2, 0, width)), 2),
+             "y": round(float(np.clip(boxes[i][1] + boxes[i][3] / 2, 0, height)), 2),
+             "box": [round(float(value), 2) for value in boxes[i]], "keypoints": points[i]}
+            for i in np.asarray(kept).reshape(-1)]

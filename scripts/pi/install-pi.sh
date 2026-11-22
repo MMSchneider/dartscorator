@@ -9,6 +9,7 @@
 #
 # Options:
 #   --no-build   do not build; use images already loaded with scripts/build-pi-images.ps1
+#   --with-ai-models  install local AI runtime and pinned calibration/tip models (optional)
 #   --swap MB    swap size to configure (default: automatic by RAM, 1 GB -> 1024, 2 GB -> 512, 4 GB+ -> none; 0 = leave unchanged)
 #   --hostname N set the hostname to N without asking (reachable as N.local); without it you are asked
 #   --keep-hostname  do not ask, keep the current hostname (mDNS is still installed)
@@ -18,11 +19,13 @@
 #   --keep-host-services     leave existing host services running (non-Pi default)
 #   --web-port N       web port on the host (default 80)
 #   --keyserver-port N hardware-keypad WebSocket port on the host (default 8080)
+#   --vision-port N    camera Vision HTTP port on the host (default 8001)
 #   --db-port N|off    expose MariaDB on 127.0.0.1:N (default off)
 #   --smtp-port N      outbound mail-server port (default 587; does not bind locally)
 set -euo pipefail
 
 BUILD=1
+WITH_AI_MODELS=0
 SWAP_MB=auto
 KIOSK=auto
 HOST_ARGS=()
@@ -30,27 +33,35 @@ HOST_OPTION_SET=0
 REPLACE_HOST_SERVICES=auto
 WEB_PORT_ARG=""
 KEYSERVER_PORT_ARG=""
+VISION_PORT_ARG=""
 DB_PORT_ARG=""
 SMTP_PORT_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-build) BUILD=0 ;;
+    --with-ai-models) WITH_AI_MODELS=1 ;;
     --no-kiosk) KIOSK=0 ;;
     --kiosk) KIOSK=1 ;;
     --replace-host-services) REPLACE_HOST_SERVICES=1 ;;
     --keep-host-services) REPLACE_HOST_SERVICES=0 ;;
     --web-port) WEB_PORT_ARG="${2:?--web-port needs a value}"; shift ;;
     --keyserver-port) KEYSERVER_PORT_ARG="${2:?--keyserver-port needs a value}"; shift ;;
+    --vision-port) VISION_PORT_ARG="${2:?--vision-port needs a value}"; shift ;;
     --db-port) DB_PORT_ARG="${2:?--db-port needs a value}"; shift ;;
     --smtp-port) SMTP_PORT_ARG="${2:?--smtp-port needs a value}"; shift ;;
     --swap) SWAP_MB="${2:?--swap needs a value}"; shift ;;
     --hostname) HOST_ARGS=(--name "${2:?--hostname needs a value}"); HOST_OPTION_SET=1; shift ;;
     --keep-hostname) HOST_ARGS=(--keep); HOST_OPTION_SET=1 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift
 done
+
+if [ "$WITH_AI_MODELS" -eq 1 ] && [ "$BUILD" -eq 0 ]; then
+  echo "--with-ai-models requires a Vision image built with the AI runtime; rerun without --no-build." >&2
+  exit 1
+fi
 
 if [ "$(id -u)" -eq 0 ]; then
   echo "Run as a normal user (it uses sudo where needed), not as root." >&2
@@ -213,6 +224,11 @@ keyserver_port="$(choose_host_port Keypad "$current_keyserver" keyserver 8080 "$
 RESERVED_PORTS="$RESERVED_PORTS $keyserver_port"
 env_set KEYSERVER_PORT "$keyserver_port"
 
+current_vision="$(env_get VISION_PORT)"; current_vision="${current_vision:-8001}"
+vision_port="$(choose_host_port Vision "$current_vision" vision 8001 "$VISION_PORT_ARG" "$ENV_CREATED")"
+RESERVED_PORTS="$RESERVED_PORTS $vision_port"
+env_set VISION_PORT "$vision_port"
+
 current_db="$(env_get DB_HOST_PORT)"
 db_port="${DB_PORT_ARG:-$current_db}"
 case "$db_port" in off|none|0) db_port="" ;; esac
@@ -235,7 +251,7 @@ if [ "$ENV_CREATED" -eq 1 ] && [ -z "$SMTP_PORT_ARG" ] && [ -r /dev/tty ] && [ -
   valid_port "$smtp_port" || { echo "SMTP port '$smtp_port' is invalid; use a number from 1 to 65535." >&2; exit 1; }
 fi
 env_set SMTP_PORT "$smtp_port"
-echo "Web: $web_port   Keypad: $keyserver_port   Database host access: ${db_port:-off}   SMTP destination: $smtp_port"
+echo "Web: $web_port   Keypad: $keyserver_port   Vision: $vision_port   Database host access: ${db_port:-off}   SMTP destination: $smtp_port"
 
 compose_files="docker-compose.pi.yml"
 if [ ! -e /dev/snd ]; then
@@ -246,6 +262,16 @@ if [ ! -e /dev/snd ]; then
 fi
 if [ -n "$db_port" ]; then compose_files="${compose_files}:docker-compose.db-port.yml"; fi
 env_set COMPOSE_FILE "$compose_files"
+
+if [ "$WITH_AI_MODELS" -eq 1 ]; then
+  log "Installing optional local AI models"
+  env_set VISION_AI_RUNTIME true
+  if ! command -v python3 >/dev/null 2>&1; then sudo apt-get install -y python3; fi
+  sudo mkdir -p /var/lib/dartscorator/vision/models
+  sudo python3 "$PWD/vision/tools/install_throwvision_models.py" both \
+    --root /var/lib/dartscorator/vision/models
+  echo "AI models are installed locally. Enable Hybrid mode later in Settings > Vision > AI Settings."
+fi
 
 if [ "$BUILD" -eq 1 ]; then
   log "Building the images (10-20 minutes on a Pi 3)"
@@ -271,6 +297,11 @@ bash "$PWD/scripts/pi/setup-updates.sh"
 if [ "$KIOSK" -eq 1 ]; then
   log "Setting up the Chromium kiosk (starts automatically on boot)"
   bash "$PWD/scripts/pi/setup-kiosk.sh"
+elif command -v python3 >/dev/null 2>&1 &&
+     ! systemctl is-enabled --quiet dartscorator-kiosk.service 2>/dev/null &&
+     ! systemctl is-active --quiet dartscorator-kiosk.service 2>/dev/null; then
+  log "Setting up the desktop launcher"
+  python3 scripts/pi/desktop-launcher.py --install
 fi
 
 port=$(sed -n 's/^WEB_PORT=//p' .env | tail -n 1)

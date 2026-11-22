@@ -1,0 +1,11 @@
+# Optional device mapping for the development Compose stack on Linux.
+services:
+  vision:
+    environment:
+      VISION_SIMULATION: "false"
+      VISION_DEVICE_ROOT: /host/dev
+    volumes:
+      - /dev:/host/dev:ro
+      - /run/udev:/run/udev:ro
+    device_cgroup_rules:
+      - "c 81:* rw"

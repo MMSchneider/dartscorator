@@ -7,11 +7,20 @@ header('Cache-Control: no-store');
 ini_set('display_errors', 0);
 
 require_once __DIR__ . '/stats_lib.php';
+require_once __DIR__ . '/cricket_report.php';
 
 const REPORT_SERIES_GAMES = 20;
 
 try {
     $db = statsConnect();
+    $requestedId = trim((string) ($_GET['gameId'] ?? ''));
+    if ($requestedId !== '') {
+        $cricket = cricketReport($db, $requestedId);
+        if ($cricket !== null) {
+            echo json_encode($cricket);
+            exit;
+        }
+    }
     $rows = statsLoadRows($db);
     $games = statsGroupByGame($rows);
     if (!$games) {
