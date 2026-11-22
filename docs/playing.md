@@ -260,13 +260,13 @@ Open **Settings** from the start page.
 
 | Area | What you can do |
 | --- | --- |
-| **General** | Check and install software updates on an installation configured for Pi updates. |
+| **General** | Check for the newest published version and install it. Preview changes and older versions are under **Other versions and preview changes**. |
 | **Sounds** | Choose event sounds, score announcements, output and volume. Recorded announcements use supplied audio files; AI voice needs extra software/models. |
 | **Display** | Choose audience slides. On a configured Pi kiosk, change screen resolution, rotation and mouse pointer behaviour. |
 | **Mail** | Enter the mail account settings and send a test message. Ask the person who manages your mail account if you do not know them. |
 | **Advanced** | Create, download and restore database backups. |
 
-Finish games before installing an update. Updates restart the app and can take a while, especially on a Pi 3. Leave the Pi powered on. The update procedure keeps the stored database, sounds and display settings.
+To update, open **Settings → General → Software update**, select **Check for updates**, then **Install version ...** if a new published version is available. Changes made after the last release appear only under **Other versions and preview changes → Try the latest changes (preview)** until a new version is published. Finish games before installing an update. Updates restart the app and can take a while, especially on a Pi 3. Leave the Linux system powered on. The update procedure keeps the stored database, sounds and display settings.
 
 On the production Pi installation, the backup job checks at startup and hourly and keeps one backup per local calendar day, retaining the latest eight. It cannot make backups while the Pi is off. The ordinary desktop development setup does not schedule these automatic backups.
 

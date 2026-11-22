@@ -31,7 +31,7 @@ function fail(int $status, string $message): void
 function parseStatus(string $text): array
 {
     $status = ['state' => 'unknown', 'message' => '', 'time' => '', 'branch' => '', 'current' => '',
-        'remote' => '', 'behind' => 0, 'ahead' => 0, 'commits' => [], 'available' => 0,
+        'remote' => '', 'behind' => 0, 'ahead' => 0, 'main_behind' => 0, 'commits' => [], 'available' => 0,
         'reboot_required' => 0, 'available_updates' => 0, 'app_version' => '', 'current_release' => '',
         'releases' => [], 'channels' => []];
     foreach (preg_split('/\R/', $text) as $line) {
@@ -47,7 +47,7 @@ function parseStatus(string $text): array
         } elseif ($key === 'channel') {
             $parts = explode('|', $value, 2);
             $status['channels'][] = ['branch' => $parts[0] ?? '', 'label' => $parts[1] ?? ''];
-        } elseif (in_array($key, ['behind', 'ahead', 'available', 'available_updates', 'reboot_required'], true)) {
+        } elseif (in_array($key, ['behind', 'ahead', 'main_behind', 'available', 'available_updates', 'reboot_required'], true)) {
             $status[$key] = (int) $value;
         } elseif (array_key_exists($key, $status)) {
             $status[$key] = $value;

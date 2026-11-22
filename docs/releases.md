@@ -49,13 +49,13 @@ The script requires a clean `main` branch, verifies that it is not behind GitHub
 
 4. Create a GitHub Release from that existing tag and put the longer release notes there.
 
-The Pi update service fetches tags over the existing SSH deploy key, shows the newest tagged releases in Settings, and refuses to install a tag unless its `VERSION` file matches the tag exactly. A release is installed as a detached, immutable checkout; selecting another release switches to that release.
+The Linux update service fetches tags over the existing SSH deploy key. Settings shows the newest published version as the normal update path and offers older versions and preview changes under **Other versions and preview changes**. The service refuses to install a tag unless its `VERSION` file matches the tag exactly. A release is installed as a detached, immutable checkout; selecting another release switches to that release. Commits on `main` after the newest tag are available through the preview option until the next release.
 
 ## Update channels
 
 Settings also exposes a deliberately restricted update-channel selector:
 
-- **Stable channel** follows `main`.
+- **Latest changes (preview)** follows `main`.
 - **Vision preview** follows branches named `feature/vision-*`.
 
 The host service rejects every other branch name. Preview channels are useful for hardware testing before a release; select a tagged release at any time to return to an immutable version.

@@ -45,7 +45,7 @@ write_status() {
 }
 
 do_check() {
-  local success_message="${1:-}" out branch current app_version remote behind ahead commits=()
+  local success_message="${1:-}" out branch current app_version remote behind ahead main_behind commits=()
   write_status checking "Checking GitHub..."
   if ! out="$(timeout 90 "${OWN[@]}" git -C "$REPO" fetch --quiet --tags origin 2>&1)"; then
     write_status error "Cannot reach GitHub: ${out//$'\n'/ }"
@@ -54,7 +54,8 @@ do_check() {
   branch="$(git_ rev-parse --abbrev-ref HEAD)"
   current="$(git_ log -1 --format='%h %cs %s' HEAD)"
   app_version="$(git_ show HEAD:VERSION 2>/dev/null | tr -d '\r\n' || true)"
-  local releases=() channels=("channel=main|Stable channel")
+  main_behind="$(git_ rev-list --count HEAD..origin/main 2>/dev/null || printf '0')"
+  local releases=() channels=("channel=main|Latest changes (preview)")
   while IFS=$'\t' read -r tag date subject; do
     [ -n "$tag" ] || continue
     releases+=("release=$tag|$date|$subject")
@@ -68,7 +69,7 @@ do_check() {
     local current_release
     current_release="$(git_ describe --tags --exact-match --match 'v*' HEAD 2>/dev/null || true)"
     write_status idle "$success_message" "branch=detached" "current=$current" "app_version=$app_version" "current_release=$current_release" \
-      "remote=$current" "behind=0" "ahead=0" "${channels[@]}" "${releases[@]}"
+      "remote=$current" "behind=0" "ahead=0" "main_behind=$main_behind" "${channels[@]}" "${releases[@]}"
     return
   fi
   if ! git_ rev-parse --verify -q "origin/$branch" >/dev/null; then
@@ -81,7 +82,7 @@ do_check() {
   while IFS= read -r line; do commits+=("commit=$line"); done \
     < <(git_ log "HEAD..origin/$branch" -n 15 --format='%h %cs %s')
   write_status idle "$success_message" "branch=$branch" "current=$current" "app_version=$app_version" "remote=$remote" \
-    "behind=$behind" "ahead=$ahead" "${channels[@]}" "${releases[@]}" "${commits[@]}"
+    "behind=$behind" "ahead=$ahead" "main_behind=$main_behind" "${channels[@]}" "${releases[@]}" "${commits[@]}"
 }
 
 case "$action" in

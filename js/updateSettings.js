@@ -1,5 +1,5 @@
-// Software update panel of the settings page (General tab): check GitHub for a newer version and install it.
-// The backend is php/update.php; the work is done on the Raspberry Pi host (scripts/pi/update-service.sh).
+// Software update panel of the settings page (General tab): install published versions or preview changes.
+// The backend is php/update.php; the work is done on the Linux host (scripts/pi/update-service.sh).
 (function () {
   const API = "./php/update.php";
   const NO_ANSWER_MS = 60000;
@@ -10,6 +10,7 @@
   let waitingStarted = 0;
   let pollTimer = null;
   let localError = "";
+  let advancedOpen = false;
 
   const escapeHtml = (text) =>
     String(text).replace(
@@ -45,33 +46,51 @@
   const busy = () =>
     waitingSince !== null || (state && (state.state === "checking" || state.state === "updating"));
 
-  // "abc1234 2026-11-01 Subject"
-  function versionLine(text) {
-    const [hash, date, ...subject] = text.split(" ");
-    return `<code>${escapeHtml(hash)}</code> ${escapeHtml(date || "")} ${escapeHtml(subject.join(" "))}`;
+  const isFresh = (time) => time && Date.now() - new Date(time).getTime() < FRESH_MESSAGE_MS;
+  const versionOf = (tag) => /^v\d+\.\d+\.\d+$/.test(tag || "") ? tag.slice(1) : "";
+  const compareVersions = (a, b) => {
+    const left = a.split(".").map(Number);
+    const right = b.split(".").map(Number);
+    for (let index = 0; index < 3; index++) {
+      if (left[index] !== right[index]) return left[index] - right[index];
+    }
+    return 0;
+  };
+
+  function latestRelease() {
+    return (state.releases || []).filter((release) => versionOf(release.tag))
+      .sort((a, b) => compareVersions(versionOf(b.tag), versionOf(a.tag)))[0];
   }
 
-  const isFresh = (time) => time && Date.now() - new Date(time).getTime() < FRESH_MESSAGE_MS;
+  function installedLabel() {
+    if (state.current_release) return `Version ${escapeHtml(versionOf(state.current_release) || state.current_release)}`;
+    if (state.branch && state.branch !== "detached") return `Preview (${escapeHtml(state.branch)})`;
+    return state.app_version ? `Version ${escapeHtml(state.app_version)}` : "Unknown version";
+  }
 
   function render() {
     if (!state) return;
     if (!state.available) {
-      root.innerHTML = `<p class="panel-hint mb-0">Updates can be checked here when the app runs on the
-        Raspberry Pi installation. On the Pi you can also run <code>dartscorator-update</code>.</p>`;
+      root.innerHTML = `<p class="panel-hint mb-0">Updates are available on configured Linux installations.</p>`;
       return;
     }
 
     const isBusy = busy();
+    const latest = latestRelease();
+    const latestVersion = latest && versionOf(latest.tag);
+    const currentVersion = versionOf(state.current_release);
+    const onBranch = state.branch && state.branch !== "detached";
+    const newerRelease = latestVersion && !onBranch && (!currentVersion || compareVersions(latestVersion, currentVersion) > 0);
     let status = localError ? `<div class="alert alert-danger">${escapeHtml(localError)}</div>` : "";
-    if (state.current) {
-      status += `<div class="settings-row-title">Installed version</div>
-        <div class="panel-hint">${versionLine(state.current)}</div>`;
-    }
+    status += `<div class="update-version-grid">
+      <div><div class="panel-hint mb-0">Installed</div><div class="settings-row-title">${installedLabel()}</div></div>
+      <div><div class="panel-hint mb-0">Newest published version</div><div class="settings-row-title">${latestVersion ? `Version ${escapeHtml(latestVersion)}` : "Check for updates"}</div></div>
+    </div>`;
     if (isBusy) {
       const message = waitingSince !== null && state.state !== "updating" ? "" : state.message;
       status += `<div class="alert alert-info">
         <span class="spinner-border spinner-border-sm me-2"></span>${escapeHtml(
-          message || (state.state === "updating" ? "Updating..." : "Checking GitHub...")
+          message || (state.state === "updating" ? "Installing update..." : "Checking for updates...")
         )}</div>`;
     } else if (state.state === "error") {
       status += `<div class="alert alert-danger">${escapeHtml(state.message)}${
@@ -81,40 +100,39 @@
       if (state.message && isFresh(state.time)) {
         status += `<div class="alert alert-success">${escapeHtml(state.message)}</div>`;
       }
-      if (state.behind > 0) {
-        status += `<div class="alert alert-warning">
-          <strong>${state.behind} new change${state.behind > 1 ? "s" : ""}</strong> available:
-          <ul class="mb-0 mt-2">${state.commits.map((c) => `<li>${versionLine(c)}</li>`).join("")}</ul>
-        </div>`;
-      } else {
-        status += `<div class="alert alert-success">Up to date${
-          state.time ? ` (checked ${escapeHtml(new Date(state.time).toLocaleString())})` : ""
-        }.</div>`;
-      }
+      if (onBranch) status += `<p class="panel-hint">This installation follows new changes on ${escapeHtml(state.branch)}. Published versions are recommended for normal use.</p>`;
+      if (newerRelease) status += `<div class="alert alert-info">Version ${escapeHtml(latestVersion)} is ready to install.</div>`;
+      else if (latestVersion && currentVersion === latestVersion) status += `<div class="alert alert-success">You have the newest published version.</div>`;
+      else if (onBranch && state.behind > 0) status += `<div class="alert alert-info">${state.behind} new change${state.behind === 1 ? "" : "s"} available for this branch.</div>`;
+      else if (onBranch) status += `<div class="alert alert-success">This branch is up to date.</div>`;
     } else {
-      status += `<p class="panel-hint">Not checked yet.</p>`;
+      status += `<p class="panel-hint">Check for the newest published version.</p>`;
     }
 
-    const install =
-      state.state === "idle" && state.behind > 0 && !isBusy
-        ? `<button type="button" class="btn btn-primary ms-2" id="update-install">
-             <i class="fas fa-download me-2"></i>Install update</button>`
-        : "";
-    const releases = (state.releases || []).filter((release) => release.tag).map((release) => {
+    let primary = "";
+    if (state.state === "idle" && !isBusy) {
+      if (newerRelease) primary = `<button type="button" class="btn btn-primary" id="update-latest-release" data-release="${escapeHtml(latest.tag)}"><i class="fas fa-download me-2"></i>Install version ${escapeHtml(latestVersion)}</button>`;
+      else if (onBranch && state.behind > 0) primary = `<button type="button" class="btn btn-primary" id="update-install"><i class="fas fa-download me-2"></i>Install latest changes</button>`;
+    }
+    const releases = (state.releases || []).filter((release) => release.tag).sort((a, b) =>
+      compareVersions(versionOf(b.tag) || "0.0.0", versionOf(a.tag) || "0.0.0")
+    ).map((release) => {
       const prefix = `${release.tag}:`;
       const subject = release.subject.startsWith(prefix) ? release.subject.slice(prefix.length).trim() : release.subject;
       const version = release.tag.startsWith("v") ? release.tag.slice(1) : release.tag;
       return `<option value="${escapeHtml(release.tag)}">Version ${escapeHtml(version)} · ${escapeHtml(subject || "Release")} · ${escapeHtml(release.date)}</option>`;
     }).join("");
-    const releaseControls = releases ? `<div class="settings-row mt-3"><div><div class="settings-row-title">Install a tagged release</div><div class="panel-hint">Immutable versions for normal use and reliable rollback.</div></div><select class="form-select" id="release-select" style="max-width: 30rem">${releases}</select><button type="button" class="btn btn-outline-primary" id="release-install" ${isBusy ? "disabled" : ""}><i class="fas fa-tag me-2"></i>Install release</button></div>` : "";
+    const canInstall = state.state === "idle" && !isBusy;
+    const releaseControls = releases ? `<div class="update-advanced-option"><label for="release-select" class="settings-row-title">Install another published version</label><p class="panel-hint mb-2">Choose an older version if you need to go back.</p><div class="update-advanced-actions"><select class="form-select" id="release-select">${releases}</select><button type="button" class="btn btn-outline-primary" id="release-install" ${canInstall ? "" : "disabled"}>Install selected version</button></div></div>` : "";
     const channels = (state.channels || []).filter((channel) => channel.branch).map((channel) => {
       const selected = state.branch === channel.branch ? " selected" : "";
       return `<option value="${escapeHtml(channel.branch)}"${selected}>${escapeHtml(channel.label)} · ${escapeHtml(channel.branch)}</option>`;
     }).join("");
-    const channelControls = channels ? `<div class="settings-row mt-3"><div><div class="settings-row-title">Update channel</div><div class="panel-hint">Stable follows main. Vision preview provides the camera feature before it becomes a release.</div></div><select class="form-select" id="channel-select" style="max-width: 30rem">${channels}</select><button type="button" class="btn btn-outline-warning" id="channel-install" ${isBusy ? "disabled" : ""}><i class="fas fa-code-branch me-2"></i>Switch channel</button></div>` : "";
-    root.innerHTML = `${status}${releaseControls}${channelControls}
-      <button type="button" class="btn btn-outline-primary" id="update-check" ${isBusy ? "disabled" : ""}>
-        <i class="fas fa-rotate me-2"></i>Check for updates</button>${install}`;
+    const previewCount = !onBranch && state.main_behind > 0 ? ` ${state.main_behind} newer change${state.main_behind === 1 ? " is" : "s are"} available on main.` : "";
+    const channelControls = channels ? `<div class="update-advanced-option"><label for="channel-select" class="settings-row-title">Try the latest changes (preview)</label><p class="panel-hint mb-2">Changes on main can be used before the next version is published.${previewCount} They may be unfinished. To return, install a published version above.</p><div class="update-advanced-actions"><select class="form-select" id="channel-select">${channels}</select><button type="button" class="btn btn-outline-warning" id="channel-install" ${canInstall ? "" : "disabled"}>Use selected preview</button></div></div>` : "";
+    root.innerHTML = `${status}<div class="update-main-actions"><button type="button" class="btn btn-outline-primary" id="update-check" ${isBusy ? "disabled" : ""}><i class="fas fa-rotate me-2"></i>Check for updates</button>${primary}</div>
+      <p class="panel-hint mt-2 mb-0">Only published versions appear above. New code becomes available here after a release.</p>
+      <details class="update-advanced mt-3" ${advancedOpen ? "open" : ""}><summary>Other versions and preview changes</summary>${releaseControls}${channelControls}</details>`;
   }
 
   function schedulePoll() {
@@ -159,9 +177,8 @@
     }
   }
 
-  async function startRelease() {
-    const release = document.getElementById("release-select")?.value;
-    if (!release || !confirm(`Install ${release}? The app restarts and will use this release until another release is selected.`)) return;
+  async function startRelease(release) {
+    if (!release || !confirm(`Install ${release} now? The app will restart. Keep the Linux system switched on during the update.`)) return;
     localError = "";
     try {
       const data = new FormData();
@@ -180,7 +197,7 @@
 
   async function startChannel() {
     const branch = document.getElementById("channel-select")?.value;
-    if (!branch || !confirm(`Switch to ${branch}? Preview channels can contain unfinished features. The app will restart.`)) return;
+    if (!branch || !confirm(`Use the latest changes from ${branch}? Preview changes can be unfinished. The app will restart.`)) return;
     localError = "";
     try {
       const data = new FormData();
@@ -197,6 +214,10 @@
     } catch (error) { localError = error.message; render(); }
   }
 
+  root.addEventListener("toggle", (event) => {
+    if (event.target.matches(".update-advanced")) advancedOpen = event.target.open;
+  }, true);
+
   root.addEventListener("click", (event) => {
     if (event.target.closest("#update-check")) {
       start("check");
@@ -208,8 +229,10 @@
       ) {
         start("install");
       }
+    } else if (event.target.closest("#update-latest-release")) {
+      startRelease(event.target.closest("#update-latest-release").dataset.release);
     } else if (event.target.closest("#release-install")) {
-      startRelease();
+      startRelease(document.getElementById("release-select")?.value);
     } else if (event.target.closest("#channel-install")) {
       startChannel();
     }
