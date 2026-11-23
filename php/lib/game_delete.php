@@ -64,7 +64,7 @@ function gdAllTimeWithout(PDO $pdo, array $old, array $row): array
         $remaining = $pdo->prepare(
             "SELECT COALESCE(MAX(s.highest_total), 0) FROM game_player_stats s
              JOIN game_history g ON g.game_id = s.game_id
-             WHERE s.player_id = ? AND g.game_type NOT IN ('" . GAME_TYPE_CONNECT_FOUR . "', '" . GAME_TYPE_CRICKET . "')"
+             WHERE s.player_id = ? AND g.game_type NOT IN ('" . GAME_TYPE_CONNECT_FOUR . "', '" . GAME_TYPE_CRICKET . "', '" . GAME_TYPE_AROUND_WORLD . "')"
         );
         $remaining->execute([$playerId]);
         $highest = (int) $remaining->fetchColumn();

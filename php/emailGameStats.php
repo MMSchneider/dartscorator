@@ -16,15 +16,17 @@ try {
     }
 
     $db = statsConnect();
-    $cricket = cricketReport($db, $gameId);
-    $report = $cricket ?? statsGameReport($db, $gameId);
+    $around = statsAroundReport($db, $gameId);
+    $cricket = $around === null ? cricketReport($db, $gameId) : null;
+    $report = $around ?? $cricket ?? statsGameReport($db, $gameId);
     if ($report === null) {
         mailJson(['error' => 'Game not found: ' . $gameId], 404);
     }
 
     $config = loadSmtpConfig();
     $playerEmails = array_column($report['players'], 'email');
-    $count = sendReportMail($cricket ? buildCricketMail($report) : buildGameMail($report), [$config['admin_email'] ?? ''], $playerEmails);
+    $message = $around ? buildAroundMail($report) : ($cricket ? buildCricketMail($report) : buildGameMail($report));
+    $count = sendReportMail($message, [$config['admin_email'] ?? ''], $playerEmails);
     mailJson(['success' => true, 'message' => 'Email sent successfully', 'recipients' => $count]);
 } catch (Throwable $e) {
     logMessage('Game report e-mail failed', $e->getMessage());

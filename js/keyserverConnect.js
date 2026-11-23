@@ -360,4 +360,5 @@ function welcomeKeyserver() {
   console.log("Keyserver show Homescreen");
   sendToKeyserver(jsonObject);
   blinkingOff();
+  if (gameData?.isAroundWorld && gameData.keyserverConnected) gameData.updateKeyserverDisplay();
 }

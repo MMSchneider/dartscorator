@@ -8,6 +8,7 @@ import {
   renderPlayersList,
   readConnectConfig,
   readCricketConfig,
+  readAroundConfig,
 } from "./settings_tools.js";
 
 let gameSettings = {
@@ -36,6 +37,7 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   let storedPlayers = [];
   let selectedPlayers = [];
+  let pendingSettingsSave = Promise.resolve(true);
 
   let lastUpdateTimes = {
     players: 0,
@@ -80,29 +82,28 @@ document.addEventListener("DOMContentLoaded", async function () {
       emailSummary,
       connectConfig: readConnectConfig(),
       cricketConfig: readCricketConfig(),
+      aroundConfig: readAroundConfig(),
     };
-    console.log("Settings", settings);
-    isSavingSettings = true; // Disable checkForUpdates
-    try {
-      const response = await fetch("php/save_settings.php", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(settings),
-      });
-      console.log("Settings", settings);
-      const result = await response.json();
-      if (result.success) {
-        console.log("Settings saved successfully");
-      } else {
+    isSavingSettings = true;
+    const save = pendingSettingsSave.then(async () => {
+      try {
+        const response = await fetch("php/save_settings.php", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(settings),
+        });
+        const result = await response.json();
+        if (result.success) return true;
         console.error("Failed to save settings:", result.error);
+      } catch (error) {
+        console.error("Error saving settings:", error);
       }
-    } catch (error) {
-      console.error("Error saving settings:", error);
-    } finally {
-      isSavingSettings = false; // Re-enable checkForUpdates
-    }
+      return false;
+    });
+    pendingSettingsSave = save;
+    const saved = await save;
+    if (pendingSettingsSave === save) isSavingSettings = false;
+    return saved;
   }
 
   // players.php and selected_players.php return the all-time statistics columns of the players table
@@ -641,6 +642,22 @@ document.addEventListener("DOMContentLoaded", async function () {
   console.log("Game settings after load:", gameSettings);
   populateFormFields(gameSettings);
   await attachSettingsListeners(gameSettings, saveSettings);
+  const startWhenSettingsAreSaved = async () => {
+    // A click immediately after a change must wait for that change before navigating.
+    let save = pendingSettingsSave;
+    let saved = await save;
+    while (save !== pendingSettingsSave) {
+      save = pendingSettingsSave;
+      saved = await save;
+    }
+    if (!saved && !(await saveSettings())) {
+      window.alert("Could not save the game settings. Please try again.");
+      return;
+    }
+    window.DartScoratorActiveGame.startNewGame();
+  };
+  startGameButton.addEventListener("click", startWhenSettingsAreSaved);
+  document.getElementById("discard-start-button").addEventListener("click", startWhenSettingsAreSaved);
   setupEmailSummaryHint();
   await loadStoredPlayers();
   await loadSelectedPlayers();

@@ -15,9 +15,9 @@ try {
     $db = statsConnect();
     $requestedId = trim((string) ($_GET['gameId'] ?? ''));
     if ($requestedId !== '') {
-        $cricket = cricketReport($db, $requestedId);
-        if ($cricket !== null) {
-            echo json_encode($cricket);
+        $targetReport = statsAroundReport($db, $requestedId) ?? cricketReport($db, $requestedId);
+        if ($targetReport !== null) {
+            echo json_encode($targetReport);
             exit;
         }
     }

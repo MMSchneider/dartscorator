@@ -53,8 +53,8 @@
   }
 
   function renderAll() {
-    if (data.game.type === "cricket") {
-      renderCricketReport();
+    if (["cricket", "around"].includes(data.game.type)) {
+      renderTargetReport();
       renderNav();
       return;
     }
@@ -71,27 +71,35 @@
     renderNav();
   }
 
-  function renderCricketReport() {
+  function renderTargetReport() {
     const g = data.game;
+    const around = g.type === "around";
+    const name = around ? "Around the World" : "Cricket";
+    const rules = around ? `${g.direction} · ${g.finish}` : g.variant;
     const winner = data.players.find((p) => p.won);
     const scoreOf = (p) => g.sets > 1 ? p.sets_won : p.legs_won;
     $("result").innerHTML = `<div class="result-head"><div class="result-trophy"><i class="fas fa-trophy"></i></div>
-      <div><div class="result-title">${winner ? escapeHtml(winner.name) + " wins" : "Cricket game"}</div>
-      <div class="result-sub">Cricket ${escapeHtml(g.variant)} · ${fmtDateTime(g.end_ts)}</div></div>
+      <div><div class="result-title">${winner ? escapeHtml(winner.name) + " wins" : `${name} game`}</div>
+      <div class="result-sub">${name} · ${escapeHtml(rules)} · ${fmtDateTime(g.end_ts)}</div></div>
       <div class="result-id">Game ${data.nav.number} of ${data.nav.total}<small>${escapeHtml(g.id)}</small></div></div>
       <div class="scoreboard">${data.players.map((p) => `<div class="score-card ${p.won ? "winner" : ""}" style="--pc:${colorOf(p.id)}"><div class="score-name">${escapeHtml(p.name)}</div><div class="score-value">${scoreOf(p)}</div><div class="score-label">${g.sets > 1 ? "sets" : "legs"}</div></div>`).join('<div class="score-sep">:</div>')}</div>`;
     $("numbers").innerHTML = [
       [fmtDuration(g.duration), "Duration"], [g.legs_total, "Legs played"], [g.darts_total, "Darts entered"],
     ].map(([v, label]) => `<div class="kpi"><div class="kpi-value">${escapeHtml(v)}</div><div class="kpi-label">${label}</div></div>`).join("");
     const targets = [20, 19, 18, 17, 16, 15, 25];
-    const rows = [
+    const rows = around ? [
+      ["Targets hit", (p) => p.hits], ["Darts thrown", (p) => p.darts],
+      ["Hit rate", (p) => p.darts ? `${num(100 * p.hits / p.darts, 1)}%` : "–"],
+      ["Legs won", (p) => p.legs_won], ...(g.sets > 1 ? [["Sets won", (p) => p.sets_won]] : []),
+    ] : [
       ["Marks per round", (p) => num(p.mpr, 2)], ["Marks", (p) => p.marks],
       ...(g.variant === "No score" ? [] : [["Points", (p) => p.points]]),
       ["Darts entered", (p) => p.darts], ["Legs won", (p) => p.legs_won],
       ...(g.sets > 1 ? [["Sets won", (p) => p.sets_won]] : []),
       ...targets.map((target) => [target === 25 ? "Bull hits" : `${target} hits`, (p) => p.target_hits_available ? p.target_hits[target] || 0 : "–"]),
     ];
-    $("compare").innerHTML = `<div class="muted-note">Target hits count singles, doubles and triples once each. Misses are omitted from target counts.</div>
+    const description = around ? "Each hit on the current target advances one step." : "Target hits count singles, doubles and triples once each. Misses are omitted from target counts.";
+    $("compare").innerHTML = `<div class="muted-note">${description}</div>
       <div class="compare-wrap"><table class="stat-table compare-table"><thead><tr><th>Metric</th>${data.players.map((p) => `<th class="num" style="--pc:${colorOf(p.id)}">${escapeHtml(p.name)}</th>`).join("")}</tr></thead>
       <tbody>${rows.map(([label, value]) => `<tr><td class="name">${escapeHtml(label)}</td>${data.players.map((p) => `<td class="num">${escapeHtml(value(p))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
     for (const id of ["heroes", "highlights", "versus-usual", "scoring", "trend", "h2h", "standing"]) {
@@ -99,9 +107,9 @@
       if (element) element.closest("section").hidden = true;
     }
     const comparisonHeading = $("compare").closest("section").querySelector("h2");
-    if (comparisonHeading) comparisonHeading.textContent = "Cricket statistics";
+    if (comparisonHeading) comparisonHeading.textContent = `${name} statistics`;
     const comparisonHint = $("compare").closest("section").querySelector(".panel-hint-inline");
-    if (comparisonHint) comparisonHint.textContent = "Hits on 15–20 and Bull; no individual darts.";
+    if (comparisonHint) comparisonHint.textContent = around ? "Totals across all legs." : "Hits on 15–20 and Bull; no individual darts.";
   }
 
   // Result banner -------------------------------------------------------------
@@ -369,7 +377,7 @@
   let resizeTimer = null;
   new ResizeObserver(() => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => data && data.game.type !== "cricket" && renderTrend(), 120);
+    resizeTimer = setTimeout(() => data && !["cricket", "around"].includes(data.game.type) && renderTrend(), 120);
   }).observe($("trend"));
 
   // Head to head --------------------------------------------------------------

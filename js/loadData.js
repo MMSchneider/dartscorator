@@ -13,6 +13,7 @@ async function loadSettings(rules = null) {
   let emailSummary = false;
   let connectConfig = null; // Connect Four: matrix size and targets (js/connectFour.js)
   let cricketConfig = null; // Cricket: the scoring variant (js/cricket.js)
+  let aroundConfig = null;
 
   try {
     const response = await fetch("./php/load_settings.php");
@@ -29,6 +30,7 @@ async function loadSettings(rules = null) {
     emailSummary = Number(data.email_summary) === 1;
     connectConfig = data.connect_config || null;
     cricketConfig = data.cricket_config || null;
+    aroundConfig = data.around_config || null;
   } catch (err) {
     console.error("Error loading settings:", err);
   }
@@ -55,6 +57,7 @@ async function loadSettings(rules = null) {
   gameData.gameType = gameType;
   if (window.ConnectFour) gameData.connectConfig = ConnectFour.normalizeConfig(connectConfig);
   if (window.Cricket) gameData.cricketConfig = Cricket.normalizeConfig(cricketConfig);
+  if (window.AroundWorld) gameData.aroundConfig = AroundWorld.normalizeConfig(aroundConfig);
   console.log("Game Type: ", gameData.gameType);
   gameData.gameFormat = gameFormat;
   console.log("Game Format: ", gameData.gameFormat);

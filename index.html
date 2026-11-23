@@ -76,7 +76,6 @@
           type="button"
           class="btn btn-success btn-start"
           id="start-game-button"
-          onclick="window.DartScoratorActiveGame.startNewGame();"
           disabled
         >
           <i class="fas fa-play me-2"></i>Start Game
@@ -141,7 +140,7 @@
                 <div class="setting-label">
                   <label for="game-type" class="form-label">Game type</label>
                   <button type="button" class="info-btn" aria-label="About game type" data-info-title="Game type"
-                    data-info="The score every player starts each leg with and has to bring down to exactly zero. 501 is the standard in professional darts, 301 makes a shorter game, 701 a long one. Connect Four and Cricket are different games: in Connect Four the players claim the fields of a matrix and need four in a row, in Cricket they close the numbers 20 to 15 and the bull.">
+                    data-info="In 301, 501 and 701, count down to zero. In Connect Four, claim four fields in a row. In Cricket, close 20 through 15 and Bull. In Around the World, hit every number in sequence.">
                     <i class="fas fa-circle-info"></i>
                   </button>
                 </div>
@@ -151,6 +150,7 @@
                   <option value="701">701</option>
                   <option value="connect4">Connect Four</option>
                   <option value="cricket">Cricket</option>
+                  <option value="around">Around the World (Around the Clock)</option>
                 </select>
               </div>
 
@@ -183,7 +183,7 @@
                 <div class="setting-label">
                   <label for="legs" class="form-label">Legs</label>
                   <button type="button" class="info-btn" aria-label="About legs" data-info-title="Legs"
-                    data-info="A leg is one complete game from the start score down to zero. This is the number of legs a player has to win to take a set (or the match, if you play with 1 set).">
+                    data-info="A leg is one complete game in the selected mode. Win the required number of legs to take a set, or the match when you play with one set.">
                     <i class="fas fa-circle-info"></i>
                   </button>
                 </div>
@@ -270,6 +270,35 @@
                   <option value="cutthroat">Cut-Throat - lowest score wins</option>
                   <option value="noscore">No score - first to close all</option>
                 </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group d-none" id="around-group">
+            <h3 class="settings-group-title">Around the World</h3>
+            <div class="settings-grid">
+              <div class="setting">
+                <label for="around-direction" class="form-label">Direction</label>
+                <select id="around-direction" class="form-select">
+                  <option value="ascending">Low to high (1 → 20)</option>
+                  <option value="descending">High to low (20 → 1)</option>
+                </select>
+              </div>
+              <div class="setting">
+                <label for="around-bull" class="form-label">Finish</label>
+                <select id="around-bull" class="form-select">
+                  <option value="1">Finish on Bull (25 or 50)</option>
+                  <option value="0">Numbers only</option>
+                </select>
+              </div>
+              <div class="setting settings-wide">
+                <label for="around-announcements" class="form-label">Spoken targets</label>
+                <select id="around-announcements" class="form-select" aria-describedby="around-speech-help">
+                  <option value="off">Off</option>
+                  <option value="turn">At the start of each turn</option>
+                  <option value="target">At turn start and after each advance</option>
+                </select>
+                <small id="around-speech-help">Uses the speech mode selected in Settings → Sounds.</small>
               </div>
             </div>
           </div>
@@ -380,7 +409,7 @@
             The running game cannot be restored once it is discarded.
           </div>
           <div class="modal-footer discard-actions">
-            <button type="button" class="btn btn-danger" id="discard-start-button" onclick="window.DartScoratorActiveGame.startNewGame()">
+            <button type="button" class="btn btn-danger" id="discard-start-button">
               <i class="fas fa-rotate me-2"></i>Discard and start a new game
               <small>with the selected players</small>
             </button>

@@ -42,9 +42,9 @@ function statsPeriodSince(string $period): ?int
 
 // All player results of scored games, oldest game first. Cricket is included only for the game-history list;
 // X01 aggregate averages and records keep their own population.
-function statsLoadRows(mysqli $db, ?int $sinceTs = null, bool $includeCricket = false): array
+function statsLoadRows(mysqli $db, ?int $sinceTs = null, bool $includeTargetGames = false): array
 {
-    $filter = $includeCricket ? "g.game_type <> 'connect4'" : "g.game_type NOT IN ('connect4', 'cricket')";
+    $filter = $includeTargetGames ? "g.game_type <> 'connect4'" : "g.game_type NOT IN ('connect4', 'cricket', 'around')";
     $sql = "SELECT g.game_id, g.game_type, g.game_format, g.checkin_rule, g.checkout_rule, g.num_sets, g.num_legs,
                    g.game_start_datetime, g.game_end_datetime, g.game_duration, g.winner_id,
                    s.player_id, p.name, p.email,
@@ -111,6 +111,43 @@ function statsGroupByGame(array $rows): array
         $games[$row['game_id']]['rows'][] = $row;
     }
     return $games;
+}
+
+function statsAroundReport(mysqli $db, string $gameId): ?array
+{
+    $type = $db->prepare("SELECT 1 FROM game_history WHERE game_id = ? AND game_type = 'around'");
+    $type->bind_param('s', $gameId);
+    $type->execute();
+    if (!$type->get_result()->fetch_column()) {
+        return null;
+    }
+
+    $rows = array_filter(statsLoadRows($db, null, true), fn($row) => $row['game_type'] === 'around');
+    $games = statsGroupByGame($rows);
+    if (!isset($games[$gameId])) {
+        return null;
+    }
+    $game = $games[$gameId]['game'];
+    $players = $games[$gameId]['rows'];
+    usort($players, fn($a, $b) => [$b['won'], $b['sets_won'], $b['legs_won'], $b['points']] <=> [$a['won'], $a['sets_won'], $a['legs_won'], $a['points']]);
+    $ids = array_map('strval', array_keys($games));
+    $position = array_search($gameId, $ids, true);
+    return [
+        'game' => [
+            'id' => $gameId, 'type' => 'around', 'format' => $game['game_format'],
+            'direction' => $game['checkin'], 'finish' => $game['checkout'],
+            'sets' => $game['num_sets'], 'legs' => $game['num_legs'],
+            'end_ts' => $game['end_ts'], 'duration' => $game['duration'],
+            'legs_total' => array_sum(array_column($players, 'legs_won')),
+            'darts_total' => array_sum(array_column($players, 'darts')),
+        ],
+        'players' => array_map(fn($p) => [
+            'id' => $p['player_id'], 'name' => $p['name'], 'email' => $p['email'], 'won' => $p['won'],
+            'hits' => $p['points'], 'darts' => $p['darts'], 'legs_won' => $p['legs_won'], 'sets_won' => $p['sets_won'],
+        ], $players),
+        'nav' => ['prev' => $ids[$position - 1] ?? null, 'next' => $ids[$position + 1] ?? null,
+            'number' => $position + 1, 'total' => count($ids)],
+    ];
 }
 
 function statsRatio(float $a, float $b): float

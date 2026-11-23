@@ -94,12 +94,20 @@ function showCricketConfig(config) {
   document.getElementById("cricket-variant").value = c.variant;
 }
 
-// Connect Four and Cricket have their own settings instead of the check-in / check-out rules
+export function readAroundConfig() {
+  return {
+    direction: document.getElementById("around-direction").value,
+    bull: document.getElementById("around-bull").value === "1",
+    announcements: document.getElementById("around-announcements").value,
+  };
+}
+
 export function applyGameTypeUI() {
   const type = document.getElementById("game-type").value;
   document.getElementById("connect-group").classList.toggle("d-none", type !== "connect4");
   document.getElementById("cricket-group").classList.toggle("d-none", type !== "cricket");
-  document.getElementById("rules-group").classList.toggle("d-none", type === "connect4" || type === "cricket");
+  document.getElementById("around-group").classList.toggle("d-none", type !== "around");
+  document.getElementById("rules-group").classList.toggle("d-none", ["connect4", "cricket", "around"].includes(type));
 }
 
 export function populateFormFields(gameSettings) {
@@ -117,6 +125,10 @@ export function populateFormFields(gameSettings) {
   set("game-format", pick("game_format", "gameFormat"));
   showConnectConfig(pick("connect_config", "connectConfig"));
   showCricketConfig(pick("cricket_config", "cricketConfig"));
+  const around = pick("around_config", "aroundConfig");
+  set("around-direction", around?.direction ?? "ascending");
+  set("around-bull", around?.bull === false ? "0" : "1");
+  set("around-announcements", around?.announcements ?? "off");
   applyGameTypeUI();
   updateRuleSupport();
   document.getElementById("email-summary").value =
@@ -124,12 +136,7 @@ export function populateFormFields(gameSettings) {
 }
 
 export async function attachSettingsListeners(gameSettings, saveSettings) {
-  let isUpdating = false;
-
   const updateGameSettings = async () => {
-    if (isUpdating) return;
-    isUpdating = true;
-
     gameSettings.game_type = document.getElementById("game-type").value;
     gameSettings.checkin_rule = document.getElementById("checkin-rule").value;
     gameSettings.checkout_rule = document.getElementById("checkout-rule").value;
@@ -139,11 +146,11 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
     gameSettings.email_summary = document.getElementById("email-summary").value === "1" ? 1 : 0;
     gameSettings.connect_config = readConnectConfig();
     gameSettings.cricket_config = readCricketConfig();
+    gameSettings.around_config = readAroundConfig();
     applyGameTypeUI();
     updateRuleSupport();
     console.log("GAME SETTINGS AFTER CHANGE", gameSettings);
     await saveSettings(gameSettings);
-    isUpdating = false;
   };
 
   document
@@ -159,27 +166,20 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
     .getElementById("sets")
     .addEventListener("change", updateGameSettings);
   document.getElementById("legs").addEventListener("change", async function () {
-    if (isUpdating) return;
-    isUpdating = true;
-
     gameSettings.legs = parseInt(this.value, 10);
     await validateLegs(gameSettings, saveSettings);
-
-    isUpdating = false;
   });
   document
     .getElementById("game-format")
     .addEventListener("change", async function () {
-      if (isUpdating) return;
-      isUpdating = true;
-
       gameSettings.game_format = this.value;
       await validateLegs(gameSettings, saveSettings);
-
-      isUpdating = false;
     });
   document.getElementById("email-summary").addEventListener("change", updateGameSettings);
   document.getElementById("cricket-variant").addEventListener("change", updateGameSettings);
+  ["around-direction", "around-bull", "around-announcements"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", updateGameSettings);
+  });
 
   // Connect Four: at least one kind of target stays on
   ["c4-rows", "c4-columns", "c4-multipliers"].forEach((id) => document.getElementById(id).addEventListener("change", updateGameSettings));

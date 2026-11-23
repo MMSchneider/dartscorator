@@ -125,6 +125,14 @@ An exact free target takes priority: D20 claims a free D20 field before the app 
 
 Claimed fields cannot be taken from another player. Each visit has up to three darts. A line of four wins immediately. If no line of four is possible for anyone, the leg is a draw: press **OK** to replay it with a new grid and a different starter. Nobody receives a leg for a draw.
 
+## Around the World
+
+Choose **Around the World (Around the Clock)** in **Game type**. Set **Direction** to 1 → 20 or 20 → 1. With **Finish on Bull**, clear the numbers first, then hit the outer bull (25) or inner bull (50).
+
+The clock highlights the current player's next target. A single, double, or triple of that number moves you forward one step. A miss or a hit on a different number uses a dart without advancing. Each player has up to three darts per turn. The first to clear all their targets wins the leg.
+
+Use **Spoken targets** to hear the target at the start of a turn, at turn start and after each advance, or to turn these calls off. In **Settings → Sounds**, choose the speech mode and configure the separate sounds for target hits and new turns.
+
 ## Phone and hardware keypads
 
 A keypad sends your button presses to the scoring screen. It does not replace that screen: **keep the game page open on one scoring device**.
@@ -176,7 +184,7 @@ The optional [Fire TV app](../FireTV/README.md) provides a full-screen wrapper. 
 
 A tournament organises a series of two-player matches and works out who plays next. One installation can run **up to four boards within a tournament**, each with its own scoring screen, keypad and audience display.
 
-**Tournament matches currently use 301, 501 or 701. Cricket and Connect Four are available as normal matches, not tournament match types.**
+**Tournament matches use 301, 501 or 701. Cricket, Connect Four and Around the World are available as normal matches.**
 
 ![Friday Night Cup tournament draw, board status and organiser controls](images/tournament.png)
 

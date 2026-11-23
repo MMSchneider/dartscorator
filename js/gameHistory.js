@@ -92,11 +92,15 @@
   }
 
   // Filters -------------------------------------------------------------------
+  const typeLabel = (type) => type === "around" ? "Around the World" : type;
+
   function fillFilters() {
     const keep = { player: els.player.value, type: els.type.value };
-    els.player.innerHTML = '<option value="">All players</option>' + data.standings.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("");
+    const players = new Map(data.games.flatMap((g) => g.players.map((p) => [p.id, p.name])));
+    const playerOptions = [...players].sort((a, b) => a[1].localeCompare(b[1]));
+    els.player.innerHTML = '<option value="">All players</option>' + playerOptions.map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`).join("");
     const types = [...new Set(data.games.map((g) => g.type))].sort((a, b) => Number(a) - Number(b));
-    els.type.innerHTML = '<option value="">All games</option>' + types.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+    els.type.innerHTML = '<option value="">All games</option>' + types.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(typeLabel(t))}</option>`).join("");
     // a reload after a deletion keeps the filters that still exist
     els.player.value = keep.player;
     els.type.value = keep.type;
@@ -110,7 +114,7 @@
 
   function haystack(game) {
     const d = dateParts(game.end_ts);
-    return [game.id, game.type, game.format, d.day, d.time, new Date(game.end_ts * 1000).toISOString().slice(0, 10), ...game.players.map((p) => p.name)].join(" ").toLowerCase();
+    return [game.id, typeLabel(game.type), game.format, d.day, d.time, new Date(game.end_ts * 1000).toISOString().slice(0, 10), ...game.players.map((p) => p.name)].join(" ").toLowerCase();
   }
 
   function applyFilters() {
@@ -153,12 +157,16 @@
     const chips = chipsHtml(game);
     const winner = game.players.find((p) => p.id === game.winner_id) || game.players[0];
     const format = game.sets > 1 ? `${game.format} ${game.sets} sets, ${game.legs} legs` : `${game.format} ${game.legs} leg${game.legs === 1 ? "" : "s"}`;
+    const around = game.type === "around";
+    const cricket = game.type === "cricket";
+    const metric = winner ? (around ? winner.points : num(winner.average, cricket ? 2 : 1)) : "–";
+    const metricLabel = around ? "targets hit" : cricket ? "winner MPR" : game.winner_id ? "winner avg" : "avg";
     return `<article class="game" data-id="${escapeHtml(game.id)}">
       <button type="button" class="game-row" aria-expanded="false">
         <div class="g-date"><b>${escapeHtml(d.day)}</b><small>${escapeHtml(d.time)} &middot; ${fmtDuration(game.duration)} min</small></div>
         <div class="g-players">${chips}</div>
-        <div class="g-meta"><span class="type-badge">${escapeHtml(game.type)}</span><small>${escapeHtml(format)}</small>${tournamentTag(game)}</div>
-        <div class="g-avg"><b>${winner ? num(winner.average, game.type === "cricket" ? 2 : 1) : "-"}</b><small>${game.type === "cricket" ? "winner MPR" : game.winner_id ? "winner avg" : "avg"}</small></div>
+        <div class="g-meta"><span class="type-badge">${escapeHtml(typeLabel(game.type))}</span><small>${escapeHtml(format)}</small>${tournamentTag(game)}</div>
+        <div class="g-avg"><b>${metric}</b><small>${metricLabel}</small></div>
         <i class="fas fa-chevron-down chev"></i>
       </button>
       <div class="game-details" hidden></div>
@@ -166,6 +174,14 @@
   }
 
   function detailsHtml(game) {
+    if (game.type === "around") {
+      const rows = game.players.map((p) => `<tr class="${p.id === game.winner_id ? "win" : ""}"><td class="name">${escapeHtml(p.name)}</td><td class="num">${p.points}</td><td class="num">${p.darts}</td><td class="num">${p.legs_won}</td><td class="num">${p.sets_won}</td></tr>`).join("");
+      return `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th class="num">Targets hit</th><th class="num">Darts</th><th class="num">Legs won</th><th class="num">Sets won</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="game-facts"><span>${escapeHtml(game.checkin)} · ${escapeHtml(game.checkout)}</span><span>Duration <b>${fmtDuration(game.duration)} min</b></span></div>
+        <div class="game-actions"><a class="btn btn-sm btn-outline-primary" href="gameCompletionStats.html?gameId=${encodeURIComponent(game.id)}"><i class="fas fa-chart-column me-2"></i>Full details</a>
+        <button type="button" class="btn btn-sm btn-outline-primary send-mail"><i class="fas fa-envelope me-2"></i>E-mail report</button><span class="send-result"></span>
+        <button type="button" class="btn btn-sm btn-outline-danger delete-game ms-auto"><i class="fas fa-trash me-2"></i>Delete</button></div>`;
+    }
     if (game.type === "cricket") {
       const rows = game.players.map((p) => `<tr class="${p.id === game.winner_id ? "win" : ""}"><td class="name">${escapeHtml(p.name)}</td><td class="num">${num(p.average, 2)}</td><td class="num">${p.points}</td><td class="num">${p.darts}</td><td class="num">${p.legs_won}-${p.legs_lost}</td></tr>`).join("");
       return `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th class="num">MPR</th><th class="num">Points</th><th class="num">Darts</th><th class="num">Legs</th></tr></thead><tbody>${rows}</tbody></table></div>

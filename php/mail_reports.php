@@ -98,6 +98,26 @@ function reportPct(float $value): string
 // ---------------------------------------------------------------------------------------------------------------
 // Game report
 // ---------------------------------------------------------------------------------------------------------------
+function buildAroundMail(array $report): array
+{
+    $game = $report['game'];
+    $winner = current(array_filter($report['players'], fn($p) => $p['won']));
+    $title = $winner ? $winner['name'] . ' wins Around the World' : 'Around the World game report';
+    $subtitle = mailDate($game['end_ts']) . ' · ' . $game['direction'] . ' · ' . $game['finish'];
+    $inner = mailHeader('Around the World', $title, $subtitle);
+    $metrics = [];
+    foreach (['hits' => 'Targets hit', 'darts' => 'Darts thrown', 'legs_won' => 'Legs won', 'sets_won' => 'Sets won'] as $key => $label) {
+        $metrics[] = ['label' => $label, 'value' => fn($p) => $p[$key], 'format' => fn($v) => (string) $v, 'best' => null];
+    }
+    $inner .= mailSection('Player statistics', reportCompareTable($report['players'], $metrics));
+    $inner .= mailFooter('Sent automatically by Dart Scorator after the game.');
+    $text = $title . "\n" . $subtitle . "\n\n";
+    foreach ($report['players'] as $p) {
+        $text .= $p['name'] . ': ' . $p['hits'] . ' targets in ' . $p['darts'] . ' darts, ' . $p['legs_won'] . ' legs won, ' . $p['sets_won'] . " sets won\n";
+    }
+    return ['subject' => $title, 'preheader' => $subtitle, 'html' => mailDocument($title, $subtitle, $inner), 'text' => $text, 'images' => []];
+}
+
 function buildCricketMail(array $report): array
 {
     $g = $report['game'];

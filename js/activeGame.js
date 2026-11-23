@@ -44,6 +44,8 @@
     "connect",
     "cricketConfig",
     "cricket",
+    "aroundConfig",
+    "around",
     "multiplier",
     "currentMultiplier",
     "undoActive",
@@ -200,12 +202,14 @@
     const state = saved.state;
     const connect = state.gameType === "connect4" && state.connect;
     const cricket = state.gameType === "cricket" && state.cricket;
+    const around = state.gameType === "around" && state.around;
+    const name = { connect4: "Connect Four", cricket: "Cricket", around: "Around the World" }[state.gameType] || state.gameType;
     return {
-      meta: `${connect ? "Connect Four" : cricket ? "Cricket" : state.gameType} · Set ${state.currentSet} · Leg ${state.currentLeg}`,
+      meta: `${name} · Set ${state.currentSet} · Leg ${state.currentLeg}`,
       players: state.players.map((player, index) => ({
         name: player.name,
         // Connect Four counts fields, Cricket the points
-        score: connect ? connect.owners.filter((owner) => owner === index).length : cricket ? cricket.points[index] : player.score,
+        score: around ? `${around.progress[index]}/${around.numbers.length}` : connect ? connect.owners.filter((owner) => owner === index).length : cricket ? cricket.points[index] : player.score,
         current: index === state.currentPlayerIndex,
       })),
       savedAt: saved.savedAt,

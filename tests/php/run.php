@@ -253,6 +253,7 @@ require_once __DIR__ . '/tournament_stats_test.php';
 require_once __DIR__ . '/display_slides_test.php';
 require_once __DIR__ . '/connect_four_test.php';
 require_once __DIR__ . '/cricket_test.php';
+require_once __DIR__ . '/around_world_test.php';
 require_once __DIR__ . '/game_delete_test.php';
 
 $root->exec('DROP DATABASE darts_test');

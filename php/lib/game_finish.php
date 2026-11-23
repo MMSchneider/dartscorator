@@ -17,11 +17,12 @@ require_once __DIR__ . '/cricket_stats.php';
 const GAME_TYPE_CONNECT_FOUR = 'connect4';
 // Cricket (js/cricketGame.js): recorded like Connect Four, but no 3-dart average and no darts statistics
 const GAME_TYPE_CRICKET = 'cricket';
+const GAME_TYPE_AROUND_WORLD = 'around';
 
 // Only games of X01 are darts scores: the all-time values, the averages and the statistics are about them
 function gfCountsForAverages(string $gameType): bool
 {
-    return !in_array($gameType, [GAME_TYPE_CONNECT_FOUR, GAME_TYPE_CRICKET], true);
+    return !in_array($gameType, [GAME_TYPE_CONNECT_FOUR, GAME_TYPE_CRICKET, GAME_TYPE_AROUND_WORLD], true);
 }
 
 class GameFinishException extends RuntimeException

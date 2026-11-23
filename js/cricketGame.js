@@ -8,7 +8,7 @@
   const K = window.Cricket;
   const MULTIPLIER = { 1: "S", 2: "D", 3: "T" };
 
-  class CricketGame extends GameData {
+  class CricketGame extends TargetMatch {
     constructor() {
       super();
       this.gameType = "cricket";
@@ -83,10 +83,6 @@
       super.createSnapshot();
     }
 
-    finishesFor() {
-      return [];
-    }
-
     // ------------------------------------------------------------ keys
     updateMultiplierButtons() {
       const doubleBtn = document.querySelector("#doubleButton");
@@ -155,17 +151,17 @@
       return "";
     }
 
-    // ------------------------------------------------------------ leg, set, game
-    legsToWin() {
-      return K.winsNeeded(this.gameFormat, this.numLegs);
+    get legStarter() {
+      return this.cricket.starter;
     }
 
-    checkSetWin() {
-      return this.currentPlayer.numberOfLegsWon >= this.legsToWin();
+    prepareLeg(starter) {
+      this.cricket = K.newLeg(this.cricketConfig, this.players.length, starter);
     }
 
-    checkGameWin() {
-      return this.currentPlayer.numberOfSetsWon >= K.winsNeeded(this.gameFormat, this.numSets);
+    resetSetCounters(player) {
+      player.crSetMarks = 0;
+      player.crSetPoints = 0;
     }
 
     finishLeg(winnerIndex) {
@@ -174,58 +170,7 @@
         player.crPoints = (player.crPoints || 0) + leg.points[index];
         player.crSetPoints = (player.crSetPoints || 0) + leg.points[index];
       });
-      this.currentPlayerIndex = winnerIndex;
-      this.currentPlayer = this.players[winnerIndex];
-      const winner = this.currentPlayer;
-      winner.numberOfLegsWon++;
-      winner.playerStats.currentNumberOfLegsWon++;
-      this.players.forEach((player) => {
-        player.playerStats.currentNumberOfLegsPlayed++;
-        if (player !== winner) player.playerStats.currentNumberOfLegsLost++;
-      });
-      this.pendingWin = "leg";
-      this.pendingWinnerIndex = winnerIndex;
-      if (this.checkSetWin()) {
-        this.handleSetWin();
-        return;
-      }
-      this.pendingResult = window.DartScoratorResult.build(this, "leg");
-      window.DartScoratorResult.render(this.pendingResult);
-      showStatus(`${winner.name} won the leg!`);
-      playEventSound("leg_win", winner.name);
-      this.createSnapshot();
-      updatePlayerCards();
-    }
-
-    handleSetWin() {
-      const winner = this.currentPlayer;
-      this.pendingWin = "set";
-      this.pendingWinnerIndex = this.currentPlayerIndex;
-      winner.numberOfSetsWon++;
-      winner.playerStats.currentNumberOfSetsWon++;
-      this.players.forEach((player) => {
-        player.playerStats.currentNumberOfSetsPlayed++;
-        if (player !== winner) player.playerStats.currentNumberOfSetsLost++;
-      });
-      if (this.checkGameWin()) {
-        this.handleGameWin();
-        return;
-      }
-      // the result shows the set as it ended, then the next set is prepared (undo goes back to this result)
-      this.pendingResult = window.DartScoratorResult.build(this, "set");
-      window.DartScoratorResult.render(this.pendingResult);
-      showStatus(`${winner.name} won the set!`);
-      playEventSound("set_win", winner.name);
-      this.currentSet++;
-      this.currentLeg = 1;
-      this.players.forEach((player) => {
-        player.numberOfLegsWon = 0;
-        player.setThrows = 0;
-        player.crSetMarks = 0;
-        player.crSetPoints = 0;
-      });
-      this.createSnapshot();
-      updatePlayerCards();
+      super.finishLeg(winnerIndex);
     }
 
     // The statistics that the server records for this game: marks per round instead of the 3-dart average
@@ -236,74 +181,6 @@
         stats.currentGameAverage = mpr === null ? 0 : Math.round(mpr * 1000) / 1000;
         stats.currentTotalGamePoints = player.crPoints || 0;
       });
-    }
-
-    async handleGameWin() {
-      const winner = this.currentPlayer;
-      this.pendingWin = "game";
-      this.pendingWinnerIndex = this.currentPlayerIndex;
-      this.gameFinished = true;
-      const message = `Game Over! ${winner.name} wins!`;
-      this.statusMessage = message;
-      showStatus(message);
-      playEventSound("game_win", winner.name);
-      winner.numberOfGamesWon = (winner.numberOfGamesWon || 0) + 1;
-      winner.playerStats.currentNumberOfGamesWon++;
-      this.players.forEach((player) => {
-        player.playerStats.currentNumberOfGamesPlayed++;
-        if (player !== winner) {
-          player.playerStats.currentNumberOfGamesLost++;
-          player.playerStats.currentGameLostAgainst.push(winner.name);
-        }
-      });
-      winner.playerStats.currentGameWonAgainst = this.players.filter((p) => p !== winner).map((p) => p.name);
-      this.writeGameStats();
-      this.gameEndDateTime = new Date().toISOString();
-      this.gameDuration = Math.floor((new Date(this.gameEndDateTime) - new Date(this.gameStartDateTime)) / 1000);
-
-      // the game is shown at once and sent to the server meanwhile
-      this.pendingResult = window.DartScoratorResult.build(this, "game");
-      window.DartScoratorResult.setSave("saving");
-      window.DartScoratorResult.render(this.pendingResult);
-      updatePlayerCards();
-      this.createSnapshot();
-      const saved = await finishGameOnServer();
-      window.DartScoratorResult.setSave(saved ? "saved" : "retry");
-      if (!saved) showStatus("Game not saved yet - it will be sent again automatically");
-      if (saved && this.emailSummary) sendGameStatEmail(this.gameId);
-      updatePlayerCards();
-    }
-
-    // OK of a won leg
-    startNextLeg() {
-      this.beginLeg();
-      this.currentLeg++;
-      this.createSnapshot(); // undo goes back to the result of the leg, not into the leg
-      updatePlayerCards();
-    }
-
-    startNextSet() {
-      this.beginLeg();
-      this.currentLeg = 1;
-      this.createSnapshot();
-      updatePlayerCards();
-    }
-
-    beginLeg() {
-      this.hideWinnerModals();
-      this.pendingWin = null;
-      this.pendingWinnerIndex = null;
-      this.pendingResult = null;
-      const starter = K.nextStarter(this.cricket.starter, this.players.length);
-      this.cricket = K.newLeg(this.cricketConfig, this.players.length, starter);
-      this.players.forEach((player) => {
-        player.legThrows = 0;
-        player.throws = 0;
-        player.startedLeg = false;
-      });
-      this.players[starter].startedLeg = true;
-      this.resetMultiplier();
-      this.syncCurrent();
     }
 
     resetGame() {

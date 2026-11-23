@@ -14,13 +14,15 @@ try {
     $emailColumn = ensureEmailSummaryColumn($pdo) ? ', email_summary' : '';
     $connectColumn = ensureConnectConfigColumn($pdo) ? ', connect_config' : '';
     $cricketColumn = ensureCricketConfigColumn($pdo) ? ', cricket_config' : '';
-    $stmt = $pdo->query("SELECT game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type$emailColumn$connectColumn$cricketColumn FROM game_settings ORDER BY created_at DESC LIMIT 1");
+    $aroundColumn = ensureAroundConfigColumn($pdo) ? ', around_config' : '';
+    $stmt = $pdo->query("SELECT game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type$emailColumn$connectColumn$cricketColumn$aroundColumn FROM game_settings ORDER BY created_at DESC LIMIT 1");
     $latestSettings = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($latestSettings) {
         $latestSettings['email_summary'] = (int) ($latestSettings['email_summary'] ?? 0);
         $latestSettings['connect_config'] = connectConfigClean($latestSettings['connect_config'] ?? null);
         $latestSettings['cricket_config'] = cricketConfigClean($latestSettings['cricket_config'] ?? null);
+        $latestSettings['around_config'] = aroundConfigClean($latestSettings['around_config'] ?? null);
         // Return the settings as JSON
         echo json_encode($latestSettings);
     } else {
@@ -36,7 +38,8 @@ try {
             'speechType' => 'WAV',
             'email_summary' => 0,
             'connect_config' => CONNECT_DEFAULT_CONFIG,
-            'cricket_config' => CRICKET_DEFAULT_CONFIG
+            'cricket_config' => CRICKET_DEFAULT_CONFIG,
+            'around_config' => AROUND_DEFAULT_CONFIG
         ]);
     }
 } catch (PDOException $e) {

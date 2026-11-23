@@ -25,6 +25,7 @@
 <li><a href="#301-501-and-701">301, 501 and 701</a></li>
 <li><a href="#cricket">Cricket</a></li>
 <li><a href="#connect-four-darts">Connect Four darts</a></li>
+<li><a href="#around-the-world">Around the World</a></li>
 <li><a href="#phone-and-hardware-keypads">Phone and hardware keypads</a></li>
 <li><a href="#live-view-on-a-tv-or-projector">Live view on a TV or projector</a></li>
 <li><a href="#tournaments">Tournaments</a></li>
@@ -195,6 +196,10 @@
 <li><strong>No:</strong> only the exact target counts.</li>
 </ul>
 <p>Claimed fields cannot be taken from another player. Each visit has up to three darts. A line of four wins immediately. If no line of four is possible for anyone, the leg is a draw: press <strong>OK</strong> to replay it with a new grid and a different starter. Nobody receives a leg for a draw.</p>
+<h2 id="around-the-world">Around the World</h2>
+<p>Choose <strong>Around the World (Around the Clock)</strong> in <strong>Game type</strong>. Set <strong>Direction</strong> to 1 → 20 or 20 → 1. With <strong>Finish on Bull</strong>, clear the numbers first, then hit the outer bull (25) or inner bull (50).</p>
+<p>The clock highlights the current player's next target. A single, double, or triple of that number moves you forward one step. A miss or a hit on a different number uses a dart without advancing. Each player has up to three darts per turn. The first to clear all their targets wins the leg.</p>
+<p>Use <strong>Spoken targets</strong> to hear the target at the start of a turn, at turn start and after each advance, or to turn these calls off. In <strong>Settings → Sounds</strong>, choose the speech mode and configure the separate sounds for target hits and new turns.</p>
 <h2 id="phone-and-hardware-keypads">Phone and hardware keypads</h2>
 <p>A keypad sends your button presses to the scoring screen. It does not replace that screen: <strong>keep the game page open on one scoring device</strong>.</p>
 <h3 id="use-a-phone-or-tablet">Use a phone or tablet</h3>
@@ -208,7 +213,7 @@
 <p><img loading="lazy" decoding="async" alt="Phone keypad showing Alex's score, numbered dart buttons, Double, Triple, Undo and a disabled OK button labelled Not needed now" src="docs/images/phone-keypad.png" /></p>
 <p>More than one phone can be connected, but agree who is entering the darts. If two people enter the same throw, the app receives two throws. No separate phone app or hardware keypad bridge is needed for the browser keypad.</p>
 <h3 id="use-a-dartkeypad">Use a Dartkeypad</h3>
-<p>A compatible Dartkeypad provides physical buttons for the same scoring actions. The Linux host needs the keypad connected and its bridge enabled; the <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md#add-a-hardware-keypad">installation guide</a> explains that setup. A normal USB number pad is not automatically the same device.</p>
+<p>A compatible Dartkeypad provides physical buttons for the same scoring actions. The Raspberry Pi needs the keypad connected and its bridge enabled; the <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md#add-a-hardware-keypad">installation guide</a> explains that setup. A normal USB number pad is not automatically the same device.</p>
 <p>In a tournament, the current shared Pi hardware keypad is intended for <strong>Board 1</strong>, on the scoring device marked <strong>This device is the Raspberry Pi with the hardware keypad</strong>. Use board-paired phone or tablet keypads for the other boards. Do not enable the hardware keypad on several scoring screens.</p>
 <h3 id="pair-with-a-tournament-board">Pair with a tournament board</h3>
 <p>Open the tournament's <strong>Score a match</strong> page, choose your board, and scan <strong>that board's</strong> QR code. Depending on the organiser's setting, the keypad may also offer a board chooser. Check <strong>Board 1</strong>, <strong>Board 2</strong>, and so on before every match.</p>
@@ -228,7 +233,7 @@
 <p>The optional <a href="https://github.com/MMSchneider/dartscorator/blob/main/FireTV/README.md">Fire TV app</a> provides a full-screen wrapper. On its remote, <strong>OK</strong> opens the display selector, a long press opens server settings, and <strong>Menu</strong> opens settings directly. Installing that optional app is separate from using the normal browser display.</p>
 <h2 id="tournaments">Tournaments</h2>
 <p>A tournament organises a series of two-player matches and works out who plays next. One installation can run <strong>up to four boards within a tournament</strong>, each with its own scoring screen, keypad and audience display.</p>
-<p><strong>Tournament matches currently use 301, 501 or 701. Cricket and Connect Four are available as normal matches, not tournament match types.</strong></p>
+<p><strong>Tournament matches use 301, 501 or 701. Cricket, Connect Four and Around the World are available as normal matches.</strong></p>
 <p><img loading="lazy" decoding="async" alt="Friday Night Cup tournament draw, board status and organiser controls" src="docs/images/tournament.png" /></p>
 <h3 id="choose-a-format">Choose a format</h3>
 <table>
@@ -406,7 +411,7 @@
 </tr>
 <tr>
 <td>No automatic backup is listed</td>
-<td>Leave the production Linux installation running, then check <strong>Settings → Advanced</strong>. The <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md#check-that-backups-work">installation guide</a> includes the service check for the person maintaining the installation.</td>
+<td>Leave the production Pi running, then check <strong>Settings → Advanced</strong>. The <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md#check-that-backups-work">installation guide</a> includes the service check for the person maintaining the Pi.</td>
 </tr>
 </tbody>
 </table>

@@ -540,17 +540,18 @@
 
     const current = players.find((p) => p.active) || players[0];
     els.player.textContent = current.name;
-    els.score.textContent = current.score ?? "-";
+    els.score.textContent = state.around ? `${current.score}/${state.around.numbers.length}` : current.score ?? "-";
 
     const thrown = current.throws.filter((t) => t.text !== "" && t.text !== null).length;
     els.darts.forEach((dart, index) => {
       const dartThrow = current.throws[index] || { text: "" };
       dart.textContent = dartThrow.text === "" || dartThrow.text === null ? "" : dartThrow.text;
       dart.classList.toggle("busted", !!dartThrow.busted);
-      dart.classList.toggle("next", index === thrown && !state.finished);
+      dart.classList.toggle("next", index === thrown && !state.finished && state.around?.winner == null);
     });
     // Cricket: the score is the points, the round shows the marks of the visit and the numbers that are still open
-    els.roundSum.innerHTML = `<b>${current.round_sum || 0}</b>${state.cricket ? "marks" : "round"}`;
+    const roundLabel = state.around ? "targets" : state.cricket ? "marks" : "round";
+    els.roundSum.innerHTML = `<b>${current.round_sum || 0}</b>${roundLabel}`;
 
     els.finish.innerHTML = current.finish
       ? current.finish

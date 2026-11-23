@@ -1,0 +1,280 @@
+.aw[hidden],
+body.aw-mode #players,
+body.d-around #board,
+body.d-around #ticker {
+  display: none !important;
+}
+
+.aw {
+  --aw-panel: var(--surface, #111723);
+  --aw-track: var(--surface-2, #202b3d);
+  --aw-line: var(--border, #33445d);
+  --aw-text: var(--text, #f1f4fb);
+  --aw-muted: var(--muted, #aab7ca);
+  --aw-hit: #52d99c;
+  --aw-target: #ffd370;
+  color: var(--aw-text);
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(15rem, 1fr);
+  gap: clamp(8px, 1.5vw, 20px);
+  padding: clamp(8px, 1.5vw, 20px);
+  overflow: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  align-content: center;
+  align-content: safe center;
+  background: radial-gradient(ellipse at 25% 35%, #1b344f80, transparent 70%), var(--aw-panel);
+  border: 1px solid var(--aw-line);
+  border-radius: var(--radius, 16px);
+}
+
+.aw-stage {
+  display: grid;
+  justify-items: center;
+  align-self: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.aw-clock {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: min(100%, 48dvh, 32rem);
+  aspect-ratio: 1;
+  container-type: inline-size;
+}
+
+.aw-ticks {
+  position: absolute;
+  inset: 7%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--aw-line);
+  border-radius: 50%;
+}
+
+.aw-tick {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 10.5cqw;
+  aspect-ratio: 1;
+  border: 1px solid var(--aw-line);
+  border-radius: 50%;
+  background: var(--aw-panel);
+  color: var(--aw-muted);
+  font-size: 4.6cqw;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-tick.is-cleared {
+  background: #173e38;
+  border-color: #2f8b68;
+  color: #a8f5cf;
+}
+
+.aw-tick.is-target {
+  background: var(--aw-target);
+  border-color: var(--aw-target);
+  color: #28190a;
+  box-shadow: 0 0 1.15rem #ffbd4955;
+}
+
+.aw-face {
+  width: 59%;
+  aspect-ratio: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.12rem;
+  padding: 8%;
+  border: 3px solid transparent;
+  border-radius: 50%;
+  text-align: center;
+  background: radial-gradient(circle, #263a51, #101923) padding-box,
+    conic-gradient(var(--aw-hit) var(--aw-completion, 0%), #3c4e65 0) border-box;
+  color: #f1f4fb;
+}
+
+.aw-face strong {
+  color: var(--aw-target);
+  font-size: 17cqw;
+  line-height: 0.95;
+}
+
+.aw-aim {
+  color: #b5c4d7;
+  font-size: 3.6cqw;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.aw-active-name {
+  max-width: 43cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 4.6cqw;
+  font-weight: 700;
+}
+
+.aw-context {
+  text-align: center;
+  color: var(--aw-muted);
+  font-size: clamp(0.8rem, 1.6vw, 1.15rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  align-content: center;
+  gap: clamp(6px, 1vw, 12px);
+  min-width: 0;
+}
+
+.aw-player {
+  display: grid;
+  gap: 0.4rem;
+  padding: clamp(8px, 1.2vw, 16px);
+  min-width: 0;
+  border: 1px solid var(--aw-line);
+  background: var(--aw-panel);
+  border-radius: 12px;
+}
+
+.aw-player.is-active {
+  border-color: var(--aw-target);
+}
+
+.aw-player-head,
+.aw-player-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-player-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-player-head span {
+  color: var(--aw-hit);
+  font-weight: 700;
+}
+
+.aw-player-meta {
+  color: var(--aw-muted);
+  font-size: 0.8rem;
+}
+
+.aw-player progress {
+  appearance: none;
+  width: 100%;
+  height: 0.35rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--aw-track);
+  color: var(--aw-hit);
+}
+
+.aw-player progress::-webkit-progress-bar { background: var(--aw-track); border-radius: 1rem; }
+.aw-player progress::-webkit-progress-value { background: var(--aw-hit); border-radius: 1rem; }
+.aw-player progress::-moz-progress-bar { background: var(--aw-hit); border-radius: 1rem; }
+
+.aw-darts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.aw-dart {
+  display: grid;
+  place-items: center;
+  min-height: 1.35rem;
+  border-radius: 5px;
+  background: var(--aw-track);
+  color: var(--aw-muted);
+  font-size: 0.75rem;
+}
+
+.aw-dart.is-hit {
+  background: #173e38;
+  color: #a8f5cf;
+}
+
+.aw-dart.is-miss {
+  color: #ffb8b8;
+}
+
+body.aw-mode .container {
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+body.aw-mode #status-card {
+  height: 1.7rem;
+  min-height: 0;
+}
+
+body.aw-mode.score-keypad-open #buttonContainer.button-container:not(.hidden) {
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  display: grid !important;
+  flex: none;
+  gap: 4px;
+  padding: 6px;
+}
+
+body.aw-mode #buttonContainer.button-container .btn {
+  min-width: 0;
+  height: clamp(2.3rem, 5.5vh, 3.25rem);
+  padding: 0.2rem;
+  font-size: clamp(0.75rem, 2.3vw, 1.1rem);
+  margin: 0 !important;
+}
+
+body.aw-mode #buttonContainer .aw-key-target {
+  background: #ffd370;
+  border-color: #ffd370;
+  color: #28190a;
+}
+
+.aw-display {
+  position: relative;
+  z-index: 1;
+  margin: 1vh 2vw;
+}
+
+.aw-display .aw-clock {
+  width: min(100%, 66dvh, 45rem);
+}
+
+.aw-display .aw-player-head {
+  font-size: clamp(1rem, 2.3vw, 2rem);
+}
+
+@media (max-width: 660px) {
+  .aw { grid-template-columns: minmax(0, 1fr); }
+  .aw-clock, .aw-display .aw-clock { width: min(100%, 38dvh, 21rem); }
+  body.aw-mode.score-keypad-open .aw-clock { width: min(100%, 25dvh, 13rem); }
+  body.aw-mode.score-keypad-open #buttonContainer.button-container:not(.hidden) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  body.aw-mode .game-settings-card .settings-group:has(#checkinDisplay, #checkoutDisplay) { display: none; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  body.aw-mode #status-card { display: none; }
+  body.aw-mode .aw { padding: 4px 8px; }
+  body.aw-mode.score-keypad-open .aw-clock { width: min(100%, 30dvh, 10rem); }
+  body.aw-mode #buttonContainer.button-container .btn { height: 2rem; }
+}

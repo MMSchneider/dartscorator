@@ -12,7 +12,7 @@ Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and 
 
 ## Make it a darts night
 
-- **Play your way:** 301, 501 and 701; Cricket in Standard, Cut-Throat and No score variants; and Connect Four darts.
+- **Play your way:** 301, 501 and 701, three Cricket variants, Connect Four darts, and Around the World.
 - **Keep matches moving:** individual dart entry, automatic player changes, checkout suggestions, legs, sets, Undo and saved games you can resume.
 - **Use the screen you have:** on-screen scoring buttons, a phone or tablet keypad, or a compatible physical Dartkeypad on the Pi.
 - **Give the room a scoreboard:** large live scores, player highlights, celebrations and optional sound on a TV or projector.
@@ -30,6 +30,7 @@ Dart Scorator runs on your own server, with Raspberry Pi installation scripts in
 | **301 / 501 / 701** | Count down to exactly zero. Choose Straight out or Double out and the match length. |
 | **Cricket** | Close 20 through 15 and Bull. Race to close them, score for yourself, or give points to your opponents. |
 | **Connect Four darts** | Hit targets to claim fields, then make a line of four across, down or diagonally. |
+| **Around the World** | Hit 1 through 20 or 20 through 1 in order, with an optional Bull finish. Singles, doubles and triples each advance one step. |
 
 ![Cricket marks and scoring in a real game](docs/images/cricket.png)
 
@@ -43,7 +44,7 @@ Choose **single elimination**, **double elimination**, **round robin**, **groups
 
 ![Friday Night Cup showing the tournament draw and board status](docs/images/tournament.png)
 
-Tournaments support up to 32 players, depending on format: round robin supports up to 12. Tournament matches currently use **301, 501 or 701**. Cricket and Connect Four are played as normal matches.
+Tournaments support up to 32 players, depending on format: round robin supports up to 12. Tournament matches currently use **301, 501 or 701**. Cricket, Connect Four and Around the World are played as normal matches.
 
 [Organise your first tournament →](docs/playing.md#tournaments)
 

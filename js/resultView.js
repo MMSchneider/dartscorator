@@ -153,9 +153,52 @@
     };
   }
 
+  function buildAround(g, type) {
+    const leg = g.around;
+    const legLevel = type === "leg";
+    const winnerIndex = g.currentPlayerIndex;
+    const winner = g.players[winnerIndex];
+    const scoreByLegs = legLevel || Number(g.numSets) === 1;
+    const scoreLabel = scoreByLegs ? "Legs" : "Sets";
+    const rows = g.players.map((player, index) => {
+      const targets = legLevel ? leg.progress[index] : type === "set" ? player.totalSetPoints : player.playerStats.currentTotalGamePoints;
+      const darts = legLevel ? player.legThrows : type === "set" ? player.setThrows : player.gameThrows;
+      return {
+        name: player.name,
+        winner: index === winnerIndex,
+        score: scoreByLegs ? player.numberOfLegsWon : player.numberOfSetsWon,
+        targets: legLevel ? `${targets}/${leg.numbers.length}` : targets,
+        darts,
+        accuracy: darts ? `${Math.round(100 * targets / darts)}%` : "–",
+      };
+    });
+    const context = ["Around the World", AroundWorld.directionLabel(g.aroundConfig), g.checkoutRule];
+    if (legLevel) context.push(`Leg ${g.currentLeg}`);
+    else if (type === "set") context.push(`Set ${g.currentSet}`);
+    return {
+      type,
+      kicker: KIND[type],
+      winner: winner.name,
+      context: context.join(" · "),
+      scoreLabel,
+      score: rows.map((row) => ({ name: row.name, value: row.score, winner: row.winner })),
+      rows,
+      sets: g.numSets > 1,
+      highlights: [{ icon: "fa-bullseye", title: "Winning leg", text: `${leg.numbers.length} targets in ${winner.legThrows} darts` }],
+      columns: [
+        { label: "Player" },
+        { label: scoreLabel, key: "score", cls: "c-sets" },
+        { label: "Targets", key: "targets" },
+        { label: "Darts", key: "darts" },
+        { label: "Hit rate", key: "accuracy", cls: "c-opt1" },
+      ],
+    };
+  }
+
   function build(g, type) {
     if (g.gameType === "connect4") return buildConnect(g, type);
     if (g.gameType === "cricket") return buildCricket(g, type);
+    if (g.gameType === "around") return buildAround(g, type);
     const winner = g.currentPlayer;
     const visit = lastVisit(winner);
     const sets = g.numSets > 1;

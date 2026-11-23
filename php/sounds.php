@@ -37,6 +37,8 @@ const SOUND_EVENTS = [
     'cricket_open' => ['label' => 'Cricket: number open', 'description' => 'Cricket: a player closes a number that is still open for the others (points can be scored)', 'default' => 'open2.wav'],
     'cricket_closed' => ['label' => 'Cricket: number closed', 'description' => 'Cricket: the last player closes a number, it is dead', 'default' => 'closed2.wav'],
     'cricket_turn_end' => ['label' => 'Cricket: next player', 'description' => 'After three darts in Cricket, when the next player is on turn', 'default' => ''],
+    'around_hit' => ['label' => 'Around the World: target hit', 'description' => 'When a dart advances to the next target. The usual win sound plays when the leg ends.', 'default' => ''],
+    'around_turn' => ['label' => 'Around the World: next turn', 'description' => 'After the third dart, when the next turn begins', 'default' => ''],
 ];
 
 $audioRoot = realpath(__DIR__ . '/../audio') ?: (__DIR__ . '/../audio');

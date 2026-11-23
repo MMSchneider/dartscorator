@@ -29,6 +29,7 @@ try {
     $emailColumn = ensureEmailSummaryColumn($pdo);
     $connectColumn = ensureConnectConfigColumn($pdo);
     $cricketColumn = ensureCricketConfigColumn($pdo);
+    $aroundColumn = ensureAroundConfigColumn($pdo);
 
     // Every setting is optional in the request (the start page and the sound settings each save their own part):
     // a missing one keeps its current value, a new installation uses the defaults
@@ -109,6 +110,14 @@ try {
         }
     }
 
+    $hasAroundConfig = array_key_exists('aroundConfig', $data);
+    $aroundConfig = aroundConfigClean($hasAroundConfig ? $data['aroundConfig'] : ($current['around_config'] ?? null), $hasAroundConfig);
+    if ($aroundConfig === null) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Invalid Around the World settings']);
+        exit;
+    }
+
     // Truncate the game_settings table
     $pdo->exec("TRUNCATE TABLE game_settings");
 
@@ -139,6 +148,11 @@ try {
         $columns .= ', cricket_config';
         $placeholders .= ', :cricket_config';
         $params[':cricket_config'] = json_encode($cricketConfig);
+    }
+    if ($aroundColumn) {
+        $columns .= ', around_config';
+        $placeholders .= ', :around_config';
+        $params[':around_config'] = json_encode($aroundConfig);
     }
     $stmt = $pdo->prepare("INSERT INTO game_settings ($columns) VALUES ($placeholders)");
     $stmt->execute($params);

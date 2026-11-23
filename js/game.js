@@ -9,11 +9,11 @@ let gameData;
 // Add global variable to track if status message is showing
 let isStatusMessageShowing = false;
 
-// The game class of a game type: Connect Four and Cricket have their own, every other type is a game of X01
 function gameFor(type, base) {
   if (type === "connect4") return base.isConnectFour ? base : ConnectFourGame.from(base);
   if (type === "cricket") return base.isCricket ? base : CricketGame.from(base);
-  return base.isConnectFour || base.isCricket ? Object.assign(new GameData(), base) : base;
+  if (type === "around") return base.isAroundWorld ? base : AroundWorldGame.from(base);
+  return base.isConnectFour || base.isCricket || base.isAroundWorld ? Object.assign(new GameData(), base) : base;
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -42,7 +42,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       gameData.playerCardsTemplate = parseInt(storedTheme, 10);
     }
     console.log("Player cards template:", gameData.playerCardsTemplate);
-    // a saved Connect Four / Cricket game continues as such (the saved state has the matrix / the marks)
+    // Restore the game class before applying its saved state.
     if (shouldResume && activeGame) {
       const saved = activeGame.read();
       if (saved) gameData = gameFor(saved.state.gameType, gameData);
@@ -53,7 +53,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (!resumed) {
       await loadSettings(matchData ? matchData.settings : null);
-      // Connect Four and Cricket are chosen on the start page like a game type; every other type is a game of X01
       gameData = gameFor(gameData.gameType, gameData);
       await loadPlayers(undefined, matchData ? matchData.players : null);
       gameData.gameInit();
@@ -85,6 +84,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (window.DartScoratorChannel.hardwareKeypad) listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
+    if (gameData.isAroundWorld) gameData.announceTurn();
 
     const saveBeforeLeaving = () => {
       if (window.DartScoratorGameEnded) return;
@@ -158,16 +158,25 @@ function updateGameSettings() {
     const counting = c.multiStrike ? " · D / T strike several" : c.multipliersCountAsSingles && c.singles ? " · D / T count as singles" : "";
     relabel("checkinDisplay", "Targets:", `${targets}${counting}`);
     document.getElementById("checkoutDisplay").closest(".settings-group").style.display = "none";
-  } else if (gameData.isCricket) {
+  } else if (gameData.isCricket || gameData.isAroundWorld) {
     const relabel = (id, label, value) => {
       const element = document.getElementById(id);
       element.textContent = value;
       const caption = element.closest(".settings-group").querySelector(".settings-label");
       if (caption) caption.textContent = label;
     };
-    relabel("gameTypeDisplay", "Game Type:", "Cricket");
-    relabel("checkinDisplay", "Scoring:", Cricket.VARIANTS[gameData.cricketConfig.variant].label);
-    relabel("checkoutDisplay", "Targets:", "20 - 15 + Bull");
+    if (gameData.isCricket) {
+      relabel("gameTypeDisplay", "Game Type:", "Cricket");
+      relabel("checkinDisplay", "Scoring:", Cricket.VARIANTS[gameData.cricketConfig.variant].label);
+      relabel("checkoutDisplay", "Targets:", "20 - 15 + Bull");
+    } else {
+      if (Number(gameData.numSets) === 1) {
+        document.getElementById("gameFormatDisplay").textContent = `${gameData.gameFormat} ${gameData.numLegs} leg${Number(gameData.numLegs) === 1 ? "" : "s"}`;
+      }
+      relabel("gameTypeDisplay", "Game Type:", "Around the World");
+      relabel("checkinDisplay", "Direction:", AroundWorld.directionLabel(gameData.aroundConfig));
+      relabel("checkoutDisplay", "Finish:", gameData.checkoutRule);
+    }
   }
 }
 
@@ -215,7 +224,7 @@ function startStatsCycle() {
   // Don't start cycle if status message is showing
   if (isStatusMessageShowing) return;
   // the statistics of the cycle are about darts scores
-  if (gameData && (gameData.isConnectFour || gameData.isCricket)) return;
+  if (gameData && (gameData.isConnectFour || gameData.isCricket || gameData.isAroundWorld)) return;
 
   const statsElement = document.getElementById("status-stats");
   if (!statsElement || !gameData || !gameData.players) return;
@@ -310,6 +319,12 @@ function startStatsCycle() {
 // Replace the old interval with the new stats cycle initialization
 
 function updatePlayerCards() {
+  if (gameData.isAroundWorld) {
+    AroundWorldBoard.renderGame(gameData);
+    if (gameData.keyserverConnected) gameData.updateKeyserverDisplay();
+    pushLiveState();
+    return;
+  }
   if (gameData.isConnectFour) {
     gameData.renderConnect();
     pushLiveState();
@@ -525,7 +540,7 @@ function announceWAV(score) {
   let prefix = "en";
   if (gameData.speechLanguage === "English") prefix = "en";
   if (gameData.speechLanguage === "Italiano") prefix = "it";
-  if (gameData.speechLanguage === "Detusch") prefix = "de";
+  if (["Deutsch", "Detusch"].includes(gameData.speechLanguage)) prefix = "de";
 
   let wavFile = gameData.wavPath + prefix + "/" + prefix + "-" + score + ".wav";
   queueAudioFile(wavFile);

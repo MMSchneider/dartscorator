@@ -75,6 +75,59 @@ function ensureCricketConfigColumn(PDO $pdo): bool
 const CRICKET_VARIANTS = ['standard', 'cutthroat', 'noscore'];
 const CRICKET_DEFAULT_CONFIG = ['variant' => 'standard'];
 
+const AROUND_DEFAULT_CONFIG = ['direction' => 'ascending', 'bull' => true, 'announcements' => 'off'];
+
+function ensureAroundConfigColumn(PDO $pdo): bool
+{
+    static $available = null;
+    if ($available !== null) {
+        return $available;
+    }
+    try {
+        $exists = (int) $pdo->query(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'game_settings' AND COLUMN_NAME = 'around_config'"
+        )->fetchColumn();
+        if ($exists === 0) {
+            $pdo->exec("ALTER TABLE game_settings ADD COLUMN around_config TEXT NULL");
+        }
+        return $available = true;
+    } catch (PDOException $e) {
+        if ((int) ($e->errorInfo[1] ?? 0) === 1060) {
+            return $available = true; // another request added the column
+        }
+        error_log('game_settings.around_config is not available: ' . $e->getMessage());
+        return $available = false;
+    }
+}
+
+function aroundConfigClean($input, bool $strict = false): ?array
+{
+    if (is_string($input)) {
+        $input = json_decode($input, true);
+    }
+    if (!is_array($input)) {
+        return $strict ? null : AROUND_DEFAULT_CONFIG;
+    }
+    $config = AROUND_DEFAULT_CONFIG;
+    $allowed = [
+        'direction' => ['ascending', 'descending'],
+        'bull' => [true, false],
+        'announcements' => ['off', 'turn', 'target'],
+    ];
+    foreach ($allowed as $field => $values) {
+        if (!array_key_exists($field, $input)) {
+            continue;
+        }
+        if (in_array($input[$field], $values, true)) {
+            $config[$field] = $input[$field];
+        } elseif ($strict) {
+            return null;
+        }
+    }
+    return $config;
+}
+
 // A Cricket configuration from a request or the database: the same rules as Cricket.normalizeConfig (js/cricket.js).
 // $strict (request): a wrong value is refused (null); otherwise (stored value) it is replaced by the default.
 function cricketConfigClean($input, bool $strict = false): ?array

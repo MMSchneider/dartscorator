@@ -133,8 +133,8 @@ class GameData {
     };
   }
   //m7p4m3zy
-  gameInit() {
-    this.initialScore = parseInt(this.gameType);
+  gameInit(initialScore = parseInt(this.gameType)) {
+    this.initialScore = initialScore;
 
     // Create gameId with hash of current date and time
     const hash = new Date().getTime().toString(36);
