@@ -33,6 +33,8 @@ services:
       - /var/lib/dartscorator/display:/var/www/html/data/display
       # Update requests/status shared with the Pi host, see scripts/pi/setup-updates.sh
       - /var/lib/dartscorator/update:/var/www/html/data/update
+      # Local browser and system power controls. Keep their grants outside the document root.
+      - /var/lib/dartscorator/power:/run/dartscorator-power
       - sounds:/var/www/html/audio/events
     devices:
       - /dev/snd:/dev/snd

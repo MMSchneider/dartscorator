@@ -18,7 +18,7 @@
     const scale = value / 100;
     const width = window.innerWidth / scale;
     const height = window.innerHeight / scale;
-    root.toggleAttribute("data-ui-compact", width <= 1100);
+    root.toggleAttribute("data-ui-compact", width <= 1280);
     root.toggleAttribute("data-ui-narrow", width <= 660);
     root.toggleAttribute("data-ui-short", height <= 520);
   }

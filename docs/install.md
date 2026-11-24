@@ -119,6 +119,10 @@ Open the app's **Live Display** on a browser connected to the TV or projector. I
 
 Use **Settings → Display** for the supported screen size and rotation on a Pi kiosk. **Apply and restart display** can leave the screen black briefly while the browser restarts. These hardware screen controls are not available when the app runs only in a normal desktop browser.
 
+On the Pi kiosk or in the browser opened by the Linux **DartScorator** desktop launcher, use **Power** on the home screen or in the scoring menu. **Close browser** exits that DartScorator session and leaves the machine running. **Shut down system** turns off the host after confirmation.
+
+Existing installations receive the host controls through the application update. Reopen the desktop app from its launcher after updating. In a regular browser, use **Close browser** to close the tab if the browser permits it, or close the tab yourself.
+
 ### Enable e-mail reports
 
 Open **Settings → Mail**, enter the mail-server details and use **Send test e-mail**. Ask the person managing the mail account for the server, port, encryption and account details. For an automatic game report, also enable **E-mail summary** in the match settings. Reports can be sent manually from game history or tournament results.

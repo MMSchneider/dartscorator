@@ -1,0 +1,18 @@
+.power-menu {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  margin: auto;
+  padding: 1rem;
+  border: 1px solid var(--border, #344256);
+  border-radius: 14px;
+  color: var(--text, #f1f4fb);
+  background: var(--surface, #171b22);
+  box-shadow: 0 1.5rem 4rem #0009;
+}
+
+.power-menu::backdrop { background: #080c14b3; }
+.power-menu h2 { margin: 0 0 1rem; font-size: 1.25rem; }
+.power-menu p { margin: 0.35rem 0 0.8rem; color: var(--muted, #aab7ca); }
+.power-menu .power-status:empty { display: none; }
+.power-menu form { display: flex; justify-content: flex-end; }

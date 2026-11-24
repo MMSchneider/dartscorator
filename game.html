@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script src="./js/uiScale.js"></script>
+    <script src="./js/powerMenu.js"></script>
 
     <title>Darts Scorator</title>
     <link
@@ -12,6 +13,7 @@
     />
 
     <link href="css/modal.css" rel="stylesheet" />
+    <link href="css/powerMenu.css" rel="stylesheet" />
     <link href="css/match.css" rel="stylesheet" />
 <link href="css/gameKeypad.css" rel="stylesheet" />
 <link href="css/result.css" rel="stylesheet" />
@@ -133,6 +135,9 @@
               onclick="window.location.href='index.html'"
             >
               <i class="fas fa-arrow-left"></i> Back
+            </button>
+            <button type="button" class="btn btn-secondary" data-power-menu aria-haspopup="dialog">
+              <i class="fas fa-power-off" aria-hidden="true"></i> Power
             </button>
           </div>
         </div>
@@ -368,7 +373,7 @@
         const buttonContainer = document.getElementById("buttonContainer");
         const gameMenuToggle = document.getElementById("gameMenuToggle");
         const gameMenu = document.getElementById("gameMenu");
-        const compactMenu = window.matchMedia("(max-width: 1100px)");
+        const compactMenu = window.matchMedia("(max-width: 1280px)");
         const isCompactMenu = () => compactMenu.matches || document.documentElement.hasAttribute("data-ui-compact");
 
         const setMenuOpen = (open, returnFocus = false) => {

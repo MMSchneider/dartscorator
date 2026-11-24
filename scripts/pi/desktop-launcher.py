@@ -2,6 +2,7 @@
 """Install or open the DartScorator launcher for a Linux desktop session."""
 
 import configparser
+import fcntl
 import os
 import re
 import shlex
@@ -12,6 +13,7 @@ import time
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import build_opener, ProxyHandler
+from browser_power import run_desktop
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -125,8 +127,9 @@ def fullscreen_command(desktop_id, command_line):
     profile.mkdir(parents=True, exist_ok=True, mode=0o700)
     command = [arg for arg in command if arg not in {"%u", "%U", "%f", "%F", "%i", "%c", "%k", "@@", "@@u", "--file-forwarding"}]
     if family == "firefox":
-        return [*command, "--profile", str(profile), "--kiosk", app_url()]
-    return [*command, f"--user-data-dir={profile}", "--no-first-run", "--start-fullscreen", "--new-window", app_url()]
+        return [*command, "--no-remote", "--profile", str(profile), "--kiosk", app_url()], profile
+    return ([*command, f"--user-data-dir={profile}", "--disable-background-mode", "--no-first-run",
+             "--start-fullscreen", "--new-window", app_url()], profile)
 
 
 def default_browser():
@@ -153,10 +156,17 @@ def default_browser():
 
 
 def open_app():
-    command = fullscreen_command(*default_browser())
-    if command:
-        os.execvp(command[0], command)
-    os.execlp("xdg-open", "xdg-open", app_url())
+    launch = fullscreen_command(*default_browser())
+    if not launch:
+        os.execlp("xdg-open", "xdg-open", app_url())
+    command, profile = launch
+    # A second invocation must not replace the live session's browser grant.
+    with (profile / ".dartscorator-launch.lock").open("a", encoding="ascii") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        sys.exit(run_desktop(command, profile))
 
 
 def desktop_autostart():

@@ -46,10 +46,12 @@ prepare_update_dir() {
 
 if [ "$PREPARE" -eq 1 ]; then
   prepare_update_dir
+  bash "$here/setup-power.sh" "$OWNER_USER" --prepare
   exit 0
 fi
 
 if [ "$UNINSTALL" -eq 1 ]; then
+  bash "$here/setup-power.sh" "$OWNER_USER" --uninstall
   sudo systemctl disable --now dartscorator-update.path 2>/dev/null || true
   sudo systemctl disable --now dartscorator-os-update.path 2>/dev/null || true
   sudo systemctl disable --now dartscorator-vision-watchdog.timer 2>/dev/null || true
@@ -62,6 +64,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
 fi
 
 prepare_update_dir
+bash "$here/setup-power.sh" "$OWNER_USER"
 sudo ln -sf "$root/scripts/pi/update-pi.sh" /usr/local/bin/dartscorator-update
 sudo ln -sf "$root/scripts/pi/diagnose-kiosk.sh" /usr/local/bin/dartscorator-diagnose
 sudo ln -sf "$root/scripts/pi/import-db.sh" /usr/local/bin/dartscorator-import-db

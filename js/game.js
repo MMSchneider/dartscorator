@@ -90,9 +90,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (window.DartScoratorGameEnded) return;
       if (window.DartScoratorActiveGame && gameData) {
         window.DartScoratorActiveGame.save(gameData);
-        window.DartScoratorActiveGameSync?.flushNow();
+        return window.DartScoratorActiveGameSync?.flushNow();
       }
     };
+    window.DartScoratorSaveBeforeExit = saveBeforeLeaving;
     window.addEventListener("pagehide", saveBeforeLeaving);
 
     // The running game was deleted (or finished) on another device: close it here and go back to the start page

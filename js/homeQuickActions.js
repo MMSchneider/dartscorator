@@ -59,7 +59,7 @@
 
   function handleKey(value) {
     const key = cleanKey(value);
-    if (navigating || document.visibilityState !== "visible" || document.querySelector(".modal.show")) return false;
+    if (navigating || document.visibilityState !== "visible" || document.querySelector(".modal.show") || document.querySelector("dialog[open]")) return false;
     const action = actions.get(key);
     if (!action || !isVisible(action)) return false;
     navigating = true;

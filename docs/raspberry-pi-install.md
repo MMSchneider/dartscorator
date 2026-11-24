@@ -119,6 +119,8 @@ Together with Docker (enabled at boot, containers `restart: unless-stopped`) eve
 
 To exit the kiosk with a keyboard attached press `Ctrl+Alt+F2` for a text console (log in and stop the service). `Alt+F4` closes Chromium, but the service starts it again after 10 seconds.
 
+Use **Power → Close browser** in DartScorator to stop the kiosk for this boot. The server keeps running. To reopen the screen without rebooting, run `sudo systemctl start dartscorator-kiosk.service` on the Pi. **Power → Shut down system** powers off the Pi after confirmation. The shutdown control is available in the locally launched session.
+
 The **dubmajor logo** in the header of every page leads back to the start page. On the **Display** page (opened in its own window from the start page, the settings or the game) it closes that window and returns to the page that opened it, i.e. the running game or the start page; when the display was opened on its own it goes to the start page. On the game page the logo behaves like **Back** and asks first while a game is in progress.
 
 ### Screen size and rotation

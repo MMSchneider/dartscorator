@@ -135,7 +135,7 @@
   function flushNow() {
     if (!latest || blocked || sending) return;
     clearTimeout(timer);
-    post(
+    return post(
       { action: "save", client_id: clientId, state: latest, base_version: version, force: forceNext },
       true
     ).catch(() => {});

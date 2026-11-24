@@ -103,6 +103,8 @@ if [ "$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)" -lt 2000 ]; then
   LOWMEM_ARGS="--disable-dev-shm-usage --enable-low-end-device-mode --disk-cache-size=33554432"
 fi
 
+LAUNCH_URL="$(python3 /usr/local/libexec/dartscorator-browser-power.py "$PROFILE" "$URL")" || LAUNCH_URL="$URL"
+
 # shellcheck disable=SC2086
 exec "$BROWSER" \
   --user-data-dir="$PROFILE" \
@@ -117,4 +119,4 @@ exec "$BROWSER" \
   --password-store=basic \
   $LOWMEM_ARGS \
   $KIOSK_EXTRA_ARGS \
-  "$URL"
+  "$LAUNCH_URL"

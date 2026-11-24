@@ -57,6 +57,7 @@ fi
 if [ "$UNINSTALL" -eq 1 ]; then
   sudo systemctl disable --now dartscorator-display.path dartscorator-kiosk.service 2>/dev/null || true
   sudo rm -f /etc/systemd/system/dartscorator-kiosk.service /usr/local/bin/dartscorator-kiosk-session \
+        /usr/local/libexec/dartscorator-browser-power.py \
         /etc/systemd/system/dartscorator-display.path /etc/systemd/system/dartscorator-display.service
   sudo systemctl daemon-reload
   echo "Kiosk service removed (/etc/default/dartscorator-kiosk was kept)."
@@ -75,7 +76,7 @@ else
   if apt-cache show chromium >/dev/null 2>&1; then chromium_pkg=chromium; else chromium_pkg=chromium-browser; fi
 fi
 packages=(xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-legacy xinit x11-xserver-utils
-  openbox "$chromium_pkg" curl fonts-dejavu-core xinput)
+  openbox "$chromium_pkg" curl fonts-dejavu-core xinput python3)
 missing=()
 for p in "${packages[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
 if [ "${#missing[@]}" -gt 0 ]; then
@@ -117,6 +118,10 @@ done
 log "Installing the kiosk service"
 prepare_display_dir
 sudo install -m 0755 "$here/kiosk-session.sh" /usr/local/bin/dartscorator-kiosk-session
+sudo install -D -m 0644 "$here/browser_power.py" /usr/local/libexec/dartscorator-browser-power.py
+if sudo test -f /var/lib/dartscorator/power/kiosk-token; then
+  sudo chown "$KIOSK_USER":33 /var/lib/dartscorator/power/kiosk-token
+fi
 
 if [ ! -f /etc/default/dartscorator-kiosk ]; then
   sudo tee /etc/default/dartscorator-kiosk >/dev/null <<EOF
