@@ -40,9 +40,9 @@
       .join("");
     const sets = state.game && state.game.sets > 1 ? `<span>Sets <b>${player.sets || 0}</b></span>` : "";
     const legs = `<span>Legs <b>${player.legs || 0}</b></span>`;
-    return `<div class="cr-head${active ? " is-active" : ""}${winner ? " is-winner" : ""}" data-p="${index}">
+    return `<div class="cr-head${active ? " is-active" : ""}${winner ? " is-winner" : ""}" data-p="${index}"${active ? ' aria-current="true"' : ""}>
       <div class="cr-name"><i class="cr-chip"></i><span>${esc(player.name)}</span></div>
-      <div class="cr-score${leader ? " is-leader" : ""}"${c.scoring ? ` aria-label="${c.points[index]} points"` : ""}><b>${c.scoring ? c.points[index] : `${closedCount}<em>/${c.numbers.length}</em>`}</b>${c.scoring ? "" : "<small>closed</small>"}</div>
+      <div class="cr-score${leader ? " is-leader" : ""}"${c.scoring ? ` aria-label="${c.points[index]} points"` : ""}><b>${c.scoring ? c.points[index] : `${closedCount}<em>/${c.numbers.length}</em>`}</b><small>${c.scoring ? "pts" : "closed"}</small></div>
       <div class="cr-meta">${c.starter === index ? '<span class="cr-start">Started</span>' : ""}<span>MPR <b>${fixed(c.mpr[index])}</b><button type="button" class="cr-info-btn" aria-label="About MPR" aria-controls="crInfo" aria-expanded="false"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></button></span>${sets}${legs}</div>
       <div class="cr-darts" aria-label="Darts of the visit">${darts}</div>
     </div>`;
@@ -54,13 +54,15 @@
     const dead = c.dead[row];
     const active = c.current === index && c.mode !== "LEG_COMPLETE";
     const grown = previous && previous[index] && marks > previous[index][row];
+    const scoring = marks >= 3 && !dead && c.scoring;
     const classes = ["cr-cell"];
     if (marks >= 3) classes.push("is-closed");
-    if (marks >= 3 && !dead && c.scoring) classes.push("is-scoring");
+    if (scoring) classes.push("is-scoring");
     if (dead) classes.push("is-dead");
     if (active) classes.push("is-active");
     if (grown) classes.push("just-marked");
-    return `<div class="${classes.join(" ")}" data-p="${index}" data-m="${marks}" role="img" aria-label="${esc(state.players[index].name)}: ${esc(c.labels[row])} ${marksWord(marks)}">${markSvg(marks)}</div>`;
+    const status = dead ? "closed for everyone" : scoring ? "closed, open for scoring" : marksWord(marks);
+    return `<div class="${classes.join(" ")}" data-p="${index}" data-m="${marks}" role="img" aria-label="${esc(state.players[index].name)}: ${esc(c.labels[row])} ${status}">${markSvg(marks)}</div>`;
   }
 
   // The board as HTML. previous = the marks of the last drawing (for the pop of a new mark), or null

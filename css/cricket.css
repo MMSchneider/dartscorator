@@ -10,13 +10,15 @@
   --cr-text: var(--text, #e8eaed);
   --cr-muted: var(--muted, #9aa4b2);
   --cr-accent: var(--accent, #4c9aff);
-  --cr-green: #35c46a;
+  --cr-green: #6ae8ab;
   --cr-gold: var(--gold, #ffd24a);
   --cr-radius: var(--radius, 16px);
-  --cr-p0: #4c9aff;
-  --cr-p1: #ff6b81;
-  --cr-p2: #a78bfa;
-  --cr-p3: #ffa94d;
+  --cr-p0: #69cdff;
+  --cr-p1: #ff8ca7;
+  --cr-p2: #bb9aff;
+  --cr-p3: #ffb372;
+  --cr-p4: #72dfac;
+  --cr-p5: #f0db7b;
 }
 
 .cr[hidden] {
@@ -46,6 +48,7 @@ body.cr-mode #status-card {
 
 /* ---------------------------------------------------------------- board */
 .cr-stage {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: grid;
@@ -53,7 +56,7 @@ body.cr-mode #status-card {
   container-type: size;
 }
 
-/* Everything inside is sized in em: the font follows the room (height for the ten rows, width for the columns) */
+/* Marks and labels scale with the stage height and the number of player columns. */
 .cr-board {
   --n: 2;
   --gap: clamp(3px, 0.7cqmin, 8px);
@@ -64,6 +67,8 @@ body.cr-mode #status-card {
   width: min(100cqw, calc(100cqh * (0.55 * var(--n) + 1.2)));
   height: 100cqh;
   font-size: min(100cqh / 25, 100cqw / (var(--n) * 8.5 + 3.4));
+  border-radius: 0.5em;
+  background: radial-gradient(ellipse at top, color-mix(in srgb, var(--cr-accent) 11%, var(--cr-bg)), var(--cr-bg) 75%);
 }
 
 .cr-head,
@@ -84,11 +89,10 @@ body.cr-mode #status-card {
   align-content: center;
   overflow: hidden;
   padding: 0.55em 0.7em;
-  background: var(--cr-surface);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pc) 12%, var(--cr-surface)), var(--cr-surface) 70%);
   border: 1px solid var(--cr-border);
-  border-top: 0.3em solid var(--pc);
-  opacity: 0.78;
-  transition: opacity 0.2s, background 0.2s, box-shadow 0.2s;
+  border-top: 0.3em solid color-mix(in srgb, var(--pc) 65%, var(--cr-surface));
+  transition: background 0.2s, box-shadow 0.2s;
 }
 
 .cr-head[data-p="1"],
@@ -98,19 +102,17 @@ body.cr-mode #status-card {
 .cr-head[data-p="3"],
 .cr-cell[data-p="3"] { --pc: var(--cr-p3); }
 .cr-head[data-p="4"],
-.cr-cell[data-p="4"] { --pc: var(--cr-p0); }
+.cr-cell[data-p="4"] { --pc: var(--cr-p4); }
 .cr-head[data-p="5"],
-.cr-cell[data-p="5"] { --pc: var(--cr-p1); }
+.cr-cell[data-p="5"] { --pc: var(--cr-p5); }
 
 .cr-head.is-active {
-  opacity: 1;
-  background: color-mix(in srgb, var(--pc) 16%, var(--cr-surface));
+  background: linear-gradient(130deg, color-mix(in srgb, var(--pc) 24%, var(--cr-surface)), var(--cr-surface) 80%);
   border-color: var(--pc);
-  box-shadow: 0 0 0 1px var(--pc), 0 0.4em 1.4em color-mix(in srgb, var(--pc) 30%, transparent);
+  box-shadow: 0 0 0.8em color-mix(in srgb, var(--pc) 18%, transparent);
 }
 
 .cr-head.is-winner {
-  opacity: 1;
   border-color: var(--cr-gold);
   box-shadow: 0 0 0 2px var(--cr-gold), 0 0 1.6em color-mix(in srgb, var(--cr-gold) 50%, transparent);
 }
@@ -121,7 +123,8 @@ body.cr-mode #status-card {
   gap: 0.4em;
   min-width: 0;
   font-size: 1.15em;
-  font-weight: 700;
+  font-weight: 750;
+  letter-spacing: -0.015em;
 }
 
 .cr-name span {
@@ -135,8 +138,12 @@ body.cr-mode #status-card {
   flex: none;
   width: 0.7em;
   height: 0.7em;
-  border-radius: 0.2em;
+  border-radius: 50%;
   background: var(--pc);
+}
+
+.cr-head.is-active .cr-chip {
+  box-shadow: 0 0 0 0.18em color-mix(in srgb, var(--pc) 22%, transparent);
 }
 
 .cr-score {
@@ -150,6 +157,7 @@ body.cr-mode #status-card {
 .cr-score b {
   font-size: 2.1em;
   font-weight: 800;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -162,7 +170,8 @@ body.cr-mode #status-card {
 
 .cr-score small {
   font-size: 0.6em;
-  letter-spacing: 0.1em;
+  font-weight: 700;
+  letter-spacing: 0.075em;
   text-transform: uppercase;
   color: var(--cr-muted);
 }
@@ -204,14 +213,14 @@ body.cr-mode #status-card {
   font-size: 0.8em;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  background: var(--cr-surface-2);
+  background: color-mix(in srgb, var(--cr-surface-2) 65%, var(--cr-bg));
   border: 1px solid var(--cr-border);
   border-radius: 0.4em;
 }
 
 .cr-dart.has-dart {
-  border-color: var(--pc);
-  background: color-mix(in srgb, var(--pc) 24%, var(--cr-surface-2));
+  border-color: color-mix(in srgb, var(--pc) 52%, var(--cr-border));
+  background: color-mix(in srgb, var(--pc) 20%, var(--cr-surface-2));
 }
 
 .cr-dart.is-next {
@@ -228,6 +237,8 @@ body.cr-mode #status-card {
   padding: 0.3em;
   text-align: center;
   color: var(--cr-muted);
+  background: linear-gradient(180deg, var(--cr-surface-2), var(--cr-surface));
+  border: 1px solid var(--cr-border);
 }
 
 .cr-corner small {
@@ -255,42 +266,49 @@ body.cr-mode #status-card {
 .cr-num {
   display: grid;
   place-items: center;
-  background: var(--cr-surface);
+  background: linear-gradient(110deg, var(--cr-surface), var(--cr-surface-2) 50%, var(--cr-surface));
   border: 1px solid var(--cr-border);
   font-weight: 800;
   font-size: 1.7em;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
 }
 
 .cr-num.is-bull {
   font-size: 1.25em;
   color: var(--cr-gold);
+  background: color-mix(in srgb, var(--cr-gold) 10%, var(--cr-surface));
 }
 
 .cr-num.is-dead {
   color: var(--cr-muted);
   text-decoration: line-through;
   text-decoration-thickness: 0.07em;
-  opacity: 0.6;
+  background: var(--cr-surface);
 }
 
 /* the marks of a player on a number */
 .cr-cell {
   --pc: var(--cr-p0);
+  position: relative;
   display: grid;
   place-items: center;
-  background: var(--cr-surface-2);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--pc) 5%, var(--cr-surface-2)), var(--cr-surface));
   border: 1px solid var(--cr-border);
   transition: background 0.18s, border-color 0.18s;
 }
 
 .cr-cell.is-active {
-  background: color-mix(in srgb, var(--pc) 9%, var(--cr-surface-2));
-  border-color: color-mix(in srgb, var(--pc) 45%, var(--cr-border));
+  background: linear-gradient(110deg, color-mix(in srgb, var(--pc) 14%, var(--cr-surface-2)), var(--cr-surface-2));
+  border-color: color-mix(in srgb, var(--pc) 35%, var(--cr-border));
 }
 
-.cr-cell {
-  position: relative;
+.cr-cell[data-m="0"]::after {
+  content: "";
+  width: 0.3em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--pc) 42%, var(--cr-border));
 }
 
 .cr-cell svg {
@@ -303,29 +321,40 @@ body.cr-mode #status-card {
   aspect-ratio: 1;
   overflow: visible;
   fill: none;
-  stroke: var(--pc);
+  stroke: color-mix(in srgb, var(--pc) 90%, white);
   stroke-width: 4.5;
   stroke-linecap: round;
+  filter: drop-shadow(0 1px 2px #0006);
 }
 
 .cr-cell.is-closed {
   background: color-mix(in srgb, var(--pc) 20%, var(--cr-surface-2));
-  border-color: var(--pc);
+  border-color: color-mix(in srgb, var(--pc) 65%, var(--cr-border));
 }
 
 /* closed by this player but still open for an opponent: points can be scored here */
 .cr-cell.is-scoring {
-  box-shadow: inset 0 0 0 2px var(--cr-green), 0 0 0.9em color-mix(in srgb, var(--cr-green) 40%, transparent);
+  border-color: color-mix(in srgb, var(--cr-green) 58%, var(--cr-border));
+  box-shadow: inset 0.14em 0 var(--cr-green);
+}
+
+.cr-cell.is-scoring::before {
+  content: "+";
+  position: absolute;
+  inset-inline-end: 0.55em;
+  align-self: center;
+  color: var(--cr-green);
+  font-size: 0.82em;
+  font-weight: 750;
 }
 
 .cr-cell.is-dead {
-  opacity: 0.4;
-  background: var(--cr-surface-2);
+  background: color-mix(in srgb, var(--cr-surface) 65%, var(--cr-bg));
   border-color: var(--cr-border);
 }
 
 .cr-cell.is-dead svg {
-  stroke: var(--cr-muted);
+  stroke: color-mix(in srgb, var(--cr-muted) 75%, var(--cr-border));
 }
 
 .cr-cell.just-marked svg {
@@ -370,10 +399,6 @@ body.cr-mode #status-card {
   display: none;
 }
 
-.cr-stage {
-  position: relative;
-}
-
 .cr-info {
   position: absolute;
   top: 0;
@@ -409,7 +434,7 @@ body.cr-mode #status-card {
   justify-items: center;
   padding: clamp(8px, 1.4vh, 14px) 16px;
   text-align: center;
-  background: var(--cr-surface);
+  background: linear-gradient(100deg, var(--cr-surface), color-mix(in srgb, var(--cr-accent) 9%, var(--cr-surface)), var(--cr-surface));
   border: 1px solid var(--cr-border);
   border-radius: var(--cr-radius);
 }
@@ -417,7 +442,7 @@ body.cr-mode #status-card {
 .cr-prompt strong {
   font-size: clamp(1rem, 2.8vh, 1.7rem);
   letter-spacing: 0.08em;
-  color: #9dbaf1;
+  color: var(--cr-text);
 }
 
 .cr-prompt span {
@@ -436,6 +461,7 @@ body.cr-mode #status-card {
 /* ---------------------------------------------------------------- keypad (the keyboard button of the title bar shows / hides it) */
 #buttonContainer.cr-keys:not(.hidden) {
   display: block !important;
+  flex: none;
   padding: clamp(8px, 1.4vh, 12px);
   background: var(--cr-surface);
   border: 1px solid var(--cr-border);
@@ -479,8 +505,17 @@ body.cr-mode #status-card {
   transition: background 0.12s, border-color 0.12s, transform 0.06s;
 }
 
+.crk-key:not(.crk-mult) {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--cr-surface-2) 88%, white), var(--cr-surface-2));
+}
+
 .crk-num {
   font-size: clamp(1.2rem, 3.2vh, 1.7rem);
+}
+
+.crk-num[data-n="25"] {
+  color: var(--cr-gold);
+  border-color: color-mix(in srgb, var(--cr-gold) 45%, var(--cr-border));
 }
 
 .crk-key small {
@@ -524,82 +559,64 @@ body.cr-mode #status-card {
   border-color: color-mix(in srgb, #ffa94d 45%, var(--cr-border));
 }
 
-/* ---------------------------------------------------------------- small screens */
-/* The open keypad is a compact sheet over the lower edge (the board above stays visible) */
-@media (max-width: 560px), (max-height: 520px) {
-  #buttonContainer.cr-keys:not(.hidden) {
-    position: fixed;
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-    z-index: 1040;
-    padding: 6px;
-    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.55);
-  }
-
-  .crk-key {
-    min-height: 2.5rem;
-    font-size: 1rem;
-  }
-
-  .crk {
-    gap: 4px;
-  }
-
-  body.cr-keypad-open .cr {
-    padding-bottom: 8.6rem;
-  }
-
-  body.cr-keypad-open .cr-prompt {
-    display: none;
-  }
+/* The keypad occupies its actual height, including when the app is zoomed. */
+html:is([data-ui-narrow], [data-ui-short]) #buttonContainer.cr-keys:not(.hidden) { padding: 6px; }
+html:is([data-ui-narrow], [data-ui-short]) :is(.crk, .crk-numbers, .crk-actions) { gap: 4px; }
+html:is([data-ui-narrow], [data-ui-short]) .crk-key {
+  min-height: clamp(1.7rem, calc(40px / var(--ui-scale, 1)), 2.5rem);
+  font-size: clamp(0.57rem, calc(4.1vw / var(--ui-scale, 1)), 1rem);
+  padding-inline: 0;
 }
 
-@media (max-width: 560px) {
-  .cr-head {
-    padding: 0.4em 0.45em;
-  }
-
-  .cr-meta {
-    display: none;
-  }
-
-  .cr-board {
-    font-size: min(100cqh / 22.5, 100cqw / (var(--n) * 7.2 + 3.2));
-  }
+html[data-ui-narrow] body.cr-mode .game-settings-card .settings-group:has(#checkinDisplay, #checkoutDisplay) {
+  display: none;
 }
 
-@media (orientation: landscape) and (max-height: 520px) {
-  body.cr-mode #status-card,
-  body.cr-mode .title-text {
-    display: none;
-  }
+@container (max-width: 560px) {
+  .cr-head { padding: 0.4em 0.45em; }
+  .cr-meta { display: none; }
+  .cr-board { font-size: min(100cqh / 22.5, 100cqw / (var(--n) * 7.2 + 3.2)); }
+}
 
-  .cr-meta,
-  .cr-darts {
-    display: none;
-  }
+@media (orientation: landscape) {
+  html[data-ui-short] .cr-mode .title-text,
+  html[data-ui-short] .cr-meta,
+  html[data-ui-short] .cr-darts,
+  html[data-ui-short] .crk-key small { display: none; }
 
-  .cr-board {
+  html[data-ui-short] .cr-board {
+    --gap: clamp(2px, 0.65cqmin, 4px);
     font-size: min(100cqh / 22, 100cqw / (var(--n) * 7.2 + 3.2));
   }
 
-  /* numbers and actions side by side: the keypad is one row high */
-  .crk {
+  html[data-ui-short] .cr-cell svg { height: 88%; }
+
+  html[data-ui-short] .cr { gap: 6px; }
+
+  html[data-ui-short] .cr-prompt {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 2px 0.65rem;
+    padding: 4px 8px;
+  }
+
+  html[data-ui-short] .cr-prompt strong {
+    font-size: clamp(0.7rem, calc(2.8vh / var(--ui-scale, 1)), 1.25rem);
+  }
+
+  html[data-ui-short] .cr-prompt span {
+    font-size: clamp(0.6rem, calc(1.9vh / var(--ui-scale, 1)), 0.95rem);
+  }
+
+  html[data-ui-short] .crk {
     grid-template-columns: 7fr 5fr;
     align-items: stretch;
   }
 
-  .crk-key {
-    min-height: 2.3rem;
-  }
-
-  .crk-key small {
-    display: none;
-  }
-
-  body.cr-keypad-open .cr {
-    padding-bottom: 3.8rem;
+  html[data-ui-short] .crk-key {
+    font-size: clamp(0.57rem, calc(2.45vw / var(--ui-scale, 1)), 1rem);
   }
 }
 

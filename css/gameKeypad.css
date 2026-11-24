@@ -335,13 +335,13 @@ html[data-ui-compact] body .title-content .title-buttons .theme-select {
 }
 
 /* The scaled viewport can be short even when the browser's media queries are wide. */
-html[data-ui-short] body.score-keypad-open .container { padding: 6px; gap: 6px; }
+html[data-ui-short] body:is(.cr-mode, .score-keypad-open) .container { padding: 6px; gap: 6px; }
 html[data-ui-short] body.score-keypad-open .game-settings-card { display: none; }
-html[data-ui-short] body.score-keypad-open .title-card { padding-block: 4px; }
-html[data-ui-short] body.score-keypad-open .title-logo {
+html[data-ui-short] body:is(.cr-mode, .score-keypad-open) .title-card { padding-block: 4px; }
+html[data-ui-short] body:is(.cr-mode, .score-keypad-open) .title-logo {
   height: min(32px, calc(38px / var(--ui-scale, 1)));
 }
-html[data-ui-short] body.score-keypad-open .title-content .game-menu-toggle {
+html[data-ui-short] body:is(.cr-mode, .score-keypad-open) .title-content .game-menu-toggle {
   min-height: min(2.75rem, calc(42px / var(--ui-scale, 1)));
   padding-block: 0.15rem;
 }

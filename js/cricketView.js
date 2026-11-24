@@ -84,7 +84,7 @@
         <button type="button" class="crk-key crk-redo" data-act="redo"><b>Redo</b><small>forward</small></button>
       </div>
     </div>`;
-    // small screens: the open keypad covers the lower part (css/cricket.css), so the page knows when it is open
+    // While the keys are visible the board can use the space taken by the entry prompt.
     const mark = () => document.body.classList.toggle("cr-keypad-open", !box.classList.contains("hidden"));
     new MutationObserver(mark).observe(box, { attributes: true, attributeFilter: ["class"] });
     mark();
