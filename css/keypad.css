@@ -46,8 +46,7 @@ body {
 
 .app {
   --gap: clamp(6px, 1.6vmin, 14px);
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;

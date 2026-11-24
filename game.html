@@ -405,7 +405,7 @@
           setMenuOpen(!gameMenu.classList.contains("is-open"));
         });
         gameMenu.addEventListener("click", (event) => {
-          if (event.target.closest("a, button")) setMenuOpen(false, true);
+          if (event.target.closest("a, button:not([data-ui-scale-step])")) setMenuOpen(false, true);
         });
         document.addEventListener("click", (event) => {
           if (!event.target.closest(".title-content")) setMenuOpen(false);

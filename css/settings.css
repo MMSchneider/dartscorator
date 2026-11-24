@@ -1507,6 +1507,7 @@ body {
     display: none;
   }
 }
-.ui-scale-control { display: flex; align-items: center; gap: .75rem; min-width: min(100%, 320px); }
-.ui-scale-control input { flex: 1 1 180px; min-width: 100px; accent-color: #4c9aff; }
+.ui-scale-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .45rem .75rem; width: min(100%, 320px); }
+.ui-scale-control input { width: 100%; min-width: 0; min-height: 2rem; accent-color: #4c9aff; }
 .ui-scale-control output { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.ui-scale-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }

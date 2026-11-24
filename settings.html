@@ -128,12 +128,15 @@
             <div class="settings-row align-items-center">
               <div>
                 <label class="settings-row-title" for="ui-scale-range">Text and controls on this browser</label>
-                <p class="panel-hint mb-0">Adjusts app pages on this screen. Each browser keeps its own scale.</p>
+                <p class="panel-hint mb-0">Choose a scale, then select Apply. Each browser keeps its own scale.</p>
               </div>
               <div class="ui-scale-control">
-                <input id="ui-scale-range" type="range" min="80" max="180" step="10" value="100" aria-describedby="ui-scale-value" />
+                <input id="ui-scale-range" type="range" min="80" max="180" step="10" value="100" />
                 <output id="ui-scale-value" data-ui-scale-value for="ui-scale-range">100%</output>
-                <button id="ui-scale-reset" type="button" class="btn btn-outline-secondary btn-sm">Reset</button>
+                <div class="ui-scale-actions">
+                  <button id="ui-scale-apply" type="button" class="btn btn-primary btn-sm" disabled>Apply</button>
+                  <button id="ui-scale-reset" type="button" class="btn btn-outline-secondary btn-sm">Reset</button>
+                </div>
               </div>
             </div>
           </section>

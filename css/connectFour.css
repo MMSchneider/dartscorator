@@ -598,6 +598,37 @@ body.c4-mode #status-card {
   }
 }
 
+/* One compact grid leaves the matrix its own space on short scaled screens. */
+html[data-ui-short] #buttonContainer.c4-keys:not(.hidden) {
+  position: static;
+  flex: none;
+  padding: 6px;
+  box-shadow: none;
+}
+
+html[data-ui-short] body.c4-keypad-open #connectView { padding-bottom: 0; }
+html[data-ui-short] #buttonContainer.c4-keys .c4k {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+html[data-ui-short] #buttonContainer.c4-keys :is(.c4k-side, .c4k-grid) { display: contents; }
+html[data-ui-short] #buttonContainer.c4-keys .c4k-key {
+  min-height: min(2rem, calc(42px / var(--ui-scale, 1)));
+  font-size: clamp(0.53rem, calc(1.9vw / var(--ui-scale, 1)), 0.95rem);
+  padding: 0;
+}
+html[data-ui-short] #buttonContainer.c4-keys .c4k-key small,
+html[data-ui-short] #buttonContainer.c4-keys[data-mode="FIELD_SELECTION"] .c4k-key:disabled {
+  display: none;
+}
+
+@media (orientation: landscape) {
+  html[data-ui-short] #buttonContainer.c4-keys .c4k {
+    grid-template-columns: repeat(13, minmax(0, 1fr));
+  }
+}
+
 @keyframes c4-pop {
   0% { transform: scale(0.82); }
   60% { transform: scale(1.06); }

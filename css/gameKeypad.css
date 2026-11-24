@@ -153,7 +153,9 @@ html[data-ui-compact] body .title-content .game-menu-toggle {
 }
 html[data-ui-compact] body .title-content .title-buttons {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: 1060;
-  width: min(20rem, calc(100vw - 24px)); min-width: 0; margin: 0; padding: 10px;
+  width: min(20rem, calc(100vw / var(--ui-scale, 1) - 24px)); min-width: 0; margin: 0; padding: 10px;
+  max-height: calc(100dvh / var(--ui-scale, 1) - 70px);
+  overflow-y: auto;
   display: none; grid-template-columns: minmax(0, 1fr); gap: 6px;
   background: var(--surface, #171b22); border: 1px solid var(--border, #2a303b);
   border-radius: var(--radius, 14px); box-shadow: 0 18px 45px rgba(0, 0, 0, .55);
@@ -329,6 +331,44 @@ html[data-ui-compact] body .title-content .title-buttons .theme-select {
   html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) #players > .player-card {
     flex-basis: 100%;
     width: 100%;
+  }
+}
+
+/* The scaled viewport can be short even when the browser's media queries are wide. */
+html[data-ui-short] body.score-keypad-open .container { padding: 6px; gap: 6px; }
+html[data-ui-short] body.score-keypad-open .game-settings-card { display: none; }
+html[data-ui-short] body.score-keypad-open .title-card { padding-block: 4px; }
+html[data-ui-short] body.score-keypad-open .title-logo {
+  height: min(32px, calc(38px / var(--ui-scale, 1)));
+}
+html[data-ui-short] body.score-keypad-open .title-content .game-menu-toggle {
+  min-height: min(2.75rem, calc(42px / var(--ui-scale, 1)));
+  padding-block: 0.15rem;
+}
+
+html[data-ui-short] body.score-keypad-open:not(.c4-mode):not(.cr-mode) .status-card {
+  height: 1.65rem;
+  min-height: 0;
+}
+html[data-ui-short] body.score-keypad-open:not(.c4-mode):not(.cr-mode) #buttonContainer.button-container:not(.hidden) {
+  display: grid !important;
+  flex: none;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+}
+html[data-ui-short] body.score-keypad-open:not(.c4-mode):not(.cr-mode) #buttonContainer.button-container .btn {
+  min-width: 0;
+  height: min(2rem, calc(42px / var(--ui-scale, 1)));
+  margin: 0 !important;
+  padding: 0;
+  font-size: clamp(0.53rem, calc(1.9vw / var(--ui-scale, 1)), 0.95rem);
+  line-height: 1;
+}
+
+@media (orientation: landscape) {
+  html[data-ui-short] body.score-keypad-open:not(.c4-mode):not(.cr-mode) #buttonContainer.button-container:not(.hidden) {
+    grid-template-columns: repeat(13, minmax(0, 1fr));
   }
 }
 
