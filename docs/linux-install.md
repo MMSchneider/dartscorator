@@ -57,6 +57,8 @@ bash scripts/pi/install-pi.sh
 
 Useful options are `--hostname NAME`, `--keep-hostname`, `--kiosk`, `--no-kiosk`, `--web-port N`, `--keyserver-port N`, `--vision-port N`, `--db-port N|off`, `--smtp-port N`, `--replace-host-services`, `--keep-host-services`, `--swap MB`, and `--no-build`.
 
+Use `--with-ai-models` to include the optional Vision AI models on a fresh setup. On an existing deployment, run `bash scripts/pi/install-vision-ai.sh` from the app checkout to update only Vision. See the [local AI guide](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data).
+
 See [Vision Phase 1](vision-install.md) for camera discovery, simulation, calibration and hardware checks.
 
 ## Supported systems

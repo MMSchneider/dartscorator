@@ -264,18 +264,21 @@ if [ -n "$db_port" ]; then compose_files="${compose_files}:docker-compose.db-por
 env_set COMPOSE_FILE "$compose_files"
 
 if [ "$WITH_AI_MODELS" -eq 1 ]; then
-  log "Installing optional local AI models"
   env_set VISION_AI_RUNTIME true
-  if ! command -v python3 >/dev/null 2>&1; then sudo apt-get install -y python3; fi
-  sudo mkdir -p /var/lib/dartscorator/vision/models
-  sudo python3 "$PWD/vision/tools/install_throwvision_models.py" both \
-    --root /var/lib/dartscorator/vision/models
-  echo "AI models are installed locally. Enable Hybrid mode later in Settings > Vision > AI Settings."
+  export VISION_AI_RUNTIME=true
 fi
 
 if [ "$BUILD" -eq 1 ]; then
   log "Building the images (10-20 minutes on a Pi 3)"
   "${DOCKER[@]}" compose build
+fi
+
+if [ "$WITH_AI_MODELS" -eq 1 ]; then
+  log "Installing optional local AI models"
+  "${DOCKER[@]}" compose run --rm --no-deps -T vision python /app/tools/install_throwvision_models.py both
+  echo "Select the models and enable Hybrid mode in Settings > Vision > AI Settings."
+else
+  echo "Local AI model download skipped. To install the optional models later, run bash scripts/pi/install-vision-ai.sh."
 fi
 
 log "Starting the containers"

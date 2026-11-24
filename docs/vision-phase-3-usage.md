@@ -31,19 +31,23 @@ bash bootstrap-pi.sh -- --with-ai-models
 
 This builds the local AI runtime and downloads both pinned models into persistent Vision storage. The installer verifies their size and Git blob hash. AI detection remains off until enabled in Settings. The opt-in requires a normal image build; it cannot be combined with `--no-build`.
 
-For an existing Pi installation, set `VISION_AI_RUNTIME=true` in the Pi's `.env`, then rebuild only Vision:
+For an existing Pi or Linux installation, run this on the host from the Dart Scorator checkout:
 
 ```bash
-docker compose -f docker-compose.pi.yml up -d --build vision
+bash scripts/pi/install-vision-ai.sh
 ```
 
-Review the ThrowVision model license, then download the pinned XML/BIN files into the existing persistent `/data/models` volume. The installer verifies each file against the source Git blob hash and does not execute upstream code. Run it from the host:
+The command builds only Vision with OpenVINO, verifies and stores the pinned XML/BIN files in the configured persistent Vision storage, and recreates only the Vision service. It uses the existing Compose configuration, including any installer-selected overrides. Camera calibration and other Vision settings stay in the data mount. The script persists `VISION_AI_RUNTIME=true` for future builds. Review the ThrowVision model license before installing.
+
+On an older checkout that does not yet contain this script, use the normal app update to get it. To add AI without updating the old checkout, set `VISION_AI_RUNTIME=true` in the existing `.env`, then run the following for the standard production mount:
 
 ```bash
-python3 vision/tools/install_throwvision_models.py both --root /var/lib/dartscorator/vision/models
+sudo python3 vision/tools/install_throwvision_models.py both --root /var/lib/dartscorator/vision/models
+docker compose build vision
+docker compose up -d --no-build --no-deps vision
 ```
 
-Open **Settings → Vision → AI Settings**. The model status should say **ready**. Select calibration and tip models, then enable AI and choose **Hybrid AI + OpenCV**. Test calibration first on a clear board. The **AI Auto Calibrate** button captures a frozen image and compares an AI seeded proposal against the existing OpenCV fit. Review the point overlays and confirm the sector numbering before saving. AI never replaces a saved calibration automatically.
+Open **Settings → Vision → AI Settings**. The model status should say **ready**. Select `throwvision-calibration` and `throwvision-tip`, check **Enable local AI**, choose **Hybrid**, and save. Installed models can still produce “No active local calibration model” when local AI is disabled, no calibration model is selected, or the current mode does not run AI. Test calibration first on a clear board. The **AI Auto Calibrate** button captures a frozen image and compares an AI seeded proposal against the existing OpenCV fit. Review the point overlays and confirm the sector numbering before saving. AI never replaces a saved calibration automatically.
 
 For all three cameras, use **Settings → Vision → Calibration → Start camera setup**. Clear the board and run **Check camera placement** first. Each frozen view reports image clarity, lighting, board framing, viewing angle and whether the selected calibration AI model can see the bull and outer scoring ring. Warnings allow a first fit; failures call for repositioning, lighting changes or guided points. **Fit cameras using these images** then uses AI when the calibration model passes its check, otherwise OpenCV. Choose a visible numbered field for each camera, click inside that field, check alignment and save. The saved calibration is the same one shown in Advanced calibration and used by Tune with darts. Guided points reuse the checked image and draft when opened from this setup.
 

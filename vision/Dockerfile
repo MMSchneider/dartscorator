@@ -24,6 +24,7 @@ COPY vision/requirements-ai.txt ./requirements-ai.txt
 RUN if [ "$VISION_AI_RUNTIME" = "true" ]; then pip install --no-cache-dir --timeout 180 --retries 10 -r requirements-ai.txt; fi
 COPY vision/app ./app
 COPY vision/main.py ./main.py
+COPY vision/tools/install_throwvision_models.py ./tools/
 
 RUN mkdir -p /data/snapshots
 EXPOSE 8001

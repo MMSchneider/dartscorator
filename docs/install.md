@@ -62,6 +62,8 @@ bash bootstrap-pi.sh -- --with-ai-models
 
 This downloads the verified model files into persistent storage and builds the optional AI runtime. AI detection stays off until you enable it under **Settings → Vision → AI Settings**. See the [Vision Phase 3 guide](vision-phase-3-usage.md) for model details and license information.
 
+On an existing installation, run `bash scripts/pi/install-vision-ai.sh` from the app checkout to add the optional runtime and models. This rebuilds and restarts only Vision.
+
 The installer first checks whether the repository is public. If it is, setup skips credentials and continues automatically. For a **private repository**, it prints a public deploy key and pauses so the Pi can receive read-only access:
 
 1. On GitHub, open the repository's **Settings → Deploy keys → Add deploy key**. The repository owner may need to do this for you.

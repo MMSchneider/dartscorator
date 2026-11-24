@@ -62,9 +62,10 @@ def git_blob_sha(payload: bytes) -> str:
 
 
 if __name__ == "__main__":
+    default_root = Path(os.getenv("VISION_CONFIG", "/data/config.json")).parent / "models"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", choices=["calibration", "tip", "both"])
-    parser.add_argument("--root", type=Path, default=Path(os.getenv("VISION_MODEL_DIR", "/data/models")))
+    parser.add_argument("--root", type=Path, default=Path(os.getenv("VISION_MODEL_DIR", default_root)))
     args = parser.parse_args()
     for item in ("calibration", "tip") if args.task == "both" else (args.task,):
         install(item, args.root)
