@@ -2,24 +2,40 @@
   "use strict";
 
   const rules = window.AroundWorld;
+  const playerColors = ["#67d7ff", "#ffb276", "#75e5a9", "#bf9dff", "#ff93bc", "#f5e578"];
   const escape = (text) => String(text).replace(/[&<>"']/g, (char) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+
+  function position(angle, radius) {
+    return `--x:${(50 + radius * Math.sin(angle)).toFixed(2)}%;--y:${(50 - radius * Math.cos(angle)).toFixed(2)}%`;
+  }
 
   function render(root, leg, players) {
     const active = players[leg.current];
     if (!active) return;
     const total = leg.numbers.length;
-    const cleared = leg.progress[leg.current];
     const complete = leg.winner !== null;
     const direction = leg.numbers[0] === 20 ? "20 → 1" : "1 → 20";
     const target = rules.targetFor(leg);
+    const colorFor = (index) => playerColors[index % playerColors.length];
+    const markersByTarget = leg.numbers.map(() => []);
+    const rings = players.map((player, index) => {
+      const count = leg.progress[index];
+      const color = colorFor(index);
+      if (count > 0) {
+        const last = rules.label(leg.numbers[count - 1]);
+        markersByTarget[count - 1].push(`<span style="--aw-player-color:${color}" title="${escape(player.name)} · Last hit ${last}"></span>`);
+      }
+      return `<span class="aw-ring" style="--aw-lane:${index};--aw-player-color:${color};--aw-completion:${100 * count / total}%"></span>`;
+    }).join("");
     const ticks = leg.numbers.map((number, index) => {
       const angle = index * Math.PI * 2 / total;
-      const x = (50 + 43 * Math.sin(angle)).toFixed(2);
-      const y = (50 - 43 * Math.cos(angle)).toFixed(2);
-      const style = `--x:${x}%;--y:${y}%`;
-      const status = index < cleared ? "is-cleared" : index === cleared ? "is-target" : "";
-      return `<li class="aw-tick ${status}" style="${style}">${number === 25 ? "◎" : number}</li>`;
+      const markers = markersByTarget[index];
+      const status = number === target ? "is-target" : markers.length ? "is-reached" : "";
+      return `<li>
+        <span class="aw-tick ${status}" style="${position(angle, 41)}">${number === 25 ? "◎" : number}</span>
+        ${markers.length ? `<span class="aw-markers" style="${position(angle, 47.5)};--aw-tick-angle:${angle}rad">${markers.join("")}</span>` : ""}
+      </li>`;
     }).join("");
     const cards = players.map((player, index) => {
       const count = leg.progress[index];
@@ -31,31 +47,47 @@
         const label = dart ? `${dart.text} (${dart.hit ? "target hit" : "off target"})` : "No dart";
         return `<span class="aw-dart ${status}" aria-label="${escape(label)}">${dart ? escape(dart.text) : "–"}</span>`;
       }).join("");
-      return `<article class="aw-player${current ? " is-active" : ""}">
-        <div class="aw-player-head"><strong>${escape(player.name)}</strong><span>${count}/${total}</span></div>
+      const last = count ? rules.label(leg.numbers[count - 1]) : "–";
+      const next = count === total ? "<b>Finished</b>" : `Next <b>${rules.label(rules.targetFor(leg, index))}</b>`;
+      return `<article class="aw-player${current ? " is-active" : ""}" style="--aw-player-color:${colorFor(index)}"${current ? ' aria-current="true"' : ""}>
+        <div class="aw-player-head">
+          <strong title="${escape(player.name)}">${escape(player.name)}</strong>
+          <span class="aw-count">${count}<span>/${total}</span></span>
+        </div>
+        <div class="aw-player-details">
+          <div class="aw-player-meta">
+            <span>Last <b>${last}</b></span><span>${next}</span>
+            <span>Legs <b>${player.legs || 0}</b></span><span>Sets <b>${player.sets || 0}</b></span>
+          </div>
+          <div class="aw-darts">${darts}</div>
+        </div>
         <progress max="${total}" value="${count}" aria-label="${escape(player.name)} targets completed"></progress>
-        <div class="aw-player-meta"><span>${count === total ? "Finished" : `Next ${rules.label(rules.targetFor(leg, index))}`}</span>
-          <span>${player.legs || 0} L · ${player.sets || 0} S</span></div>
-        <div class="aw-darts">${darts}</div>
       </article>`;
     }).join("");
 
     if (root.hidden) {
       root.hidden = false;
       root.innerHTML = `<div class="aw-stage">
-        <div class="aw-clock">
-          <ol class="aw-ticks" aria-hidden="true"></ol>
-          <div class="aw-face" role="status">
-            <span class="aw-aim"></span><strong></strong><span class="aw-active-name"></span>
+        <div class="aw-clock-area">
+          <div class="aw-clock">
+            <div class="aw-rings" aria-hidden="true"></div>
+            <ol class="aw-ticks" aria-hidden="true"></ol>
+            <div class="aw-face" role="status">
+              <span class="aw-aim"></span><strong></strong><span class="aw-active-name"></span>
+            </div>
           </div>
         </div>
         <div class="aw-context"></div>
       </div>
       <div class="aw-players" aria-label="Player progress"></div>`;
     }
-    const tickList = root.querySelector(".aw-ticks");
-    if (tickList.innerHTML !== ticks) tickList.innerHTML = ticks;
-    root.querySelector(".aw-clock").style.setProperty("--aw-completion", `${100 * cleared / total}%`);
+    root.style.setProperty("--aw-count", players.length);
+    root.style.setProperty("--aw-start-angle", `${-180 / total}deg`);
+    const markup = { ".aw-rings": rings, ".aw-ticks": ticks, ".aw-players": cards };
+    for (const [selector, html] of Object.entries(markup)) {
+      const node = root.querySelector(selector);
+      if (node.innerHTML !== html) node.innerHTML = html;
+    }
     const face = root.querySelector(".aw-face");
     const prompt = complete ? "Leg complete" : "Aim for";
     const value = complete ? "✓" : rules.label(target);
@@ -65,7 +97,6 @@
       if (node.textContent !== content) node.textContent = content;
     }
     root.querySelector(".aw-context").textContent = `${direction}${total === 21 ? " + Bull" : ""} · Round ${leg.round}${complete ? "" : ` · Dart ${leg.dart + 1} of 3`}`;
-    root.querySelector(".aw-players").innerHTML = cards;
   }
 
   function renderGame(game) {

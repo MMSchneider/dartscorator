@@ -11,112 +11,145 @@ body.d-around #ticker {
   --aw-line: var(--border, #33445d);
   --aw-text: var(--text, #f1f4fb);
   --aw-muted: var(--muted, #aab7ca);
-  --aw-hit: #52d99c;
   --aw-target: #ffd370;
+  --aw-gap: clamp(8px, 1.5vw, 24px);
+  --aw-card-gap: clamp(5px, 0.9vmin, 12px);
+  --aw-card-min: 3.3rem;
   color: var(--aw-text);
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(15rem, 1fr);
-  gap: clamp(8px, 1.5vw, 20px);
-  padding: clamp(8px, 1.5vw, 20px);
-  overflow: auto;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--aw-gap);
+  padding: clamp(8px, 1.2vw, 20px);
   min-height: 0;
   flex: 1 1 auto;
-  align-content: center;
-  align-content: safe center;
-  background: radial-gradient(ellipse at 25% 35%, #1b344f80, transparent 70%), var(--aw-panel);
+  background: radial-gradient(ellipse at 25% 40%, #1b344f80, transparent 72%), var(--aw-panel);
   border: 1px solid var(--aw-line);
   border-radius: var(--radius, 16px);
 }
 
 .aw-stage {
   display: grid;
-  justify-items: center;
-  align-self: center;
-  gap: 0.55rem;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0.35rem;
   min-width: 0;
+  min-height: 0;
+}
+
+.aw-clock-area {
+  display: grid;
+  place-items: center;
+  container-type: size;
 }
 
 .aw-clock {
   display: grid;
   place-items: center;
   position: relative;
-  width: min(100%, 48dvh, 32rem);
+  width: min(100cqw, 100cqh);
   aspect-ratio: 1;
   container-type: inline-size;
 }
 
-.aw-ticks {
+.aw-ticks,
+.aw-rings {
   position: absolute;
-  inset: 7%;
+  inset: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--aw-line);
-  border-radius: 50%;
 }
 
-.aw-tick {
+.aw-ring {
+  position: absolute;
+  inset: calc(13% + 1.95% * var(--aw-lane));
+  border-radius: 50%;
+  background: conic-gradient(from var(--aw-start-angle), var(--aw-player-color) var(--aw-completion),
+    color-mix(in srgb, var(--aw-player-color) 19%, var(--aw-track)) 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.55cqw), #000 calc(100% - 1.5cqw));
+}
+
+.aw-tick,
+.aw-markers {
   position: absolute;
   left: var(--x);
   top: var(--y);
   transform: translate(-50%, -50%);
+}
+
+.aw-tick {
   display: grid;
   place-items: center;
-  width: 10.5cqw;
+  width: 8.2cqw;
   aspect-ratio: 1;
   border: 1px solid var(--aw-line);
   border-radius: 50%;
   background: var(--aw-panel);
   color: var(--aw-muted);
-  font-size: 4.6cqw;
-  font-weight: 700;
+  font-size: 4.2cqw;
+  line-height: 1;
+  font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
 
-.aw-tick.is-cleared {
-  background: #173e38;
-  border-color: #2f8b68;
-  color: #a8f5cf;
+.aw-tick.is-reached {
+  background: var(--aw-track);
+  color: var(--aw-text);
 }
 
 .aw-tick.is-target {
   background: var(--aw-target);
   border-color: var(--aw-target);
   color: #28190a;
-  box-shadow: 0 0 1.15rem #ffbd4955;
+  box-shadow: 0 0 1rem #ffbd4955;
+}
+
+/* Keep players who stopped on the same number grouped at that tick. */
+.aw-markers {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  width: 7.3cqw;
+  gap: 0.35cqw;
+  transform: translate(-50%, -50%) rotate(var(--aw-tick-angle));
+}
+
+.aw-markers span {
+  width: 2.15cqw;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--aw-player-color);
 }
 
 .aw-face {
-  width: 59%;
+  width: calc(73% - var(--aw-count) * 3.9%);
   aspect-ratio: 1;
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 0.12rem;
-  padding: 8%;
-  border: 3px solid transparent;
+  gap: 0.2rem;
+  border: 1px solid #45576e;
   border-radius: 50%;
   text-align: center;
-  background: radial-gradient(circle, #263a51, #101923) padding-box,
-    conic-gradient(var(--aw-hit) var(--aw-completion, 0%), #3c4e65 0) border-box;
+  background: radial-gradient(circle, #273b54, #111a26);
   color: #f1f4fb;
 }
 
 .aw-face strong {
   color: var(--aw-target);
-  font-size: 17cqw;
+  font-size: 16cqw;
   line-height: 0.95;
 }
 
 .aw-aim {
   color: #b5c4d7;
-  font-size: 3.6cqw;
+  font-size: 3.55cqw;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 
 .aw-active-name {
-  max-width: 43cqw;
+  max-width: calc(65cqw - var(--aw-count) * 4.1cqw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -126,39 +159,54 @@ body.d-around #ticker {
 
 .aw-context {
   text-align: center;
-  color: var(--aw-muted);
-  font-size: clamp(0.8rem, 1.6vw, 1.15rem);
+  color: var(--aw-text);
+  font-size: clamp(0.8rem, 1.65vmin, 1.55rem);
   font-variant-numeric: tabular-nums;
 }
 
 .aw-players {
+  container-type: size;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
-  align-content: center;
-  gap: clamp(6px, 1vw, 12px);
+  grid-auto-rows: minmax(var(--aw-card-min), 1fr);
+  align-content: stretch;
+  gap: var(--aw-card-gap);
+  overflow: auto;
   min-width: 0;
+  min-height: 0;
 }
 
 .aw-player {
+  /* The same row adapts to both the number of players and the available width. */
+  font-size: clamp(0.85rem, min(5.8cqw, calc(100cqh / var(--aw-count) / 3.5)), 4rem);
   display: grid;
-  gap: 0.4rem;
-  padding: clamp(8px, 1.2vw, 16px);
+  align-content: center;
+  gap: 0.3em;
+  padding: 0.35em 0.55em;
   min-width: 0;
   border: 1px solid var(--aw-line);
+  border-inline-start: max(3px, 0.15em) solid var(--aw-player-color);
   background: var(--aw-panel);
-  border-radius: 12px;
+  border-radius: 10px;
 }
 
 .aw-player.is-active {
-  border-color: var(--aw-target);
+  border-color: var(--aw-player-color);
+  background: color-mix(in srgb, var(--aw-player-color) 11%, var(--aw-panel));
 }
 
 .aw-player-head,
+.aw-player-details,
 .aw-player-meta {
+  min-width: 0;
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.35rem;
+  gap: 0.45em;
   font-variant-numeric: tabular-nums;
+}
+
+.aw-player-head {
+  line-height: 1.05;
 }
 
 .aw-player-head strong {
@@ -167,49 +215,71 @@ body.d-around #ticker {
   white-space: nowrap;
 }
 
-.aw-player-head span {
-  color: var(--aw-hit);
-  font-weight: 700;
+.aw-count {
+  flex: none;
+  color: var(--aw-player-color);
+  font-weight: 800;
+  font-size: 1.28em;
+}
+
+.aw-count span {
+  color: var(--aw-muted);
+  font-size: 0.6em;
+}
+
+.aw-player-details {
+  font-size: max(0.66rem, 0.58em);
+  line-height: 1.1;
 }
 
 .aw-player-meta {
+  justify-content: flex-start;
+  gap: clamp(4px, 1.9cqw, 1em);
   color: var(--aw-muted);
-  font-size: 0.8rem;
+}
+
+.aw-player-meta b {
+  color: var(--aw-text);
+}
+
+.aw-player-meta span {
+  white-space: nowrap;
 }
 
 .aw-player progress {
   appearance: none;
   width: 100%;
-  height: 0.35rem;
+  height: max(2px, 0.12em);
   border: 0;
   border-radius: 1rem;
   background: var(--aw-track);
-  color: var(--aw-hit);
+  color: var(--aw-player-color);
 }
 
 .aw-player progress::-webkit-progress-bar { background: var(--aw-track); border-radius: 1rem; }
-.aw-player progress::-webkit-progress-value { background: var(--aw-hit); border-radius: 1rem; }
-.aw-player progress::-moz-progress-bar { background: var(--aw-hit); border-radius: 1rem; }
+.aw-player progress::-webkit-progress-value { background: var(--aw-player-color); border-radius: 1rem; }
+.aw-player progress::-moz-progress-bar { background: var(--aw-player-color); border-radius: 1rem; }
 
 .aw-darts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  gap: 3px;
+  width: 36%;
 }
 
 .aw-dart {
   display: grid;
   place-items: center;
-  min-height: 1.35rem;
-  border-radius: 5px;
+  min-height: 1.35em;
+  border-radius: 4px;
   background: var(--aw-track);
   color: var(--aw-muted);
-  font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .aw-dart.is-hit {
-  background: #173e38;
-  color: #a8f5cf;
+  background: color-mix(in srgb, var(--aw-player-color) 20%, var(--aw-track));
+  color: var(--aw-player-color);
 }
 
 .aw-dart.is-miss {
@@ -253,28 +323,39 @@ body.aw-mode #buttonContainer .aw-key-target {
 .aw-display {
   position: relative;
   z-index: 1;
-  margin: 1vh 2vw;
+  margin: 0.8vh 1vw;
 }
 
-.aw-display .aw-clock {
-  width: min(100%, 66dvh, 45rem);
-}
+@media (max-width: 660px) and (orientation: portrait) {
+  .aw {
+    --aw-card-stack: calc(var(--aw-count) * var(--aw-card-min) + (var(--aw-count) - 1) * var(--aw-card-gap));
+    --aw-clock-space: calc(100% - var(--aw-card-stack) - var(--aw-gap));
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: min(43dvh, calc(100vw - 2rem), max(12rem, var(--aw-clock-space))) minmax(0, 1fr);
+  }
 
-.aw-display .aw-player-head {
-  font-size: clamp(1rem, 2.3vw, 2rem);
-}
+  body.aw-mode.score-keypad-open .aw {
+    --aw-card-min: 2.6rem;
+    --aw-card-gap: 4px;
+    grid-template-rows: min(28dvh, 58%, max(9.5rem, var(--aw-clock-space))) minmax(0, 1fr);
+  }
 
-@media (max-width: 660px) {
-  .aw { grid-template-columns: minmax(0, 1fr); }
-  .aw-clock, .aw-display .aw-clock { width: min(100%, 38dvh, 21rem); }
-  body.aw-mode.score-keypad-open .aw-clock { width: min(100%, 25dvh, 13rem); }
-  body.aw-mode.score-keypad-open #buttonContainer.button-container:not(.hidden) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  body.aw-mode .game-settings-card .settings-group:has(#checkinDisplay, #checkoutDisplay) { display: none; }
+  body.aw-mode.score-keypad-open .aw-player {
+    padding-block: 0.25em;
+    gap: 0.2em;
+  }
+
+  body.aw-mode.score-keypad-open #buttonContainer.button-container:not(.hidden) {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  body.aw-mode .game-settings-card .settings-group:has(#checkinDisplay, #checkoutDisplay) {
+    display: none;
+  }
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
   body.aw-mode #status-card { display: none; }
   body.aw-mode .aw { padding: 4px 8px; }
-  body.aw-mode.score-keypad-open .aw-clock { width: min(100%, 30dvh, 10rem); }
   body.aw-mode #buttonContainer.button-container .btn { height: 2rem; }
 }

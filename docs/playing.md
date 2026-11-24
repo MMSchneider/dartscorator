@@ -129,7 +129,9 @@ Claimed fields cannot be taken from another player. Each visit has up to three d
 
 Choose **Around the World (Around the Clock)** in **Game type**. Set **Direction** to 1 → 20 or 20 → 1. With **Finish on Bull**, clear the numbers first, then hit the outer bull (25) or inner bull (50).
 
-The clock highlights the current player's next target. A single, double, or triple of that number moves you forward one step. A miss or a hit on a different number uses a dart without advancing. Each player has up to three darts per turn. The first to clear all their targets wins the leg.
+The clock highlights the current player's next target. Each player has a colored progress ring and a matching dot beside the last number they hit. Players on the same number share that position, and the stacked cards show each player's last and next targets.
+
+A single, double, or triple of the current target moves you forward one step. A miss or a hit on a different number uses a dart without advancing. Each player has up to three darts per turn. The first to clear all their targets wins the leg.
 
 Use **Spoken targets** to hear the target at the start of a turn, at turn start and after each advance, or to turn these calls off. In **Settings → Sounds**, choose the speech mode and configure the separate sounds for target hits and new turns.
 
