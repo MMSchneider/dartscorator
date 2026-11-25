@@ -357,7 +357,6 @@
                   </button>
                 </div>
                 <select id="themeSelector" class="form-select">
-                  <option value="1">Theme 1</option>
                   <option value="2">Theme 2</option>
                   <option value="3">Theme 3 (Focus)</option>
                 </select>
@@ -757,18 +756,15 @@
     <script src="./js/activeGameSync.js"></script>
     <script src="./js/activeGame.js"></script>
     <script src="./js/gameFinish.js"></script>
+    <script src="./js/gameTheme.js"></script>
     <script type="module" src="./js/settings.js"></script>
     <script>
       document.addEventListener("DOMContentLoaded", function () {
         const themeSelector = document.getElementById("themeSelector");
-        // If no theme is set, default to "2"
-        if (!localStorage.getItem("selectedTheme")) {
-          localStorage.setItem("selectedTheme", "2");
-          themeSelector.value = "2";
-        } else {
-          themeSelector.value = localStorage.getItem("selectedTheme");
-        }
-        console.log("Default theme loaded as:", themeSelector.value);
+        themeSelector.value = String(window.DartScoratorGameTheme.get());
+        themeSelector.addEventListener("change", () => {
+          window.DartScoratorGameTheme.set(themeSelector.value);
+        });
 
         // Setup the add player modal functionality
         document
@@ -785,18 +781,6 @@
             addNewPlayer();
           });
       });
-    </script>
-    <script>
-      document
-        .getElementById("themeSelector")
-        .addEventListener("change", function () {
-          localStorage.setItem("selectedTheme", this.value);
-          console.log("Theme changed to: " + this.value);
-          if (typeof gameData !== "undefined") {
-            gameData.playerCardsTemplate = this.value;
-            updatePlayerCards(); // Refresh cards with the new theme
-          }
-        });
     </script>
     <script src="./js/updateNotice.js"></script>
   </body>

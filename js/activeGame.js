@@ -19,7 +19,6 @@
     "emailSummary",
     "speechType",
     "model",
-    "playerCardsTemplate",
     "players",
     "currentPlayerIndex",
     "previousPlayerIndex",

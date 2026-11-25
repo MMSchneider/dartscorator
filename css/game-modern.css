@@ -1,4 +1,4 @@
-/* Dart Scorator - game screen, theme 2 ("modern")
+/* Dart Scorator - shared scoreboard styling for Theme 2 and Focus
    Player cards are real scalable components: each card is a size container and everything inside it
    is sized in a card-relative unit (--u), so the whole card scales like a picture.
    js/playerLayout.js picks the number of columns and one of three card layouts (tall / medium / wide)
@@ -15,6 +15,43 @@
   --active: #35c46a;
   --gold: #ffd24a;
   --radius: 16px;
+}
+
+/* X01 uses a cool slate palette with mint for the current turn and amber for checkouts. */
+body:not(.c4-mode):not(.cr-mode):not(.aw-mode) {
+  --bg: #0a101a;
+  --surface: #131e2d;
+  --surface-2: #1b293b;
+  --border: #34475c;
+  --text: #edf4fd;
+  --muted: #aabbd0;
+  --accent: #a8caff;
+  --active: #74e5b4;
+  --gold: #ffdb96;
+  --board-label: #b4c4d8;
+  --board-value: #f2f7ff;
+  --board-title: #edf4fd;
+  --board-message: #deeee9;
+  --board-action: #263d55;
+  --board-button: #213146;
+  --board-button-edge: #3e536c;
+  --board-toggle-active: var(--active);
+  --board-toggle-ink: #102b21;
+  --card-edge: #243349;
+  --card-active-edge: #3c7769;
+  --card-surface: linear-gradient(155deg, #192638, #111b2a 65%);
+  --card-active-surface: linear-gradient(155deg, #1c353e, #142131 62%);
+  --card-panel: #111b29;
+  --card-throw: #243d56;
+  --card-throw-edge: #4c6b8b;
+  --card-empty-throw: #152233;
+  --card-bust: #542a3b;
+  --card-bust-edge: #ef8f9c;
+  --card-bust-text: #ffe5e9;
+  --card-checkout-ink: #302107;
+  --card-active-halo: rgba(116, 229, 180, 0.16);
+
+  background-image: radial-gradient(ellipse at 48% 0%, #18263b, transparent 55%);
 }
 
 html,
@@ -67,7 +104,16 @@ body {
   margin: 0;
   font-size: 1.6rem;
   font-weight: 700;
-  color: #9dbaf1;
+  color: var(--board-title, #9dbaf1);
+}
+
+:where(body:not(.c4-mode):not(.cr-mode):not(.aw-mode)) .title-text [data-app-version] {
+  color: var(--muted);
+}
+
+body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
+  background: linear-gradient(110deg, var(--surface-2), var(--surface));
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.04);
 }
 
 .title-buttons {
@@ -81,6 +127,12 @@ body {
   font-size: 1rem;
   padding: 0.5rem 1rem;
   border-radius: 10px;
+}
+
+:where(body:not(.c4-mode):not(.cr-mode):not(.aw-mode))
+  :is(.title-card .btn, .title-buttons .theme-select, #buttonContainer .btn):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .title-buttons .theme-select {
@@ -163,7 +215,7 @@ body {
 
 .settings-label {
   flex: none;
-  color: #94a6fa;
+  color: var(--board-label, #94a6fa);
   font-size: 0.85em;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -174,7 +226,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--gold);
+  color: var(--board-value, var(--gold));
   font-weight: 700;
   font-size: 1em;
 }
@@ -214,12 +266,12 @@ body {
 .status-message {
   font-size: 1.6rem;
   font-weight: 600;
-  color: #ffc107;
+  color: var(--board-message, #ffc107);
 }
 
 .status-stats {
   font-size: 1.4rem;
-  color: #fff;
+  color: var(--board-value, #fff);
 }
 
 .marquee-stats-group {
@@ -236,7 +288,7 @@ body {
 
 /* Player card grid */
 /* Player card grid: all cards have the same size, an incomplete last row is centered.
-   js/playerLayout.js sets --cols and --rows. Used by theme 2 and by the smaller cards of theme 3. */
+   js/playerLayout.js sets --cols and --rows for Theme 2 and the smaller Focus cards. */
 #players {
   flex: 1 1 0;
   min-height: 0;
@@ -260,49 +312,26 @@ body {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--surface);
-  border: 4px solid var(--border);
+  background: var(--card-surface);
+  border: 4px solid var(--card-edge);
   border-radius: var(--radius);
-  opacity: 0.78;
-  transition: opacity 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.05);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .pcard.active-player {
-  opacity: 1;
-  border-color: var(--active);
-  box-shadow: 0 0 28px rgba(53, 196, 106, 0.28);
-  animation: pc-pulse 2.4s ease-in-out infinite;
+  background: var(--card-active-surface);
+  border-color: var(--card-active-edge);
+  box-shadow: 0 4px 24px var(--card-active-halo);
 }
 
-/* The glow of the current player pumps slowly */
-@keyframes pc-pulse {
-  50% {
-    box-shadow: 0 0 56px rgba(53, 196, 106, 0.62);
-  }
-}
-
-/* Light sweep over the current player */
-.pcard.active-player::after {
+.pcard.active-player::before {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -40%;
-  width: 30%;
-  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.09), transparent);
-  transform: skewX(-18deg);
-  animation: pc-sweep 5s ease-in-out infinite;
+  inset: 0 0 auto;
+  height: 2px;
+  background: linear-gradient(90deg, var(--active), transparent 70%);
   pointer-events: none;
-}
-
-@keyframes pc-sweep {
-  0%,
-  55% {
-    left: -40%;
-  }
-  100% {
-    left: 130%;
-  }
 }
 
 /* A changed score flashes gold while it counts (js/playerCards.js animateScoreChanges) */
@@ -317,16 +346,15 @@ body {
     transform-origin: left center;
   }
   100% {
-    color: #fff;
+    color: var(--board-value);
     transform: scale(1);
     transform-origin: left center;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pcard.active-player,
-  .pcard.active-player::after {
-    animation: none;
+  .pcard {
+    transition: none;
   }
 }
 
@@ -409,10 +437,14 @@ body {
   font-size: calc(var(--u) * var(--f-name));
   font-weight: 700;
   line-height: 1.1;
-  color: #9dbaf1;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.active-player .pc-name {
+  color: var(--active);
 }
 
 .pc-setleg {
@@ -425,7 +457,8 @@ body {
 
 .pc-setleg b {
   margin-left: 0.25em;
-  color: #d0db2a;
+  color: var(--board-value);
+  font-variant-numeric: tabular-nums;
 }
 
 .green-dot {
@@ -436,7 +469,6 @@ body {
   border-radius: 50%;
   background: var(--active);
   vertical-align: middle;
-  box-shadow: 0 0 calc(var(--u) * 2) rgba(53, 196, 106, 0.7);
 }
 
 .pc-score {
@@ -462,7 +494,7 @@ body {
   font-size: calc(var(--u) * var(--f-score));
   font-weight: 800;
   line-height: 1;
-  color: #fff;
+  color: var(--board-value);
   font-variant-numeric: tabular-nums;
 }
 
@@ -473,10 +505,17 @@ body {
   font-weight: 700;
   line-height: 1.3;
   text-align: center;
-  color: #9af188;
-  background: rgba(154, 241, 136, 0.1);
+  color: var(--muted);
+  background: var(--surface-2);
   border-radius: 0.4em;
-  box-shadow: 0 0 calc(var(--u) * 3) rgba(58, 122, 243, 0.55);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.active-player .pc-round {
+  color: var(--active);
+  background: var(--card-panel);
+  box-shadow: inset 0 0 0 1px var(--card-active-edge);
 }
 
 .pc-throws {
@@ -512,23 +551,31 @@ body {
   width: calc(var(--u) * var(--box));
   height: calc(var(--u) * var(--box));
   font-size: calc(var(--u) * var(--box) * 0.45);
-  color: #fff;
-  background: #213853;
-  border: calc(var(--u) * 0.4) solid #2f5d8f;
+  color: var(--board-value);
+  background: var(--card-throw);
+  border: calc(var(--u) * 0.4) solid var(--card-throw-edge);
+}
+
+.throw-box:empty {
+  background: var(--card-empty-throw);
+  border-color: var(--border);
+  border-style: dashed;
 }
 
 .throw-box.busted {
-  background: #dc3545;
-  border-color: #ffc107;
+  color: var(--card-bust-text);
+  background: var(--card-bust);
+  border-color: var(--card-bust-edge);
+  border-style: solid;
 }
 
 .finish-box {
   width: calc(var(--u) * var(--box));
   height: calc(var(--u) * var(--box));
   font-size: calc(var(--u) * var(--box) * 0.42);
-  color: #111;
-  background: #ffc107;
-  border: calc(var(--u) * 0.3) solid #000;
+  color: var(--card-checkout-ink);
+  background: var(--gold);
+  border: calc(var(--u) * 0.3) solid var(--card-checkout-ink);
 }
 
 .pc-stats {
@@ -551,14 +598,15 @@ body {
   align-items: center;
   justify-content: center;
   padding: calc(var(--u) * 1);
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--card-panel);
   border-radius: calc(var(--u) * 1.5);
+  box-shadow: inset 0 0 0 1px var(--card-edge);
 }
 
 .pc-stat-label {
   font-size: calc(var(--u) * var(--f-stat-l));
   font-weight: 600;
-  color: #94a6fa;
+  color: var(--muted);
   white-space: nowrap;
 }
 
@@ -566,7 +614,8 @@ body {
   font-size: calc(var(--u) * var(--f-stat-v));
   font-weight: 700;
   line-height: 1.1;
-  color: #ffc107;
+  color: var(--board-value);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -595,19 +644,19 @@ body {
 }
 
 .btn-primary {
-  background-color: #2b3a52;
-  border-color: #3a4d6b;
+  background-color: var(--board-action, #2b3a52);
+  border-color: var(--card-throw-edge, #3a4d6b);
 }
 
 .btn-secondary {
-  background-color: #2b313c;
-  border-color: #3a4150;
+  background-color: var(--board-button, #2b313c);
+  border-color: var(--board-button-edge, #3a4150);
 }
 
 .btn-secondary.active {
-  background-color: #ffc107;
-  border-color: #ffc107;
-  color: #000;
+  background-color: var(--board-toggle-active, #ffc107);
+  border-color: var(--board-toggle-active, #ffc107);
+  color: var(--board-toggle-ink, #000);
 }
 
 /* Winner popups: use more of the screen on a rotated monitor */

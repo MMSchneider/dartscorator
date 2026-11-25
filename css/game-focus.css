@@ -41,40 +41,27 @@
   gap: 12px;
 }
 
-/* The big card is always the active one and shows no dimming */
+/* Keep the Focus card's existing border width and shared active-player styling. */
 .focus-main .pcard {
-  opacity: 1;
   border-width: 5px;
-  box-shadow: 0 0 40px rgba(53, 196, 106, 0.32);
-  animation: pc-pulse-main 2.4s ease-in-out infinite;
-}
-
-@keyframes pc-pulse-main {
-  50% {
-    box-shadow: 0 0 72px rgba(53, 196, 106, 0.68);
-  }
-}
-
-.focus-others .pcard {
-  opacity: 0.8;
 }
 
 /* Short glow when a card becomes the current player */
-.pcard.turn-start {
+#players.focus .pcard.turn-start {
   animation: turn-start 0.9s ease-out;
 }
 
 @keyframes turn-start {
   0% {
-    box-shadow: 0 0 0 0 rgba(53, 196, 106, 0.9);
+    box-shadow: 0 0 0 3px var(--card-active-halo);
   }
   100% {
-    box-shadow: 0 0 40px 24px rgba(53, 196, 106, 0);
+    box-shadow: 0 4px 24px var(--card-active-halo);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pcard.turn-start {
+  #players.focus .pcard.turn-start {
     animation: none;
   }
 }

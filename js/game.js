@@ -36,12 +36,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       window.DartScoratorActiveGameSync?.beginNew(); // the new game may replace a saved one on the server
     }
 
-    // Read selected theme from localStorage and assign it
-    const storedTheme = localStorage.getItem("selectedTheme");
-    if (storedTheme) {
-      gameData.playerCardsTemplate = parseInt(storedTheme, 10);
-    }
-    console.log("Player cards template:", gameData.playerCardsTemplate);
     // Restore the game class before applying its saved state.
     if (shouldResume && activeGame) {
       const saved = activeGame.read();
@@ -75,6 +69,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     }
 
+    gameData.playerCardsTemplate = window.DartScoratorGameTheme.get();
     loadSoundSettings(); // event sounds, selected on the settings page
     updateGameSettings();
     updatePlayerCards();
@@ -336,8 +331,7 @@ function updatePlayerCards() {
     pushLiveState();
     return;
   }
-  if (gameData.playerCardsTemplate === 1) updatePlayerCards1();
-  else if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
+  if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
   else updatePlayerCards2();
   pushLiveState(); // beamer display
 }

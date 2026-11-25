@@ -188,78 +188,6 @@ html[data-ui-compact] body .title-content .title-buttons .theme-select {
     font-size: 1rem;
     line-height: 1;
   }
-
-  /* Theme 1 predates the scalable score cards. While its keypad is open, present the players as a
-     compact scoreboard so every score remains available instead of leaving a long, clipped page. */
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) #players {
-    flex: 1 1 0;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    align-items: stretch;
-    align-content: stretch;
-    gap: 6px;
-  }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) #players > .player-card {
-    flex: 1 1 calc(50% - 3px);
-    width: calc(50% - 3px);
-    max-width: none;
-    min-width: 0;
-    min-height: 0;
-    height: auto;
-    margin: 0;
-    padding: 6px;
-    align-self: stretch;
-    overflow: hidden;
-    border-width: 3px;
-  }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) .player-card .player-header {
-    height: 100%;
-    margin: 0;
-    padding: 6px;
-    display: flex;
-    align-items: center;
-    border-radius: 6px;
-  }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) .player-card .header-grid {
-    gap: 4px;
-    align-items: center;
-  }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) .player-card .header-column {
-    gap: 2px;
-  }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) .player-card .player-name {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: clamp(0.9rem, 2.6vw, 1.4rem);
-  }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) .player-card .player-score {
-    font-size: clamp(1.7rem, 5vw, 3rem);
-    line-height: 1;
-  }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) .player-card .header-stats-boxes {
-    gap: 4px;
-    font-size: 0.7rem;
-  }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) .player-card .stats-box {
-    gap: 3px;
-    padding: 2px 4px;
-  }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) .player-card > :not(.player-header) {
-    display: none;
-  }
 }
 
 @media (max-width: 560px) {
@@ -313,24 +241,12 @@ html[data-ui-compact] body .title-content .title-buttons .theme-select {
     height: 2.5rem;
     min-height: 2.5rem;
   }
-
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) #players > .player-card {
-    flex-basis: calc(25% - 4.5px);
-    width: calc(25% - 4.5px);
-  }
 }
 
 @media (max-height: 520px) and (min-width: 561px) {
   body .title-content .title-buttons {
     width: min(36rem, calc(100vw - 24px));
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 560px) and (min-height: 521px) {
-  html[data-game-theme="1"] body.score-keypad-open:not(.c4-mode):not(.cr-mode) #players > .player-card {
-    flex-basis: 100%;
-    width: 100%;
   }
 }
 
