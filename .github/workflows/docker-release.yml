@@ -6,9 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing published release tag, such as v1.3.0
+        description: Existing GitHub Release tag, such as v1.3.0
         required: true
         type: string
+      publish:
+        description: Publish the draft once all assets are ready
+        type: choice
+        options: ['no', 'yes']
+        default: 'no'
 
 concurrency:
   group: docker-release-${{ github.event.release.tag_name || inputs.tag }}
@@ -30,29 +35,48 @@ jobs:
           persist-credentials: false
 
       - name: Validate the tag and prepare installation files
+        id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(cat VERSION)"
           test "$RELEASE_TAG" = "v$version"
-          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')" = false
+          assets="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
+          docker_zip="dartscorator-docker-$version.zip"
+          installer_zip="dartscorator-installers-$version.zip"
+          missing=0
+          for asset in "$docker_zip" "$docker_zip.sha256" "$installer_zip" "$installer_zip.sha256"; do
+            if ! grep -Fxq -- "$asset" <<< "$assets"; then missing=1; fi
+          done
+          if [[ "$missing" == 0 ]]; then
+            echo 'All release assets are already attached.'
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo 'build=true' >> "$GITHUB_OUTPUT"
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf 'RELEASE_VERSION=%s\nRELEASE_IMAGE=%s\n' "$version" "$image" >> "$GITHUB_ENV"
           python3 scripts/package-docker-release.py --image "$image" --output "$RUNNER_TEMP/docker-release"
+          git archive --format=zip --prefix="DartScorator-$version/" \
+            --output="$RUNNER_TEMP/docker-release/$installer_zip" HEAD
+          (cd "$RUNNER_TEMP/docker-release" && sha256sum "$installer_zip" > "$installer_zip.sha256")
           mkdir "$RUNNER_TEMP/docker-smoke"
-          unzip "$RUNNER_TEMP/docker-release/dartscorator-docker-$version.zip" -d "$RUNNER_TEMP/docker-smoke"
+          unzip "$RUNNER_TEMP/docker-release/$docker_zip" -d "$RUNNER_TEMP/docker-smoke"
           docker compose -f "$RUNNER_TEMP/docker-smoke/compose.yaml" config --quiet
 
       - name: Enable arm64 builds
+        if: steps.prepare.outputs.build == 'true'
         uses: docker/setup-qemu-action@06116385d9baf250c9f4dcb4858b16962ea869c3 # v4.1.0
         with:
           platforms: arm64
 
       - name: Create the release builder
+        if: steps.prepare.outputs.build == 'true'
         run: docker buildx create --driver docker-container --use --bootstrap
 
       - name: Build and smoke-test the containers
+        if: steps.prepare.outputs.build == 'true'
         run: |
           set -euo pipefail
           docker buildx build --platform linux/amd64 --load -f docker/Dockerfile --target prod -t "$RELEASE_IMAGE-web:$RELEASE_VERSION" .
@@ -67,6 +91,7 @@ jobs:
           fi
 
       - name: Publish amd64 and arm64 images
+        if: steps.prepare.outputs.build == 'true'
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: |
@@ -86,9 +111,19 @@ jobs:
               (index("amd64") != null and index("arm64") != null)' >/dev/null
           done
 
-      - name: Attach the Compose package and checksum
+      - name: Attach the Docker and scripted installer packages
+        if: steps.prepare.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          archive="$RUNNER_TEMP/docker-release/dartscorator-docker-$RELEASE_VERSION.zip"
-          gh release upload "$RELEASE_TAG" "$archive" "$archive.sha256" --clobber
+          set -euo pipefail
+          cd "$RUNNER_TEMP/docker-release"
+          docker_zip="dartscorator-docker-$RELEASE_VERSION.zip"
+          installer_zip="dartscorator-installers-$RELEASE_VERSION.zip"
+          gh release upload "$RELEASE_TAG" "$docker_zip" "$docker_zip.sha256" "$installer_zip" "$installer_zip.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Publish the completed GitHub Release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$RELEASE_TAG" --draft=false --verify-tag

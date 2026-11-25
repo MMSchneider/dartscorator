@@ -9,7 +9,7 @@ Git tag:  v1.0.0
 
 ## Automated release
 
-Releases are created with `scripts/release.ps1`. The script requires Git and the GitHub CLI (`gh`), authenticated for the repository:
+On Windows, run `release.cmd` from the repository. It requires Git and the GitHub CLI (`gh`), authenticated for the repository:
 
 ```powershell
 winget install --id GitHub.cli
@@ -19,24 +19,34 @@ gh auth login
 Review a release without changing anything:
 
 ```powershell
-.\scripts\release.ps1 -Version 1.0.0 -Summary "Initial stable release" -DryRun
+.\release.cmd -DryRun
+.\release.cmd -Bump Minor -DryRun
 ```
 
-Create it with GitHub-generated release notes:
+Create the next patch release with GitHub-generated release notes:
 
 ```powershell
-.\scripts\release.ps1 -Version 1.0.0 -Summary "Initial stable release"
+.\release.cmd -Summary "Keypad reliability improvements"
 ```
 
-Or provide curated Markdown notes:
+Use `-Bump Minor` or `-Bump Major` to select a different increment. You can still supply an exact version and curated notes:
 
 ```powershell
-.\scripts\release.ps1 -Version 1.0.1 -Summary "Keypad reliability improvements" -NotesFile .\release-notes.md
+.\release.cmd -Version 1.3.0 -Summary "Docker distribution" -NotesFile .\release-notes.md
 ```
 
-The script requires a clean `main` branch, verifies that it is not behind GitHub, rejects an existing tag, updates `VERSION`, commits it, creates an annotated tag, atomically pushes `main` and the tag, and creates the GitHub Release. Use `-Draft` or `-Prerelease` when needed, and `-Yes` for non-interactive execution.
+The script requires a clean `main` branch that contains the latest changes from GitHub. It rejects existing tags, writes and commits `VERSION`, pushes `main` and the annotated tag together, then creates a GitHub draft and starts **Publish Docker release**. The command returns when the build has been queued. Use `-Yes` to skip confirmation, `-Prerelease` to mark a prerelease, or `-Draft` to build both packages and keep the release as a draft.
 
-When a release containing the Docker workflow is published, **Publish Docker release** checks out the exact tag, smoke-tests the stack, publishes web and database images for `linux/amd64` and `linux/arm64` to GHCR, then attaches the Compose ZIP and its SHA-256 checksum. To retry packaging an existing published release, run the workflow manually with its tag. The tag must contain `VERSION` and the Docker packaging sources.
+The workflow checks out the exact tag, smoke-tests the stack, publishes web and database images for `linux/amd64` and `linux/arm64` to GHCR, and attaches both ZIPs with SHA-256 checksums. It then publishes the completed draft unless you used `-Draft`.
+
+- `dartscorator-docker-<version>.zip` contains the Compose file and Docker installation instructions.
+- `dartscorator-installers-<version>.zip` contains the tagged source, `Install-DartScorator.cmd` for Windows, `install.sh` for macOS, and `bootstrap.sh` for Linux and Raspberry Pi. On a fresh Linux machine, run `bash bootstrap.sh --branch v<version>` to set up a Git checkout at that release and enable app updates.
+
+If the tag was pushed but draft creation failed, create a draft from that existing tag with `gh release create v1.3.0 --verify-tag --draft --generate-notes`. If packaging fails, retry the workflow for the same draft and tag. Use `publish=no` to keep it as a draft:
+
+```powershell
+gh workflow run docker-release.yml --ref v1.3.0 -f tag=v1.3.0 -f publish=yes
+```
 
 The workflow does not change repository or package visibility. For anonymous installs, make both GHCR packages public and verify a pull without credentials. The [Docker installation guide](docker-install.md) covers both public and private packages.
 
