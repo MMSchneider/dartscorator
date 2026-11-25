@@ -13,8 +13,8 @@ RUN usermod -aG audio www-data
 # Sound uploads on the settings page (wav files are several MB)
 RUN printf 'upload_max_filesize = 64M\npost_max_size = 70M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
 
-# data/mail_settings.json holds the SMTP password and must never be downloadable
-RUN printf '<Directory /var/www/html/data>\n  <FilesMatch "^mail_settings\\.json">\n    Require all denied\n  </FilesMatch>\n</Directory>\n' \
+# Development bind-mounts the entire checkout, including local credentials and SQL backups.
+RUN printf '<FilesMatch "^\\.env(\\..*)?$">\n  Require all denied\n</FilesMatch>\n<Directory /var/www/html/sql>\n  Require all denied\n</Directory>\n<Directory /var/www/html/data>\n  <FilesMatch "^mail_settings\\.json">\n    Require all denied\n  </FilesMatch>\n</Directory>\n' \
       > /etc/apache2/conf-available/dartscorator-private.conf \
     && printf '<Directory /var/www/html/data/database_backups>\n  Require all denied\n</Directory>\n' \
       >> /etc/apache2/conf-available/dartscorator-private.conf \

@@ -1,0 +1,94 @@
+name: Publish Docker release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing published release tag, such as v1.3.0
+        required: true
+        type: string
+
+concurrency:
+  group: docker-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+
+      - name: Validate the tag and prepare installation files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(cat VERSION)"
+          test "$RELEASE_TAG" = "v$version"
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')" = false
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf 'RELEASE_VERSION=%s\nRELEASE_IMAGE=%s\n' "$version" "$image" >> "$GITHUB_ENV"
+          python3 scripts/package-docker-release.py --image "$image" --output "$RUNNER_TEMP/docker-release"
+          mkdir "$RUNNER_TEMP/docker-smoke"
+          unzip "$RUNNER_TEMP/docker-release/dartscorator-docker-$version.zip" -d "$RUNNER_TEMP/docker-smoke"
+          docker compose -f "$RUNNER_TEMP/docker-smoke/compose.yaml" config --quiet
+
+      - name: Enable arm64 builds
+        uses: docker/setup-qemu-action@06116385d9baf250c9f4dcb4858b16962ea869c3 # v4.1.0
+        with:
+          platforms: arm64
+
+      - name: Create the release builder
+        run: docker buildx create --driver docker-container --use --bootstrap
+
+      - name: Build and smoke-test the containers
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 --load -f docker/Dockerfile --target prod -t "$RELEASE_IMAGE-web:$RELEASE_VERSION" .
+          docker buildx build --platform linux/amd64 --load -f docker/db/Dockerfile -t "$RELEASE_IMAGE-db:$RELEASE_VERSION" .
+          bash scripts/smoke-docker-release.sh "$RUNNER_TEMP/docker-smoke"
+
+      - name: Show container logs on failure
+        if: failure()
+        run: |
+          if [[ -f "$RUNNER_TEMP/docker-smoke/compose.yaml" ]]; then
+            docker compose -f "$RUNNER_TEMP/docker-smoke/compose.yaml" logs --tail 80
+          fi
+
+      - name: Publish amd64 and arm64 images
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          common=(
+            --platform "linux/amd64,linux/arm64" --push
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            --label "org.opencontainers.image.version=$RELEASE_VERSION"
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)"
+          )
+          docker buildx build "${common[@]}" -f docker/Dockerfile --target prod -t "$RELEASE_IMAGE-web:$RELEASE_VERSION" .
+          docker buildx build "${common[@]}" -f docker/db/Dockerfile -t "$RELEASE_IMAGE-db:$RELEASE_VERSION" .
+          for component in web db; do
+            docker buildx imagetools inspect --raw "$RELEASE_IMAGE-$component:$RELEASE_VERSION" |
+              jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] |
+              (index("amd64") != null and index("arm64") != null)' >/dev/null
+          done
+
+      - name: Attach the Compose package and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="$RUNNER_TEMP/docker-release/dartscorator-docker-$RELEASE_VERSION.zip"
+          gh release upload "$RELEASE_TAG" "$archive" "$archive.sha256" --clobber

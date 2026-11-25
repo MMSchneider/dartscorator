@@ -29,8 +29,7 @@ test('recording and deleting Around the World keeps X01 statistics unchanged', f
     checkEquals($before, player($pdo, $id), 'keep all-time player statistics unchanged');
     checkEquals(0, count_rows($pdo, 'player_averages', "game_id = 'around-1'"), 'skip the average history');
 
-    $host = getenv('DARTS_TEST_DB_HOST') ?: dartsConfig()['host'];
-    $db = new mysqli($host, 'root', getenv('DARTS_TEST_DB_ROOT_PASSWORD') ?: 'root', 'darts_test');
+    $db = testDatabaseMysqli();
     check(!in_array('around-1', array_column(statsLoadRows($db), 'game_id'), true), 'exclude the match from X01 statistics');
     check(in_array('around-1', array_column(statsLoadRows($db, null, true), 'game_id'), true), 'include the match in history');
     $report = statsAroundReport($db, 'around-1');

@@ -1,4 +1,4 @@
-# Install Dart Scorator on Ubuntu or Linux Mint
+# Install Dart Scorator on Linux
 
 The production installer supports 64-bit Ubuntu, Linux Mint and Debian on `x86_64` or `aarch64`, in addition to Raspberry Pi OS. It detects the distribution and hardware before changing the system.
 
@@ -7,9 +7,9 @@ The production installer supports 64-bit Ubuntu, Linux Mint and Debian on `x86_6
 Copy the bootstrap script to the Linux computer and run it as your normal user (not with `sudo`):
 
 ```sh
-scp scripts/pi/bootstrap-pi.sh user@computer:
+scp bootstrap.sh user@computer:
 ssh user@computer
-bash bootstrap-pi.sh
+bash bootstrap.sh
 ```
 
 The script installs its prerequisites and checks the GitHub repository before requesting credentials:
@@ -17,9 +17,13 @@ The script installs its prerequisites and checks the GitHub repository before re
 - For a **public repository**, it clones over HTTPS immediately. No deploy key or token is created.
 - For a **private repository**, it creates a read-only deploy key and explains where to add the public key. Pass `--https` to use a fine-grained read-only token instead.
 
-The historical `bootstrap-pi.sh` filename is retained so existing Raspberry Pi installations and documentation continue to work.
-
 On Ubuntu, Mint and Debian computers, setup keeps the current hostname and does not replace the desktop with a kiosk. The application runs in Docker and the final message prints its browser address.
+
+Setup creates unique database passwords in a user-only `.env` on first install and keeps that file on reinstall. Configure mail after installation in **Settings → Mail**.
+
+Once the source is ready, the wizard asks for the hostname, kiosk, existing host services, image build, optional Vision AI models, swap, ports, and output detail. It shows the full plan before changing the system. Press Enter at the hostname prompt to keep the current name, including `dartscorator`.
+
+The default view shows seven numbered stages. Choose verbose output in the wizard or pass `--verbose` to see command output. The full log is saved as `~/dartscorator-install.log` in either mode. Use `NO_COLOR=1` to suppress color.
 
 On a desktop installation, open **DartScorator** from the desktop or applications menu. The launcher uses your default browser and starts fullscreen with Firefox and Chromium-based browsers. It uses a separate browser profile for the app. Close the window with **Alt+F4** to return to the desktop. For other default browsers, use their fullscreen shortcut after opening the launcher.
 
@@ -29,10 +33,11 @@ Setup also leaves existing Apache, MySQL and MariaDB host services alone on thes
 
 MariaDB remains private to the Docker network by default, so an existing database on the Linux host does not conflict with it. Setup can optionally publish the bundled database on a configurable `127.0.0.1` port for local administration tools; it is never exposed to the LAN by this option. The SMTP port is the destination on the mail server rather than a listening host port, so it is configurable but does not participate in the local conflict check.
 
-For an unattended installation, pass the choices after `--`:
+For an unattended installation, pass `--yes` and any overrides. Use `--dry-run` from a checkout to preview the settings:
 
 ```sh
-bash bootstrap-pi.sh -- --web-port 8088 --keyserver-port 8181 --vision-port 8001 --db-port 3307 --smtp-port 587
+bash bootstrap.sh --yes -- --web-port 8088 --keyserver-port 8181 --vision-port 8001 --db-port 3307 --smtp-port 587
+bash install.sh --yes --dry-run --with-ai-models --keep-hostname
 ```
 
 Use `--db-port off` to keep the database private. The selected values are stored in `.env` as `WEB_PORT`, `KEYSERVER_PORT`, `VISION_PORT`, `DB_HOST_PORT`, and `SMTP_PORT`.
@@ -42,7 +47,7 @@ On a headless host without `/dev/snd`, setup automatically omits host audio pass
 To turn a dedicated Linux computer into the same full-screen Chromium appliance as a Pi, explicitly enable kiosk mode:
 
 ```sh
-bash bootstrap-pi.sh -- --kiosk
+bash bootstrap.sh -- --kiosk
 ```
 
 This installs a minimal X/Openbox session and disables an enabled display manager because the kiosk owns the local screen. Do not use `--kiosk` on a computer whose normal desktop you want to retain.
@@ -52,7 +57,7 @@ This installs a minimal X/Openbox session and disables an enabled display manage
 From an already cloned repository, run:
 
 ```sh
-bash scripts/pi/install-pi.sh
+bash install.sh
 ```
 
 Useful options are `--hostname NAME`, `--keep-hostname`, `--kiosk`, `--no-kiosk`, `--web-port N`, `--keyserver-port N`, `--vision-port N`, `--db-port N|off`, `--smtp-port N`, `--replace-host-services`, `--keep-host-services`, `--swap MB`, and `--no-build`.

@@ -18,6 +18,14 @@ For a fresh demo database, copy the empty schema **only if the dump file does no
 if (!(Test-Path sql/darts-dump.sql)) { Copy-Item sql/schema.sql sql/darts-dump.sql }
 ```
 
+On a fresh development install, generate the database passwords once. Run this in Bash on Linux or macOS, or in Git Bash on Windows:
+
+```sh
+bash scripts/init-db-env.sh
+```
+
+For an existing development database, put its current `DB_PASSWORD` and `DB_ROOT_PASSWORD` in `.env` before starting Compose. MariaDB only uses those variables to set passwords when it initializes an empty volume.
+
 Then start:
 
 ```sh
@@ -26,7 +34,7 @@ docker compose up -d --build
 
 - App: `http://localhost` (or the port selected with `WEB_PORT`).
 - Development mail catcher: `http://localhost:8025`.
-- Local MariaDB: `127.0.0.1:3306`; database `darts`, user/password `dart`, root password `root`. These are development defaults, not production credentials.
+- Local MariaDB: `127.0.0.1:3306`, database `darts`, user `dart`. Both passwords are in `.env`.
 
 The project folder is mounted into the web container, so code edits appear without rebuilding. `docker/config.php` and `docker/config_smtp.php` replace the application configuration inside that container. Changing the Dockerfile does need a rebuild.
 
@@ -37,7 +45,7 @@ The default desktop stack does not include scheduled backups. Direct Pi speaker 
 ## Tests
 
 ```sh
-docker compose exec -T web php tests/php/run.php
+docker compose exec -T db printenv MARIADB_ROOT_PASSWORD | docker compose exec -T web php tests/php/run.php
 node tests/js/finishes_test.js
 node tests/js/cricket_test.js
 node tests/js/connect_four_test.js

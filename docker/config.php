@@ -3,7 +3,7 @@
 return [
     'host' => 'db',
     'username' => 'dart',
-    'password' => 'dart',
+    'password' => getenv('DB_PASSWORD') ?: '',
     'database' => 'darts',
     'ssl' => false,
 ];

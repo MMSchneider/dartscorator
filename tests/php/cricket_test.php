@@ -47,9 +47,7 @@ test('a game of Cricket is recorded but is no darts score, and can be deleted wi
     checkEquals($before, player($pdo, $a), 'the all-time darts statistics of the player are not changed');
     checkEquals(0, count_rows($pdo, 'player_averages', "game_id = 'cr-1'"), 'no average of a darts score');
 
-    $config = dartsConfig();
-    $host = getenv('DARTS_TEST_DB_HOST') ?: $config['host'];
-    $db = new mysqli($host, 'root', getenv('DARTS_TEST_DB_ROOT_PASSWORD') ?: 'root', 'darts_test');
+    $db = testDatabaseMysqli();
     finishGameRecord($pdo, gameInfo('cr-501', $a), [['id' => $a, 'name' => 'CR A', 'playerStats' => stats()]]);
     $ids = array_unique(array_column(statsLoadRows($db), 'game_id'));
     check(in_array('cr-501', $ids, true), 'a game of 501 is in the statistics');

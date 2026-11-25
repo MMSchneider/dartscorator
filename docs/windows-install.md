@@ -1,0 +1,33 @@
+# Install Dart Scorator on Windows
+
+1. Install and start Docker Desktop for Windows. Complete its first-run setup and use Linux containers, typically through WSL 2. [Docker Desktop installation guide](https://docs.docker.com/desktop/setup/install/windows-install/)
+2. Download the Dart Scorator source ZIP or use your existing checkout. Extract the whole ZIP before running setup.
+3. Double-click **Install-DartScorator.cmd** in the top-level folder. The first run needs internet access to download the base images and build Dart Scorator.
+4. When setup finishes, it opens Dart Scorator at `http://127.0.0.1:8088/`. Use **Dart Scorator** in the Start menu to open it again. Docker Desktop runs the app in the background.
+
+The wizard lets you choose the web port, network access, whether to open the browser, and how much output to show. Run `.\Install-DartScorator.cmd -Yes` in PowerShell to use saved settings or defaults without prompts. Add `-Verbose` to stream Docker output. The full log is saved in `%LOCALAPPDATA%\DartScorator\install.log`.
+
+The Windows package includes scoring, tournaments, browser audio, email configuration and database backups. The Pi USB Dartkeypad bridge, camera-based Vision, and Pi kiosk and power controls are outside this package. For sound on the PC, select **Browser only** under **Settings → Sounds**.
+
+## Connect a phone or second display
+
+The default installation listens only on the PC. To allow other devices on a trusted local network, open PowerShell in the extracted source folder and run:
+
+```powershell
+.\Install-DartScorator.cmd -Lan
+```
+
+Use `ipconfig` to find the PC's IPv4 address on that network. Open the address with port 8088 on the PC and the other devices, for example `http://192.168.1.50:8088/`. Generate the phone keypad QR code from the PC page opened with that network address. If access is blocked, check that the devices are on the same network and that Windows Firewall allows Docker Desktop on private networks.
+
+If port 8088 is already in use, run `.\Install-DartScorator.cmd -Port 8089` and use port 8089 in the address. To switch back to PC-only access, run `.\Install-DartScorator.cmd -LocalOnly`. Setup remembers the chosen port and network mode on subsequent runs.
+
+## Update, stop or remove
+
+- **Update:** Finish any active games. Download a database backup from **Settings → Advanced**, extract the newer source ZIP and run its installer. The database, uploaded sounds and app data stay in Docker volumes.
+- **Stop:** Closing the browser leaves the app running. Use the command below with `Stop` to stop the containers, then reopen from the Start menu when ready.
+- **Remove:** Use the command below with `Remove` to remove the app's containers and shortcut. The Docker volumes and `%LOCALAPPDATA%\DartScorator\.env` are kept so a reinstall can reopen your data.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DartScorator\dartscorator.ps1" -Action Stop
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DartScorator\dartscorator.ps1" -Action Remove
+```

@@ -1,6 +1,6 @@
 # Multiplatform Dart Scorator distribution
 
-This document records a possible future approach for distributing Dart Scorator on Linux, Windows and macOS. It is a plan, not a description of the current installer. The current scripts in `scripts/pi/` remain specific to 64-bit Raspberry Pi OS.
+The [Docker installation guide](docker-install.md) covers the prebuilt scoring stack. The [release guide](releases.md) documents the workflow that publishes it. The [Windows](windows-install.md), [macOS](macos-install.md), and [Linux](linux-install.md) installers also support building locally from source.
 
 ## Goal
 
@@ -13,17 +13,16 @@ Build Dart Scorator once as a versioned, multi-platform container image and use 
 
 Small platform-specific installers would configure Docker, persistent storage, automatic startup, the optional keypad bridge and browser/kiosk behavior.
 
-## Proposed distribution
+## Container release format
 
-Publish the application image to GitHub Container Registry (GHCR), for example:
+The release workflow publishes the web and schema-seeded database images to GitHub Container Registry (GHCR), each with an exact version tag:
 
 ```text
-ghcr.io/mmschneider/dartscorator:1.0.0
-ghcr.io/mmschneider/dartscorator:1.0
-ghcr.io/mmschneider/dartscorator:latest
+ghcr.io/mmschneider/dartscorator-web:1.3.0
+ghcr.io/mmschneider/dartscorator-db:1.3.0
 ```
 
-The image should contain manifests for both `linux/amd64` and `linux/arm64`. Docker then selects the correct image for the host automatically. A GitHub Actions workflow can build and publish these images whenever a GitHub Release is published.
+Both images target `linux/amd64` and `linux/arm64`. Docker selects the architecture for the host.
 
 Use GHCR for the container image instead of attaching exported image archives to every release. The GitHub Release can contain the portable Compose file, `.env.example`, release notes and optional installer packages or scripts. If the source repository or package remains private, installers must also handle GHCR authentication; a public package can be pulled without that step.
 
@@ -34,35 +33,21 @@ Keep the services separate rather than putting everything into one container:
 | Component | Distribution |
 |-----------|--------------|
 | Dart Scorator web application | Project-owned image published to GHCR |
-| Database | Official `mariadb:10.11` image |
+| Database | Image based on `mariadb:10.11` with the application schema |
 | Database data | Persistent named volume |
 | Uploaded sounds and application data | Persistent named volumes or configurable host directories |
 | Dartkeypad bridge | Container on Linux; preferably a native host service on Windows/macOS |
 
-A future production Compose file would reference a released image rather than build it locally:
-
-```yaml
-services:
-  web:
-    image: ghcr.io/mmschneider/dartscorator:${DARTSCORATOR_VERSION:-latest}
-    restart: unless-stopped
-
-  db:
-    image: mariadb:10.11
-    restart: unless-stopped
-```
-
-The complete file must also include environment settings, health checks, dependencies and volumes. Linux-specific bind mounts such as `/var/lib/dartscorator/...` should be replaced with named volumes or configurable paths so the same file works in Docker Desktop.
+The release Compose file uses named volumes, health checks and a one-time service that generates database credentials.
 
 ## User installation model
 
 The common installation flow should be:
 
-1. Install or verify Docker.
-2. Download the released Compose file and `.env.example`.
-3. Create `.env` with random database passwords and platform settings.
-4. Run `docker compose up -d`.
-5. Configure startup and optionally open Dart Scorator in a browser.
+1. Install Docker with the Compose plugin.
+2. Download and extract the release ZIP.
+3. Run `docker compose up -d --wait`.
+4. Open Dart Scorator in a browser on port 8088.
 
 Updates should normally be:
 
@@ -88,27 +73,11 @@ Create a general Bash installer rather than extending the Pi installer indefinit
 
 ### Windows
 
-Create a PowerShell installer that:
-
-- Checks for Docker Desktop in Linux-container mode.
-- Creates the installation directory and `.env`.
-- Starts the Compose stack and verifies its health.
-- Optionally configures startup and a browser shortcut.
-- Installs a native keypad bridge if keypad support is selected.
-
-A polished distribution could later wrap this in a signed MSI. WSL2 can help run containers, but the current Pi installer should not be run inside WSL unchanged.
+The [Windows installer](windows-install.md) checks Docker Desktop, builds and starts the Compose stack, stores configuration in the user's profile and adds a Start menu shortcut. A signed MSI and native keypad bridge remain possible extensions.
 
 ### macOS
 
-Create a shell installer that:
-
-- Checks for Docker Desktop and supports both Intel and Apple Silicon Macs.
-- Creates the installation directory and `.env`.
-- Starts the Compose stack and verifies its health.
-- Optionally configures a `launchd` job and browser startup.
-- Installs a native keypad bridge if keypad support is selected.
-
-A polished distribution could later provide a signed and notarized PKG or application bundle.
+The [macOS installer](macos-install.md) uses Docker Desktop, creates the installation directory and `.env`, starts the Compose stack and opens the app after checking its health. A signed package, native keypad bridge and `launchd` integration remain possible extensions.
 
 ## Dartkeypad support
 
@@ -150,18 +119,7 @@ Persistent volumes must never be deleted as part of a normal update. The release
 
 ## Release automation
 
-A future GitHub Actions release workflow should:
-
-1. Check out the tagged source.
-2. Run automated tests.
-3. Build `linux/amd64` and `linux/arm64` variants with Docker Buildx.
-4. Publish one multi-architecture image to GHCR.
-5. Tag it with the exact release version and appropriate aliases.
-6. Generate or validate the production Compose and example environment files.
-7. Optionally build signed Windows and macOS installer packages.
-8. Attach installation files and checksums to the GitHub Release.
-
-The image should include OCI labels linking it to the repository and release. Actions used by the workflow should be pinned to trusted versions or commit hashes.
+The workflow checks out the release tag, validates the Compose ZIP, and starts a smoke-test stack. It then publishes the two multi-architecture images with exact release tags and OCI source, version and revision labels, and attaches the ZIP and its checksum to the GitHub Release.
 
 ## Suggested implementation phases
 

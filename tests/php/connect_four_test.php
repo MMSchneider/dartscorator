@@ -55,9 +55,7 @@ test('a game of Connect Four is recorded but is no darts score', function () use
     checkEquals('duplicate', finishGameRecord($pdo, $info, [['id' => $a, 'name' => 'C4 A', 'playerStats' => stats()]])['status'], 'recorded once');
 
     // the darts statistics do not count it
-    $config = dartsConfig();
-    $host = getenv('DARTS_TEST_DB_HOST') ?: $config['host'];
-    $db = new mysqli($host, 'root', getenv('DARTS_TEST_DB_ROOT_PASSWORD') ?: 'root', 'darts_test');
+    $db = testDatabaseMysqli();
     $darts = finishGameRecord($pdo, gameInfo('c4-501', $a), [['id' => $a, 'name' => 'C4 A', 'playerStats' => stats()]]);
     $ids = array_unique(array_column(statsLoadRows($db), 'game_id'));
     check(in_array('c4-501', $ids, true), 'a game of 501 is in the statistics');

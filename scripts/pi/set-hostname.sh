@@ -33,7 +33,7 @@ current="$(hostname)"
 
 log "Installing mDNS (avahi-daemon)"
 sudo apt-get update -qq
-sudo apt-get install -y -qq avahi-daemon avahi-utils libnss-mdns
+sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq avahi-daemon avahi-utils libnss-mdns
 sudo systemctl enable --now avahi-daemon
 
 # Prints the IPv4 address another host answers with for <name>.local, nothing if the name is free
@@ -50,12 +50,13 @@ name_free() {
 if [ "$KEEP" -eq 1 ]; then
   NAME="$current"
 elif [ -z "$NAME" ]; then
-  if [ ! -r /dev/tty ]; then
+    if [ ! -t 0 ]; then
     NAME="$current"
   else
     while :; do
-      read -r -p "Hostname for this Pi [$current]: " NAME </dev/tty
+      read -r -p "Hostname for this computer [$current]: " NAME
       NAME="${NAME:-$current}"
+      if [ "$NAME" = "$current" ]; then break; fi
       valid "$NAME" || { echo "Use lowercase letters, digits and '-' only (e.g. dartscorator-test)."; continue; }
       if name_free "$NAME" || [ "$FORCE" -eq 1 ]; then break; fi
       echo "'$NAME.local' is already used by another device ($(mdns_lookup "$NAME")). Choose a different name."
@@ -63,13 +64,12 @@ elif [ -z "$NAME" ]; then
   fi
 fi
 
-valid "$NAME" || { echo "Invalid hostname '$NAME': use lowercase letters, digits and '-'." >&2; exit 1; }
-if ! name_free "$NAME" && [ "$FORCE" -ne 1 ]; then
-  echo "'$NAME.local' is already used by another device ($(mdns_lookup "$NAME")). Pick another name with --name, or use --force." >&2
-  exit 2
-fi
-
 if [ "$NAME" != "$current" ]; then
+  valid "$NAME" || { echo "Invalid hostname '$NAME': use lowercase letters, digits and '-'." >&2; exit 1; }
+  if ! name_free "$NAME" && [ "$FORCE" -ne 1 ]; then
+    echo "'$NAME.local' is already used by another device ($(mdns_lookup "$NAME")). Pick another name with --name, or use --force." >&2
+    exit 2
+  fi
   log "Renaming '$current' -> '$NAME'"
   sudo hostnamectl set-hostname "$NAME"
   if grep -q '^127\.0\.1\.1' /etc/hosts; then
@@ -83,6 +83,9 @@ if [ "$NAME" != "$current" ]; then
   fi
 fi
 
+name_changed=0
+if [ "$NAME" != "$current" ]; then name_changed=1; fi
+NAME="${NAME%%.*}"
 log "Announcing $NAME.local"
 changed_avahi=0
 if [ "$IPV4_MDNS" -eq 1 ]; then
@@ -138,6 +141,6 @@ else
   echo "WARNING: $NAME.local could not be verified (another device may use the name, Avahi may have chosen $NAME-2.local)." >&2
   echo "         Check with: avahi-resolve -4 -n $NAME.local" >&2
 fi
-if [ "$NAME" != "$current" ]; then
+if [ "$name_changed" -eq 1 ]; then
   echo "Note: the SSH name changed. Reconnect with: ssh $USER@$NAME.local (or use the IP address $(hostname -I | awk '{print $1}'))."
 fi

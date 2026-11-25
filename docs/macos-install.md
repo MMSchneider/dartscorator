@@ -1,0 +1,17 @@
+# Install Dart Scorator on macOS
+
+1. Install the Docker Desktop build for your Mac and open it. Complete its first-run prompts. [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/)
+2. Download and extract the Dart Scorator source ZIP, or use a checkout. Open Terminal in that folder.
+3. Run `bash install.sh`. The first build needs internet access. When the app is ready, setup opens it at `http://127.0.0.1:8088/`.
+
+For everyday use, run `bash install.sh --open` or visit the app address while Docker Desktop is running. Run `bash install.sh --stop` to stop the containers. Closing the browser leaves the app running.
+
+The wizard lets you choose the web port, network access, whether to open the browser, and how much output to show. Use `bash install.sh --yes` to accept saved settings or defaults without prompts. Add `--verbose` to stream command output. The full log is saved as `install.log` in the installation folder.
+
+The Mac installation includes scoring, tournaments, browser audio, mail settings and database backups. Select **Browser only** in **Settings → Sounds** to play sounds on the Mac. USB Dartkeypad, Vision camera integration and kiosk controls require the Linux installation.
+
+## Data and updates
+
+Setup generates distinct database passwords and stores them in `~/Library/Application Support/Dart Scorator/.env`. Keep that file to reopen your database. Finish active games and download a database backup from **Settings → Advanced** before running `bash install.sh` from a newer source ZIP or checkout. Docker volumes retain the database, sounds and app data, and setup keeps the existing passwords.
+
+If port 8088 is in use, add `WEB_PORT=8089` to the installation's `.env` and run `bash install.sh --open`. For a phone keypad or second display on a trusted LAN, add `WEB_BIND=0.0.0.0` and rerun the same command. Open the app using the Mac's LAN IP address on both devices before generating the keypad QR code.

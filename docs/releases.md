@@ -36,6 +36,10 @@ Or provide curated Markdown notes:
 
 The script requires a clean `main` branch, verifies that it is not behind GitHub, rejects an existing tag, updates `VERSION`, commits it, creates an annotated tag, atomically pushes `main` and the tag, and creates the GitHub Release. Use `-Draft` or `-Prerelease` when needed, and `-Yes` for non-interactive execution.
 
+When a release containing the Docker workflow is published, **Publish Docker release** checks out the exact tag, smoke-tests the stack, publishes web and database images for `linux/amd64` and `linux/arm64` to GHCR, then attaches the Compose ZIP and its SHA-256 checksum. To retry packaging an existing published release, run the workflow manually with its tag. The tag must contain `VERSION` and the Docker packaging sources.
+
+The workflow does not change repository or package visibility. For anonymous installs, make both GHCR packages public and verify a pull without credentials. The [Docker installation guide](docker-install.md) covers both public and private packages.
+
 ## Manual release
 
 1. Change `VERSION` to the next version, for example `1.0.1`.

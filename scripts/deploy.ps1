@@ -1,11 +1,16 @@
 param([switch]$DryRun)
 # Deploys the working tree to /var/www/html on the Pi. Run only when you want to update the live system.
-# Never overwrites logs, node_modules, config_smtp.php or the DB dump. A backup of the live code is kept in ~/backups on the Pi.
+# Keeps the target's database/mail configuration and runtime data. A backup of the live code is kept in ~/backups on the Pi.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 
-$excludes = @('.git', '.gitignore', 'scripts', 'logs', 'node_modules', 'php/config_smtp.php', 'sql/darts-dump.sql', 'data/sound_settings.json', 'data/live_state.json', 'data/tournament_secret', 'data/remote_keys.json', 'data/remote_keys.lock', 'data/live_state-*.json', 'data/remote_keys-*', '.vscode', 'docker', 'docs', 'docker-compose.yml', 'docker-compose.pi.yml', '.env.pi.example', '.dockerignore', 'README.md') |
+$excludes = @('.git', '.gitignore', 'scripts', 'logs', 'node_modules', 'php/config.php',
+    'php/config_smtp.php', 'sql/darts-dump.sql', 'sql/backup', 'data/database_backups',
+    'data/mail_settings.json*', 'data/sound_settings.json', 'data/live_state.json',
+    'data/tournament_secret', 'data/remote_keys*', 'data/live_state-*.json', '.vscode', 'docker',
+    'docs', 'docker-compose.yml', 'docker-compose.pi.yml', '.env', '.env.*', '.dockerignore',
+    'README.md', 'bootstrap.sh', 'install.sh', 'Install-DartScorator.cmd') |
     ForEach-Object { "--exclude=$_" }
 
 if ($DryRun) {

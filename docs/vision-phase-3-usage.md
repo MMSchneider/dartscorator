@@ -20,13 +20,13 @@ No OV9732 scoring accuracy can be claimed yet. On one empty-board image from eac
 For a fresh Pi installation, opt in when running the installer:
 
 ```bash
-bash scripts/pi/install-pi.sh --with-ai-models
+bash install.sh --with-ai-models
 ```
 
 When using the bootstrap script, pass the option through after `--`:
 
 ```bash
-bash bootstrap-pi.sh -- --with-ai-models
+bash bootstrap.sh -- --with-ai-models
 ```
 
 This builds the local AI runtime and downloads both pinned models into persistent Vision storage. The installer verifies their size and Git blob hash. AI detection remains off until enabled in Settings. The opt-in requires a normal image build; it cannot be combined with `--no-build`.

@@ -2,9 +2,10 @@
 // PHP tests without a framework. Run inside the web container of the dev stack (they use their own database "darts_test",
 // the normal data is never touched):
 //
-//   docker compose exec -T web php tests/php/run.php
+//   docker compose exec -T db printenv MARIADB_ROOT_PASSWORD | docker compose exec -T web php tests/php/run.php
 //
-// Environment: DARTS_TEST_DB_ROOT_PASSWORD (default "root"), DARTS_TEST_DB_HOST (default from php/config.php).
+// DARTS_TEST_DB_ROOT_PASSWORD overrides the password read from standard input.
+// DARTS_TEST_DB_HOST defaults to the host in php/config.php.
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -45,13 +46,31 @@ function test(string $name, callable $body): void
 // ---------------------------------------------------------------- test database
 $config = dartsConfig();
 $host = getenv('DARTS_TEST_DB_HOST') ?: $config['host'];
-$root = new PDO("mysql:host=$host;charset=utf8mb4", 'root', getenv('DARTS_TEST_DB_ROOT_PASSWORD') ?: 'root', [
+$testPassword = getenv('DARTS_TEST_DB_ROOT_PASSWORD');
+if ($testPassword === false) {
+    // Windows PowerShell can put a UTF-8 BOM at the start of a native command's piped input.
+    $testPassword = rtrim((string) fgets(STDIN), "\r\n");
+    if (str_starts_with($testPassword, "\xEF\xBB\xBF")) {
+        $testPassword = substr($testPassword, 3);
+    }
+}
+if ($testPassword === '') {
+    fwrite(STDERR, "Supply the test database root password on stdin or through DARTS_TEST_DB_ROOT_PASSWORD.\n");
+    exit(1);
+}
+$root = new PDO("mysql:host=$host;charset=utf8mb4", 'root', $testPassword, [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
 ]);
 $root->exec('DROP DATABASE IF EXISTS darts_test');
 $root->exec('CREATE DATABASE darts_test CHARACTER SET utf8mb4');
-$pdo = dartsPdo(['host' => $host, 'username' => 'root', 'password' => getenv('DARTS_TEST_DB_ROOT_PASSWORD') ?: 'root', 'database' => 'darts_test']);
+$pdo = dartsPdo(['host' => $host, 'username' => 'root', 'password' => $testPassword, 'database' => 'darts_test']);
 $pdo->exec((string) file_get_contents(__DIR__ . '/../../sql/schema.sql'));
+
+function testDatabaseMysqli(): mysqli
+{
+    global $host, $testPassword;
+    return new mysqli($host, 'root', $testPassword, 'darts_test');
+}
 
 function addPlayer(PDO $pdo, string $name): int
 {

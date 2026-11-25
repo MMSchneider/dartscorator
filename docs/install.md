@@ -36,7 +36,7 @@ Open a command window in the extracted project folder. On Windows, use PowerShel
 Copy the installer and connect to the Pi:
 
 ```sh
-scp scripts/pi/bootstrap-pi.sh pi@dartscorator.local:
+scp bootstrap.sh pi@dartscorator.local:
 ssh pi@dartscorator.local
 ```
 
@@ -49,7 +49,7 @@ If the name is not found, use the Pi's IP address from your router's device list
 ## 3. Run the installer
 
 ```sh
-bash bootstrap-pi.sh
+bash bootstrap.sh
 ```
 
 Run this as your normal Pi user. Do not put `sudo` before it; the script asks for elevated access where needed.
@@ -57,7 +57,7 @@ Run this as your normal Pi user. Do not put `sudo` before it; the script asks fo
 To include local AI calibration and dart-tip models on a new install, opt in with:
 
 ```sh
-bash bootstrap-pi.sh -- --with-ai-models
+bash bootstrap.sh -- --with-ai-models
 ```
 
 This downloads the verified model files into persistent storage and builds the optional AI runtime. AI detection stays off until you enable it under **Settings → Vision → AI Settings**. See the [Vision Phase 3 guide](vision-phase-3-usage.md) for model details and license information.
@@ -74,12 +74,12 @@ The installer first checks whether the repository is public. If it is, setup ski
 
 GitHub's [deploy-key guide](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys) explains this single-repository access. Only the public key is copied to GitHub.
 
-Follow the remaining prompts, including the device-name and network-port checks. The installer checks whether the web and hardware-keypad ports are free and offers another port when needed. MariaDB stays private inside Docker unless you explicitly choose a loopback-only database port; the SMTP port is an outbound mail-server setting. The installer then downloads the application, installs its supporting services, creates database passwords and starts the app. Keep the Pi powered on while it works.
+Review the setup wizard before installing. It asks about the hostname, kiosk, Vision AI models, ports, and other installation settings. Press Enter at the hostname prompt to keep the current name, including `dartscorator`. MariaDB stays private inside Docker unless you select a local database port. The SMTP port is outbound. After confirmation, the installer shows numbered stages. Choose verbose output for command details, or read the full log at `~/dartscorator-install.log`.
 
 The default installation also sets up **kiosk mode**: a browser that opens full-screen automatically on a connected Pi display. For a Pi with no local screen, run this instead of the command above:
 
 ```sh
-bash bootstrap-pi.sh -- --no-kiosk
+bash bootstrap.sh -- --no-kiosk
 ```
 
 At the end, the installer prints an app address. Open it on a device on the same network, usually `http://dartscorator.local/` for the example name above. If you renamed the Pi, use the new name.

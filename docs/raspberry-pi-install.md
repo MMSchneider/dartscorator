@@ -21,7 +21,7 @@ What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and `keyser
 | Step | Where | What |
 |------|-------|------|
 | 1 | PC | Flash Raspberry Pi OS Lite (64-bit) |
-| 2 | PC | Copy `bootstrap-pi.sh` to the Pi |
+| 2 | PC | Copy `bootstrap.sh` to the Pi |
 | 3 | Pi | Run it: public/private check, clone, Docker, `.env`, build, start |
 | 4 | Pi | Optional: keypad, e-mail, data import |
 
@@ -42,13 +42,13 @@ What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and `keyser
 Copy the script from the PC project folder (this also works while the repository is private):
 
 ```powershell
-scp scripts/pi/bootstrap-pi.sh <user>@<hostname>.local:
+scp bootstrap.sh <user>@<hostname>.local:
 ssh <user>@<hostname>.local
 ```
 
 If `<hostname>.local` is not found (no mDNS on your PC or on the fresh Pi), use the Pi's IP address from the router's device list instead. **If an older Pi on the network already uses the same name, `.local` may reach that one instead**, so prefer the IP address in that case.
 
-(Without the project folder: open `scripts/pi/bootstrap-pi.sh` on github.com, copy the content and save it on the Pi with `nano bootstrap-pi.sh`.)
+(Without the project folder: open `bootstrap.sh` on github.com, copy the content and save it on the Pi with `nano bootstrap.sh`.)
 
 Check the OS is 64-bit; this must print `aarch64`:
 
@@ -59,7 +59,7 @@ uname -m
 ## 3. Run the installer
 
 ```bash
-bash bootstrap-pi.sh
+bash bootstrap.sh
 ```
 
 What it does, in order:
@@ -70,7 +70,7 @@ What it does, in order:
    - title `dartscorator-pi`, paste the key, leave *Allow write access* **unchecked**, click *Add key*
    - go back to the terminal and press Enter
 3. Clones the repository to `~/dartscorator`.
-4. Runs `scripts/pi/install-pi.sh`, which:
+4. Runs `install.sh`, which:
    - **asks for the hostname** (default: the current one) and rejects a name another device already answers to, then installs and starts mDNS (`avahi-daemon`) so the Pi is reachable as `<hostname>.local`
    - frees ports 80/8080 on a dedicated Pi (stops a classic Apache/MariaDB install if present), then checks the selected web and keypad ports and offers another port if one is occupied
    - sets the swap by the installed RAM: 1 GB → 1 GB swap, 2 GB → 512 MB, 4 GB and more → none (uses the swap setting of the OS, or adds a swap file when there is none; `bash scripts/pi/setup-swap.sh [MB]` does the same later, and every update checks it)
@@ -115,7 +115,7 @@ Together with Docker (enabled at boot, containers `restart: unless-stopped`) eve
 | Browser log | `journalctl -u dartscorator-kiosk -f` |
 | Stop the browser temporarily (get the console back) | `sudo systemctl stop dartscorator-kiosk` |
 | Disable autostart | `sudo systemctl disable --now dartscorator-kiosk` or `bash scripts/pi/setup-kiosk.sh --uninstall` |
-| Skip kiosk during install (headless Pi) | `bash bootstrap-pi.sh -- --no-kiosk` |
+| Skip kiosk during install (headless Pi) | `bash bootstrap.sh -- --no-kiosk` |
 
 To exit the kiosk with a keyboard attached press `Ctrl+Alt+F2` for a text console (log in and stop the service). `Alt+F4` closes Chromium, but the service starts it again after 10 seconds.
 
@@ -161,12 +161,12 @@ The kiosk browser opens the app as `http://localhost`, which a phone cannot use.
 |------|---------|
 | Need | Command |
 |------|---------|
-| Set the hostname without being asked | `bash bootstrap-pi.sh --hostname dartscorator-test` |
-| Keep the current hostname | `bash bootstrap-pi.sh --keep-hostname` |
-| Use a token over HTTPS instead of a deploy key | `bash bootstrap-pi.sh --https` (fine-grained token, only this repository, *Contents: Read-only*) |
-| Other repository, folder or branch | `bash bootstrap-pi.sh --repo OWNER/NAME --dir ~/darts --branch main` |
-| Skip the build, use images sent from the PC | `bash bootstrap-pi.sh -- --no-build` and then `scripts\build-pi-images.ps1` on the PC (see [raspberry-pi-docker.md](./raspberry-pi-docker.md), option A) |
-| Leave the swap size alone | `bash bootstrap-pi.sh -- --swap 0` |
+| Set the hostname without being asked | `bash bootstrap.sh --hostname dartscorator-test` |
+| Keep the current hostname | `bash bootstrap.sh --keep-hostname` |
+| Use a token over HTTPS instead of a deploy key | `bash bootstrap.sh --https` (fine-grained token, only this repository, *Contents: Read-only*) |
+| Other repository, folder or branch | `bash bootstrap.sh --repo OWNER/NAME --dir ~/darts --branch main` |
+| Skip the build, use images sent from the PC | `bash bootstrap.sh -- --no-build` and then `scripts\build-pi-images.ps1` on the PC (see [raspberry-pi-docker.md](./raspberry-pi-docker.md), option A) |
+| Leave the swap size alone | `bash bootstrap.sh -- --swap 0` |
 
 The scripts can be re-run safely: an existing checkout is updated and an existing `.env` is kept.
 
@@ -232,7 +232,7 @@ Run in `~/dartscorator` (the `.env` sets `COMPOSE_FILE`, so plain `docker compos
 | Pi resets or SSH drops during the install | Almost always the power supply (use the official 5V 2.5A one) or a bad SD card. The installer keeps running through a dropped SSH session and logs to `~/dartscorator-install.log`; after a reset just run it again, it continues where it stopped. The cause is in `journalctl -b -1` and `vcgencmd get_throttled` (`0x0` = fine) |
 | Browser does not start / black screen | `journalctl -u dartscorator-kiosk -n 50`; check an HDMI screen was connected at boot; `sudo systemctl restart dartscorator-kiosk` |
 | Pi 5 (or Pi 4): only a blinking cursor, `no screens found` in `/var/log/Xorg.0.log`, kiosk restarts every 10 seconds | Xorg picked the 3D chip (`/dev/dri/card0`, v3d) instead of the display (`card1`, vc4). The kiosk setup installs `/etc/X11/xorg.conf.d/99-dartscorator-vc4.conf` to prevent this; if it is missing, run `bash scripts/pi/setup-kiosk.sh` (or `dartscorator-update`) |
-| `invalid option name: set: pipefail` or `\r: command not found` | The script has Windows line endings. Copy it again from a fresh checkout, or fix it on the Pi: `sed -i 's/\r$//' bootstrap-pi.sh` |
+| `invalid option name: set: pipefail` or `\r: command not found` | The script has Windows line endings. Copy it again from a fresh checkout, or fix it on the Pi: `sed -i 's/\r$//' bootstrap.sh` |
 | `uname -m` prints `armv7l` | 32-bit OS: re-flash the 64-bit image (MariaDB has no 32-bit image) |
 | `Permission denied (publickey)` while cloning | The deploy key is not added to the right repository, or *Deploy keys* was added to another repo. Re-run the script; it shows the key again |
 | `Repository not found` with `--https` | Token does not cover this repository or lacks *Contents: Read* |
