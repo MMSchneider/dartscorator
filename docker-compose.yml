@@ -1,5 +1,6 @@
 services:
   web:
+    image: dartscorator-web:dev
     build:
       context: .
       dockerfile: docker/Dockerfile
@@ -10,12 +11,23 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env, see docs/development.md}
       VISION_PORT: ${VISION_PORT:-8001}
     volumes:
+      - tts:/opt/dartscorator/tts:ro
       - .:/var/www/html
       - ./docker/config.php:/var/www/html/php/config.php:ro
       - ./docker/config_smtp.php:/var/www/html/php/config_smtp.php:ro
     depends_on:
+      tts-init:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
+
+  tts-init:
+    image: dartscorator-web:dev
+    pull_policy: never
+    entrypoint: ["sh", "-c", "sh /var/www/html/docker/install-piper.sh || echo 'Piper setup failed. Run docker compose run --rm tts-init to retry.' >&2"]
+    volumes:
+      - tts:/opt/dartscorator/tts
+      - ./docker/install-piper.sh:/var/www/html/docker/install-piper.sh:ro
 
   db:
     image: mariadb:10.11
@@ -77,5 +89,6 @@ services:
       - visiondata:/data
 
 volumes:
+  tts:
   dbdata:
   visiondata:

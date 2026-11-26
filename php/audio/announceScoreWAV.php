@@ -1,14 +1,31 @@
 <?php
 header('Content-Type: application/json');
 if (is_string($_POST['file'] ?? null)) {
-    // Only files inside the audio folder may be played
-    $audioRoot = realpath(__DIR__ . '/../../audio');
     $file = $_POST['file'];
-    $realFile = realpath(str_starts_with($file, 'audio/') ? __DIR__ . '/../../' . $file : $file);
-    if ($audioRoot === false || $realFile === false || !is_file($realFile)
-        || !str_ends_with(strtolower($realFile), '.wav') || strpos($realFile, $audioRoot . DIRECTORY_SEPARATOR) !== 0) {
-        echo json_encode(['error' => 'File not found']);
-        exit;
+    $format = '';
+    if (preg_match('/^php\/player_name_audio\.php\?id=([1-9][0-9]{0,9})&wav=1$/D', $file, $match)) {
+        require_once __DIR__ . '/../lib/player_name_audio.php';
+        try {
+            $wav = playerNameWav(dartsPdo(), (int) $match[1]);
+            if ($wav === null) jsonError(404, 'Name audio is not available.');
+            $realFile = tempnam(sys_get_temp_dir(), 'played-name-');
+            if ($realFile === false) jsonError(500, 'Error playing audio');
+            register_shutdown_function(static fn() => @unlink($realFile));
+            if (file_put_contents($realFile, $wav) !== strlen($wav)) jsonError(500, 'Error playing audio');
+            $format = '-t wav ';
+        } catch (PDOException $error) {
+            error_log($error->getMessage());
+            jsonError(500, 'Name audio is not available.');
+        }
+    } else {
+        // Only recordings inside the audio folder may be played.
+        $audioRoot = realpath(__DIR__ . '/../../audio');
+        $realFile = realpath(str_starts_with($file, 'audio/') ? __DIR__ . '/../../' . $file : $file);
+        if ($audioRoot === false || $realFile === false || !is_file($realFile)
+            || !str_ends_with(strtolower($realFile), '.wav') || strpos($realFile, $audioRoot . DIRECTORY_SEPARATOR) !== 0) {
+            echo json_encode(['error' => 'File not found']);
+            exit;
+        }
     }
     $audioFile = escapeshellarg($realFile); // Sanitize input
 
@@ -29,7 +46,7 @@ if (is_string($_POST['file'] ?? null)) {
             ? max(0, min(100, (int) $settings['_volume']))
             : 100;
         $volumeEffect = $volume < 100 ? ' vol ' . number_format(($volume / 100) ** 2, 4, '.', '') : '';
-        $playCommand = "timeout 30 play $audioFile$volumeEffect";
+        $playCommand = "timeout 30 play $format$audioFile$volumeEffect";
     }
 
     error_log("Executing play command: $playCommand");

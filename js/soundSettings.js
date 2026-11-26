@@ -5,7 +5,8 @@
   const container = document.getElementById("sound-events");
   const messageBox = document.getElementById("sound-message");
   const callerSelect = document.getElementById("sound-caller");
-  const scoreStyleSelect = document.getElementById("sound-score-style");
+  const playerNamesRow = document.getElementById("sound-player-names-row");
+  const playerNames = document.getElementById("sound-player-names");
   const libraryPanel = document.getElementById("sound-library");
   const libraryFiles = document.getElementById("sound-library-files");
   let currentOutput = "auto";
@@ -64,7 +65,8 @@
   function render(state) {
     callerSelect.innerHTML = state.callers.map((pack) =>
       option(pack.id, pack.name, state.caller.id)).join("");
-    scoreStyleSelect.value = state.score_style || "score-only";
+    playerNamesRow.hidden = !state.caller.after_name_scores?.length;
+    playerNames.checked = Boolean(state.announce_player_names);
     libraryFiles.innerHTML = state.library.length
       ? state.library.map(renderLibraryFile).join("")
       : '<p class="panel-hint mb-0">No sounds uploaded yet.</p>';
@@ -272,7 +274,6 @@
   async function load() {
     try {
       render(await request("list"));
-      scoreStyleSelect.disabled = false;
     } catch (error) {
       container.innerHTML = "";
       showMessage(`Could not load the sounds: ${error.message}`, "danger");
@@ -295,9 +296,10 @@
     if (e.target.matches("input[type=radio]")) setOutput(e.target.value);
   });
 
-  async function saveSetting(action, field, value) {
+  async function saveSetting(action, field, value, caller) {
     const data = new FormData();
     data.append(field, value);
+    if (caller) data.append("caller", caller);
     try {
       render(await request(action, data));
       showMessage("Saved");
@@ -372,20 +374,20 @@
 
   callerSelect.addEventListener("change", async () => {
     stopPreview();
-    callerSelect.disabled = true;
+    callerSelect.disabled = playerNames.disabled = true;
     try {
       await saveSetting("caller", "caller", callerSelect.value);
     } finally {
-      callerSelect.disabled = false;
+      callerSelect.disabled = playerNames.disabled = false;
     }
   });
 
-  scoreStyleSelect.addEventListener("change", async () => {
-    scoreStyleSelect.disabled = true;
+  playerNames.addEventListener("change", async () => {
+    callerSelect.disabled = playerNames.disabled = true;
     try {
-      await saveSetting("score_style", "score_style", scoreStyleSelect.value);
+      await saveSetting("announce_player_names", "enabled", playerNames.checked ? "1" : "0", callerSelect.value);
     } finally {
-      scoreStyleSelect.disabled = false;
+      callerSelect.disabled = playerNames.disabled = false;
     }
   });
 

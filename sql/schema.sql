@@ -141,6 +141,15 @@ CREATE TABLE `players` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `player_name_audio` (
+  `player_id` int(11) NOT NULL,
+  `recorded_name` varchar(255) NOT NULL,
+  `voice` varchar(32) NOT NULL,
+  `revision` char(32) NOT NULL,
+  `wav` mediumblob DEFAULT NULL,
+  PRIMARY KEY (`player_id`),
+  FOREIGN KEY (`player_id`) REFERENCES `players` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 CREATE TABLE `selected_players` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `game_id` int(11) NOT NULL,

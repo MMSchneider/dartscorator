@@ -213,6 +213,11 @@
             <label class="form-label" for="sound-caller">Recorded caller and event defaults</label>
             <select class="form-select" id="sound-caller"></select>
             <p class="panel-hint mt-2 mb-0">Library assignments stay active when you change the caller.</p>
+            <div class="form-check mt-3" id="sound-player-names-row" hidden>
+              <input type="checkbox" class="form-check-input" id="sound-player-names" aria-describedby="sound-player-names-hint" />
+              <label class="form-check-label" for="sound-player-names">Announce player names</label>
+              <p class="panel-hint mb-0" id="sound-player-names-hint">Plays the saved name audio before the score. You can generate it in Add / Edit Players.</p>
+            </div>
             <div id="sound-message" class="alert d-none" role="alert"></div>
           </section>
 
@@ -303,19 +308,6 @@
                   <option value="Deutsch">Deutsch</option>
                   <option value="Italiano">Italiano</option>
                   <option value="Française">Française</option>
-                </select>
-              </div>
-              <div class="setting">
-                <div class="setting-label">
-                  <label for="sound-score-style" class="form-label">Recorded score style</label>
-                  <button type="button" class="info-btn" aria-label="About recorded score style" data-info-title="Recorded score style"
-                    data-info="With player name selects the caller’s follow-up clips, such as “scores sixty”, when available. Speaking the name itself requires local text-to-speech, which is planned.">
-                    <i class="fas fa-circle-info"></i>
-                  </button>
-                </div>
-                <select id="sound-score-style" class="form-select" disabled>
-                  <option value="score-only">Score only</option>
-                  <option value="with-name">With player name (follow-up clip)</option>
                 </select>
               </div>
             </div>

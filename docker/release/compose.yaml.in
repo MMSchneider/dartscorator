@@ -43,11 +43,14 @@ services:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8088}:80"
     environment: *web-database
     volumes:
+      - tts:/opt/dartscorator/tts:ro
       - logs:/var/www/html/logs
       - appdata:/var/www/html/data
       - sounds:/var/www/html/audio/events
       - app-secret:/run/dart-db:ro
     depends_on:
+      tts-init:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
     healthcheck:
@@ -55,6 +58,12 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+
+  tts-init:
+    image: *web-image
+    entrypoint: ["sh", "-c", "sh /var/www/html/docker/install-piper.sh || echo 'Piper setup failed. Run docker compose run --rm tts-init to retry.' >&2"]
+    volumes:
+      - tts:/opt/dartscorator/tts
 
   backup:
     image: *web-image
@@ -70,6 +79,7 @@ services:
         condition: service_healthy
 
 volumes:
+  tts:
   dbdata:
   logs:
   appdata:

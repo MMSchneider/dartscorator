@@ -251,7 +251,7 @@ try {
     } else {
         Write-Host 'Starting Dart Scorator...'
     }
-    Invoke-Compose @('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
+    Invoke-Compose @('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '600')
     $url = "http://127.0.0.1:$($config.DARTSCORATOR_WINDOWS_PORT)/"
     Invoke-WebRequest -Uri "${url}php/load_settings.php" -UseBasicParsing -TimeoutSec 10 | Out-Null
     if ($Action -eq 'Install') {

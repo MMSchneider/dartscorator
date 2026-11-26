@@ -36,6 +36,7 @@ docker/**
 !docker/config.prod.php
 !docker/config_smtp.prod.php
 !docker/seed-sounds.sh
+!docker/install-piper.sh
 !docker/init-database-secrets.sh
 !docker/db/
 docker/db/**

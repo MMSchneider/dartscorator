@@ -210,6 +210,8 @@ function restoreDatabaseBackup(string $path, string $format): array
         validateRestoreFile($sql);
         $safety = createDatabaseBackup('before-restore', $safetySql);
         try {
+            // Older dumps have no name-audio table and may reuse player IDs.
+            dartsPdo()->exec('DROP TABLE IF EXISTS player_name_audio');
             [$status, $error] = importDatabase($sql);
             if ($status !== 0) throw new RuntimeException($error ? shortDatabaseError($error) : 'Database import failed.');
             if ($stage !== null) {

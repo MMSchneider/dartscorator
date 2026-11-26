@@ -4,7 +4,7 @@
   const player = new Audio();
   player.preload = "auto";
   const queue = [];
-  let busy = false;
+  let current = null;
   let blocked = false;
   let timer;
   function notice(message) {
@@ -15,43 +15,59 @@
       status.classList.add("show");
     }
   }
-  function finish() {
+  function finish(event, played) {
+    if (!event || current !== event) return;
     clearTimeout(timer);
-    busy = false;
+    current = null;
+    if (played && event.followUp) {
+      queue.unshift({ url: event.followUp, volume: event.volume, fallback: event.fallback });
+    } else if (!played && event.fallback) {
+      queue.unshift({ url: event.fallback, volume: event.volume });
+    }
     next();
   }
-  player.addEventListener("ended", finish);
+  player.addEventListener("ended", () => finish(current, true));
   player.addEventListener("error", () => {
-    notice("Display audio could not load. Check the sound file and TV volume.");
-    finish();
+    if (!current?.fallback) notice("Display audio could not load. Check the sound file and TV volume.");
+    finish(current, false);
   });
   function next() {
-    if (busy || blocked || !queue.length) return;
+    if (current || blocked || !queue.length) return;
     const event = queue.shift();
-    busy = true;
+    current = event;
     player.src = event.url;
     player.volume = event.volume;
-    timer = setTimeout(() => { player.pause(); finish(); }, 40000);
+    timer = setTimeout(() => { player.pause(); finish(event, false); }, 40000);
     player.play().catch(error => {
-      clearTimeout(timer);
-      busy = false;
+      if (current !== event) return;
       if (error.name === "NotAllowedError") {
+        clearTimeout(timer);
+        current = null;
         queue.unshift(event);
         blocked = true;
         notice("Press OK or click to enable display audio.");
       } else {
-        notice("Display audio playback failed: " + error.message);
-        next();
+        if (!event.fallback) notice("Display audio playback failed: " + error.message);
+        finish(event, false);
       }
     });
   }
+  function wavUrl(path) {
+    if (typeof path !== "string" || !/^audio\/[A-Za-z0-9._ ()/-]+\.wav$/i.test(path)
+        || path.split("/").some(part => part === "." || part === "..")) return null;
+    return path.split("/").map(encodeURIComponent).join("/");
+  }
   function play(event) {
-    const path = String(event.text || "");
-    if (!/^audio\/[A-Za-z0-9._ ()/-]+\.wav$/i.test(path) || path.split("/").some(part => part === "." || part === "..")) return;
+    const url = wavUrl(event.text);
+    if (!url) return;
     const volume = Number(event.volume);
     if (queue.length >= 30) queue.shift();
-    queue.push({ url: path.split("/").map(encodeURIComponent).join("/"),
-      volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1 });
+    const fallback = wavUrl(event.fallbackAudio);
+    const entry = { url, volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1 };
+    if (fallback && /^php\/player_name_audio\.php\?id=[1-9][0-9]{0,9}&wav=1$/.test(event.nameAudio)) {
+      Object.assign(entry, { url: event.nameAudio, followUp: url, fallback });
+    }
+    queue.push(entry);
     next();
   }
   function unlock() { blocked = false; next(); }

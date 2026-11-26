@@ -480,6 +480,7 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
+            <div id="players-notice" class="alert alert-warning d-none" role="status"></div>
             <input
               type="search"
               id="players-search"
@@ -532,7 +533,7 @@
       aria-labelledby="addPlayerModalLabel"
       aria-hidden="true"
     >
-      <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
           <div class="modal-header">
             <h5 class="modal-title" id="addPlayerModalLabel">Add New Player</h5>
@@ -553,6 +554,7 @@
                   type="text"
                   class="form-control"
                   id="player-name-input"
+                  maxlength="255"
                   required
                 />
               </div>
@@ -566,6 +568,7 @@
                   id="player-email-input"
                 />
               </div>
+              <fieldset id="new-player-pronunciation"></fieldset>
             </form>
           </div>
           <div class="modal-footer">
@@ -596,7 +599,7 @@
       aria-labelledby="editPlayerModalLabel"
       aria-hidden="true"
     >
-      <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
           <div class="modal-header">
             <h5 class="modal-title" id="editPlayerModalLabel">Edit Player</h5>
@@ -618,6 +621,7 @@
                   type="text"
                   class="form-control"
                   id="edit-player-name"
+                  maxlength="255"
                   required
                 />
               </div>
@@ -631,6 +635,7 @@
                   id="edit-player-email"
                 />
               </div>
+              <fieldset id="edit-player-pronunciation"></fieldset>
             </form>
           </div>
           <div class="modal-footer">
@@ -757,6 +762,7 @@
     <script src="./js/activeGame.js"></script>
     <script src="./js/gameFinish.js"></script>
     <script src="./js/gameTheme.js"></script>
+    <script src="./js/playerNameAudio.js"></script>
     <script type="module" src="./js/settings.js"></script>
     <script>
       document.addEventListener("DOMContentLoaded", function () {

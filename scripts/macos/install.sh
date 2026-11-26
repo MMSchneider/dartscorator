@@ -111,7 +111,7 @@ else
   exec 3>&1
 fi
 
-compose up -d --no-build --pull never --wait --wait-timeout 180
+compose up -d --no-build --pull never --wait --wait-timeout 600
 port="$(compose port web 80)"
 url="http://127.0.0.1:${port##*:}/"
 curl --fail --silent --show-error --max-time 10 "${url}php/load_settings.php" >/dev/null

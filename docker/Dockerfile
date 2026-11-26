@@ -1,7 +1,7 @@
 FROM php:8.2-apache AS base
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends alsa-utils mariadb-client sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev libzip-dev fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends alsa-utils mariadb-client sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev libzip-dev fonts-dejavu-core python3-venv \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" gd mysqli pdo_mysql zip \
     && rm -rf /var/lib/apt/lists/*

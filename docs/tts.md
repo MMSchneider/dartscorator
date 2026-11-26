@@ -40,3 +40,17 @@ Run Piper on the server. Configure the model directory for the existing Docker d
 ## Verify
 
 Cover new-user preview and save in both languages, existing-user generation, language replacement, and failure during replacement. Verify that an existing user without a WAV can still be added to a game, that the WAV survives a container restart, and that scores play correctly with the setting on, off, and with missing audio. Include the model setup and volume configuration in the project documentation. Report which checks ran with real Piper models and which used mocks.
+
+## Installation and storage
+
+The Docker, Linux, macOS and Windows installers run the `tts-init` Compose service. It downloads Piper and the `en_US-ryan-high.onnx` and `de_DE-thorsten-high.onnx` models with their matching `.onnx.json` files. The two models total about 235 MB. The `tts` Docker volume is mounted read-only at `/opt/dartscorator/tts` in the web service. After installation, Piper generates names on the server without an internet connection.
+
+To install the models again after a download failure, run this in the installed Compose directory:
+
+```sh
+docker compose run --rm tts-init
+```
+
+For a manually configured host, the web service accepts `PIPER_BIN` and `PIPER_MODEL_DIR`. Download both models and config files into the model directory, or copy them from an online installation. Use the [Piper command-line setup](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md).
+
+Generated name WAVs and their selected languages are stored against the player ID in MariaDB on the persistent `dbdata` volume. The app's database dumps include them, and ZIP backups also preserve the per-pack checkbox. The installed Piper runtime and models stay on the `tts` volume. A fresh target can restore name audio from backup and install the models separately for new synthesis.

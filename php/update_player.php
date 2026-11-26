@@ -1,26 +1,30 @@
 <?php
-// Include database config
-$config = require '../php/config.php';
+
+require_once __DIR__ . '/lib/player_name_audio.php';
 
 try {
-    $pdo = new PDO("mysql:host={$config['host']};dbname={$config['database']}", $config['username'], $config['password']);
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-
-    // Get the request body
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') jsonError(405, 'Use POST.');
     $data = json_decode(file_get_contents('php://input'), true);
-    
-    // Update player in the database
-    $stmt = $pdo->prepare("UPDATE players SET name = :name, email = :email WHERE id = :id");
-    $stmt->execute([
-        ':id' => $data['id'],
-        ':name' => $data['name'],
-        ':email' => $data['email'] ?? ''
-    ]);
-    
-    echo json_encode(['success' => true]);
-    
-} catch (PDOException $e) {
-    http_response_code(500);
-    echo json_encode(['error' => $e->getMessage()]);
+    $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($id === false) jsonError(400, 'Invalid player.');
+    $name = pronunciationName($data['name'] ?? null);
+    $pdo = dartsPdo();
+    ensurePlayerNameAudio($pdo);
+    $pdo->beginTransaction();
+    $before = playerNameRecord($pdo, $id, true);
+    if (!$before) jsonError(404, 'Player not found.');
+    $stmt = $pdo->prepare('UPDATE players SET name = ?, email = ? WHERE id = ?');
+    $stmt->execute([$name, $data['email'] ?? '', $id]);
+    $pdo->commit();
+
+    $warning = $before['name'] === $name ? null : generateSavedPlayerName(
+        $pdo, $id, $name, $before['voice'] ?? PLAYER_NAME_VOICES[0], $before['revision']
+    );
+    jsonResponse(['success' => true, 'name_audio_warning' => $warning]);
+} catch (InvalidArgumentException $error) {
+    jsonError(400, $error->getMessage());
+} catch (PDOException $error) {
+    if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
+    error_log($error->getMessage());
+    jsonError(500, 'The player could not be saved.');
 }
-?>

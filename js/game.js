@@ -379,7 +379,7 @@ function redo() {
 
 // AUDIO FUNCTIONS
 
-function announce(message, { roundScore = false } = {}) {
+function announce(message, { playerId = null } = {}) {
   if (gameData.speechType === "AI") {
     console.log(
       "Announce AI score: ",
@@ -395,7 +395,7 @@ function announce(message, { roundScore = false } = {}) {
       "Speech type: ",
       gameData.speechType
     );
-    this.announceWAV(message, roundScore);
+    this.announceWAV(message, playerId);
   } else {
     return;
   }
@@ -433,28 +433,59 @@ let serverAudioDisabledUntil = 0;
 
 async function playQueuedFile(sound) {
   await refreshSoundSettings();
-  const file = sound(soundSettings);
-  if (!file) return "skip";
-  sendSoundToDisplay(file);
+  let recording = sound(soundSettings);
+  if (!recording) return "skip";
+  if (typeof recording !== "string") {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+    try {
+      if (!(await fetch(recording.name, { method: "HEAD", signal: controller.signal })).ok) {
+        recording = recording.fallback;
+      }
+    } catch {
+      recording = recording.fallback;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  sendSoundToDisplay(recording);
   const mode = (soundSettings && soundSettings.output) || "auto";
+  const browser = () => playRecordedAnnouncement(recording, playInBrowser);
+  let serverError;
+  const server = () => playRecordedAnnouncement(recording, async (file) => {
+    const result = await playOnServer(file);
+    serverError = result.error;
+    return serverError ? "error" : "ok";
+  });
   if (mode === "both") {
     // Device speaker and browser at the same time; a browser that still waits for a click must not repeat the speaker
-    const [browserResult] = await Promise.all([playInBrowser(file), playOnServer(file)]);
+    const [browserResult] = await Promise.all([browser(), server()]);
     if (browserResult === "blocked") showStatus("Browser sound is blocked. Click once on the page to enable it.");
     return "ok";
   }
   if (mode === "browser" || (mode === "auto" && Date.now() < serverAudioDisabledUntil)) {
-    return playInBrowser(file);
+    return browser();
   }
 
-  const result = await playOnServer(file);
-  if (result.error === "Error playing audio" && mode === "auto") {
+  const result = await server();
+  if (serverError === "Error playing audio" && mode === "auto") {
     // No sound card or audio device failure: use the browser, ask the device again after 5 minutes
     serverAudioDisabledUntil = Date.now() + 5 * 60 * 1000;
-    return playInBrowser(file);
+    return browser();
   }
-  if (result.error) console.error("Audio:", result.error, file);
-  return result.error ? "error" : "ok";
+  if (serverError) console.error("Audio:", serverError, recording);
+  return result;
+}
+
+async function playRecordedAnnouncement(recording, play) {
+  if (typeof recording === "string") return play(recording);
+  const nameResult = await play(recording.name);
+  if (nameResult === "blocked") return nameResult;
+  if (nameResult === "ok") {
+    const scoreResult = await play(recording.followUp);
+    if (scoreResult !== "error") return scoreResult;
+  }
+  return play(recording.fallback);
 }
 
 async function playOnServer(file) {
@@ -479,14 +510,21 @@ async function playOnServer(file) {
 
 // The beamer display (display.html, possibly on another device) plays the sound itself: it gets the web path
 // of the file and the volume as a live event, see js/display.js
-function sendSoundToDisplay(file) {
+function sendSoundToDisplay(recording) {
   if (!soundSettings?.display_sound) return;
-  addLiveEvent("sound", file, "", { volume: browserVolume() });
+  if (typeof recording === "string") {
+    addLiveEvent("sound", recording, "", { volume: browserVolume() });
+  } else {
+    addLiveEvent("sound", recording.followUp, "", {
+      volume: browserVolume(), nameAudio: recording.name, fallbackAudio: recording.fallback,
+    });
+  }
 }
 
 function playInBrowser(file) {
   return new Promise((resolve) => {
-    const audio = new Audio(file.split("/").map(encodeURIComponent).join("/"));
+    const url = file.startsWith("php/player_name_audio.php?") ? file : file.split("/").map(encodeURIComponent).join("/");
+    const audio = new Audio(url);
     audio.volume = browserVolume();
     let finished = false;
     const finish = (result) => {
@@ -531,16 +569,22 @@ function queueAudioFile(sound) {
 }
 
 // Resolve the caller just before playback so a pack change also reaches open games.
-function announceWAV(score, roundScore = false) {
+function announceWAV(score, playerId = null) {
   queueAudioFile((settings) => {
     const number = Number(score);
     if (!Number.isInteger(number) || number < 0 || number > 501) return null;
     const caller = settings?.caller;
-    if (roundScore && settings?.score_style === "with-name" && caller?.after_name_scores?.includes(number)) {
-      return `audio/packs/${caller.id}/extras/after_name/${number}.wav`;
-    }
     const pack = caller?.scores.includes(number) ? caller.id : "classic";
-    return `audio/packs/${pack}/scores/${number}.wav`;
+    const fallback = `audio/packs/${pack}/scores/${number}.wav`;
+    const id = Number(playerId);
+    if (Number.isInteger(id) && id > 0 && settings?.announce_player_names && caller?.after_name_scores?.includes(number)) {
+      return {
+        name: `php/player_name_audio.php?id=${id}&wav=1`,
+        followUp: `audio/packs/${caller.id}/extras/after_name/${number}.wav`,
+        fallback,
+      };
+    }
+    return fallback;
   });
 }
 

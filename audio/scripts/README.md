@@ -64,7 +64,7 @@ A pack named **Club Caller** is saved to `audio/packs/club-caller/` regardless o
 
 Reload **Settings → Sounds** to select the new caller. The generator includes scores 0 and 180 even for a partial run so the pack can appear in Settings. Missing scores use Classic recordings. An event without a default is silent until the user chooses a clip. If your installation serves files from a Docker image, rebuild it with the new pack.
 
-The **With player name (follow-up clip)** score style uses the recordings in `extras/after_name/` when available. Speaking the name itself is planned for local text-to-speech.
+The **Announce player names** checkbox appears for packs with recordings in `extras/after_name/`. The app plays the locally generated name before the matching follow-up clip.
 
 ## 5. Credits and troubleshooting
 

@@ -372,50 +372,33 @@ document.addEventListener("DOMContentLoaded", async function () {
     }
   }
 
-  window.addNewPlayer = async () => {
-    // Get references to the modal input fields
-    const nameInput = document.getElementById("player-name-input");
-    const emailInput = document.getElementById("player-email-input");
+  const newPlayerName = document.getElementById("player-name-input");
+  const newPlayerEmail = document.getElementById("player-email-input");
+  const newPronunciation = window.DartScoratorNameAudio(
+    "new-player-pronunciation", newPlayerName, document.getElementById("save-player-button")
+  );
+  const editPlayerName = document.getElementById("edit-player-name");
+  const editPlayerEmail = document.getElementById("edit-player-email");
+  const editPlayerId = document.getElementById("edit-player-id");
+  const editPronunciation = window.DartScoratorNameAudio(
+    "edit-player-pronunciation", editPlayerName, document.getElementById("update-player-button"), true
+  );
 
-    // If name input doesn't exist or is empty, exit the function
-    if (!nameInput || !nameInput.value.trim()) {
-      return;
-    }
-
-    const playerName = nameInput.value.trim();
-    const playerEmail = emailInput ? emailInput.value.trim() : "";
-
-    // Use the existing API endpoint to add a player
-    if (playerName) {
-      try {
-        await fetch("./php/players.php", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          // Include email in the data sent to the server if your backend supports it
-          body: JSON.stringify({
-            name: playerName,
-            email: playerEmail,
-          }),
-        });
-
-        // Reset the form
-        nameInput.value = "";
-        if (emailInput) emailInput.value = "";
-
-        // Close the modal
-        const modal = bootstrap.Modal.getInstance(
-          document.getElementById("addPlayerModal")
-        );
-        if (modal) {
-          modal.hide();
-        }
-
-        // Refresh the player list
-        await loadStoredPlayers();
-      } catch (err) {
-        console.error("Error adding player:", err);
-      }
-    }
+  window.addNewPlayer = () => {
+    if (!newPlayerName.value.trim() || !newPlayerEmail.reportValidity()) return;
+    return newPronunciation.run("Saving player and name audio?", async (isCurrent) => {
+      const result = await newPronunciation.request("./php/players.php", {
+        ...newPronunciation.selection(), email: newPlayerEmail.value.trim(),
+      });
+      await loadStoredPlayers();
+      if (!isCurrent()) return;
+      const notice = document.getElementById("players-notice");
+      notice.textContent = result.name_audio_warning || "";
+      notice.classList.toggle("d-none", !result.name_audio_warning);
+      newPlayerName.value = "";
+      newPlayerEmail.value = "";
+      bootstrap.Modal.getInstance(document.getElementById("addPlayerModal"))?.hide();
+    });
   };
 
   window.randomizePlayers = () => {
@@ -566,54 +549,37 @@ document.addEventListener("DOMContentLoaded", async function () {
   window.editPlayer = function (index) {
     const player = storedPlayers[index];
 
-    // Populate the form with existing player data
-    document.getElementById("edit-player-id").value = player.id;
-    document.getElementById("edit-player-name").value = player.name;
-    document.getElementById("edit-player-email").value = player.email || "";
-
+    editPlayerId.value = player.id;
+    editPlayerName.value = player.name;
+    editPlayerEmail.value = player.email || "";
+    editPronunciation.open(player.id);
     showOverPlayers("editPlayerModal");
-
-    // Set up the update button event handler
-    document.getElementById("update-player-button").onclick = updatePlayer;
   };
 
-  // Function to handle player updates
-  async function updatePlayer() {
-    const playerId = document.getElementById("edit-player-id").value;
-    const playerName = document.getElementById("edit-player-name").value.trim();
-    const playerEmail = document
-      .getElementById("edit-player-email")
-      .value.trim();
-
-    if (!playerName) return;
-
-    try {
-      const response = await fetch("./php/update_player.php", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: playerId,
-          name: playerName,
-          email: playerEmail,
-        }),
+  function updatePlayer() {
+    if (!editPlayerName.value.trim() || !editPlayerEmail.reportValidity()) return;
+    return editPronunciation.run("Saving player?", async (isCurrent) => {
+      const result = await editPronunciation.request("./php/update_player.php", {
+        id: editPlayerId.value, name: editPlayerName.value.trim(), email: editPlayerEmail.value.trim(),
       });
-
-      if (response.ok) {
-        // Close the modal
-        const editModal = bootstrap.Modal.getInstance(
-          document.getElementById("editPlayerModal")
-        );
-        editModal.hide();
-
-        // Refresh the player list
-        await loadStoredPlayers();
+      await loadStoredPlayers();
+      if (!isCurrent()) return;
+      if (result.name_audio_warning) {
+        await editPronunciation.open(editPlayerId.value);
+        if (document.getElementById("editPlayerModal").classList.contains("show")) {
+          editPronunciation.message(result.name_audio_warning, true);
+        }
       } else {
-        console.error("Error updating player");
+        bootstrap.Modal.getInstance(document.getElementById("editPlayerModal"))?.hide();
       }
-    } catch (error) {
-      console.error("Error updating player:", error);
-    }
+    });
   }
+
+  document.getElementById("update-player-button").addEventListener("click", updatePlayer);
+  document.getElementById("edit-player-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    updatePlayer();
+  });
 
   // Warn when the e-mail summary is switched on but no mail server is configured (Settings -> Mail)
   function setupEmailSummaryHint() {

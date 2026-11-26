@@ -55,6 +55,14 @@ function validateBackupSoundSettings(array $settings): array
             throw new InvalidArgumentException('Invalid sound setting in the backup.');
         }
     }
+    if (isset($settings['_announce_player_names'])) {
+        if (!is_array($settings['_announce_player_names'])) {
+            throw new InvalidArgumentException('Invalid player name settings in the backup.');
+        }
+        foreach ($settings['_announce_player_names'] as $enabled) {
+            if (!is_bool($enabled)) throw new InvalidArgumentException('Invalid player name setting in the backup.');
+        }
+    }
     $settings['_library_migrated'] = true;
     return $settings;
 }

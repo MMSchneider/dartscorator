@@ -27,6 +27,7 @@ services:
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Dart Scorator}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
     volumes:
+      - tts:/opt/dartscorator/tts:ro
       - logs:/var/www/html/logs
       - appdata:/var/www/html/data
       # Display settings shared with the kiosk on the Pi host, see scripts/pi/setup-kiosk.sh
@@ -41,8 +42,17 @@ services:
     group_add:
       - audio
     depends_on:
+      tts-init:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
+
+  tts-init:
+    image: dartscorator-web:pi
+    pull_policy: never
+    entrypoint: ["sh", "-c", "sh /var/www/html/docker/install-piper.sh || echo 'Piper setup failed. Run docker compose run --rm tts-init to retry.' >&2"]
+    volumes:
+      - tts:/opt/dartscorator/tts
 
   db:
     image: dartscorator-db:pi
@@ -124,6 +134,7 @@ services:
       - "c 81:* rmw"
 
 volumes:
+  tts:
   dbdata:
   logs:
   appdata:

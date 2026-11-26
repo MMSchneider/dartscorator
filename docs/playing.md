@@ -278,7 +278,7 @@ Open **Settings** from the start page.
 
 **Classic** and **Dart Caller** each supply recorded scores and default event sounds. Choose a caller in **Settings → Sounds**. Dart Caller includes scores up to 180. Higher scores use the Classic recordings. To customize an event, upload a WAV file to **Sound library** and select it in that event's dropdown. You can assign the same file to several events. Library assignments stay active when you switch callers. Select **Caller default** on an event to return to that pack's sound.
 
-Under **Score announcements**, choose **Score only** or **With player name (follow-up clip)**. The second option uses a pack's follow-up recording, such as “scores sixty”, and falls back to the plain score when the recording is missing. Speaking the name itself is planned for local text-to-speech.
+For caller packs with follow-up recordings, turn on **Announce player names** in the **Caller pack** panel. The app plays the saved pronunciation followed by the score and uses the plain score when either clip is missing. Use **Name pronunciation** in **Add / Edit Players** to preview and save a name in English (US) or German.
 
 To update, open **Settings → General → Software update**, select **Check for updates**, then **Install version ...** if a new published version is available. Changes made after the last release appear only under **Other versions and preview changes → Try the latest changes (preview)** until a new version is published. Finish games before installing an update. Updates restart the app and can take a while, especially on a Pi 3. Leave the Linux system powered on. The update procedure keeps the stored database, sounds and display settings.
 
