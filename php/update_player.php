@@ -8,6 +8,7 @@ try {
     $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     if ($id === false) jsonError(400, 'Invalid player.');
     $name = pronunciationName($data['name'] ?? null);
+    $voice = isset($data['voice']) ? configuredPlayerNameVoice($data['voice']) : null;
     $pdo = dartsPdo();
     ensurePlayerNameAudio($pdo);
     $pdo->beginTransaction();
@@ -17,8 +18,10 @@ try {
     $stmt->execute([$name, $data['email'] ?? '', $id]);
     $pdo->commit();
 
-    $warning = $before['name'] === $name ? null : generateSavedPlayerName(
-        $pdo, $id, $name, $before['voice'] ?? PLAYER_NAME_VOICES[0], $before['revision']
+    $voiceChanged = ($data['update_voice'] ?? false) === true && $voice !== null
+        && ($voice !== $before['voice'] || !playerHasNameAudio($before));
+    $warning = $before['name'] === $name && !$voiceChanged ? null : generateSavedPlayerName(
+        $pdo, $id, $name, $voice ?? $before['voice'] ?? configuredPlayerNameVoice(null), $before['revision'], $data['preview'] ?? null
     );
     jsonResponse(['success' => true, 'name_audio_warning' => $warning]);
 } catch (InvalidArgumentException $error) {

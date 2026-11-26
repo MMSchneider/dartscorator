@@ -7,6 +7,7 @@
   const callerSelect = document.getElementById("sound-caller");
   const playerNamesRow = document.getElementById("sound-player-names-row");
   const playerNames = document.getElementById("sound-player-names");
+  const nameTts = document.getElementById("sound-name-tts");
   const libraryPanel = document.getElementById("sound-library");
   const libraryFiles = document.getElementById("sound-library-files");
   const eventUpload = document.getElementById("sound-event-upload");
@@ -69,6 +70,8 @@
       option(pack.id, pack.name, state.caller.id)).join("");
     playerNamesRow.hidden = !state.caller.after_name_scores?.length;
     playerNames.checked = Boolean(state.announce_player_names);
+    nameTts.innerHTML = Object.entries(state.name_tts_engines).map(([id, label]) =>
+      option(id, label, state.name_tts_engine)).join("");
     libraryFiles.innerHTML = state.library.length
       ? state.library.map(renderLibraryFile).join("")
       : '<p class="panel-hint mb-0">No sounds uploaded yet.</p>';
@@ -395,6 +398,15 @@
       await saveSetting("announce_player_names", "enabled", playerNames.checked ? "1" : "0", callerSelect.value);
     } finally {
       callerSelect.disabled = playerNames.disabled = false;
+    }
+  });
+
+  nameTts.addEventListener("change", async () => {
+    nameTts.disabled = true;
+    try {
+      await saveSetting("name_tts_engine", "engine", nameTts.value);
+    } finally {
+      nameTts.disabled = false;
     }
   });
 

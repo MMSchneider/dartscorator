@@ -24,10 +24,12 @@ services:
   tts-init:
     image: dartscorator-web:dev
     pull_policy: never
-    entrypoint: ["sh", "-c", "sh /var/www/html/docker/install-piper.sh || echo 'Piper setup failed. Run docker compose run --rm tts-init to retry.' >&2"]
+    entrypoint: ["sh", "/var/www/html/docker/install-tts.sh"]
     volumes:
       - tts:/opt/dartscorator/tts
       - ./docker/install-piper.sh:/var/www/html/docker/install-piper.sh:ro
+      - ./docker/install-kokoro.sh:/var/www/html/docker/install-kokoro.sh:ro
+      - ./docker/install-tts.sh:/var/www/html/docker/install-tts.sh:ro
 
   db:
     image: mariadb:10.11

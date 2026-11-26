@@ -30,7 +30,7 @@ For a different port, create a file named `.env` next to `compose.yaml` and add 
 
 This package supports browser audio, phone keypads, live displays and tournaments. Select **Browser only** under **Settings → Sounds** for local audio. The Linux installer covers host hardware such as USB keypads, Vision cameras and kiosk setup.
 
-During installation, `tts-init` downloads Piper and two voice models to the server's local `tts` volume. The app can then generate player-name audio offline. See [Player-name audio setup](tts.md#installation-and-storage).
+During installation, `tts-init` downloads Piper and Kokoro with their models to the server's local `tts` volume. Either engine can then generate player-name audio offline. See [Player-name audio setup](tts.md#installation-and-storage).
 
 ## Backups and updates
 

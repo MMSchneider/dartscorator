@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/sound_library.php';
+require_once __DIR__ . '/player_name_tts.php';
 
 const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
 const MAX_SOUND_SETTINGS_BYTES = 1024 * 1024;
@@ -62,6 +63,10 @@ function validateBackupSoundSettings(array $settings): array
         foreach ($settings['_announce_player_names'] as $enabled) {
             if (!is_bool($enabled)) throw new InvalidArgumentException('Invalid player name setting in the backup.');
         }
+    }
+    if (isset($settings['_name_tts_engine'])
+        && (!is_string($settings['_name_tts_engine']) || !isset(PLAYER_NAME_TTS[$settings['_name_tts_engine']]))) {
+        throw new InvalidArgumentException('Invalid name audio engine in the backup.');
     }
     $settings['_library_migrated'] = true;
     return $settings;

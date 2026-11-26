@@ -2,8 +2,8 @@
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/tournament_schema.php';
+require_once __DIR__ . '/player_name_tts.php';
 
-const PLAYER_NAME_VOICES = ['en_US-ryan-high', 'de_DE-thorsten-high'];
 const MAX_NAME_WAV_BYTES = 1024 * 1024;
 
 function ensurePlayerNameAudio(PDO $pdo): void
@@ -17,14 +17,6 @@ function ensurePlayerNameAudio(PDO $pdo): void
         wav MEDIUMBLOB NULL,
         FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
-}
-
-function playerNameVoice(mixed $voice): string
-{
-    if (!in_array($voice, PLAYER_NAME_VOICES, true)) {
-        throw new InvalidArgumentException('Choose English (US) or German.');
-    }
-    return $voice;
 }
 
 function pronunciationName(mixed $name): string
@@ -83,30 +75,64 @@ function validPlayerNameWav(string $wav): bool
     return false;
 }
 
-function synthesizePlayerName(string $name, string $voice): string
+function playerNameSynthesisCommand(string $voice, string $output): array
 {
-    $text = pronunciationName($name);
+    $engine = playerNameVoiceEngine($voice);
+    if ($engine === null) throw new InvalidArgumentException('Unknown name voice.');
+    if ($engine === 'kokoro') {
+        $root = getenv('KOKORO_TTS_DIR') ?: '/opt/dartscorator/tts/kokoro';
+        $python = $root . '/runtime/bin/python';
+        $model = $root . '/kokoro-v1.0.int8.onnx';
+        $voices = $root . '/voices-v1.0.bin';
+        if (!is_executable($python) || !is_readable($model) || !is_readable($voices)) {
+            throw new RuntimeException('Kokoro is unavailable. Finish installing its model and try again.');
+        }
+        $language = str_starts_with($voice, 'b') ? 'en-gb' : 'en-us';
+        return [$python, __DIR__ . '/../../scripts/synthesize-kokoro.py', $model, $voices, $voice, $language, $output];
+    }
+
     $bin = getenv('PIPER_BIN') ?: '/opt/dartscorator/tts/piper';
-    $model = (getenv('PIPER_MODEL_DIR') ?: '/opt/dartscorator/tts/models') . '/' . playerNameVoice($voice) . '.onnx';
+    $model = (getenv('PIPER_MODEL_DIR') ?: '/opt/dartscorator/tts/models') . '/' . $voice . '.onnx';
     if (!is_executable($bin) || !is_readable($model) || !is_readable($model . '.json')) {
         throw new RuntimeException('This Piper voice is unavailable. Finish installing the models and try again.');
     }
+    return [$bin, '-m', $model, '-f', $output];
+}
+
+function trimPlayerNameWav(string $input, string $output): ?string
+{
+    // Scan each end separately so pauses between parts of a name stay intact.
+    $process = proc_open(['timeout', '-k', '2', '5', 'sox', '-t', 'wav', $input, '-t', 'wav', $output,
+        'silence', '1', '0.015', '0.35%', 'reverse', 'silence', '1', '0.015', '0.35%', 'reverse', 'pad', '0.01', '0.01'],
+        [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes);
+    if (!is_resource($process) || proc_close($process) !== 0) return null;
+    $wav = file_get_contents($output, false, null, 0, MAX_NAME_WAV_BYTES + 1);
+    return is_string($wav) && validPlayerNameWav($wav) ? $wav : null;
+}
+
+function synthesizePlayerName(string $name, string $voice): string
+{
+    $text = pronunciationName($name);
     $tmp = tempnam(sys_get_temp_dir(), 'name-voice-');
     if ($tmp === false) throw new RuntimeException('Could not prepare name audio. Try again.');
+    $trimmed = $tmp . '.trimmed';
     try {
         // Pass the name as UTF-8 on stdin. Arguments contain only trusted paths and fixed flags.
-        $process = proc_open(['timeout', '-k', '2', '25', $bin, '-m', $model, '-f', $tmp],
+        $command = playerNameSynthesisCommand($voice, $tmp);
+        $label = PLAYER_NAME_TTS[playerNameVoiceEngine($voice)]['label'];
+        $process = proc_open(['timeout', '-k', '2', '45', ...$command],
             [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes);
-        if (!is_resource($process)) throw new RuntimeException('Could not start Piper. Try again.');
+        if (!is_resource($process)) throw new RuntimeException('Could not start ' . $label . '. Try again.');
         fwrite($pipes[0], $text . "\n");
         fclose($pipes[0]);
         $status = proc_close($process);
         $wav = $status === 0 ? file_get_contents($tmp, false, null, 0, MAX_NAME_WAV_BYTES + 1) : false;
         if (!is_string($wav) || !validPlayerNameWav($wav)) {
-            throw new RuntimeException('Piper could not generate name audio. Try again.');
+            throw new RuntimeException($label . ' could not generate name audio. Try again.');
         }
-        return $wav;
+        return trimPlayerNameWav($tmp, $trimmed) ?? $wav;
     } finally {
+        if (is_file($trimmed)) unlink($trimmed);
         unlink($tmp);
     }
 }

@@ -4,11 +4,9 @@ window.DartScoratorNameAudio = function (id, input, submit, editing = false) {
   panel.innerHTML = `
     <legend class="fs-6">Name pronunciation</legend>
     <p class="panel-hint mb-2" data-saved ${editing ? "" : "hidden"}></p>
-    <label class="form-label" for="${id}-voice">Language</label>
-    <select class="form-select mb-2" id="${id}-voice">
-      <option value="en_US-ryan-high">English (US)</option>
-      <option value="de_DE-thorsten-high">German</option>
-    </select>
+    <p class="panel-hint mb-2" data-engine></p>
+    <label class="form-label" for="${id}-voice">Voice</label>
+    <select class="form-select mb-2" id="${id}-voice"></select>
     <div class="d-flex flex-wrap gap-2">
       <button class="btn btn-outline-primary" type="button" data-preview>Preview name</button>
       ${editing ? '<button class="btn btn-outline-primary" type="button" data-save>Generate name audio</button>' : ""}
@@ -17,6 +15,7 @@ window.DartScoratorNameAudio = function (id, input, submit, editing = false) {
     <p class="mb-0 mt-2" id="${id}-status" role="status"></p>`;
 
   const voice = panel.querySelector("select");
+  const engine = panel.querySelector("[data-engine]");
   const saved = panel.querySelector("[data-saved]");
   const previewButton = panel.querySelector("[data-preview]");
   const saveButton = panel.querySelector("[data-save]");
@@ -24,6 +23,7 @@ window.DartScoratorNameAudio = function (id, input, submit, editing = false) {
   const status = panel.querySelector('[role="status"]');
   let playerId = null;
   let record = null;
+  let initialVoice = "";
   let preview = null;
   let audio = null;
   let url = null;
@@ -40,16 +40,17 @@ window.DartScoratorNameAudio = function (id, input, submit, editing = false) {
   function render() {
     const name = input.value.trim();
     submit.disabled = busy;
-    voice.disabled = busy || loading;
-    previewButton.disabled = busy || loading || !name;
+    voice.disabled = busy || loading || !voice.value;
+    previewButton.disabled = voice.disabled || !name;
     progress.hidden = !busy;
     if (saveButton) {
-      saveButton.disabled = busy || !record || record.name !== name;
+      saveButton.disabled = voice.disabled || !record || record.name !== name;
       saveButton.textContent = record?.has_audio ? "Update name audio" : "Generate name audio";
       if (record) {
-        const language = Array.from(voice.options).find(option => option.value === record.voice)?.textContent;
         saved.textContent = record.name === name
-          ? `${record.has_audio ? "Name audio saved" : "Not generated"} · ${language || "English (US)"}`
+          ? (record.has_audio
+            ? ["Saved recording", record.saved_engine_label, record.saved_voice_label].filter(Boolean).join(" · ")
+            : "Name audio not generated")
           : "Save the new player name before updating its audio.";
       }
     }
@@ -71,8 +72,10 @@ window.DartScoratorNameAudio = function (id, input, submit, editing = false) {
     loading = false;
     playerId = null;
     record = null;
+    initialVoice = "";
     clearPreview();
-    voice.selectedIndex = 0;
+    voice.replaceChildren();
+    engine.textContent = "";
     saved.textContent = "";
     message("");
     render();
@@ -110,20 +113,24 @@ window.DartScoratorNameAudio = function (id, input, submit, editing = false) {
 
   function selection() {
     const name = input.value.trim();
-    return { name, voice: voice.value, preview: preview?.name === name && preview?.voice === voice.value ? preview.token : null };
+    return { name, voice: voice.value || null, preview: preview?.name === name && preview?.voice === voice.value ? preview.token : null };
   }
 
-  async function open(id) {
+  async function open(id = null) {
     reset();
     playerId = id;
     const currentEpoch = epoch;
     loading = true;
     render();
     try {
-      const result = await request(`${endpoint}?id=${encodeURIComponent(id)}`);
+      const query = editing ? `id=${encodeURIComponent(id)}` : "config=1";
+      const result = await request(`${endpoint}?${query}`);
       if (epoch !== currentEpoch) return;
-      record = result;
-      voice.value = record.voice;
+      if (editing) record = result;
+      engine.textContent = `Voice engine: ${result.tts.label}`;
+      voice.replaceChildren(...Object.entries(result.tts.voices).map(([key, label]) => new Option(label, key)));
+      if (Object.prototype.hasOwnProperty.call(result.tts.voices, result.voice)) voice.value = result.voice;
+      initialVoice = voice.value;
     } catch (error) {
       if (epoch === currentEpoch) message(error.message, true);
     } finally {
@@ -178,10 +185,13 @@ window.DartScoratorNameAudio = function (id, input, submit, editing = false) {
     const result = await request(endpoint, { action: "save", id: playerId, revision: record.revision, ...selection() });
     if (!isCurrent()) return;
     record = result;
+    initialVoice = voice.value;
     message("Name audio saved.");
   }));
 
-  input.closest(".modal").addEventListener("hidden.bs.modal", reset);
+  const modal = input.closest(".modal");
+  if (!editing) modal.addEventListener("show.bs.modal", () => open());
+  modal.addEventListener("hidden.bs.modal", reset);
   reset();
-  return { open, run, selection, message, request };
+  return { open, run, selection, message, request, voiceChanged: () => !!voice.value && voice.value !== initialVoice };
 };

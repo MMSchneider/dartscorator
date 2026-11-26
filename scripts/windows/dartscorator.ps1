@@ -111,7 +111,9 @@ function Build-Images([string]$Source) {
         foreach ($file in @(
             'data/.htaccess', 'data/limited_dart_finishes_modified.json', 'docker/Dockerfile',
             'docker/config.prod.php', 'docker/config_smtp.prod.php', 'docker/seed-sounds.sh',
+            'docker/install-tts.sh', 'docker/install-piper.sh', 'docker/install-kokoro.sh',
             'docker/db/Dockerfile', 'scripts/database-auto-backup.php', 'scripts/restore-mixer-volume.php',
+            'scripts/synthesize-kokoro.py',
             'sql/schema.sql', '.dockerignore', 'favicon.ico', 'settings.js', 'VERSION'
         )) {
             Copy-Item -LiteralPath (Join-Path $Source $file) -Destination (Join-Path $context $file)

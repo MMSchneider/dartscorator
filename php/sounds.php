@@ -4,6 +4,7 @@ header('Content-Type: application/json');
 
 require_once __DIR__ . '/lib/alsa_mixer.php';
 require_once __DIR__ . '/lib/sound_library.php';
+require_once __DIR__ . '/lib/player_name_tts.php';
 
 const RANDOM_FILE = '*';
 const OUTPUT_MODES = ['auto', 'server', 'browser', 'both'];
@@ -146,6 +147,8 @@ function buildList(array $settings, array $packs): array
             'checkout_scores' => availableScores($dir . '/extras/checkout', 'you_require_'),
         ],
         'announce_player_names' => $afterNameScores !== [] && !empty($settings['_announce_player_names'][$id]),
+        'name_tts_engine' => playerNameTtsEngine($settings),
+        'name_tts_engines' => array_map(static fn($profile) => $profile['label'], PLAYER_NAME_TTS),
         'output' => in_array($output, OUTPUT_MODES, true) ? $output : 'auto',
         'volume' => is_numeric($volume) ? max(0, min(100, (int) $volume)) : 100,
         'display_sound' => !empty($settings['_display_sound']),
@@ -201,6 +204,15 @@ try {
             fail(400, 'This caller does not support player names.');
         }
         $settings['_announce_player_names'][$caller] = $enabled === '1';
+        saveSoundSettings($settings);
+        echo json_encode(buildList($settings, $packs));
+        exit;
+    }
+
+    if ($action === 'name_tts_engine') {
+        $engine = $_POST['engine'] ?? null;
+        if (!is_string($engine) || !isset(PLAYER_NAME_TTS[$engine])) fail(400, 'Unknown name audio engine.');
+        $settings['_name_tts_engine'] = $engine;
         saveSoundSettings($settings);
         echo json_encode(buildList($settings, $packs));
         exit;

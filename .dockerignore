@@ -39,6 +39,8 @@ docker/**
 !docker/config_smtp.prod.php
 !docker/seed-sounds.sh
 !docker/install-piper.sh
+!docker/install-kokoro.sh
+!docker/install-tts.sh
 !docker/init-database-secrets.sh
 !docker/db/
 docker/db/**
@@ -50,6 +52,7 @@ docker/keyserver/**
 scripts/**
 !scripts/database-auto-backup.php
 !scripts/restore-mixer-volume.php
+!scripts/synthesize-kokoro.py
 !sql/
 sql/**
 !sql/schema.sql

@@ -560,7 +560,8 @@ document.addEventListener("DOMContentLoaded", async function () {
     if (!editPlayerName.value.trim() || !editPlayerEmail.reportValidity()) return;
     return editPronunciation.run("Saving player?", async (isCurrent) => {
       const result = await editPronunciation.request("./php/update_player.php", {
-        id: editPlayerId.value, name: editPlayerName.value.trim(), email: editPlayerEmail.value.trim(),
+        ...editPronunciation.selection(), id: editPlayerId.value, email: editPlayerEmail.value.trim(),
+        update_voice: editPronunciation.voiceChanged(),
       });
       await loadStoredPlayers();
       if (!isCurrent()) return;

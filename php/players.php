@@ -12,7 +12,7 @@ try {
 
     $data = json_decode(file_get_contents('php://input'), true);
     $name = pronunciationName($data['name'] ?? null);
-    $voice = playerNameVoice($data['voice'] ?? PLAYER_NAME_VOICES[0]);
+    $voice = configuredPlayerNameVoice($data['voice'] ?? null);
     $stmt = $pdo->prepare('INSERT INTO players (name, email) VALUES (?, ?)');
     $stmt->execute([$name, $data['email'] ?? '']);
     $id = (int) $pdo->lastInsertId();

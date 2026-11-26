@@ -24,7 +24,7 @@ services:
 
   tts-init:
     image: dartscorator-web:${DARTSCORATOR_DESKTOP_TAG:-windows}
-    entrypoint: ["sh", "-c", "sh /var/www/html/docker/install-piper.sh || echo 'Piper setup failed. Run docker compose run --rm tts-init to retry.' >&2"]
+    entrypoint: ["sh", "/var/www/html/docker/install-tts.sh"]
     volumes:
       - tts:/opt/dartscorator/tts
 

@@ -43,7 +43,9 @@ Cover new-user preview and save in both languages, existing-user generation, lan
 
 ## Installation and storage
 
-The Docker, Linux, macOS and Windows installers run the `tts-init` Compose service. It downloads Piper and the `en_US-ryan-high.onnx` and `de_DE-thorsten-high.onnx` models with their matching `.onnx.json` files. The two models total about 235 MB. The `tts` Docker volume is mounted read-only at `/opt/dartscorator/tts` in the web service. After installation, Piper generates names on the server without an internet connection.
+Choose **Player-name voice engine** in **Settings → Sounds**. Piper offers Ryan for US English and Thorsten for German. Kokoro offers Heart and Michael for US English and Emma and George for UK English. Open **Add / Edit Players** to choose a voice, preview the pronunciation and generate a new recording. Switching engines keeps existing recordings available until you replace them.
+
+The Docker, Linux, macOS and Windows installers run the `tts-init` Compose service. It downloads Piper and its two models (about 235 MB), plus the Kokoro ONNX runtime, quantized model and voice pack (about 142 MB for the model and voice pack). The web service mounts the `tts` Docker volume read-only at `/opt/dartscorator/tts`. Both engines generate mono WAV files locally without an internet connection after installation. The app trims silence at both ends and leaves a short margin to protect the pronunciation.
 
 To install the models again after a download failure, run this in the installed Compose directory:
 
@@ -51,6 +53,6 @@ To install the models again after a download failure, run this in the installed 
 docker compose run --rm tts-init
 ```
 
-For a manually configured host, the web service accepts `PIPER_BIN` and `PIPER_MODEL_DIR`. Download both models and config files into the model directory, or copy them from an online installation. Use the [Piper command-line setup](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md).
+For a manually configured host, the web service accepts `PIPER_BIN` and `PIPER_MODEL_DIR`. Download both models and config files into the model directory, or copy them from an online installation. For Kokoro, use `KOKORO_TTS_DIR` to point to the directory containing `runtime/bin/python` with `kokoro-onnx` installed, `kokoro-v1.0.int8.onnx`, and `voices-v1.0.bin`. Install SoX to enable trimming. [Piper command-line setup](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md) · [Kokoro ONNX model files](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1)
 
-Generated name WAVs and their selected languages are stored against the player ID in MariaDB on the persistent `dbdata` volume. The app's database dumps include them, and ZIP backups also preserve the per-pack checkbox. The installed Piper runtime and models stay on the `tts` volume. A fresh target can restore name audio from backup and install the models separately for new synthesis.
+Generated name WAVs and their voice IDs are stored against the player ID in MariaDB on the persistent `dbdata` volume. Database dumps include them. ZIP backups also preserve the selected engine and per-pack name announcement setting. The engines and models stay on the `tts` volume. A fresh target can restore existing name audio from backup and install the models separately for new synthesis.

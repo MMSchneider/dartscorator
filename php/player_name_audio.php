@@ -8,7 +8,7 @@ try {
     if ($method === 'POST') {
         $data = json_decode(file_get_contents('php://input'), true);
         if (!is_array($data)) jsonError(400, 'Invalid request.');
-        $voice = playerNameVoice($data['voice'] ?? null);
+        $voice = configuredPlayerNameVoice($data['voice'] ?? null);
         if (($data['action'] ?? null) === 'preview') {
             $name = pronunciationName($data['name'] ?? null);
             $wav = synthesizePlayerName($name, $voice);
@@ -19,6 +19,7 @@ try {
         jsonError(405, 'Unsupported request.');
     }
     header('Cache-Control: no-store');
+    if ($method === 'GET' && isset($_GET['config'])) jsonResponse(['tts' => playerNameTtsConfig()]);
     $id = filter_var($data['id'] ?? $_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     if ($id === false) jsonError(400, 'Invalid player.');
     $pdo = dartsPdo();
@@ -47,7 +48,13 @@ try {
         }
         $record = playerNameRecord($pdo, $id);
     }
-    jsonResponse(['name' => $record['name'], 'voice' => $record['voice'] ?? PLAYER_NAME_VOICES[0],
+    $voice = $record['voice'];
+    $engine = playerNameVoiceEngine($voice);
+    $config = playerNameTtsConfig();
+    jsonResponse(['name' => $record['name'], 'voice' => $voice ?? array_key_first($config['voices']),
+        'saved_voice_label' => $engine === null ? null : PLAYER_NAME_TTS[$engine]['voices'][$voice],
+        'saved_engine_label' => $engine === null ? null : PLAYER_NAME_TTS[$engine]['label'],
+        'tts' => $config,
         'has_audio' => playerHasNameAudio($record), 'revision' => $record['revision']]);
 } catch (InvalidArgumentException $error) {
     jsonError(400, $error->getMessage());
