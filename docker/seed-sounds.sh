@@ -3,7 +3,8 @@ set -eu
 
 sound_dir="${SOUND_DIR:-/var/www/html/audio/events}"
 
-# This volume only stores uploads. Caller packs are served from the image.
+# Docker initializes a new volume with the factory WAVs from the image.
+# The volume then stores the editable sound library, including user uploads.
 mkdir -p "$sound_dir/library"
 chown www-data:www-data "$sound_dir" "$sound_dir/library"
 

@@ -8,6 +8,8 @@
 audio/**
 !audio/packs/
 !audio/packs/**
+!audio/library/
+!audio/library/*.wav
 !css/
 !css/**
 !images/

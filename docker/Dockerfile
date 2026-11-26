@@ -49,8 +49,12 @@ RUN test -r /var/www/html/scripts/database-auto-backup.php \
     && php -l /var/www/html/scripts/database-auto-backup.php
 COPY --chown=www-data:www-data docker/config.prod.php /var/www/html/php/config.php
 COPY --chown=www-data:www-data docker/config_smtp.prod.php /var/www/html/php/config_smtp.php
-RUN mkdir -p /var/www/html/audio/events \
-    && chown www-data:www-data /var/www/html/audio/events \
+RUN mkdir -p /var/www/html/audio/events/library \
+    && for wav in /var/www/html/audio/library/*.wav; do \
+        [ -f "$wav" ] || continue; \
+        install -o www-data -g www-data -m 0644 "$wav" /var/www/html/audio/events/library/ || exit 1; \
+    done \
+    && chown www-data:www-data /var/www/html/audio/events /var/www/html/audio/events/library \
     && chmod +x /var/www/html/docker/seed-sounds.sh
 RUN mkdir -p /var/www/html/logs /var/www/html/data \
     && chown www-data:www-data /var/www/html/logs /var/www/html/data
