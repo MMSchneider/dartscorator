@@ -1098,9 +1098,26 @@ body {
   gap: 0.4rem;
 }
 
-.sound-event.drop-target {
+#sound-library.drop-target {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(76, 154, 255, 0.35);
+}
+
+.sound-event-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sound-event-controls select {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.sound-library-file {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 /* Phone keypad dialog (index.html) */

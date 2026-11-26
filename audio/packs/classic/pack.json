@@ -1,0 +1,15 @@
+{
+  "name": "Classic",
+  "events": {
+    "bust": "bust3.wav",
+    "leg_win": "winning.wav",
+    "set_win": "winner.wav",
+    "game_win": "winner.wav",
+    "score_180": "180_russ_bray2.wav",
+    "score_140": "140.wav",
+    "classical": "classical.wav",
+    "shanghai": "shanghai.wav",
+    "cricket_open": "open2.wav",
+    "cricket_closed": "closed2.wav"
+  }
+}

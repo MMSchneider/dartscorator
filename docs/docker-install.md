@@ -32,7 +32,7 @@ This package supports browser audio, phone keypads, live displays and tournament
 
 ## Backups and updates
 
-Database records, settings and uploaded sounds live in named Docker volumes. The backup service runs automatically. Before upgrading, download a database backup from **Settings → Advanced**, read the release notes, then replace `compose.yaml` in the installation folder with the file from the new release. Run:
+Database records, settings and uploaded sounds live in named Docker volumes. Automatic and manual ZIP backups include the database, shared sound library and sound settings. Before upgrading, download a backup from **Settings → Advanced**, read the release notes, then replace `compose.yaml` in the installation folder with the file from the new release. Run:
 
 ```sh
 docker compose pull

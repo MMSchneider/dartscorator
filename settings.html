@@ -208,17 +208,22 @@
         <div class="tab-pane fade" id="pane-sounds" role="tabpanel">
           <section class="panel">
             <div class="panel-head">
-              <h2 class="panel-title">Event sounds</h2>
+              <h2 class="panel-title">Caller pack</h2>
             </div>
-            <p class="panel-hint">
-              Every event has its own folder (<code>audio/events/&lt;event&gt;</code>) with wav
-              files. Choose the sound that is played for the event, pick
-              <strong>Random</strong> to vary it, or <strong>No sound</strong>. New sounds can be
-              uploaded or dragged onto an event. <i class="fas fa-play"></i> always plays the sound here in the
-              browser, <i class="fas fa-volume-high"></i> plays it like the game does, using the audio
-              output chosen below.
-            </p>
+            <label class="form-label" for="sound-caller">Recorded caller and event defaults</label>
+            <select class="form-select" id="sound-caller"></select>
+            <p class="panel-hint mt-2 mb-0">Library assignments stay active when you change the caller.</p>
             <div id="sound-message" class="alert d-none" role="alert"></div>
+          </section>
+
+          <section class="panel" id="sound-library">
+            <div class="panel-head">
+              <h2 class="panel-title">Sound library</h2>
+            </div>
+            <label class="form-label" for="sound-library-upload">Upload WAV files</label>
+            <input class="form-control" type="file" id="sound-library-upload" accept=".wav,audio/wav,audio/x-wav" aria-describedby="sound-library-hint" multiple />
+            <p class="panel-hint mt-2 mb-3" id="sound-library-hint">Upload or drop WAV files here, then choose them in any event below.</p>
+            <div id="sound-library-files"></div>
           </section>
 
           <section class="panel">
@@ -289,7 +294,7 @@
                 <div class="setting-label">
                   <label for="speech-language" class="form-label">Language</label>
                   <button type="button" class="info-btn" aria-label="About the language" data-info-title="Language"
-                    data-info="Language of the AI voice. The recorded voice files are English only.">
+                    data-info="Language of the AI voice. For recorded announcements, choose a caller pack above.">
                     <i class="fas fa-circle-info"></i>
                   </button>
                 </div>
@@ -433,14 +438,14 @@
         <div class="tab-pane fade" id="pane-advanced" role="tabpanel">
           <section class="panel">
             <div class="panel-head">
-              <h2 class="panel-title">Database backup</h2>
+              <h2 class="panel-title">App backup</h2>
             </div>
             <div id="database-backup-message" class="alert d-none" role="alert"></div>
             <div class="settings-row">
               <div>
                 <div class="settings-row-title">Create backup</div>
                 <div class="panel-hint mb-0">
-                  Save the complete database schema and data as a portable SQL file that can initialize a new installation.
+                  Download the database, sound settings and uploaded sounds in one ZIP.
                 </div>
               </div>
               <button type="button" class="btn btn-primary" id="database-backup-create">
@@ -451,8 +456,8 @@
             <div class="settings-row align-items-end">
               <div class="flex-grow-1">
                 <label class="settings-row-title" for="database-backup-file">Restore backup</label>
-                <div class="panel-hint mb-2">Restoring replaces the current database. Finish any running game first; a safety backup is created automatically.</div>
-                <input type="file" class="form-control" id="database-backup-file" accept=".sql,application/sql,text/plain" />
+                <div class="panel-hint mb-2">ZIP backups restore the database, sound settings and sound library. Older SQL backups restore the database. Finish any running game first. A safety backup is created automatically.</div>
+                <input type="file" class="form-control" id="database-backup-file" accept=".zip,.sql,application/zip,application/sql,text/plain" />
               </div>
               <button type="button" class="btn btn-danger" id="database-backup-restore" disabled>
                 <i class="fas fa-rotate-left me-2"></i>Restore

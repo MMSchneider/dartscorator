@@ -43,6 +43,7 @@ services:
       DB_PASSWORD: *db-password
     volumes:
       - appdata:/var/www/html/data
+      - sounds:/var/www/html/audio/events
     depends_on:
       web:
         condition: service_healthy

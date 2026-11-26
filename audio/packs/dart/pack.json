@@ -1,0 +1,13 @@
+{
+  "name": "Dart Caller",
+  "events": {
+    "bust": "bust.wav",
+    "leg_win": "game_shot_and_the_leg.wav",
+    "set_win": "game_shot_and_the_set.wav",
+    "game_win": "game_shot_and_the_match.wav",
+    "score_180": "maximum_score.wav",
+    "cricket_open": "is_open.wav",
+    "cricket_closed": "is_closed.wav",
+    "cricket_turn_end": "next_player.wav"
+  }
+}

@@ -423,7 +423,7 @@ function playNextInQueue() {
       return;
     }
     // Add delay before playing next audio
-    setTimeout(playNextInQueue, 500);
+    setTimeout(playNextInQueue, result === "skip" ? 0 : 500);
   });
 }
 
@@ -431,8 +431,10 @@ function playNextInQueue() {
 // "auto" uses the device speaker and switches to the browser while the device has no working sound card.
 let serverAudioDisabledUntil = 0;
 
-async function playQueuedFile(file) {
+async function playQueuedFile(sound) {
   await refreshSoundSettings();
+  const file = sound(soundSettings);
+  if (!file) return "skip";
   sendSoundToDisplay(file);
   const mode = (soundSettings && soundSettings.output) || "auto";
   if (mode === "both") {
@@ -478,15 +480,13 @@ async function playOnServer(file) {
 // The beamer display (display.html, possibly on another device) plays the sound itself: it gets the web path
 // of the file and the volume as a live event, see js/display.js
 function sendSoundToDisplay(file) {
-  if (!soundSettings || !soundSettings.display_sound || !file.startsWith(gameData.wavPath)) return;
-  addLiveEvent("sound", "audio/" + file.slice(gameData.wavPath.length), "", { volume: browserVolume() });
+  if (!soundSettings?.display_sound) return;
+  addLiveEvent("sound", file, "", { volume: browserVolume() });
 }
 
-// Server path (/var/www/html/audio/en/en-5.wav) -> web path (audio/en/en-5.wav)
 function playInBrowser(file) {
   return new Promise((resolve) => {
-    if (!file.startsWith(gameData.wavPath)) return resolve("error");
-    const audio = new Audio("audio/" + file.slice(gameData.wavPath.length));
+    const audio = new Audio(file.split("/").map(encodeURIComponent).join("/"));
     audio.volume = browserVolume();
     let finished = false;
     const finish = (result) => {
@@ -523,32 +523,41 @@ function waitForUserGesture() {
   document.addEventListener("keydown", resume);
 }
 
-function queueAudioFile(file) {
-  audioQueue.push(file);
+function queueAudioFile(sound) {
+  audioQueue.push(sound);
   if (!isPlayingAudio) {
     playNextInQueue();
   }
 }
 
-// The bundled recordings are English. The language setting selects the AI voice only.
+// Resolve the caller just before playback so a pack change also reaches open games.
 function announceWAV(score) {
-  const recording = score === 0 || score === "0"
-    ? "events/bust/no score.wav"
-    : `en/en-${score}.wav`;
-  queueAudioFile(gameData.wavPath + recording);
+  queueAudioFile((settings) => {
+    const number = Number(score);
+    if (!Number.isInteger(number) || number < 0 || number > 501) return null;
+    const caller = settings?.caller;
+    const pack = caller?.scores.includes(number) ? caller.id : "classic";
+    return `audio/packs/${pack}/scores/${number}.wav`;
+  });
 }
 
-// Sounds for game events: audio/events/<event>/<file>.wav, selected on the settings page (Sounds tab)
 let soundSettings = null;
+let soundSettingsRequest = null;
 
-async function loadSoundSettings() {
-  try {
-    const response = await fetch("./php/sounds.php?action=list");
-    soundSettings = await response.json();
-    lastSoundSettingsLoad = Date.now();
-  } catch (error) {
-    console.error("Could not load the sound settings:", error);
-  }
+function loadSoundSettings() {
+  if (soundSettingsRequest) return soundSettingsRequest;
+  soundSettingsRequest = fetch("./php/sounds.php?action=list")
+    .then((response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    })
+    .then((settings) => {
+      soundSettings = settings;
+      lastSoundSettingsLoad = Date.now();
+    })
+    .catch((error) => console.error("Could not load the sound settings:", error))
+    .finally(() => { soundSettingsRequest = null; });
+  return soundSettingsRequest;
 }
 
 // Output and volume can be changed on the settings page while a game runs
@@ -575,15 +584,13 @@ function playEventSound(eventId, playerName) {
       : ""
   );
 
-  const event =
-    soundSettings && soundSettings.events.find((e) => e.id === eventId);
-  if (!event || !event.selected || event.files.length === 0) return;
-
-  const file =
-    event.selected === "*"
-      ? event.files[Math.floor(Math.random() * event.files.length)].name
-      : event.selected;
-  queueAudioFile(`${gameData.wavPath}events/${eventId}/${file}`);
+  queueAudioFile((settings) => {
+    const event = settings?.events.find((item) => item.id === eventId);
+    if (event?.selected === "*") {
+      return event.files[Math.floor(Math.random() * event.files.length)]?.path;
+    }
+    return event?.playback?.path;
+  });
 }
 
 function announceAI(message) {

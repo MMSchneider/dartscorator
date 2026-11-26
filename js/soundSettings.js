@@ -1,10 +1,12 @@
-// Sounds tab of the settings page: choose, upload, preview and delete the wav files of the game events.
+// Sounds tab: select a caller pack and assign event sounds from the pack or shared library.
 // The backend is php/sounds.php; the game plays the selection through playEventSound() in js/game.js.
 (function () {
   const API = "./php/sounds.php";
   const container = document.getElementById("sound-events");
   const messageBox = document.getElementById("sound-message");
-  let audioDir = "";
+  const callerSelect = document.getElementById("sound-caller");
+  const libraryPanel = document.getElementById("sound-library");
+  const libraryFiles = document.getElementById("sound-library-files");
   let currentOutput = "auto";
   let currentVolume = 100;
   let previewAudio = null;
@@ -59,14 +61,18 @@
   }
 
   function render(state) {
-    audioDir = state.audio_dir;
+    callerSelect.innerHTML = state.callers.map((pack) =>
+      option(pack.id, pack.name, state.caller.id)).join("");
+    libraryFiles.innerHTML = state.library.length
+      ? state.library.map(renderLibraryFile).join("")
+      : '<p class="panel-hint mb-0">No sounds uploaded yet.</p>';
     currentOutput = state.output;
     currentVolume = state.volume;
     renderOutput(state.output);
     renderVolume(state.volume);
     renderMixer(state.mixer);
     renderDisplaySound(state.display_sound);
-    container.innerHTML = state.events.map(renderEvent).join("");
+    container.innerHTML = state.events.map((event) => renderEvent(event, state.library)).join("");
   }
 
   const OUTPUT_OPTIONS = [
@@ -114,57 +120,55 @@
     ).join("");
   }
 
-  function renderEvent(event) {
-    const group = `sound-${event.id}`;
-    const radio = (value, label, checked, extra = "") => `
-      <label class="sound-option ${checked ? "selected" : ""}">
-        <input type="radio" name="${group}" value="${escapeHtml(value)}" ${
-      checked ? "checked" : ""
-    } data-event="${event.id}" />
-        <span class="sound-option-label">${label}</span>
-        ${extra}
-      </label>`;
+  function option(id, label, selected) {
+    return `<option value="${escapeHtml(id)}"${id === selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  }
 
-    const files = event.files
-      .map((file) =>
-        radio(
-          file.name,
-          `${escapeHtml(file.name)} <small class="text-muted">${formatSize(file.size)}</small>`,
-          event.selected === file.name,
-          `<span class="sound-option-actions">
-            <button type="button" class="btn btn-sm btn-light" title="Play here" data-action="preview" data-event="${event.id}" data-file="${escapeHtml(file.name)}"><i class="fas fa-play"></i></button>
-            <button type="button" class="btn btn-sm btn-light" title="Play with the selected audio output (as in the game)" data-action="speaker" data-event="${event.id}" data-file="${escapeHtml(file.name)}"><i class="fas fa-volume-high"></i></button>
-            <button type="button" class="btn btn-sm btn-danger" title="Delete" data-action="delete" data-event="${event.id}" data-file="${escapeHtml(file.name)}"><i class="fas fa-trash"></i></button>
-          </span>`
-        )
-      )
-      .join("");
+  function listeningButtons(file, label) {
+    if (!file) return "";
+    const attributes = `data-path="${escapeHtml(file.path)}"`;
+    return `<span class="sound-option-actions">
+      <button type="button" class="btn btn-outline-primary" aria-label="Preview ${escapeHtml(label)} in browser" data-action="preview" ${attributes}><i class="fas fa-play" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-outline-primary" aria-label="Play ${escapeHtml(label)} on selected output" data-action="speaker" ${attributes}><i class="fas fa-volume-high" aria-hidden="true"></i></button>
+    </span>`;
+  }
 
-    return `
-      <section class="panel sound-event" data-event="${event.id}">
-        <div class="panel-head">
-          <div>
-            <h2 class="panel-title">${escapeHtml(event.label)}</h2>
-            <div class="panel-hint mb-0">${escapeHtml(event.description)}</div>
-          </div>
-          <div class="panel-actions">
-            <label class="btn btn-success mb-0">
-              <i class="fas fa-upload me-2"></i>Upload
-              <input type="file" accept=".wav,audio/wav,audio/x-wav" multiple hidden data-upload="${event.id}" />
-            </label>
-          </div>
+  function renderLibraryFile(file) {
+    return `<div class="settings-row sound-library-file">
+      <div>
+        <div class="settings-row-title">${escapeHtml(file.name)}</div>
+        <div class="panel-hint mb-0">${formatSize(file.size)}</div>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        ${listeningButtons(file, file.name)}
+        <button type="button" class="btn btn-outline-danger" aria-label="Delete ${escapeHtml(file.name)}" data-action="delete" data-file="${escapeHtml(file.name)}"><i class="fas fa-trash" aria-hidden="true"></i></button>
+      </div>
+    </div>`;
+  }
+
+  function renderEvent(event, library) {
+    const group = (label, files) => files.length
+      ? `<optgroup label="${label}">${files.map(f => option(f.id, f.name, event.selected)).join("")}</optgroup>`
+      : "";
+    const preview = event.selected === "*" ? event.files[0] : event.playback;
+    return `<section class="panel" data-event="${event.id}">
+      <div class="panel-head">
+        <div>
+          <label class="panel-title" for="sound-event-${event.id}">${escapeHtml(event.label)}</label>
+          <div class="panel-hint mb-0">${escapeHtml(event.description)}</div>
         </div>
-        <div class="sound-options">
-          ${radio("", "No sound", event.selected === "")}
-          ${event.files.length > 1 ? radio("*", "Random sound", event.selected === "*") : ""}
-          ${files}
-        </div>
-        ${
-          event.files.length === 0
-            ? '<div class="panel-hint mt-2 mb-0">No sounds yet. Upload a wav file or drop it here.</div>'
-            : ""
-        }
-      </section>`;
+      </div>
+      <div class="sound-event-controls">
+        <select class="form-select" data-event="${event.id}" id="sound-event-${event.id}">
+          ${option("default", `Caller default (${event.default?.name || "No sound"})`, event.selected)}
+          ${option("", "No sound", event.selected)}
+          ${event.files.length > 1 || event.selected === "*" ? option("*", "Random caller sound", event.selected) : ""}
+          ${group("Caller pack", event.files)}
+          ${group("Sound library", library)}
+        </select>
+        ${listeningButtons(preview, event.label)}
+      </div>
+    </section>`;
   }
 
   function stopPreview() {
@@ -181,7 +185,7 @@
     const wasPlaying = button.querySelector("i").classList.contains("fa-stop");
     stopPreview();
     if (wasPlaying) return;
-    const url = `audio/events/${button.dataset.event}/${encodeURIComponent(button.dataset.file)}`;
+    const url = button.dataset.path.split("/").map(encodeURIComponent).join("/");
     previewAudio = new Audio(url);
     previewAudio.volume = Math.pow(currentVolume / 100, 2);
     previewAudio.addEventListener("ended", stopPreview);
@@ -198,7 +202,7 @@
     }
     if (currentOutput === "both") previewFile(previewButton);
     const body = new URLSearchParams({
-      file: `${audioDir}/events/${button.dataset.event}/${button.dataset.file}`,
+      file: button.dataset.path,
     });
     button.disabled = true;
     try {
@@ -223,11 +227,10 @@
     }
   }
 
-  async function upload(eventId, fileList) {
+  async function upload(fileList) {
     const files = [...fileList];
     if (files.length === 0) return;
     const data = new FormData();
-    data.append("event", eventId);
     files.forEach((file) => data.append("sound[]", file));
     try {
       const state = await request("upload", data);
@@ -251,10 +254,9 @@
     }
   }
 
-  async function remove(eventId, file) {
+  async function remove(file) {
     if (!confirm(`Delete ${file}?`)) return;
     const data = new FormData();
-    data.append("event", eventId);
     data.append("file", file);
     try {
       stopPreview();
@@ -365,40 +367,45 @@
     saveAnnouncement({ speechLanguage: e.target.value });
   });
 
-  container.addEventListener("change", (e) => {
-    if (e.target.matches("input[type=radio]")) {
-      select(e.target.dataset.event, e.target.value);
-    } else if (e.target.matches("input[type=file]")) {
-      upload(e.target.dataset.upload, e.target.files);
+  callerSelect.addEventListener("change", async () => {
+    stopPreview();
+    callerSelect.disabled = true;
+    try {
+      await saveSetting("caller", "caller", callerSelect.value);
+    } finally {
+      callerSelect.disabled = false;
     }
   });
 
-  container.addEventListener("click", (e) => {
-    const button = e.target.closest("button[data-action]");
-    if (!button) return;
-    e.preventDefault();
-    if (button.dataset.action === "preview") previewFile(button);
-    if (button.dataset.action === "speaker") playOnSpeaker(button);
-    if (button.dataset.action === "delete") remove(button.dataset.event, button.dataset.file);
+  container.addEventListener("change", (e) => {
+    if (e.target.matches("select[data-event]")) select(e.target.dataset.event, e.target.value);
   });
 
-  // Drop wav files onto an event to upload them
-  container.addEventListener("dragover", (e) => {
-    const card = e.target.closest(".sound-event");
-    if (!card) return;
-    e.preventDefault();
-    card.classList.add("drop-target");
+  function handleSoundButton(e) {
+    const button = e.target.closest("button[data-action]");
+    if (!button) return;
+    if (button.dataset.action === "preview") previewFile(button);
+    if (button.dataset.action === "speaker") playOnSpeaker(button);
+    if (button.dataset.action === "delete") remove(button.dataset.file);
+  }
+
+  container.addEventListener("click", handleSoundButton);
+  libraryFiles.addEventListener("click", handleSoundButton);
+  document.getElementById("sound-library-upload").addEventListener("change", (e) => {
+    upload(e.target.files);
+    e.target.value = "";
   });
-  container.addEventListener("dragleave", (e) => {
-    const card = e.target.closest(".sound-event");
-    if (card && !card.contains(e.relatedTarget)) card.classList.remove("drop-target");
-  });
-  container.addEventListener("drop", (e) => {
-    const card = e.target.closest(".sound-event");
-    if (!card) return;
+  libraryPanel.addEventListener("dragover", (e) => {
     e.preventDefault();
-    card.classList.remove("drop-target");
-    upload(card.dataset.event, e.dataTransfer.files);
+    libraryPanel.classList.add("drop-target");
+  });
+  libraryPanel.addEventListener("dragleave", (e) => {
+    if (!libraryPanel.contains(e.relatedTarget)) libraryPanel.classList.remove("drop-target");
+  });
+  libraryPanel.addEventListener("drop", (e) => {
+    e.preventDefault();
+    libraryPanel.classList.remove("drop-target");
+    upload(e.dataTransfer.files);
   });
 
   // Keep the selected tab in the address (#sounds, #display, ...), so the page can be linked directly
@@ -412,6 +419,11 @@
     bootstrap.Tab.getOrCreateInstance(hashTab).show();
   }
 
+  window.addEventListener("dartscorator-backup-restored", () => {
+    stopPreview();
+    load();
+    loadAnnouncements();
+  });
   load();
   loadAnnouncements();
 })();

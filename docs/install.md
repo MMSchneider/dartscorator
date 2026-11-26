@@ -131,7 +131,7 @@ Open **Settings → Mail**, enter the mail-server details and use **Send test e-
 
 ### Bring across existing results
 
-On the old installation, download a database backup from **Settings → Advanced**. On the new installation, use **Restore backup** and select that file. Restoring replaces the new installation's database, so do this before recording games you want to keep. A database backup is not a copy of custom sounds or all Pi settings.
+On the old installation, download a backup from **Settings → Advanced**. On the new installation, use **Restore backup** and select that file. A ZIP backup replaces the database, uploaded sounds, caller selection and sound settings. Older SQL backups restore the database alone. Restore before recording games or adding sounds you want to keep.
 
 ## Updates and backups
 

@@ -63,6 +63,7 @@ services:
     environment: *web-database
     volumes:
       - appdata:/var/www/html/data
+      - sounds:/var/www/html/audio/events
       - app-secret:/run/dart-db:ro
     depends_on:
       web:

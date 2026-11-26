@@ -1,0 +1,153 @@
+<?php
+
+require_once __DIR__ . '/sound_library.php';
+
+const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+const MAX_SOUND_SETTINGS_BYTES = 1024 * 1024;
+
+function writeAppBackup(string $archive, string $sql): void
+{
+    $lock = lockSoundLibrary();
+    try {
+        $settings = json_encode(loadSoundSettings(), JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+        $library = soundFiles('events/library', 'library');
+        if (strlen($settings) > MAX_SOUND_SETTINGS_BYTES
+            || filesize($sql) + strlen($settings) + array_sum(array_column($library, 'size')) > MAX_ARCHIVE_BYTES
+            || array_filter($library, static fn($file) => $file['size'] > MAX_SOUND_BYTES)) {
+            throw new RuntimeException('The database and sound library exceed the backup size limits.');
+        }
+        $zip = new ZipArchive();
+        if ($zip->open($archive, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new RuntimeException('Could not create the backup archive.');
+        }
+        $ok = $zip->addFile($sql, 'database.sql') && $zip->addFromString('sound-settings.json', $settings);
+        foreach ($library as $file) {
+            $ok = $zip->addFile(soundLibraryDir() . '/' . $file['name'], 'sound-library/' . $file['name']) && $ok;
+        }
+        if (!$zip->close() || !$ok) throw new RuntimeException('Could not finish the backup archive.');
+        clearstatcache(true, $archive);
+        if (filesize($archive) > MAX_ARCHIVE_BYTES) throw new RuntimeException('The backup archive is larger than 256 MB.');
+    } finally {
+        fclose($lock);
+    }
+}
+
+function validateBackupSoundSettings(array $settings): array
+{
+    foreach (['_pack_choices', '_library_choices'] as $field) {
+        if (isset($settings[$field]) && !is_array($settings[$field])) {
+            throw new InvalidArgumentException('Invalid audio assignments in the backup.');
+        }
+    }
+    foreach ($settings['_pack_choices'] ?? [] as $choices) {
+        if (!is_array($choices)) throw new InvalidArgumentException('Invalid caller choices in the backup.');
+        foreach ($choices as $choice) {
+            if (!is_string($choice)) throw new InvalidArgumentException('Invalid caller choice in the backup.');
+        }
+    }
+    foreach ($settings['_library_choices'] ?? [] as $name) {
+        if (!is_string($name) || !validSoundName($name)) {
+            throw new InvalidArgumentException('Invalid library assignment in the backup.');
+        }
+    }
+    foreach (['_caller', '_output'] as $key) {
+        if (isset($settings[$key]) && !is_string($settings[$key])) {
+            throw new InvalidArgumentException('Invalid sound setting in the backup.');
+        }
+    }
+    $settings['_library_migrated'] = true;
+    return $settings;
+}
+
+function stageBackupArchive(string $archive, string $sql, string $library): array
+{
+    if (filesize($archive) > MAX_ARCHIVE_BYTES) {
+        throw new InvalidArgumentException('The backup archive is larger than 256 MB.');
+    }
+    $zip = new ZipArchive();
+    if ($zip->open($archive, ZipArchive::RDONLY) !== true) {
+        throw new InvalidArgumentException('Could not open the backup ZIP.');
+    }
+    $seen = [];
+    $total = 0;
+    $settings = null;
+    try {
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $entry = $zip->statIndex($index);
+            if ($entry === false || isset($seen[$entry['name']])) {
+                throw new InvalidArgumentException('The backup ZIP contains an invalid or duplicate entry.');
+            }
+            $name = $entry['name'];
+            $seen[$name] = true;
+            $total += $entry['size'];
+            if ($total > MAX_ARCHIVE_BYTES) throw new InvalidArgumentException('The unpacked backup is larger than 256 MB.');
+            if ($name === 'sound-settings.json') {
+                if ($entry['size'] > MAX_SOUND_SETTINGS_BYTES) throw new InvalidArgumentException('Sound settings are too large.');
+                $data = json_decode((string) $zip->getFromIndex($index, MAX_SOUND_SETTINGS_BYTES), true);
+                if (!is_array($data)) throw new InvalidArgumentException('Invalid sound settings in the backup.');
+                $settings = validateBackupSoundSettings($data);
+                continue;
+            }
+            $filename = substr($name, strlen('sound-library/'));
+            if ($name === 'database.sql' && $entry['size'] <= MAX_BACKUP_BYTES) {
+                $target = $sql;
+            } elseif (str_starts_with($name, 'sound-library/') && validSoundName($filename)
+                && $entry['size'] <= MAX_SOUND_BYTES) {
+                $target = $library . '/' . $filename;
+            } else {
+                throw new InvalidArgumentException('The backup ZIP contains an unexpected or oversized file.');
+            }
+            $input = $zip->getStream($name);
+            $output = fopen($target, 'wb');
+            try {
+                if (!$input || !$output || stream_copy_to_stream($input, $output, $entry['size'] + 1) !== $entry['size']) {
+                    throw new InvalidArgumentException('Could not extract a file from the backup.');
+                }
+            } finally {
+                if ($input) fclose($input);
+                if ($output) fclose($output);
+            }
+            if ($target !== $sql && !isSoundWav($target)) {
+                throw new InvalidArgumentException('The sound library contains an invalid WAV file.');
+            }
+        }
+    } finally {
+        $zip->close();
+    }
+    if (!isset($seen['database.sql']) || $settings === null) {
+        throw new InvalidArgumentException('The backup ZIP is missing the database or sound settings.');
+    }
+    return $settings;
+}
+
+function removeSoundBackupStage(string $dir): void
+{
+    foreach (glob($dir . '/*') ?: [] as $file) {
+        if (is_file($file) || is_link($file)) @unlink($file);
+    }
+    @rmdir($dir);
+}
+
+function restoreSoundLibrary(string $staged, array $settings): void
+{
+    $lock = lockSoundLibrary();
+    try {
+        $library = ensureSoundLibrary();
+        $previous = $staged . '-previous';
+        if (!rename($library, $previous)) throw new RuntimeException('Could not preserve the current sound library.');
+        if (!rename($staged, $library)) {
+            rename($previous, $library);
+            throw new RuntimeException('Could not activate the restored sound library.');
+        }
+        try {
+            saveSoundSettings($settings);
+        } catch (Throwable $error) {
+            rename($library, $staged);
+            rename($previous, $library);
+            throw $error;
+        }
+        removeSoundBackupStage($previous);
+    } finally {
+        fclose($lock);
+    }
+}

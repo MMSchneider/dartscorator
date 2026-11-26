@@ -14,8 +14,9 @@ const context = vm.createContext({
 
 vm.runInContext(readFileSync(path.join(root, "js/game.js"), "utf8"), context);
 vm.runInContext(`
-  gameData = { speechType: "WAV", wavPath: "audio/" };
-  queueAudioFile = (file) => queued.push(file);
+  gameData = { speechType: "WAV" };
+  soundSettings = { caller: { id: "classic", scores: [0, 20, 60, 501] }, events: [] };
+  queueAudioFile = (resolve) => queued.push(resolve(soundSettings));
   gameData.speechLanguage = "English";
   announce(60);
   gameData.speechLanguage = "Deutsch";
@@ -24,14 +25,21 @@ vm.runInContext(`
   announce(20);
   announce(0);
   announce("0");
+  soundSettings.caller = { id: "dart", scores: [0, 20, 60] };
+  announce(60);
+  announce(0);
+  announce(501);
 `, context);
 
 assert.deepEqual(queued, [
-  "audio/en/en-60.wav",
-  "audio/en/en-60.wav",
-  "audio/en/en-20.wav",
-  "audio/events/bust/no score.wav",
-  "audio/events/bust/no score.wav",
+  "audio/packs/classic/scores/60.wav",
+  "audio/packs/classic/scores/60.wav",
+  "audio/packs/classic/scores/20.wav",
+  "audio/packs/classic/scores/0.wav",
+  "audio/packs/classic/scores/0.wav",
+  "audio/packs/dart/scores/60.wav",
+  "audio/packs/dart/scores/0.wav",
+  "audio/packs/classic/scores/501.wav",
 ]);
 for (const recording of queued) {
   assert.ok(existsSync(path.join(root, recording)), `Missing recording: ${recording}`);

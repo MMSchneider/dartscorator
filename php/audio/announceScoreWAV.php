@@ -1,22 +1,24 @@
 <?php
-if (isset($_POST['file'])) {
+header('Content-Type: application/json');
+if (is_string($_POST['file'] ?? null)) {
     // Only files inside the audio folder may be played
     $audioRoot = realpath(__DIR__ . '/../../audio');
-    $realFile = realpath($_POST['file']);
-    if ($audioRoot === false || $realFile === false || strpos($realFile, $audioRoot . DIRECTORY_SEPARATOR) !== 0) {
+    $file = $_POST['file'];
+    $realFile = realpath(str_starts_with($file, 'audio/') ? __DIR__ . '/../../' . $file : $file);
+    if ($audioRoot === false || $realFile === false || !is_file($realFile)
+        || !str_ends_with(strtolower($realFile), '.wav') || strpos($realFile, $audioRoot . DIRECTORY_SEPARATOR) !== 0) {
         echo json_encode(['error' => 'File not found']);
         exit;
     }
     $audioFile = escapeshellarg($realFile); // Sanitize input
-    // Extract the filename from the posted file
-    $audioFileName = basename($realFile);
-
-    $audioWebPath = "http://localhost/audio/en/$audioFileName";
 
     // Determine the OS and set the play command accordingly
     if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
         // Windows
-        $playCommand = "powershell -c (New-Object Media.SoundPlayer $audioWebPath).PlaySync();";
+        $source = str_replace("'", "''", $realFile);
+        $script = "(New-Object System.Media.SoundPlayer '$source').PlaySync()";
+        $playCommand = 'powershell -NoProfile -NonInteractive -EncodedCommand '
+            . base64_encode(iconv('UTF-8', 'UTF-16LE', $script));
     } else {
         // Unix-like (Linux, macOS)
         // The volume of the settings page is applied by SoX (a gain on the sound itself), so it works the same

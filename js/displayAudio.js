@@ -47,7 +47,7 @@
   }
   function play(event) {
     const path = String(event.text || "");
-    if (!/^audio\/[A-Za-z0-9._ ()/-]+\.wav$/i.test(path) || path.includes("..")) return;
+    if (!/^audio\/[A-Za-z0-9._ ()/-]+\.wav$/i.test(path) || path.split("/").some(part => part === "." || part === "..")) return;
     const volume = Number(event.volume);
     if (queue.length >= 30) queue.shift();
     queue.push({ url: path.split("/").map(encodeURIComponent).join("/"),

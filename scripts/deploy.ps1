@@ -6,7 +6,7 @@ $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 
 $excludes = @('.git', '.gitignore', 'scripts', 'logs', 'node_modules', 'php/config.php',
-    'php/config_smtp.php', 'sql/darts-dump.sql', 'sql/backup', 'data/database_backups',
+    'php/config_smtp.php', 'sql/darts-dump.sql', 'sql/backup', 'data/database_backups', 'audio/events',
     'data/mail_settings.json*', 'data/sound_settings.json', 'data/live_state.json',
     'data/tournament_secret', 'data/remote_keys*', 'data/live_state-*.json', '.vscode', 'docker',
     'docs', 'docker-compose.yml', 'docker-compose.pi.yml', '.env', '.env.*', '.dockerignore',

@@ -810,7 +810,7 @@
     };
     const useRecording = () => {
       if (testAnnouncement !== announcement) return;
-      const path = announcement.score ? `audio/en/en-${announcement.score}.wav` : "audio/events/bust/no%20score.wav";
+      const path = `audio/packs/classic/scores/${announcement.score || 0}.wav`;
       const audio = testAudio = new Audio(path);
       audio.onended = finish;
       audio.onerror = finish;

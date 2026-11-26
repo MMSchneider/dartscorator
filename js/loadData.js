@@ -77,7 +77,6 @@ async function loadSettings(rules = null) {
   console.log("E-mail summary: ", gameData.emailSummary);
   console.log("Model: ", gameData.model);
   console.log("Model Path: ", gameData.modelPath);
-  console.log("WAV Path: ", gameData.wavPath);
 }
 
 //Number of darts at a double divided by number of successful darts at double is your checkout percentage.

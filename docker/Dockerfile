@@ -1,9 +1,9 @@
 FROM php:8.2-apache AS base
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends alsa-utils mariadb-client sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends alsa-utils mariadb-client sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev libzip-dev fonts-dejavu-core \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j"$(nproc)" gd mysqli pdo_mysql \
+    && docker-php-ext-install -j"$(nproc)" gd mysqli pdo_mysql zip \
     && rm -rf /var/lib/apt/lists/*
 
 # Apache drops the container's supplemental groups when its workers switch to
@@ -11,7 +11,7 @@ RUN apt-get update \
 RUN usermod -aG audio www-data
 
 # Sound uploads on the settings page (wav files are several MB)
-RUN printf 'upload_max_filesize = 64M\npost_max_size = 70M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
+RUN printf 'upload_max_filesize = 256M\npost_max_size = 265M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
 
 # Development bind-mounts the entire checkout, including local credentials and SQL backups.
 RUN printf '<FilesMatch "^\\.env(\\..*)?$">\n  Require all denied\n</FilesMatch>\n<Directory /var/www/html/sql>\n  Require all denied\n</Directory>\n<Directory /var/www/html/data>\n  <FilesMatch "^mail_settings\\.json">\n    Require all denied\n  </FilesMatch>\n</Directory>\n' \
@@ -49,7 +49,8 @@ RUN test -r /var/www/html/scripts/database-auto-backup.php \
     && php -l /var/www/html/scripts/database-auto-backup.php
 COPY --chown=www-data:www-data docker/config.prod.php /var/www/html/php/config.php
 COPY --chown=www-data:www-data docker/config_smtp.prod.php /var/www/html/php/config_smtp.php
-RUN cp -a /var/www/html/audio/events /opt/dartscorator-default-sounds \
+RUN mkdir -p /var/www/html/audio/events \
+    && chown www-data:www-data /var/www/html/audio/events \
     && chmod +x /var/www/html/docker/seed-sounds.sh
 RUN mkdir -p /var/www/html/logs /var/www/html/data \
     && chown www-data:www-data /var/www/html/logs /var/www/html/data

@@ -21,7 +21,7 @@
       ? backups.map((backup) => `
           <div class="settings-row py-2">
             <div>
-              <div class="settings-row-title">${backup.safety ? "Safety backup" : backup.automatic ? "Automatic backup" : "Database backup"}</div>
+              <div class="settings-row-title">${backup.safety ? "Safety backup" : backup.automatic ? "Automatic backup" : "App backup"}</div>
               <div class="panel-hint mb-0">${new Date(backup.created).toLocaleString()} · ${formatSize(backup.size)}</div>
             </div>
             <div class="d-flex gap-2">
@@ -33,7 +33,7 @@
               </button>
             </div>
           </div>`).join("")
-      : '<div class="panel-hint">No database backups have been created yet.</div>';
+      : '<div class="panel-hint">No backups have been created yet.</div>';
   }
 
   async function request(body) {
@@ -41,6 +41,17 @@
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result.error) throw new Error(result.error || `Server error ${response.status}`);
     return result;
+  }
+
+  function confirmRestore(name) {
+    const items = /\.zip$/i.test(name) ? "database, sound settings, and sound library" : "database";
+    return confirm(`Restore ${name}? This replaces the current ${items}. A safety backup will be created first.`);
+  }
+
+  function restored(result) {
+    render(result.backups || []);
+    window.dispatchEvent(new Event("dartscorator-backup-restored"));
+    showMessage(`Backup restored. Safety backup: ${result.safety_backup}. Reload the app on other open devices.`);
   }
 
   async function load() {
@@ -51,10 +62,10 @@
       available = Boolean(result.available);
       createButton.disabled = !available;
       restoreButton.disabled = !available || fileInput.files.length === 0;
-      if (!available) showMessage("Database backup tools are not installed on this server.", "warning");
+      if (!available) showMessage("Backup tools are unavailable on this server.", "warning");
       render(result.backups || []);
     } catch (error) {
-      showMessage(`Could not load database backups: ${error.message}`, "danger");
+      showMessage(`Could not load backups: ${error.message}`, "danger");
     }
   }
 
@@ -81,7 +92,7 @@
   restoreButton.addEventListener("click", async () => {
     const file = fileInput.files[0];
     if (!file) return;
-    if (!confirm(`Restore ${file.name}? This replaces the current players, games, statistics and settings. A safety backup will be created first.`)) return;
+    if (!confirmRestore(file.name)) return;
     restoreButton.disabled = true;
     try {
       const data = new FormData();
@@ -89,8 +100,7 @@
       data.append("backup", file);
       const result = await request(data);
       fileInput.value = "";
-      render(result.backups || []);
-      showMessage(`Database restored. Safety backup: ${result.safety_backup}. Reload the app on other open devices.`);
+      restored(result);
     } catch (error) {
       showMessage(error.message, "danger");
     } finally {
@@ -102,15 +112,14 @@
     const button = event.target.closest("[data-restore-backup]");
     if (!button) return;
     const name = button.dataset.restoreBackup;
-    if (!confirm(`Restore ${name}? This replaces the current players, games, statistics and settings. A safety backup will be created first.`)) return;
+    if (!confirmRestore(name)) return;
     button.disabled = true;
     try {
       const data = new FormData();
       data.append("action", "restore_stored");
       data.append("file", name);
       const result = await request(data);
-      render(result.backups || []);
-      showMessage(`Database restored. Safety backup: ${result.safety_backup}. Reload the app on other open devices.`);
+      restored(result);
     } catch (error) {
       showMessage(error.message, "danger");
       button.disabled = false;

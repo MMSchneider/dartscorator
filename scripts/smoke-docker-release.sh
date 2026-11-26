@@ -19,7 +19,7 @@ docker compose up -d --wait --wait-timeout 180 --pull never
 curl --fail --silent --show-error "$url/php/players.php" | grep -q 'Release smoke test'
 docker compose exec -T backup sh -ec '
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
-        set -- /var/www/html/data/database_backups/automatic-*.sql
+        set -- /var/www/html/data/database_backups/automatic-*.zip
         [ ! -s "$1" ] || exit 0
         sleep 1
     done

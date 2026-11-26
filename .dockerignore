@@ -5,7 +5,9 @@
 !settings.js
 !VERSION
 !audio/
-!audio/**
+audio/**
+!audio/packs/
+!audio/packs/**
 !css/
 !css/**
 !images/

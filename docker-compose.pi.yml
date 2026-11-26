@@ -73,6 +73,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     volumes:
       - appdata:/var/www/html/data
+      - sounds:/var/www/html/audio/events
     depends_on:
       db:
         condition: service_healthy

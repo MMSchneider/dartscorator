@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/lib/db.php';
+require_once __DIR__ . '/lib/sound_backup.php';
 
 const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
 const MAX_STORED_BACKUPS = 20;
@@ -38,13 +39,13 @@ function shortDatabaseError(string $error): string
 
 function backupFileName(string $prefix = 'dartscorator'): string
 {
-    return $prefix . '-' . date('Y-m-d-His') . '.sql';
+    return $prefix . '-' . date('Y-m-d-His') . '.zip';
 }
 
 function validBackupName(?string $name): string
 {
     $name = basename((string) $name);
-    if (!preg_match('/^(?:dartscorator|before-restore|automatic)-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.sql$/', $name)) {
+    if (!preg_match('/^(?:dartscorator|before-restore|automatic)-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.(?:sql|zip)$/', $name)) {
         backupFail(400, 'Invalid backup name');
     }
     return $name;
@@ -94,28 +95,41 @@ function runDatabaseCommand(array $command, ?string $input = null, ?string $outp
     return [$status, trim($stderr ?: $stdout)];
 }
 
-function createDatabaseBackup(string $prefix = 'dartscorator'): array
+function createDatabaseBackup(string $prefix = 'dartscorator', ?string $retainedSql = null): array
 {
     $dir = ensureBackupDir();
     $name = backupFileName($prefix);
     $path = $dir . '/' . $name;
-    $credentials = databaseClientConfig();
-    $config = dartsConfig();
-    file_put_contents($path, "-- Dart Scorator database backup\n", LOCK_EX);
+    $sql = $retainedSql ?? tempnam($dir, '.dump-');
+    $archive = tempnam($dir, '.archive-');
     try {
-        [$status, $error] = runDatabaseCommand([
-            'mariadb-dump', '--defaults-extra-file=' . $credentials,
-            '--single-transaction', '--quick', '--routines', '--triggers', '--events',
-            '--add-drop-table', '--hex-blob', '--no-tablespaces', $config['database'],
-        ], null, $path);
+        if ($sql === false || $archive === false) throw new RuntimeException('Cannot prepare the database backup.');
+        $credentials = databaseClientConfig();
+        $config = dartsConfig();
+        try {
+            if (file_put_contents($sql, "-- Dart Scorator database backup\n") === false) {
+                throw new RuntimeException('Could not write the database dump.');
+            }
+            [$status, $error] = runDatabaseCommand([
+                'mariadb-dump', '--defaults-extra-file=' . $credentials,
+                '--single-transaction', '--quick', '--routines', '--triggers', '--events',
+                '--add-drop-table', '--hex-blob', '--no-tablespaces', $config['database'],
+            ], null, $sql);
+        } finally {
+            @unlink($credentials);
+        }
+        clearstatcache(true, $sql);
+        if ($status !== 0 || filesize($sql) < 100 || filesize($sql) > MAX_BACKUP_BYTES) {
+            throw new RuntimeException('Could not create the database backup (64 MB SQL limit)'
+                . ($error ? ': ' . shortDatabaseError($error) : ''));
+        }
+        writeAppBackup($archive, $sql);
+        chmod($archive, 0660);
+        if (!rename($archive, $path)) throw new RuntimeException('Could not save the backup archive.');
     } finally {
-        @unlink($credentials);
+        if ($retainedSql === null && is_string($sql)) @unlink($sql);
+        if (is_string($archive) && is_file($archive)) @unlink($archive);
     }
-    if ($status !== 0 || !is_file($path) || filesize($path) < 100) {
-        @unlink($path);
-        backupFail(500, 'Could not create the database backup' . ($error ? ': ' . shortDatabaseError($error) : ''));
-    }
-    chmod($path, 0660);
     pruneBackups();
     return ['name' => $name, 'path' => $path, 'size' => filesize($path), 'created' => filemtime($path)];
 }
@@ -136,7 +150,7 @@ function importDatabase(string $path): array
 function pruneBackups(): void
 {
     global $backupDir;
-    $files = glob($backupDir . '/*.sql') ?: [];
+    $files = glob($backupDir . '/*.{sql,zip}', GLOB_BRACE) ?: [];
     usort($files, static fn($a, $b) => filemtime($b) <=> filemtime($a));
     $automatic = array_values(array_filter($files, static fn($file) => str_starts_with(basename($file), 'automatic-')));
     $manual = array_values(array_filter($files, static fn($file) => !str_starts_with(basename($file), 'automatic-')));
@@ -148,7 +162,7 @@ function pruneBackups(): void
 function createAutomaticBackupIfDue(): ?array
 {
     $dir = ensureBackupDir();
-    if (glob($dir . '/automatic-' . date('Y-m-d') . '-*.sql')) {
+    if (glob($dir . '/automatic-' . date('Y-m-d') . '-*.{sql,zip}', GLOB_BRACE)) {
         return null;
     }
     return createDatabaseBackup('automatic');
@@ -157,7 +171,7 @@ function createAutomaticBackupIfDue(): ?array
 function listBackups(): array
 {
     $dir = ensureBackupDir();
-    $files = glob($dir . '/*.sql') ?: [];
+    $files = glob($dir . '/*.{sql,zip}', GLOB_BRACE) ?: [];
     usort($files, static fn($a, $b) => filemtime($b) <=> filemtime($a));
     return array_map(static fn($path) => [
         'name' => basename($path),
@@ -171,35 +185,58 @@ function listBackups(): array
 function validateRestoreFile(string $path): void
 {
     $size = is_file($path) ? filesize($path) : 0;
-    if ($size < 100 || $size > MAX_BACKUP_BYTES) backupFail(400, 'The backup must be between 100 bytes and 64 MB');
+    if ($size < 100 || $size > MAX_BACKUP_BYTES) throw new InvalidArgumentException('The SQL backup must be between 100 bytes and 64 MB.');
     $head = (string) file_get_contents($path, false, null, 0, min($size, 1024 * 1024));
     if (!preg_match('/-- (?:Dart Scorator database backup|MariaDB dump|MySQL dump)/', $head)
         || stripos($head, 'DROP TABLE') === false || stripos($head, 'CREATE TABLE') === false) {
-        backupFail(400, 'This is not a full Dart Scorator SQL backup');
+        throw new InvalidArgumentException('This is not a full Dart Scorator SQL backup.');
     }
 }
 
-function restoreDatabaseBackup(string $path): array
+function restoreDatabaseBackup(string $path, string $format): array
 {
-    validateRestoreFile($path);
-    $safety = createDatabaseBackup('before-restore');
-    [$status, $error] = importDatabase($path);
-    if ($status !== 0) {
-        [$rollbackStatus, $rollbackError] = importDatabase($safety['path']);
-        $message = 'Restore failed; the previous database was restored';
-        if ($rollbackStatus !== 0) $message = 'Restore and automatic rollback failed. Safety backup: ' . $safety['name'];
-        backupFail(500, $message
-            . ($error ? ': ' . shortDatabaseError($error) : '')
-            . ($rollbackError ? ' / ' . shortDatabaseError($rollbackError) : ''));
+    $stage = null;
+    $sql = $path;
+    $safetySql = tempnam(ensureBackupDir(), '.rollback-');
+    if ($safetySql === false) throw new RuntimeException('Cannot prepare the restore safety backup.');
+    try {
+        if ($format === 'zip') {
+            $stage = dirname(ensureSoundLibrary()) . '/.restore-' . bin2hex(random_bytes(12));
+            if (!mkdir($stage, 0700)) throw new RuntimeException('Cannot prepare the sound library for restore.');
+            $sql = tempnam(ensureBackupDir(), '.restore-');
+            if ($sql === false) throw new RuntimeException('Cannot stage the database backup.');
+            $sounds = stageBackupArchive($path, $sql, $stage);
+        }
+        validateRestoreFile($sql);
+        $safety = createDatabaseBackup('before-restore', $safetySql);
+        try {
+            [$status, $error] = importDatabase($sql);
+            if ($status !== 0) throw new RuntimeException($error ? shortDatabaseError($error) : 'Database import failed.');
+            if ($stage !== null) {
+                chmod($stage, 0775);
+                restoreSoundLibrary($stage, $sounds);
+            }
+        } catch (Throwable $error) {
+            [$rollbackStatus, $rollbackError] = importDatabase($safetySql);
+            $message = $rollbackStatus === 0
+                ? 'Restore failed; the previous database was restored'
+                : 'Restore and automatic rollback failed. Safety backup: ' . $safety['name'];
+            throw new RuntimeException($message . ': ' . $error->getMessage()
+                . ($rollbackError ? ' / ' . shortDatabaseError($rollbackError) : ''), 0, $error);
+        }
+        return $safety;
+    } finally {
+        @unlink($safetySql);
+        if (is_string($sql) && $sql !== $path) @unlink($sql);
+        if ($stage !== null && is_dir($stage)) removeSoundBackupStage($stage);
     }
-    return $safety;
 }
 
 function sendBackup(string $name): void
 {
     $path = ensureBackupDir() . '/' . validBackupName($name);
     if (!is_file($path)) backupFail(404, 'Backup not found');
-    header('Content-Type: application/sql');
+    header('Content-Type: ' . (str_ends_with($name, '.zip') ? 'application/zip' : 'application/sql'));
     header('Content-Disposition: attachment; filename="' . basename($path) . '"');
     header('Content-Length: ' . filesize($path));
     header('Cache-Control: no-store');
@@ -207,48 +244,55 @@ function sendBackup(string $name): void
     exit;
 }
 
-$action = $_POST['action'] ?? $_GET['action'] ?? 'list';
+try {
+    $action = $_POST['action'] ?? $_GET['action'] ?? 'list';
 
-if ($action === 'list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    jsonResponse(['available' => is_executable('/usr/bin/mariadb-dump') && is_executable('/usr/bin/mariadb'), 'backups' => listBackups()]);
-}
-
-if ($action === 'download' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    sendBackup($_GET['file'] ?? null);
-}
-
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') backupFail(405, 'Use POST');
-
-if ($action === 'create') {
-    $lock = lockDatabaseBackup();
-    $backup = createDatabaseBackup();
-    jsonResponse(['success' => true, 'backup' => ['name' => $backup['name'], 'size' => $backup['size']]]);
-}
-
-if ($action === 'automatic' && PHP_SAPI === 'cli') {
-    $lock = lockDatabaseBackup();
-    $backup = createAutomaticBackupIfDue();
-    jsonResponse(['success' => true, 'created' => $backup ? $backup['name'] : null]);
-}
-
-if ($action === 'restore_stored') {
-    $lock = lockDatabaseBackup();
-    $name = validBackupName($_POST['file'] ?? null);
-    $path = ensureBackupDir() . '/' . $name;
-    if (!is_file($path)) backupFail(404, 'Backup not found');
-    $safety = restoreDatabaseBackup($path);
-    jsonResponse(['success' => true, 'safety_backup' => $safety['name'], 'backups' => listBackups()]);
-}
-
-if ($action === 'restore') {
-    $lock = lockDatabaseBackup();
-    $upload = $_FILES['backup'] ?? null;
-    if (!$upload || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        backupFail(400, 'No SQL backup was received');
+    if ($action === 'list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        jsonResponse(['available' => is_executable('/usr/bin/mariadb-dump') && is_executable('/usr/bin/mariadb') && class_exists(ZipArchive::class), 'backups' => listBackups()]);
     }
-    if (strtolower(pathinfo((string) $upload['name'], PATHINFO_EXTENSION)) !== 'sql') backupFail(400, 'Select an SQL backup file');
-    $safety = restoreDatabaseBackup($upload['tmp_name']);
-    jsonResponse(['success' => true, 'safety_backup' => $safety['name'], 'backups' => listBackups()]);
-}
 
-backupFail(400, 'Unknown action');
+    if ($action === 'download' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        sendBackup($_GET['file'] ?? null);
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') backupFail(405, 'Use POST');
+
+    if ($action === 'create') {
+        $lock = lockDatabaseBackup();
+        $backup = createDatabaseBackup();
+        jsonResponse(['success' => true, 'backup' => ['name' => $backup['name'], 'size' => $backup['size']]]);
+    }
+
+    if ($action === 'automatic' && PHP_SAPI === 'cli') {
+        $lock = lockDatabaseBackup();
+        $backup = createAutomaticBackupIfDue();
+        jsonResponse(['success' => true, 'created' => $backup ? $backup['name'] : null]);
+    }
+
+    if ($action === 'restore_stored') {
+        $lock = lockDatabaseBackup();
+        $name = validBackupName($_POST['file'] ?? null);
+        $path = ensureBackupDir() . '/' . $name;
+        if (!is_file($path)) backupFail(404, 'Backup not found');
+        $safety = restoreDatabaseBackup($path, pathinfo($name, PATHINFO_EXTENSION));
+        jsonResponse(['success' => true, 'safety_backup' => $safety['name'], 'backups' => listBackups()]);
+    }
+
+    if ($action === 'restore') {
+        $lock = lockDatabaseBackup();
+        $upload = $_FILES['backup'] ?? null;
+        if (!$upload || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            backupFail(400, 'No backup was received');
+        }
+        $format = strtolower(pathinfo((string) $upload['name'], PATHINFO_EXTENSION));
+        if (!in_array($format, ['sql', 'zip'], true)) backupFail(400, 'Select a ZIP or SQL backup file');
+        $safety = restoreDatabaseBackup($upload['tmp_name'], $format);
+        jsonResponse(['success' => true, 'safety_backup' => $safety['name'], 'backups' => listBackups()]);
+    }
+
+    backupFail(400, 'Unknown action');
+} catch (InvalidArgumentException $error) {
+    backupFail(400, $error->getMessage());
+} catch (Throwable $error) {
+    backupFail(500, $error->getMessage());
+}

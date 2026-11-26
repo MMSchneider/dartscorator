@@ -342,7 +342,7 @@
 </tr>
 <tr>
 <td><strong>Sounds</strong></td>
-<td>Choose event sounds, score announcements, output and volume. Recorded announcements use supplied audio files; AI voice needs extra software/models.</td>
+<td>Choose a caller pack, event sounds, score announcement mode, output and volume. AI voice needs extra software and models.</td>
 </tr>
 <tr>
 <td><strong>Display</strong></td>
@@ -354,13 +354,14 @@
 </tr>
 <tr>
 <td><strong>Advanced</strong></td>
-<td>Create, download and restore database backups.</td>
+<td>Create, download and restore backups of the database, sound library and sound settings.</td>
 </tr>
 </tbody>
 </table>
+<p><strong>Classic</strong> and <strong>Dart Caller</strong> each supply recorded scores and default event sounds. Choose a caller in <strong>Settings → Sounds</strong>. Dart Caller includes scores up to 180. Higher scores use the Classic recordings. To customize an event, upload a WAV file to <strong>Sound library</strong> and select it in that event's dropdown. You can assign the same file to several events. Library assignments stay active when you switch callers. Select <strong>Caller default</strong> on an event to return to that pack's sound.</p>
 <p>To update, open <strong>Settings → General → Software update</strong>, select <strong>Check for updates</strong>, then <strong>Install version ...</strong> if a new published version is available. Changes made after the last release appear only under <strong>Other versions and preview changes → Try the latest changes (preview)</strong> until a new version is published. Finish games before installing an update. Updates restart the app and can take a while, especially on a Pi 3. Leave the Linux system powered on. The update procedure keeps the stored database, sounds and display settings.</p>
 <p>On the production Pi installation, the backup job checks at startup and hourly and keeps one backup per local calendar day, retaining the latest eight. It cannot make backups while the Pi is off. The ordinary desktop development setup does not schedule these automatic backups.</p>
-<p>Download a backup to another device if you want a copy outside the Pi. <strong>Restore replaces the current database</strong>; finish games first. The app creates a safety backup before a restore. A database backup contains players, games, settings stored in the database and tournaments; it is not a complete copy of the SD card, uploaded sound files or every device setting.</p>
+<p>Download a backup to another device to keep a copy outside your installation. <strong>Restoring a ZIP backup replaces the database, sound library and sound settings</strong>, so finish games first. The app creates a safety backup before restoring. Older SQL backups restore the database alone.</p>
 <h2 id="if-something-does-not-work">If something does not work</h2>
 <table>
 <thead>

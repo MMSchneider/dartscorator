@@ -1,8 +1,8 @@
 """Generates the synthesized event sounds of the app (no external samples, no copyright issues):
 
-  audio/events/score_180/180.wav   big fanfare with drum roll and cymbal crash
-  audio/events/score_140/140.wav   short rising fanfare
-  audio/events/leg_win/winning.wav happy arpeggio for a won leg
+  audio/packs/classic/events/score_180/180.wav   big fanfare with drum roll and cymbal crash
+  audio/packs/classic/events/score_140/140.wav   short rising fanfare
+  audio/packs/classic/events/leg_win/winning.wav happy arpeggio for a won leg
 
 Run:  python scripts/generate-sounds.py
 Only the Python standard library is used.
@@ -14,7 +14,7 @@ import wave
 from pathlib import Path
 
 SR = 44100
-ROOT = Path(__file__).resolve().parent.parent / "audio" / "events"
+ROOT = Path(__file__).resolve().parent.parent / "audio" / "packs" / "classic" / "events"
 random.seed(180)
 
 
