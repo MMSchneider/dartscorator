@@ -1,0 +1,2198 @@
+{
+  "scores/1.wav": {
+    "category": "scores",
+    "text": "one."
+  },
+  "scores/2.wav": {
+    "category": "scores",
+    "text": "two."
+  },
+  "scores/3.wav": {
+    "category": "scores",
+    "text": "three."
+  },
+  "scores/4.wav": {
+    "category": "scores",
+    "text": "four."
+  },
+  "scores/5.wav": {
+    "category": "scores",
+    "text": "five."
+  },
+  "scores/6.wav": {
+    "category": "scores",
+    "text": "six."
+  },
+  "scores/7.wav": {
+    "category": "scores",
+    "text": "seven."
+  },
+  "scores/8.wav": {
+    "category": "scores",
+    "text": "eight."
+  },
+  "scores/9.wav": {
+    "category": "scores",
+    "text": "nine."
+  },
+  "scores/10.wav": {
+    "category": "scores",
+    "text": "ten."
+  },
+  "scores/11.wav": {
+    "category": "scores",
+    "text": "eleven."
+  },
+  "scores/12.wav": {
+    "category": "scores",
+    "text": "twelve."
+  },
+  "scores/13.wav": {
+    "category": "scores",
+    "text": "thirteen."
+  },
+  "scores/14.wav": {
+    "category": "scores",
+    "text": "fourteen."
+  },
+  "scores/15.wav": {
+    "category": "scores",
+    "text": "fifteen."
+  },
+  "scores/16.wav": {
+    "category": "scores",
+    "text": "sixteen."
+  },
+  "scores/17.wav": {
+    "category": "scores",
+    "text": "seventeen."
+  },
+  "scores/18.wav": {
+    "category": "scores",
+    "text": "eighteen."
+  },
+  "scores/19.wav": {
+    "category": "scores",
+    "text": "nineteen."
+  },
+  "scores/20.wav": {
+    "category": "scores",
+    "text": "twenty."
+  },
+  "scores/21.wav": {
+    "category": "scores",
+    "text": "twenty one."
+  },
+  "scores/22.wav": {
+    "category": "scores",
+    "text": "twenty two."
+  },
+  "scores/23.wav": {
+    "category": "scores",
+    "text": "twenty three."
+  },
+  "scores/24.wav": {
+    "category": "scores",
+    "text": "twenty four."
+  },
+  "scores/25.wav": {
+    "category": "scores",
+    "text": "twenty five."
+  },
+  "scores/26.wav": {
+    "category": "scores",
+    "text": "twenty six."
+  },
+  "scores/27.wav": {
+    "category": "scores",
+    "text": "twenty seven."
+  },
+  "scores/28.wav": {
+    "category": "scores",
+    "text": "twenty eight."
+  },
+  "scores/29.wav": {
+    "category": "scores",
+    "text": "twenty nine."
+  },
+  "scores/30.wav": {
+    "category": "scores",
+    "text": "thirty."
+  },
+  "scores/31.wav": {
+    "category": "scores",
+    "text": "thirty one."
+  },
+  "scores/32.wav": {
+    "category": "scores",
+    "text": "thirty two."
+  },
+  "scores/33.wav": {
+    "category": "scores",
+    "text": "thirty three."
+  },
+  "scores/34.wav": {
+    "category": "scores",
+    "text": "thirty four."
+  },
+  "scores/35.wav": {
+    "category": "scores",
+    "text": "thirty five."
+  },
+  "scores/36.wav": {
+    "category": "scores",
+    "text": "thirty six."
+  },
+  "scores/37.wav": {
+    "category": "scores",
+    "text": "thirty seven."
+  },
+  "scores/38.wav": {
+    "category": "scores",
+    "text": "thirty eight."
+  },
+  "scores/39.wav": {
+    "category": "scores",
+    "text": "thirty nine."
+  },
+  "scores/40.wav": {
+    "category": "scores",
+    "text": "forty."
+  },
+  "scores/41.wav": {
+    "category": "scores",
+    "text": "forty one."
+  },
+  "scores/42.wav": {
+    "category": "scores",
+    "text": "forty two."
+  },
+  "scores/43.wav": {
+    "category": "scores",
+    "text": "forty three."
+  },
+  "scores/44.wav": {
+    "category": "scores",
+    "text": "forty four."
+  },
+  "scores/45.wav": {
+    "category": "scores",
+    "text": "forty five."
+  },
+  "scores/46.wav": {
+    "category": "scores",
+    "text": "forty six."
+  },
+  "scores/47.wav": {
+    "category": "scores",
+    "text": "forty seven."
+  },
+  "scores/48.wav": {
+    "category": "scores",
+    "text": "forty eight."
+  },
+  "scores/49.wav": {
+    "category": "scores",
+    "text": "forty nine."
+  },
+  "scores/50.wav": {
+    "category": "scores",
+    "text": "fifty."
+  },
+  "scores/51.wav": {
+    "category": "scores",
+    "text": "fifty one."
+  },
+  "scores/52.wav": {
+    "category": "scores",
+    "text": "fifty two."
+  },
+  "scores/53.wav": {
+    "category": "scores",
+    "text": "fifty three."
+  },
+  "scores/54.wav": {
+    "category": "scores",
+    "text": "fifty four."
+  },
+  "scores/55.wav": {
+    "category": "scores",
+    "text": "fifty five."
+  },
+  "scores/56.wav": {
+    "category": "scores",
+    "text": "fifty six."
+  },
+  "scores/57.wav": {
+    "category": "scores",
+    "text": "fifty seven."
+  },
+  "scores/58.wav": {
+    "category": "scores",
+    "text": "fifty eight."
+  },
+  "scores/59.wav": {
+    "category": "scores",
+    "text": "fifty nine."
+  },
+  "scores/60.wav": {
+    "category": "scores",
+    "text": "sixty!"
+  },
+  "scores/61.wav": {
+    "category": "scores",
+    "text": "sixty one!"
+  },
+  "scores/62.wav": {
+    "category": "scores",
+    "text": "sixty two!"
+  },
+  "scores/63.wav": {
+    "category": "scores",
+    "text": "sixty three!"
+  },
+  "scores/64.wav": {
+    "category": "scores",
+    "text": "sixty four!"
+  },
+  "scores/65.wav": {
+    "category": "scores",
+    "text": "sixty five!"
+  },
+  "scores/66.wav": {
+    "category": "scores",
+    "text": "sixty six!"
+  },
+  "scores/67.wav": {
+    "category": "scores",
+    "text": "sixty seven!"
+  },
+  "scores/68.wav": {
+    "category": "scores",
+    "text": "sixty eight!"
+  },
+  "scores/69.wav": {
+    "category": "scores",
+    "text": "sixty nine!"
+  },
+  "scores/70.wav": {
+    "category": "scores",
+    "text": "seventy!"
+  },
+  "scores/71.wav": {
+    "category": "scores",
+    "text": "seventy one!"
+  },
+  "scores/72.wav": {
+    "category": "scores",
+    "text": "seventy two!"
+  },
+  "scores/73.wav": {
+    "category": "scores",
+    "text": "seventy three!"
+  },
+  "scores/74.wav": {
+    "category": "scores",
+    "text": "seventy four!"
+  },
+  "scores/75.wav": {
+    "category": "scores",
+    "text": "seventy five!"
+  },
+  "scores/76.wav": {
+    "category": "scores",
+    "text": "seventy six!"
+  },
+  "scores/77.wav": {
+    "category": "scores",
+    "text": "seventy seven!"
+  },
+  "scores/78.wav": {
+    "category": "scores",
+    "text": "seventy eight!"
+  },
+  "scores/79.wav": {
+    "category": "scores",
+    "text": "seventy nine!"
+  },
+  "scores/80.wav": {
+    "category": "scores",
+    "text": "eighty!"
+  },
+  "scores/81.wav": {
+    "category": "scores",
+    "text": "eighty one!"
+  },
+  "scores/82.wav": {
+    "category": "scores",
+    "text": "eighty two!"
+  },
+  "scores/83.wav": {
+    "category": "scores",
+    "text": "eighty three!"
+  },
+  "scores/84.wav": {
+    "category": "scores",
+    "text": "eighty four!"
+  },
+  "scores/85.wav": {
+    "category": "scores",
+    "text": "eighty five!"
+  },
+  "scores/86.wav": {
+    "category": "scores",
+    "text": "eighty six!"
+  },
+  "scores/87.wav": {
+    "category": "scores",
+    "text": "eighty seven!"
+  },
+  "scores/88.wav": {
+    "category": "scores",
+    "text": "eighty eight!"
+  },
+  "scores/89.wav": {
+    "category": "scores",
+    "text": "eighty nine!"
+  },
+  "scores/90.wav": {
+    "category": "scores",
+    "text": "ninety!"
+  },
+  "scores/91.wav": {
+    "category": "scores",
+    "text": "ninety one!"
+  },
+  "scores/92.wav": {
+    "category": "scores",
+    "text": "ninety two!"
+  },
+  "scores/93.wav": {
+    "category": "scores",
+    "text": "ninety three!"
+  },
+  "scores/94.wav": {
+    "category": "scores",
+    "text": "ninety four!"
+  },
+  "scores/95.wav": {
+    "category": "scores",
+    "text": "ninety five!"
+  },
+  "scores/96.wav": {
+    "category": "scores",
+    "text": "ninety six!"
+  },
+  "scores/97.wav": {
+    "category": "scores",
+    "text": "ninety seven!"
+  },
+  "scores/98.wav": {
+    "category": "scores",
+    "text": "ninety eight!"
+  },
+  "scores/99.wav": {
+    "category": "scores",
+    "text": "ninety nine!"
+  },
+  "scores/100.wav": {
+    "category": "scores",
+    "text": "one hundred!"
+  },
+  "scores/101.wav": {
+    "category": "scores",
+    "text": "one hundred and one!"
+  },
+  "scores/102.wav": {
+    "category": "scores",
+    "text": "one hundred and two!"
+  },
+  "scores/103.wav": {
+    "category": "scores",
+    "text": "one hundred and three!"
+  },
+  "scores/104.wav": {
+    "category": "scores",
+    "text": "one hundred and four!"
+  },
+  "scores/105.wav": {
+    "category": "scores",
+    "text": "one hundred and five!"
+  },
+  "scores/106.wav": {
+    "category": "scores",
+    "text": "one hundred and six!"
+  },
+  "scores/107.wav": {
+    "category": "scores",
+    "text": "one hundred and seven!"
+  },
+  "scores/108.wav": {
+    "category": "scores",
+    "text": "one hundred and eight!"
+  },
+  "scores/109.wav": {
+    "category": "scores",
+    "text": "one hundred and nine!"
+  },
+  "scores/110.wav": {
+    "category": "scores",
+    "text": "one hundred and ten!"
+  },
+  "scores/111.wav": {
+    "category": "scores",
+    "text": "one hundred and eleven!"
+  },
+  "scores/112.wav": {
+    "category": "scores",
+    "text": "one hundred and twelve!"
+  },
+  "scores/113.wav": {
+    "category": "scores",
+    "text": "one hundred and thirteen!"
+  },
+  "scores/114.wav": {
+    "category": "scores",
+    "text": "one hundred and fourteen!"
+  },
+  "scores/115.wav": {
+    "category": "scores",
+    "text": "one hundred and fifteen!"
+  },
+  "scores/116.wav": {
+    "category": "scores",
+    "text": "one hundred and sixteen!"
+  },
+  "scores/117.wav": {
+    "category": "scores",
+    "text": "one hundred and seventeen!"
+  },
+  "scores/118.wav": {
+    "category": "scores",
+    "text": "one hundred and eighteen!"
+  },
+  "scores/119.wav": {
+    "category": "scores",
+    "text": "one hundred and nineteen!"
+  },
+  "scores/120.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty!"
+  },
+  "scores/121.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty one!"
+  },
+  "scores/122.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty two!"
+  },
+  "scores/123.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty three!"
+  },
+  "scores/124.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty four!"
+  },
+  "scores/125.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty five!"
+  },
+  "scores/126.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty six!"
+  },
+  "scores/127.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty seven!"
+  },
+  "scores/128.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty eight!"
+  },
+  "scores/129.wav": {
+    "category": "scores",
+    "text": "one hundred and twenty nine!"
+  },
+  "scores/130.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty!"
+  },
+  "scores/131.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty one!"
+  },
+  "scores/132.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty two!"
+  },
+  "scores/133.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty three!"
+  },
+  "scores/134.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty four!"
+  },
+  "scores/135.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty five!"
+  },
+  "scores/136.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty six!"
+  },
+  "scores/137.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty seven!"
+  },
+  "scores/138.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty eight!"
+  },
+  "scores/139.wav": {
+    "category": "scores",
+    "text": "one hundred and thirty nine!"
+  },
+  "scores/140.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY!"
+  },
+  "scores/141.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY ONE!"
+  },
+  "scores/142.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY TWO!"
+  },
+  "scores/143.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY THREE!"
+  },
+  "scores/144.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY FOUR!"
+  },
+  "scores/145.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY FIVE!"
+  },
+  "scores/146.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY SIX!"
+  },
+  "scores/147.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY SEVEN!"
+  },
+  "scores/148.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY EIGHT!"
+  },
+  "scores/149.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FORTY NINE!"
+  },
+  "scores/150.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY!"
+  },
+  "scores/151.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY ONE!"
+  },
+  "scores/152.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY TWO!"
+  },
+  "scores/153.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY THREE!"
+  },
+  "scores/154.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY FOUR!"
+  },
+  "scores/155.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY FIVE!"
+  },
+  "scores/156.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY SIX!"
+  },
+  "scores/157.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY SEVEN!"
+  },
+  "scores/158.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY EIGHT!"
+  },
+  "scores/159.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND FIFTY NINE!"
+  },
+  "scores/160.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY!"
+  },
+  "scores/161.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY ONE!"
+  },
+  "scores/162.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY TWO!"
+  },
+  "scores/163.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY THREE!"
+  },
+  "scores/164.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY FOUR!"
+  },
+  "scores/165.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY FIVE!"
+  },
+  "scores/166.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY SIX!"
+  },
+  "scores/167.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY SEVEN!"
+  },
+  "scores/168.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY EIGHT!"
+  },
+  "scores/169.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SIXTY NINE!"
+  },
+  "scores/170.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY!"
+  },
+  "scores/171.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY ONE!"
+  },
+  "scores/172.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY TWO!"
+  },
+  "scores/173.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY THREE!"
+  },
+  "scores/174.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY FOUR!"
+  },
+  "scores/175.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY FIVE!"
+  },
+  "scores/176.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY SIX!"
+  },
+  "scores/177.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY SEVEN!"
+  },
+  "scores/178.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY EIGHT!"
+  },
+  "scores/179.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND SEVENTY NINE!"
+  },
+  "scores/180.wav": {
+    "category": "scores",
+    "text": "ONE HUNDRED AND EIGHTY!!!"
+  },
+  "scores/0.wav": {
+    "category": "scores",
+    "text": "No score!"
+  },
+  "extras/after_name/1.wav": {
+    "category": "after_name",
+    "text": "scores one."
+  },
+  "extras/after_name/2.wav": {
+    "category": "after_name",
+    "text": "scores two."
+  },
+  "extras/after_name/3.wav": {
+    "category": "after_name",
+    "text": "scores three."
+  },
+  "extras/after_name/4.wav": {
+    "category": "after_name",
+    "text": "scores four."
+  },
+  "extras/after_name/5.wav": {
+    "category": "after_name",
+    "text": "scores five."
+  },
+  "extras/after_name/6.wav": {
+    "category": "after_name",
+    "text": "scores six."
+  },
+  "extras/after_name/7.wav": {
+    "category": "after_name",
+    "text": "scores seven."
+  },
+  "extras/after_name/8.wav": {
+    "category": "after_name",
+    "text": "scores eight."
+  },
+  "extras/after_name/9.wav": {
+    "category": "after_name",
+    "text": "scores nine."
+  },
+  "extras/after_name/10.wav": {
+    "category": "after_name",
+    "text": "scores ten."
+  },
+  "extras/after_name/11.wav": {
+    "category": "after_name",
+    "text": "scores eleven."
+  },
+  "extras/after_name/12.wav": {
+    "category": "after_name",
+    "text": "scores twelve."
+  },
+  "extras/after_name/13.wav": {
+    "category": "after_name",
+    "text": "scores thirteen."
+  },
+  "extras/after_name/14.wav": {
+    "category": "after_name",
+    "text": "scores fourteen."
+  },
+  "extras/after_name/15.wav": {
+    "category": "after_name",
+    "text": "scores fifteen."
+  },
+  "extras/after_name/16.wav": {
+    "category": "after_name",
+    "text": "scores sixteen."
+  },
+  "extras/after_name/17.wav": {
+    "category": "after_name",
+    "text": "scores seventeen."
+  },
+  "extras/after_name/18.wav": {
+    "category": "after_name",
+    "text": "scores eighteen."
+  },
+  "extras/after_name/19.wav": {
+    "category": "after_name",
+    "text": "scores nineteen."
+  },
+  "extras/after_name/20.wav": {
+    "category": "after_name",
+    "text": "scores twenty."
+  },
+  "extras/after_name/21.wav": {
+    "category": "after_name",
+    "text": "scores twenty one."
+  },
+  "extras/after_name/22.wav": {
+    "category": "after_name",
+    "text": "scores twenty two."
+  },
+  "extras/after_name/23.wav": {
+    "category": "after_name",
+    "text": "scores twenty three."
+  },
+  "extras/after_name/24.wav": {
+    "category": "after_name",
+    "text": "scores twenty four."
+  },
+  "extras/after_name/25.wav": {
+    "category": "after_name",
+    "text": "scores twenty five."
+  },
+  "extras/after_name/26.wav": {
+    "category": "after_name",
+    "text": "scores twenty six."
+  },
+  "extras/after_name/27.wav": {
+    "category": "after_name",
+    "text": "scores twenty seven."
+  },
+  "extras/after_name/28.wav": {
+    "category": "after_name",
+    "text": "scores twenty eight."
+  },
+  "extras/after_name/29.wav": {
+    "category": "after_name",
+    "text": "scores twenty nine."
+  },
+  "extras/after_name/30.wav": {
+    "category": "after_name",
+    "text": "scores thirty."
+  },
+  "extras/after_name/31.wav": {
+    "category": "after_name",
+    "text": "scores thirty one."
+  },
+  "extras/after_name/32.wav": {
+    "category": "after_name",
+    "text": "scores thirty two."
+  },
+  "extras/after_name/33.wav": {
+    "category": "after_name",
+    "text": "scores thirty three."
+  },
+  "extras/after_name/34.wav": {
+    "category": "after_name",
+    "text": "scores thirty four."
+  },
+  "extras/after_name/35.wav": {
+    "category": "after_name",
+    "text": "scores thirty five."
+  },
+  "extras/after_name/36.wav": {
+    "category": "after_name",
+    "text": "scores thirty six."
+  },
+  "extras/after_name/37.wav": {
+    "category": "after_name",
+    "text": "scores thirty seven."
+  },
+  "extras/after_name/38.wav": {
+    "category": "after_name",
+    "text": "scores thirty eight."
+  },
+  "extras/after_name/39.wav": {
+    "category": "after_name",
+    "text": "scores thirty nine."
+  },
+  "extras/after_name/40.wav": {
+    "category": "after_name",
+    "text": "scores forty."
+  },
+  "extras/after_name/41.wav": {
+    "category": "after_name",
+    "text": "scores forty one."
+  },
+  "extras/after_name/42.wav": {
+    "category": "after_name",
+    "text": "scores forty two."
+  },
+  "extras/after_name/43.wav": {
+    "category": "after_name",
+    "text": "scores forty three."
+  },
+  "extras/after_name/44.wav": {
+    "category": "after_name",
+    "text": "scores forty four."
+  },
+  "extras/after_name/45.wav": {
+    "category": "after_name",
+    "text": "scores forty five."
+  },
+  "extras/after_name/46.wav": {
+    "category": "after_name",
+    "text": "scores forty six."
+  },
+  "extras/after_name/47.wav": {
+    "category": "after_name",
+    "text": "scores forty seven."
+  },
+  "extras/after_name/48.wav": {
+    "category": "after_name",
+    "text": "scores forty eight."
+  },
+  "extras/after_name/49.wav": {
+    "category": "after_name",
+    "text": "scores forty nine."
+  },
+  "extras/after_name/50.wav": {
+    "category": "after_name",
+    "text": "scores fifty."
+  },
+  "extras/after_name/51.wav": {
+    "category": "after_name",
+    "text": "scores fifty one."
+  },
+  "extras/after_name/52.wav": {
+    "category": "after_name",
+    "text": "scores fifty two."
+  },
+  "extras/after_name/53.wav": {
+    "category": "after_name",
+    "text": "scores fifty three."
+  },
+  "extras/after_name/54.wav": {
+    "category": "after_name",
+    "text": "scores fifty four."
+  },
+  "extras/after_name/55.wav": {
+    "category": "after_name",
+    "text": "scores fifty five."
+  },
+  "extras/after_name/56.wav": {
+    "category": "after_name",
+    "text": "scores fifty six."
+  },
+  "extras/after_name/57.wav": {
+    "category": "after_name",
+    "text": "scores fifty seven."
+  },
+  "extras/after_name/58.wav": {
+    "category": "after_name",
+    "text": "scores fifty eight."
+  },
+  "extras/after_name/59.wav": {
+    "category": "after_name",
+    "text": "scores fifty nine."
+  },
+  "extras/after_name/60.wav": {
+    "category": "after_name",
+    "text": "scores sixty!"
+  },
+  "extras/after_name/61.wav": {
+    "category": "after_name",
+    "text": "scores sixty one!"
+  },
+  "extras/after_name/62.wav": {
+    "category": "after_name",
+    "text": "scores sixty two!"
+  },
+  "extras/after_name/63.wav": {
+    "category": "after_name",
+    "text": "scores sixty three!"
+  },
+  "extras/after_name/64.wav": {
+    "category": "after_name",
+    "text": "scores sixty four!"
+  },
+  "extras/after_name/65.wav": {
+    "category": "after_name",
+    "text": "scores sixty five!"
+  },
+  "extras/after_name/66.wav": {
+    "category": "after_name",
+    "text": "scores sixty six!"
+  },
+  "extras/after_name/67.wav": {
+    "category": "after_name",
+    "text": "scores sixty seven!"
+  },
+  "extras/after_name/68.wav": {
+    "category": "after_name",
+    "text": "scores sixty eight!"
+  },
+  "extras/after_name/69.wav": {
+    "category": "after_name",
+    "text": "scores sixty nine!"
+  },
+  "extras/after_name/70.wav": {
+    "category": "after_name",
+    "text": "scores seventy!"
+  },
+  "extras/after_name/71.wav": {
+    "category": "after_name",
+    "text": "scores seventy one!"
+  },
+  "extras/after_name/72.wav": {
+    "category": "after_name",
+    "text": "scores seventy two!"
+  },
+  "extras/after_name/73.wav": {
+    "category": "after_name",
+    "text": "scores seventy three!"
+  },
+  "extras/after_name/74.wav": {
+    "category": "after_name",
+    "text": "scores seventy four!"
+  },
+  "extras/after_name/75.wav": {
+    "category": "after_name",
+    "text": "scores seventy five!"
+  },
+  "extras/after_name/76.wav": {
+    "category": "after_name",
+    "text": "scores seventy six!"
+  },
+  "extras/after_name/77.wav": {
+    "category": "after_name",
+    "text": "scores seventy seven!"
+  },
+  "extras/after_name/78.wav": {
+    "category": "after_name",
+    "text": "scores seventy eight!"
+  },
+  "extras/after_name/79.wav": {
+    "category": "after_name",
+    "text": "scores seventy nine!"
+  },
+  "extras/after_name/80.wav": {
+    "category": "after_name",
+    "text": "scores eighty!"
+  },
+  "extras/after_name/81.wav": {
+    "category": "after_name",
+    "text": "scores eighty one!"
+  },
+  "extras/after_name/82.wav": {
+    "category": "after_name",
+    "text": "scores eighty two!"
+  },
+  "extras/after_name/83.wav": {
+    "category": "after_name",
+    "text": "scores eighty three!"
+  },
+  "extras/after_name/84.wav": {
+    "category": "after_name",
+    "text": "scores eighty four!"
+  },
+  "extras/after_name/85.wav": {
+    "category": "after_name",
+    "text": "scores eighty five!"
+  },
+  "extras/after_name/86.wav": {
+    "category": "after_name",
+    "text": "scores eighty six!"
+  },
+  "extras/after_name/87.wav": {
+    "category": "after_name",
+    "text": "scores eighty seven!"
+  },
+  "extras/after_name/88.wav": {
+    "category": "after_name",
+    "text": "scores eighty eight!"
+  },
+  "extras/after_name/89.wav": {
+    "category": "after_name",
+    "text": "scores eighty nine!"
+  },
+  "extras/after_name/90.wav": {
+    "category": "after_name",
+    "text": "scores ninety!"
+  },
+  "extras/after_name/91.wav": {
+    "category": "after_name",
+    "text": "scores ninety one!"
+  },
+  "extras/after_name/92.wav": {
+    "category": "after_name",
+    "text": "scores ninety two!"
+  },
+  "extras/after_name/93.wav": {
+    "category": "after_name",
+    "text": "scores ninety three!"
+  },
+  "extras/after_name/94.wav": {
+    "category": "after_name",
+    "text": "scores ninety four!"
+  },
+  "extras/after_name/95.wav": {
+    "category": "after_name",
+    "text": "scores ninety five!"
+  },
+  "extras/after_name/96.wav": {
+    "category": "after_name",
+    "text": "scores ninety six!"
+  },
+  "extras/after_name/97.wav": {
+    "category": "after_name",
+    "text": "scores ninety seven!"
+  },
+  "extras/after_name/98.wav": {
+    "category": "after_name",
+    "text": "scores ninety eight!"
+  },
+  "extras/after_name/99.wav": {
+    "category": "after_name",
+    "text": "scores ninety nine!"
+  },
+  "extras/after_name/100.wav": {
+    "category": "after_name",
+    "text": "scores one hundred!"
+  },
+  "extras/after_name/101.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and one!"
+  },
+  "extras/after_name/102.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and two!"
+  },
+  "extras/after_name/103.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and three!"
+  },
+  "extras/after_name/104.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and four!"
+  },
+  "extras/after_name/105.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and five!"
+  },
+  "extras/after_name/106.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and six!"
+  },
+  "extras/after_name/107.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and seven!"
+  },
+  "extras/after_name/108.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and eight!"
+  },
+  "extras/after_name/109.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and nine!"
+  },
+  "extras/after_name/110.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and ten!"
+  },
+  "extras/after_name/111.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and eleven!"
+  },
+  "extras/after_name/112.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twelve!"
+  },
+  "extras/after_name/113.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirteen!"
+  },
+  "extras/after_name/114.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and fourteen!"
+  },
+  "extras/after_name/115.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and fifteen!"
+  },
+  "extras/after_name/116.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and sixteen!"
+  },
+  "extras/after_name/117.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and seventeen!"
+  },
+  "extras/after_name/118.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and eighteen!"
+  },
+  "extras/after_name/119.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and nineteen!"
+  },
+  "extras/after_name/120.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty!"
+  },
+  "extras/after_name/121.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty one!"
+  },
+  "extras/after_name/122.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty two!"
+  },
+  "extras/after_name/123.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty three!"
+  },
+  "extras/after_name/124.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty four!"
+  },
+  "extras/after_name/125.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty five!"
+  },
+  "extras/after_name/126.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty six!"
+  },
+  "extras/after_name/127.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty seven!"
+  },
+  "extras/after_name/128.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty eight!"
+  },
+  "extras/after_name/129.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and twenty nine!"
+  },
+  "extras/after_name/130.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty!"
+  },
+  "extras/after_name/131.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty one!"
+  },
+  "extras/after_name/132.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty two!"
+  },
+  "extras/after_name/133.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty three!"
+  },
+  "extras/after_name/134.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty four!"
+  },
+  "extras/after_name/135.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty five!"
+  },
+  "extras/after_name/136.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty six!"
+  },
+  "extras/after_name/137.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty seven!"
+  },
+  "extras/after_name/138.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty eight!"
+  },
+  "extras/after_name/139.wav": {
+    "category": "after_name",
+    "text": "scores one hundred and thirty nine!"
+  },
+  "extras/after_name/140.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY!"
+  },
+  "extras/after_name/141.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY ONE!"
+  },
+  "extras/after_name/142.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY TWO!"
+  },
+  "extras/after_name/143.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY THREE!"
+  },
+  "extras/after_name/144.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY FOUR!"
+  },
+  "extras/after_name/145.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY FIVE!"
+  },
+  "extras/after_name/146.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY SIX!"
+  },
+  "extras/after_name/147.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY SEVEN!"
+  },
+  "extras/after_name/148.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY EIGHT!"
+  },
+  "extras/after_name/149.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FORTY NINE!"
+  },
+  "extras/after_name/150.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY!"
+  },
+  "extras/after_name/151.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY ONE!"
+  },
+  "extras/after_name/152.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY TWO!"
+  },
+  "extras/after_name/153.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY THREE!"
+  },
+  "extras/after_name/154.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY FOUR!"
+  },
+  "extras/after_name/155.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY FIVE!"
+  },
+  "extras/after_name/156.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY SIX!"
+  },
+  "extras/after_name/157.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY SEVEN!"
+  },
+  "extras/after_name/158.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY EIGHT!"
+  },
+  "extras/after_name/159.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND FIFTY NINE!"
+  },
+  "extras/after_name/160.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY!"
+  },
+  "extras/after_name/161.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY ONE!"
+  },
+  "extras/after_name/162.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY TWO!"
+  },
+  "extras/after_name/163.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY THREE!"
+  },
+  "extras/after_name/164.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY FOUR!"
+  },
+  "extras/after_name/165.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY FIVE!"
+  },
+  "extras/after_name/166.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY SIX!"
+  },
+  "extras/after_name/167.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY SEVEN!"
+  },
+  "extras/after_name/168.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY EIGHT!"
+  },
+  "extras/after_name/169.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SIXTY NINE!"
+  },
+  "extras/after_name/170.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY!"
+  },
+  "extras/after_name/171.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY ONE!"
+  },
+  "extras/after_name/172.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY TWO!"
+  },
+  "extras/after_name/173.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY THREE!"
+  },
+  "extras/after_name/174.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY FOUR!"
+  },
+  "extras/after_name/175.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY FIVE!"
+  },
+  "extras/after_name/176.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY SIX!"
+  },
+  "extras/after_name/177.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY SEVEN!"
+  },
+  "extras/after_name/178.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY EIGHT!"
+  },
+  "extras/after_name/179.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND SEVENTY NINE!"
+  },
+  "extras/after_name/180.wav": {
+    "category": "after_name",
+    "text": "scores ONE HUNDRED AND EIGHTY!!!"
+  },
+  "extras/after_name/0.wav": {
+    "category": "after_name",
+    "text": "scores nothing!"
+  },
+  "extras/checkout/you_require_2.wav": {
+    "category": "checkout",
+    "text": "You require two."
+  },
+  "extras/checkout/you_require_3.wav": {
+    "category": "checkout",
+    "text": "You require three."
+  },
+  "extras/checkout/you_require_4.wav": {
+    "category": "checkout",
+    "text": "You require four."
+  },
+  "extras/checkout/you_require_5.wav": {
+    "category": "checkout",
+    "text": "You require five."
+  },
+  "extras/checkout/you_require_6.wav": {
+    "category": "checkout",
+    "text": "You require six."
+  },
+  "extras/checkout/you_require_7.wav": {
+    "category": "checkout",
+    "text": "You require seven."
+  },
+  "extras/checkout/you_require_8.wav": {
+    "category": "checkout",
+    "text": "You require eight."
+  },
+  "extras/checkout/you_require_9.wav": {
+    "category": "checkout",
+    "text": "You require nine."
+  },
+  "extras/checkout/you_require_10.wav": {
+    "category": "checkout",
+    "text": "You require ten."
+  },
+  "extras/checkout/you_require_11.wav": {
+    "category": "checkout",
+    "text": "You require eleven."
+  },
+  "extras/checkout/you_require_12.wav": {
+    "category": "checkout",
+    "text": "You require twelve."
+  },
+  "extras/checkout/you_require_13.wav": {
+    "category": "checkout",
+    "text": "You require thirteen."
+  },
+  "extras/checkout/you_require_14.wav": {
+    "category": "checkout",
+    "text": "You require fourteen."
+  },
+  "extras/checkout/you_require_15.wav": {
+    "category": "checkout",
+    "text": "You require fifteen."
+  },
+  "extras/checkout/you_require_16.wav": {
+    "category": "checkout",
+    "text": "You require sixteen."
+  },
+  "extras/checkout/you_require_17.wav": {
+    "category": "checkout",
+    "text": "You require seventeen."
+  },
+  "extras/checkout/you_require_18.wav": {
+    "category": "checkout",
+    "text": "You require eighteen."
+  },
+  "extras/checkout/you_require_19.wav": {
+    "category": "checkout",
+    "text": "You require nineteen."
+  },
+  "extras/checkout/you_require_20.wav": {
+    "category": "checkout",
+    "text": "You require twenty."
+  },
+  "extras/checkout/you_require_21.wav": {
+    "category": "checkout",
+    "text": "You require twenty one."
+  },
+  "extras/checkout/you_require_22.wav": {
+    "category": "checkout",
+    "text": "You require twenty two."
+  },
+  "extras/checkout/you_require_23.wav": {
+    "category": "checkout",
+    "text": "You require twenty three."
+  },
+  "extras/checkout/you_require_24.wav": {
+    "category": "checkout",
+    "text": "You require twenty four."
+  },
+  "extras/checkout/you_require_25.wav": {
+    "category": "checkout",
+    "text": "You require twenty five."
+  },
+  "extras/checkout/you_require_26.wav": {
+    "category": "checkout",
+    "text": "You require twenty six."
+  },
+  "extras/checkout/you_require_27.wav": {
+    "category": "checkout",
+    "text": "You require twenty seven."
+  },
+  "extras/checkout/you_require_28.wav": {
+    "category": "checkout",
+    "text": "You require twenty eight."
+  },
+  "extras/checkout/you_require_29.wav": {
+    "category": "checkout",
+    "text": "You require twenty nine."
+  },
+  "extras/checkout/you_require_30.wav": {
+    "category": "checkout",
+    "text": "You require thirty."
+  },
+  "extras/checkout/you_require_31.wav": {
+    "category": "checkout",
+    "text": "You require thirty one."
+  },
+  "extras/checkout/you_require_32.wav": {
+    "category": "checkout",
+    "text": "You require thirty two."
+  },
+  "extras/checkout/you_require_33.wav": {
+    "category": "checkout",
+    "text": "You require thirty three."
+  },
+  "extras/checkout/you_require_34.wav": {
+    "category": "checkout",
+    "text": "You require thirty four."
+  },
+  "extras/checkout/you_require_35.wav": {
+    "category": "checkout",
+    "text": "You require thirty five."
+  },
+  "extras/checkout/you_require_36.wav": {
+    "category": "checkout",
+    "text": "You require thirty six."
+  },
+  "extras/checkout/you_require_37.wav": {
+    "category": "checkout",
+    "text": "You require thirty seven."
+  },
+  "extras/checkout/you_require_38.wav": {
+    "category": "checkout",
+    "text": "You require thirty eight."
+  },
+  "extras/checkout/you_require_39.wav": {
+    "category": "checkout",
+    "text": "You require thirty nine."
+  },
+  "extras/checkout/you_require_40.wav": {
+    "category": "checkout",
+    "text": "You require forty."
+  },
+  "extras/checkout/you_require_41.wav": {
+    "category": "checkout",
+    "text": "You require forty one."
+  },
+  "extras/checkout/you_require_42.wav": {
+    "category": "checkout",
+    "text": "You require forty two."
+  },
+  "extras/checkout/you_require_43.wav": {
+    "category": "checkout",
+    "text": "You require forty three."
+  },
+  "extras/checkout/you_require_44.wav": {
+    "category": "checkout",
+    "text": "You require forty four."
+  },
+  "extras/checkout/you_require_45.wav": {
+    "category": "checkout",
+    "text": "You require forty five."
+  },
+  "extras/checkout/you_require_46.wav": {
+    "category": "checkout",
+    "text": "You require forty six."
+  },
+  "extras/checkout/you_require_47.wav": {
+    "category": "checkout",
+    "text": "You require forty seven."
+  },
+  "extras/checkout/you_require_48.wav": {
+    "category": "checkout",
+    "text": "You require forty eight."
+  },
+  "extras/checkout/you_require_49.wav": {
+    "category": "checkout",
+    "text": "You require forty nine."
+  },
+  "extras/checkout/you_require_50.wav": {
+    "category": "checkout",
+    "text": "You require fifty."
+  },
+  "extras/checkout/you_require_51.wav": {
+    "category": "checkout",
+    "text": "You require fifty one."
+  },
+  "extras/checkout/you_require_52.wav": {
+    "category": "checkout",
+    "text": "You require fifty two."
+  },
+  "extras/checkout/you_require_53.wav": {
+    "category": "checkout",
+    "text": "You require fifty three."
+  },
+  "extras/checkout/you_require_54.wav": {
+    "category": "checkout",
+    "text": "You require fifty four."
+  },
+  "extras/checkout/you_require_55.wav": {
+    "category": "checkout",
+    "text": "You require fifty five."
+  },
+  "extras/checkout/you_require_56.wav": {
+    "category": "checkout",
+    "text": "You require fifty six."
+  },
+  "extras/checkout/you_require_57.wav": {
+    "category": "checkout",
+    "text": "You require fifty seven."
+  },
+  "extras/checkout/you_require_58.wav": {
+    "category": "checkout",
+    "text": "You require fifty eight."
+  },
+  "extras/checkout/you_require_59.wav": {
+    "category": "checkout",
+    "text": "You require fifty nine."
+  },
+  "extras/checkout/you_require_60.wav": {
+    "category": "checkout",
+    "text": "You require sixty."
+  },
+  "extras/checkout/you_require_61.wav": {
+    "category": "checkout",
+    "text": "You require sixty one."
+  },
+  "extras/checkout/you_require_62.wav": {
+    "category": "checkout",
+    "text": "You require sixty two."
+  },
+  "extras/checkout/you_require_63.wav": {
+    "category": "checkout",
+    "text": "You require sixty three."
+  },
+  "extras/checkout/you_require_64.wav": {
+    "category": "checkout",
+    "text": "You require sixty four."
+  },
+  "extras/checkout/you_require_65.wav": {
+    "category": "checkout",
+    "text": "You require sixty five."
+  },
+  "extras/checkout/you_require_66.wav": {
+    "category": "checkout",
+    "text": "You require sixty six."
+  },
+  "extras/checkout/you_require_67.wav": {
+    "category": "checkout",
+    "text": "You require sixty seven."
+  },
+  "extras/checkout/you_require_68.wav": {
+    "category": "checkout",
+    "text": "You require sixty eight."
+  },
+  "extras/checkout/you_require_69.wav": {
+    "category": "checkout",
+    "text": "You require sixty nine."
+  },
+  "extras/checkout/you_require_70.wav": {
+    "category": "checkout",
+    "text": "You require seventy."
+  },
+  "extras/checkout/you_require_71.wav": {
+    "category": "checkout",
+    "text": "You require seventy one."
+  },
+  "extras/checkout/you_require_72.wav": {
+    "category": "checkout",
+    "text": "You require seventy two."
+  },
+  "extras/checkout/you_require_73.wav": {
+    "category": "checkout",
+    "text": "You require seventy three."
+  },
+  "extras/checkout/you_require_74.wav": {
+    "category": "checkout",
+    "text": "You require seventy four."
+  },
+  "extras/checkout/you_require_75.wav": {
+    "category": "checkout",
+    "text": "You require seventy five."
+  },
+  "extras/checkout/you_require_76.wav": {
+    "category": "checkout",
+    "text": "You require seventy six."
+  },
+  "extras/checkout/you_require_77.wav": {
+    "category": "checkout",
+    "text": "You require seventy seven."
+  },
+  "extras/checkout/you_require_78.wav": {
+    "category": "checkout",
+    "text": "You require seventy eight."
+  },
+  "extras/checkout/you_require_79.wav": {
+    "category": "checkout",
+    "text": "You require seventy nine."
+  },
+  "extras/checkout/you_require_80.wav": {
+    "category": "checkout",
+    "text": "You require eighty."
+  },
+  "extras/checkout/you_require_81.wav": {
+    "category": "checkout",
+    "text": "You require eighty one."
+  },
+  "extras/checkout/you_require_82.wav": {
+    "category": "checkout",
+    "text": "You require eighty two."
+  },
+  "extras/checkout/you_require_83.wav": {
+    "category": "checkout",
+    "text": "You require eighty three."
+  },
+  "extras/checkout/you_require_84.wav": {
+    "category": "checkout",
+    "text": "You require eighty four."
+  },
+  "extras/checkout/you_require_85.wav": {
+    "category": "checkout",
+    "text": "You require eighty five."
+  },
+  "extras/checkout/you_require_86.wav": {
+    "category": "checkout",
+    "text": "You require eighty six."
+  },
+  "extras/checkout/you_require_87.wav": {
+    "category": "checkout",
+    "text": "You require eighty seven."
+  },
+  "extras/checkout/you_require_88.wav": {
+    "category": "checkout",
+    "text": "You require eighty eight."
+  },
+  "extras/checkout/you_require_89.wav": {
+    "category": "checkout",
+    "text": "You require eighty nine."
+  },
+  "extras/checkout/you_require_90.wav": {
+    "category": "checkout",
+    "text": "You require ninety."
+  },
+  "extras/checkout/you_require_91.wav": {
+    "category": "checkout",
+    "text": "You require ninety one."
+  },
+  "extras/checkout/you_require_92.wav": {
+    "category": "checkout",
+    "text": "You require ninety two."
+  },
+  "extras/checkout/you_require_93.wav": {
+    "category": "checkout",
+    "text": "You require ninety three."
+  },
+  "extras/checkout/you_require_94.wav": {
+    "category": "checkout",
+    "text": "You require ninety four."
+  },
+  "extras/checkout/you_require_95.wav": {
+    "category": "checkout",
+    "text": "You require ninety five."
+  },
+  "extras/checkout/you_require_96.wav": {
+    "category": "checkout",
+    "text": "You require ninety six."
+  },
+  "extras/checkout/you_require_97.wav": {
+    "category": "checkout",
+    "text": "You require ninety seven."
+  },
+  "extras/checkout/you_require_98.wav": {
+    "category": "checkout",
+    "text": "You require ninety eight."
+  },
+  "extras/checkout/you_require_99.wav": {
+    "category": "checkout",
+    "text": "You require ninety nine."
+  },
+  "extras/checkout/you_require_100.wav": {
+    "category": "checkout",
+    "text": "You require one hundred."
+  },
+  "extras/checkout/you_require_101.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and one."
+  },
+  "extras/checkout/you_require_102.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and two."
+  },
+  "extras/checkout/you_require_103.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and three."
+  },
+  "extras/checkout/you_require_104.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and four."
+  },
+  "extras/checkout/you_require_105.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and five."
+  },
+  "extras/checkout/you_require_106.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and six."
+  },
+  "extras/checkout/you_require_107.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and seven."
+  },
+  "extras/checkout/you_require_108.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and eight."
+  },
+  "extras/checkout/you_require_109.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and nine."
+  },
+  "extras/checkout/you_require_110.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and ten."
+  },
+  "extras/checkout/you_require_111.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and eleven."
+  },
+  "extras/checkout/you_require_112.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twelve."
+  },
+  "extras/checkout/you_require_113.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirteen."
+  },
+  "extras/checkout/you_require_114.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fourteen."
+  },
+  "extras/checkout/you_require_115.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifteen."
+  },
+  "extras/checkout/you_require_116.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and sixteen."
+  },
+  "extras/checkout/you_require_117.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and seventeen."
+  },
+  "extras/checkout/you_require_118.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and eighteen."
+  },
+  "extras/checkout/you_require_119.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and nineteen."
+  },
+  "extras/checkout/you_require_120.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty."
+  },
+  "extras/checkout/you_require_121.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty one."
+  },
+  "extras/checkout/you_require_122.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty two."
+  },
+  "extras/checkout/you_require_123.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty three."
+  },
+  "extras/checkout/you_require_124.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty four."
+  },
+  "extras/checkout/you_require_125.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty five."
+  },
+  "extras/checkout/you_require_126.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty six."
+  },
+  "extras/checkout/you_require_127.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty seven."
+  },
+  "extras/checkout/you_require_128.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty eight."
+  },
+  "extras/checkout/you_require_129.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and twenty nine."
+  },
+  "extras/checkout/you_require_130.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty."
+  },
+  "extras/checkout/you_require_131.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty one."
+  },
+  "extras/checkout/you_require_132.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty two."
+  },
+  "extras/checkout/you_require_133.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty three."
+  },
+  "extras/checkout/you_require_134.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty four."
+  },
+  "extras/checkout/you_require_135.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty five."
+  },
+  "extras/checkout/you_require_136.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty six."
+  },
+  "extras/checkout/you_require_137.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty seven."
+  },
+  "extras/checkout/you_require_138.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty eight."
+  },
+  "extras/checkout/you_require_139.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and thirty nine."
+  },
+  "extras/checkout/you_require_140.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty."
+  },
+  "extras/checkout/you_require_141.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty one."
+  },
+  "extras/checkout/you_require_142.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty two."
+  },
+  "extras/checkout/you_require_143.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty three."
+  },
+  "extras/checkout/you_require_144.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty four."
+  },
+  "extras/checkout/you_require_145.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty five."
+  },
+  "extras/checkout/you_require_146.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty six."
+  },
+  "extras/checkout/you_require_147.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty seven."
+  },
+  "extras/checkout/you_require_148.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty eight."
+  },
+  "extras/checkout/you_require_149.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and forty nine."
+  },
+  "extras/checkout/you_require_150.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifty."
+  },
+  "extras/checkout/you_require_151.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifty one."
+  },
+  "extras/checkout/you_require_152.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifty two."
+  },
+  "extras/checkout/you_require_153.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifty three."
+  },
+  "extras/checkout/you_require_154.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifty four."
+  },
+  "extras/checkout/you_require_155.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifty five."
+  },
+  "extras/checkout/you_require_156.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifty six."
+  },
+  "extras/checkout/you_require_157.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifty seven."
+  },
+  "extras/checkout/you_require_158.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and fifty eight."
+  },
+  "extras/checkout/you_require_160.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and sixty."
+  },
+  "extras/checkout/you_require_161.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and sixty one."
+  },
+  "extras/checkout/you_require_164.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and sixty four."
+  },
+  "extras/checkout/you_require_167.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and sixty seven."
+  },
+  "extras/checkout/you_require_170.wav": {
+    "category": "checkout",
+    "text": "You require one hundred and seventy."
+  },
+  "events/bust/bust.wav": {
+    "category": "x01",
+    "text": "Bust!"
+  },
+  "extras/x01/game_shot.wav": {
+    "category": "x01",
+    "text": "Game shot!"
+  },
+  "extras/x01/game_on.wav": {
+    "category": "x01",
+    "text": "Game on!"
+  },
+  "extras/x01/you_require.wav": {
+    "category": "x01",
+    "text": "You require"
+  },
+  "extras/x01/no_score.wav": {
+    "category": "x01",
+    "text": "No score!"
+  },
+  "events/leg_win/leg_won.wav": {
+    "category": "match",
+    "text": "Leg won!"
+  },
+  "events/set_win/set_won.wav": {
+    "category": "match",
+    "text": "Set won!"
+  },
+  "events/game_win/match_won.wav": {
+    "category": "match",
+    "text": "Match won!"
+  },
+  "events/leg_win/game_shot_and_the_leg.wav": {
+    "category": "match",
+    "text": "Game shot, and the leg!"
+  },
+  "events/set_win/game_shot_and_the_set.wav": {
+    "category": "match",
+    "text": "Game shot, and the set!"
+  },
+  "events/game_win/game_shot_and_the_match.wav": {
+    "category": "match",
+    "text": "Game shot, and the match!"
+  },
+  "events/cricket_open/open.wav": {
+    "category": "cricket",
+    "text": "Open!"
+  },
+  "events/cricket_closed/closed.wav": {
+    "category": "cricket",
+    "text": "Closed!"
+  },
+  "events/cricket_open/is_open.wav": {
+    "category": "cricket",
+    "text": "Is open!"
+  },
+  "events/cricket_closed/is_closed.wav": {
+    "category": "cricket",
+    "text": "Is closed!"
+  },
+  "extras/cricket/no_score.wav": {
+    "category": "cricket",
+    "text": "No score!"
+  },
+  "extras/cricket/bull.wav": {
+    "category": "cricket",
+    "text": "Bull!"
+  },
+  "extras/cricket/bullseye.wav": {
+    "category": "cricket",
+    "text": "Bullseye!"
+  },
+  "events/cricket_turn_end/next_player.wav": {
+    "category": "general",
+    "text": "Next player!"
+  },
+  "extras/general/throw_for_the_bull.wav": {
+    "category": "general",
+    "text": "Throw for the bull!"
+  },
+  "extras/general/practice.wav": {
+    "category": "general",
+    "text": "Practice."
+  },
+  "events/score_180/maximum_score.wav": {
+    "category": "general",
+    "text": "Maximum score!"
+  },
+  "extras/general/well_played.wav": {
+    "category": "general",
+    "text": "Well played!"
+  },
+  "extras/general/start.wav": {
+    "category": "general",
+    "text": "Let the game begin!"
+  },
+  "extras/general/game_over.wav": {
+    "category": "general",
+    "text": "Game over!"
+  }
+}

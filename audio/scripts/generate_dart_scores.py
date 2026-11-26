@@ -15,6 +15,7 @@ import requests
 from num2words import num2words
 
 VOICE_ID = 'F10p6Qo7ukvEZJ2gqMLu'
+VOICE_SETTINGS = {'stability': .40, 'similarity': .85, 'style': .65, 'speed': 1.0}
 MODEL = 'eleven_multilingual_v2'
 RATE = 24000
 PACKS_DIR = Path(__file__).resolve().parents[1] / 'packs'
@@ -157,30 +158,30 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--name', required=True, help='Unique caller pack name shown in Settings')
     p.add_argument('--resume', action='store_true', help='Fill missing recordings in a pack created by this generator')
-    p.add_argument('--voice-id', default=VOICE_ID)
+    p.add_argument('--voice-id', help='Use this ElevenLabs voice for recordings generated in this run')
+    p.add_argument('--prompt-api-key', action='store_true', help='Prompt for a key instead of using ELEVENLABS_API_KEY')
     p.add_argument('--category', choices=['all','scores','after_name','checkout','x01','match','cricket','general'], default='all')
     p.add_argument('--test', action='store_true', help='Generate sample scores in both styles and example phrases')
     p.add_argument('--only', nargs='+', help='Exact relative WAV paths to generate')
     p.add_argument('--dry-run', action='store_true', help='Preview without API calls')
-    p.add_argument('--stability', type=float, default=.40)
-    p.add_argument('--similarity', type=float, default=.85)
-    p.add_argument('--style', type=float, default=.65)
-    p.add_argument('--speed', type=float, default=1.0)
+    for setting in VOICE_SETTINGS:
+        p.add_argument(f'--{setting}', type=float)
     args = p.parse_args()
-    if any(not 0 <= v <= 1 for v in (args.stability,args.similarity,args.style)) or not .7 <= args.speed <= 1.2:
-        p.error('Voice settings must be in 0..1; speed in 0.7..1.2')
     name = ' '.join(args.name.split())
     ascii_name = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode('ascii')
     pack_id = re.sub(r'[^a-z0-9]+', '-', ascii_name.lower()).strip('-')
     if not 1 <= len(pack_id) <= 40 or re.fullmatch(r'con|prn|aux|nul|(?:com|lpt)[1-9]', pack_id):
         p.error('Choose a pack name that produces a usable folder name of 1 to 40 characters.')
     output = PACKS_DIR / pack_id
-    generation = {key: getattr(args, key) for key in ('voice_id', 'stability', 'similarity', 'style', 'speed')}
-    generation['model'] = MODEL
+    saved_generation = {}
     if args.resume:
         existing = read_manifest(output / 'pack.json') if not output.is_symlink() else {}
-        if existing.get('name') != name or existing.get('generation') != generation:
-            p.error('To resume, use the original generated pack name and voice options.')
+        saved_generation = existing.get('generation')
+        if (existing.get('name') != name or not isinstance(saved_generation, dict)
+                or saved_generation.get('model') != MODEL
+                or not isinstance(saved_generation.get('voice_id'), str)
+                or any(type(saved_generation.get(key)) not in (int, float) for key in VOICE_SETTINGS)):
+            p.error('To resume, use the name of an existing pack created by this generator.')
     else:
         if output.exists() or output.is_symlink():
             p.error(f'Pack folder {pack_id!r} already exists. Choose a new --name.')
@@ -188,6 +189,18 @@ def main():
             existing_name = read_manifest(manifest).get('name')
             if isinstance(existing_name, str) and ' '.join(existing_name.split()).casefold() == name.casefold():
                 p.error(f'Pack {name!r} already exists. Choose a new --name.')
+
+    args.voice_id = (args.voice_id if args.voice_id is not None else saved_generation.get('voice_id', VOICE_ID)).strip()
+    if not args.voice_id:
+        p.error('Voice ID must not be empty.')
+    for setting, default in VOICE_SETTINGS.items():
+        value = getattr(args, setting)
+        if value is None:
+            setattr(args, setting, saved_generation.get(setting, default))
+        elif args.resume and value != saved_generation[setting]:
+            p.error(f'Use the saved --{setting} value when resuming.')
+    if any(not 0 <= v <= 1 for v in (args.stability, args.similarity, args.style)) or not .7 <= args.speed <= 1.2:
+        p.error('Voice settings must be in 0..1; speed in 0.7..1.2')
 
     items = library()
     sample_scores = (0, 26, 60, 100, 140, 180)
@@ -213,31 +226,36 @@ def main():
         else:
             pending[path] = details
     print(f'Output directory: {output}')
+    print(f'Voice ID for new recordings: {args.voice_id}')
     print(f'{len(selected)} selected; {len(pending)} to generate; {sum(len(v[1]) for v in pending.values())} input characters (not a credit quote).')
     if args.dry_run:
         for k,(_,text) in pending.items(): print(f'{k}: {text}')
         return 0
     if not pending: return 0
-    key = os.getenv('ELEVENLABS_API_KEY') or getpass.getpass('ElevenLabs API key: ')
-    if not key.strip(): p.error('API key required')
+    key = '' if args.prompt_api_key else os.getenv('ELEVENLABS_API_KEY', '').strip()
+    if not key:
+        key = getpass.getpass('ElevenLabs API key: ').strip()
+    if not key: p.error('API key required')
     if not args.resume:
         try:
             output.mkdir()
         except FileExistsError:
             p.error(f'Pack folder {pack_id!r} already exists. Choose a new --name.')
+        generation = {setting: getattr(args, setting) for setting in VOICE_SETTINGS}
+        generation.update(voice_id=args.voice_id, model=MODEL)
         (output/'pack.json').write_text(json.dumps(
             {'name': name, 'events': EVENT_DEFAULTS, 'generation': generation},
             indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
         # Catalogue includes recordings that can be added on a later run.
         (output/'catalogue.json').write_text(json.dumps({k:{'category':c,'text':t} for k,(c,t) in items.items()}, indent=2), encoding='utf-8')
     with requests.Session() as session:
-        session.headers.update({'xi-api-key':key.strip(),'Accept':'application/octet-stream'})
+        session.headers.update({'xi-api-key':key,'Accept':'application/octet-stream'})
         for i,(path,(_,text)) in enumerate(pending.items(),1):
             print(f'[{i}/{len(pending)}] {path}: {text}', flush=True)
             try:
                 save_new_clip(output / path, generate(session, args, text))
             except (Exception, KeyboardInterrupt) as e:
-                print(f'Stopped: {e}. Rerun with the same options and --resume to fill missing recordings.')
+                print(f'Stopped: {e}. Rerun with --resume to fill missing recordings.')
                 return 1
             time.sleep(.5)
     print(f'Complete: {output}. Choose {name} in Settings → Sounds.')

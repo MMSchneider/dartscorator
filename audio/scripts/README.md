@@ -45,8 +45,18 @@ python generate_dart_scores.py --name "Club Caller" --resume
 | `--category match` | Match announcements only |
 | `--category general` | General announcements only |
 | `--only x01/bust.wav` | Add the bust clip and any missing required scores |
-| `--resume` | Fill missing recordings using the original pack name and voice options |
+| `--resume` | Fill missing recordings in an existing generated pack |
+| `--voice-id VOICE_ID` | Use a different voice for new recordings in this run |
+| `--prompt-api-key` | Enter a fresh key in a hidden prompt, even if `ELEVENLABS_API_KEY` is set |
 | `--help` | Show all options |
+
+To resume with a different API key and voice, run the command from `audio/scripts` and replace `NEW_VOICE_ID`.
+
+```powershell
+py .\generate_dart_scores.py --name "Club Caller" --resume --voice-id NEW_VOICE_ID --prompt-api-key
+```
+
+The new voice applies to missing clips generated during that run. Repeat `--voice-id` on later runs to keep using it. Resume uses the original voice and tuning from the pack when no override is supplied.
 
 ## 4. Output
 
@@ -59,6 +69,6 @@ The **With player name (follow-up clip)** score style uses the recordings in `ex
 ## 5. Credits and troubleshooting
 
 - Generation consumes ElevenLabs credits; dry runs do not.
-- A new run requires an unused name. For an interrupted run, repeat the command with `--resume` to fill in missing recordings. To try a different voice or voice settings, choose a new name.
+- A new pack requires an unused name. Use `--resume` to fill in missing recordings. To generate a complete pack in a different voice, choose a new name.
 - If an API error occurs, check your key, permissions, remaining credits and access to the voice.
 - On Windows, you can use `py` in place of `python`. On macOS and Linux, use `python3` if needed.

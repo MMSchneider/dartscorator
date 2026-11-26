@@ -1,0 +1,21 @@
+{
+  "name": "Club Caller",
+  "events": {
+    "bust": "bust.wav",
+    "leg_win": "game_shot_and_the_leg.wav",
+    "set_win": "game_shot_and_the_set.wav",
+    "game_win": "game_shot_and_the_match.wav",
+    "score_180": "maximum_score.wav",
+    "cricket_open": "is_open.wav",
+    "cricket_closed": "is_closed.wav",
+    "cricket_turn_end": "next_player.wav"
+  },
+  "generation": {
+    "voice_id": "F10p6Qo7ukvEZJ2gqMLu",
+    "stability": 0.4,
+    "similarity": 0.85,
+    "style": 0.65,
+    "speed": 1.0,
+    "model": "eleven_multilingual_v2"
+  }
+}
