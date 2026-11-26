@@ -10,6 +10,8 @@ const OUTPUT_MODES = ['auto', 'server', 'browser', 'both'];
 
 // Event labels are shared by all caller packs.
 const SOUND_EVENTS = [
+    'game_start' => ['label' => 'Game started', 'description' => 'When a new game begins with multiple players'],
+    'practice_start' => ['label' => 'Solo game started', 'description' => 'When a new game begins with one player'],
     'bust' => ['label' => 'Bust', 'description' => 'A player throws more than the remaining score'],
     'leg_win' => ['label' => 'Leg won', 'description' => 'A player wins a leg'],
     'set_win' => ['label' => 'Set won', 'description' => 'A player wins a set'],
@@ -21,11 +23,43 @@ const SOUND_EVENTS = [
     'big_fish' => ['label' => 'Big Fish', 'description' => 'T20, T20 and Bull in one round'],
     'champagne' => ['label' => 'Champagne', 'description' => 'Bull, Bull and D16 in one round'],
     'shanghai' => ['label' => 'Shanghai', 'description' => 'T20, 20 and D20 in one round'],
+    'x01_next_player' => ['label' => 'X01: next player', 'description' => 'When the turn passes to another player'],
+    'x01_no_score' => ['label' => 'X01: no score', 'description' => 'The recorded score call for a completed visit worth zero points'],
+    'checkout' => ['label' => 'X01: checkout available', 'description' => 'At the start of a turn when the player can finish the leg'],
     'cricket_open' => ['label' => 'Cricket: number open', 'description' => 'Cricket: a player closes a number that is still open for the others (points can be scored)'],
     'cricket_closed' => ['label' => 'Cricket: number closed', 'description' => 'Cricket: the last player closes a number, it is dead'],
     'cricket_turn_end' => ['label' => 'Cricket: next player', 'description' => 'After three darts in Cricket, when the next player is on turn'],
+    'cricket_no_score' => ['label' => 'Cricket: no score', 'description' => 'After a visit with zero marks and zero points'],
+    'cricket_bull' => ['label' => 'Cricket: bull', 'description' => 'When a dart hits the outer bull'],
+    'cricket_bullseye' => ['label' => 'Cricket: bullseye', 'description' => 'When a dart hits the inner bull'],
     'around_hit' => ['label' => 'Around the World: target hit', 'description' => 'When a dart advances to the next target. The usual win sound plays when the leg ends.'],
     'around_turn' => ['label' => 'Around the World: next turn', 'description' => 'After the third dart, when the next turn begins'],
+];
+
+// Existing generated packs keep these files under extras. Several phrases also suit other modes.
+const EVENT_EXTRA_FILES = [
+    'game_start' => ['extras/general/start.wav', 'extras/x01/game_on.wav'],
+    'practice_start' => ['extras/general/practice.wav'],
+    'leg_win' => ['extras/x01/game_shot.wav'],
+    'set_win' => ['extras/x01/game_shot.wav'],
+    'game_win' => ['extras/x01/game_shot.wav', 'extras/general/well_played.wav', 'extras/general/game_over.wav'],
+    'x01_no_score' => ['extras/x01/no_score.wav'],
+    'checkout' => ['extras/x01/you_require.wav'],
+    'cricket_no_score' => ['extras/cricket/no_score.wav'],
+    'cricket_bull' => ['extras/cricket/bull.wav'],
+    'cricket_bullseye' => ['extras/cricket/bullseye.wav'],
+    'x01_next_player' => ['events/cricket_turn_end/next_player.wav'],
+    'around_turn' => ['events/cricket_turn_end/next_player.wav'],
+];
+
+const EXTRA_EVENT_DEFAULTS = [
+    'game_start' => 'start.wav',
+    'practice_start' => 'practice.wav',
+    'x01_no_score' => 'no_score.wav',
+    'checkout' => 'you_require.wav',
+    'cricket_no_score' => 'no_score.wav',
+    'cricket_bull' => 'bull.wav',
+    'cricket_bullseye' => 'bullseye.wav',
 ];
 
 function fail(int $status, string $message): void
@@ -35,9 +69,9 @@ function fail(int $status, string $message): void
     exit;
 }
 
-function validEvent(?string $event): string
+function validEvent(mixed $event): string
 {
-    if ($event === null || !isset(SOUND_EVENTS[$event])) fail(400, 'Unknown event');
+    if (!is_string($event) || !isset(SOUND_EVENTS[$event])) fail(400, 'Unknown event');
     return $event;
 }
 
@@ -46,11 +80,28 @@ function activeCaller(array $settings, array $packs): array
     return $packs[$settings['_caller'] ?? DEFAULT_CALLER_PACK] ?? $packs[DEFAULT_CALLER_PACK];
 }
 
-function availableScores(string $directory): array
+function callerEventFiles(string $caller, string $event): array
+{
+    $dir = 'packs/' . $caller;
+    $files = array_column(soundFiles($dir . '/events/' . $event, 'pack'), null, 'id');
+    foreach (EVENT_EXTRA_FILES[$event] ?? [] as $relative) {
+        $name = basename($relative);
+        $id = 'pack:' . $name;
+        $path = $dir . '/' . $relative;
+        $absolute = soundRoot() . '/' . $path;
+        if (!isset($files[$id]) && is_file($absolute) && !is_link($absolute)) {
+            $files[$id] = ['id' => $id, 'name' => $name, 'path' => 'audio/' . $path, 'size' => filesize($absolute)];
+        }
+    }
+    return array_values($files);
+}
+
+function availableScores(string $directory, string $prefix = ''): array
 {
     $scores = [];
-    foreach (glob(soundRoot() . '/' . $directory . '/*.wav') ?: [] as $path) {
-        if (is_file($path) && preg_match('/^(0|[1-9][0-9]{0,2})\\.wav$/D', basename($path), $match)
+    $pattern = '/^' . preg_quote($prefix, '/') . '(0|[1-9][0-9]{0,2})\\.wav$/D';
+    foreach (glob(soundRoot() . '/' . $directory . '/' . $prefix . '*.wav') ?: [] as $path) {
+        if (is_file($path) && preg_match($pattern, basename($path), $match)
             && (int) $match[1] <= 501) {
             $scores[] = (int) $match[1];
         }
@@ -70,9 +121,9 @@ function buildList(array $settings, array $packs): array
     $afterNameScores = availableScores($dir . '/extras/after_name');
     $events = [];
     foreach (SOUND_EVENTS as $event => $info) {
-        $files = soundFiles($dir . '/events/' . $event, 'pack');
+        $files = callerEventFiles($id, $event);
         $byId = array_column($files, null, 'id');
-        $default = $byId['pack:' . ($caller['events'][$event] ?? '')] ?? null;
+        $default = $byId['pack:' . ($caller['events'][$event] ?? EXTRA_EVENT_DEFAULTS[$event] ?? '')] ?? null;
         $libraryId = 'library:' . ($settings['_library_choices'][$event] ?? '');
         $choice = isset($libraryById[$libraryId]) ? $libraryId : ($settings['_pack_choices'][$id][$event] ?? 'default');
         if ($choice !== '' && $choice !== RANDOM_FILE && !isset($byId[$choice]) && !isset($libraryById[$choice])) {
@@ -92,6 +143,7 @@ function buildList(array $settings, array $packs): array
             'id' => $id,
             'scores' => availableScores($dir . '/scores'),
             'after_name_scores' => $afterNameScores,
+            'checkout_scores' => availableScores($dir . '/extras/checkout', 'you_require_'),
         ],
         'announce_player_names' => $afterNameScores !== [] && !empty($settings['_announce_player_names'][$id]),
         'output' => in_array($output, OUTPUT_MODES, true) ? $output : 'auto',
@@ -212,7 +264,7 @@ try {
         } elseif ($choice === 'default') {
             unset($settings['_pack_choices'][$id][$event]);
         } else {
-            $files = soundFiles('packs/' . $id . '/events/' . $event, 'pack');
+            $files = callerEventFiles($id, $event);
             if ($choice !== '' && $choice !== RANDOM_FILE && !in_array($choice, array_column($files, 'id'), true)) {
                 fail(404, 'Caller pack sound not found');
             }
@@ -224,6 +276,7 @@ try {
     }
 
     if ($action === 'upload') {
+        $event = isset($_POST['event']) ? validEvent($_POST['event']) : null;
         $dir = ensureSoundLibrary();
         $uploads = $_FILES['sound'] ?? null;
         if (!$uploads) {
@@ -251,6 +304,7 @@ try {
             if (!validSoundName($clean)) fail(400, 'Invalid file name');
             $files[] = [$tmp, $clean];
         }
+        if ($event !== null && count($files) !== 1) fail(400, 'Choose one WAV file to assign to the event.');
         $saved = [];
         foreach ($files as [$tmp, $name]) {
             $target = $dir . '/' . soundLibraryFilename($name);
@@ -260,6 +314,15 @@ try {
             }
             @chmod($target, 0664);
             $saved[] = basename($target);
+        }
+        if ($event !== null) {
+            $settings['_library_choices'][$event] = $saved[0];
+            try {
+                saveSoundSettings($settings);
+            } catch (RuntimeException | JsonException $error) {
+                @unlink($dir . '/' . $saved[0]);
+                throw $error;
+            }
         }
         $result = buildList($settings, $packs);
         $result['saved'] = $saved;

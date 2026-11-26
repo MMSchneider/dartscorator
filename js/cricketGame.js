@@ -128,15 +128,23 @@
       const turnComplete = this.cricket.dart === 0 && !result.complete;
       this.syncCurrent();
       const note = this.noteOf(result, player);
+      if (result.number === K.BULL && result.marks) {
+        playEventSound(result.marks === 2 ? "cricket_bullseye" : "cricket_bull", player.name);
+      }
       if (result.complete) {
         this.finishLeg(result.winner);
         return;
       }
       if (note) showStatus(note);
       // a number that is closed by everybody is dead; closed by the first ones it is open for scoring
-      if (result.dead) playEventSound("cricket_closed");
-      else if (result.closed) playEventSound("cricket_open");
-      if (turnComplete) playEventSound("cricket_turn_end");
+      if (result.dead) playEventSound("cricket_closed", player.name);
+      else if (result.closed) playEventSound("cricket_open", player.name);
+      if (turnComplete) {
+        if (this.cricket.lastVisit.darts.every((dart) => dart.marks === 0 && dart.points === 0)) {
+          playEventSound("cricket_no_score", player.name);
+        }
+        playEventSound("cricket_turn_end", this.currentPlayer.name);
+      }
       this.createSnapshot();
       updatePlayerCards();
     }

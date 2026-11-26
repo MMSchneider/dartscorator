@@ -63,9 +63,12 @@
     const volume = Number(event.volume);
     if (queue.length >= 30) queue.shift();
     const fallback = wavUrl(event.fallbackAudio);
+    const intro = /^php\/player_name_audio\.php\?id=[1-9][0-9]{0,9}&wav=1$/.test(event.nameAudio)
+      ? event.nameAudio
+      : wavUrl(event.introAudio);
     const entry = { url, volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1 };
-    if (fallback && /^php\/player_name_audio\.php\?id=[1-9][0-9]{0,9}&wav=1$/.test(event.nameAudio)) {
-      Object.assign(entry, { url: event.nameAudio, followUp: url, fallback });
+    if (fallback && intro) {
+      Object.assign(entry, { url: intro, followUp: url, fallback });
     }
     queue.push(entry);
     next();

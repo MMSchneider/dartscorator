@@ -505,7 +505,8 @@ class GameData {
 
     if (this.currentPlayer.throws === 3) {
       this.checkForCoolMessages(); // Add this line before announce
-      announce(this.currentPlayer.roundPoints, { playerId: this.currentPlayer.id });
+      const score = this.currentPlayer.roundPoints;
+      announce(score, { playerId: this.currentPlayer.id, eventId: score === 0 ? "x01_no_score" : null });
       // this.addPlayerCard();
       this.updatePlayerCardAfterThrow();
 
@@ -919,6 +920,9 @@ class GameData {
     this.updatePlayerCardAfterThrow();
     this.updateKeyserverDisplay();
     updatePlayerCards();
+    if (this.players.length > 1) playEventSound("x01_next_player", this.currentPlayer.name);
+    const { score } = this.currentPlayer;
+    if (score > 0 && score <= 180 && this.possibleFinishes(score).length) announceCheckout(score);
   }
 
   resetPlayersForNewLeg() {
@@ -1587,6 +1591,7 @@ function startNewGame() {
   gameData.createSnapshot(); // Create initial snapshot for new game
   updatePlayerCards();
   showStatus("New game started!"); // Show status message for new game
+  announceGameStart();
   welcomeKeyserver();
 }
 

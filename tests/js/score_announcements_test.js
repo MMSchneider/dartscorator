@@ -5,12 +5,14 @@ const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "../..");
 const queued = [];
+const liveEvents = [];
 const context = vm.createContext({
   window: { location: {} },
   document: { addEventListener() {} },
   console: { log() {} },
   updatePlayerCards2() {},
   pushLiveState() {},
+  addLiveEvent: (...args) => liveEvents.push(args),
   AbortController,
   setTimeout,
   clearTimeout,
@@ -18,6 +20,8 @@ const context = vm.createContext({
 });
 
 vm.runInContext(readFileSync(path.join(root, "js/GameData.js"), "utf8"), context);
+vm.runInContext(readFileSync(path.join(root, "js/finishes.js"), "utf8"), context);
+vm.runInContext("window.DartFinishes = DartFinishes", context);
 vm.runInContext(readFileSync(path.join(root, "js/game.js"), "utf8"), context);
 vm.runInContext(`
   gameData = { speechType: "WAV" };
@@ -110,11 +114,14 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     gameData.gameInit();
     soundSettings = {
       caller: { id: "club-caller", scores: [60], after_name_scores: [60] },
+      events: [],
       announce_player_names: true,
       output: "auto",
     };
     const recordings = [];
-    queueAudioFile = resolve => recordings.push(resolve);
+    queueAudioFile = resolve => {
+      if (resolve(soundSettings)) recordings.push(resolve);
+    };
     for (let dart = 0; dart < 6; dart++) gameData.handleThrow(20);
     refreshSoundSettings = async () => {};
     fetch = async () => ({ ok: true });
@@ -154,6 +161,66 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     });
   `, context);
   assert.deepEqual(queued, [firstName, followUp, secondName, standalone, standalone]);
+
+  queued.length = 0;
+  liveEvents.length = 0;
+  vm.runInContext(`
+    soundSettings.caller.checkout_scores = [40];
+    soundSettings.events = [
+      { id: "game_start", selected: "default", playback: { path: "start.wav" } },
+      { id: "practice_start", selected: "default", playback: { path: "practice.wav" } },
+      { id: "x01_next_player", selected: "default", playback: { path: "next.wav" } },
+      { id: "checkout", selected: "default" },
+      { id: "x01_no_score", selected: "library:miss.wav", playback: { path: "miss.wav" } },
+    ];
+    queueAudioFile = resolve => queued.push(resolve(soundSettings));
+    announceGameStart();
+    gameData.players[1].score = 40;
+    for (let dart = 0; dart < 3; dart++) gameData.handleThrow(0);
+    const checkout = soundSettings.events.find(event => event.id === "checkout");
+    checkout.selected = "pack:you_require.wav";
+    checkout.playback = { id: checkout.selected, path: "you_require.wav" };
+    announceCheckout(40);
+    checkout.selected = "library:checkout.wav";
+    checkout.playback = { id: checkout.selected, path: "checkout.wav" };
+    announceCheckout(40);
+    checkout.selected = "";
+    checkout.playback = null;
+    announceCheckout(40);
+    gameData.players = [gameData.players[0]];
+    gameData.currentPlayerIndex = 0;
+    announceGameStart();
+  `, context);
+  assert.deepEqual(JSON.parse(JSON.stringify(queued)), [
+    "start.wav", "miss.wav", "next.wav",
+    "audio/packs/club-caller/extras/checkout/you_require_40.wav",
+    { intro: "you_require.wav", followUp: "audio/packs/classic/scores/40.wav", fallback: "audio/packs/classic/scores/40.wav" },
+    "checkout.wav", null, "practice.wav",
+  ]);
+  assert.deepEqual(liveEvents.map(([type, , name]) => [type, name]), [
+    ["game_start", "First"], ["x01_next_player", "Second"], ["practice_start", "First"],
+  ]);
+
+  for (const script of ["cricket.js", "targetMatch.js", "cricketGame.js"]) {
+    if (script === "cricketGame.js") vm.runInContext("const TargetMatch = window.TargetMatch", context);
+    vm.runInContext(readFileSync(path.join(root, "js", script), "utf8"), context);
+  }
+  liveEvents.length = 0;
+  vm.runInContext(`
+    gameData = new window.CricketGame();
+    gameData.players = [{ id: 1, name: "First" }, { id: 7, name: "Second" }];
+    gameData.updateMultiplierButtons = () => {};
+    showStatus = () => {};
+    gameData.gameInit();
+    gameData.handleThrow(25);
+    gameData.currentMultiplier = 2;
+    gameData.handleThrow(25);
+    for (let dart = 0; dart < 4; dart++) gameData.handleThrow(0);
+  `, context);
+  assert.deepEqual(liveEvents.map(([type, , name]) => [type, name]), [
+    ["cricket_bull", "First"], ["cricket_bullseye", "First"], ["cricket_open", "First"],
+    ["cricket_turn_end", "Second"], ["cricket_no_score", "Second"], ["cricket_turn_end", "First"],
+  ]);
   console.log("Score announcement recordings passed");
 })().catch(error => {
   console.error(error);

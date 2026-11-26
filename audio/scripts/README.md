@@ -66,6 +66,8 @@ Reload **Settings → Sounds** to select the new caller. The generator includes 
 
 The **Announce player names** checkbox appears for packs with recordings in `extras/after_name/`. The app plays the locally generated name before the matching follow-up clip.
 
+**Settings → Sounds** also offers game and solo starts, X01 checkouts and zero-point visits, and Cricket bull, bullseye and no-score calls. The default checkout uses `extras/checkout/you_require_<score>.wav` when present. The event dropdown can upload a WAV to the shared library and assign it in one step. The generated `throw_for_the_bull.wav` is reserved for a bull-off flow.
+
 ## 5. Credits and troubleshooting
 
 - Generation consumes ElevenLabs credits; dry runs do not.

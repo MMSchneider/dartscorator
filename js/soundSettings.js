@@ -9,6 +9,8 @@
   const playerNames = document.getElementById("sound-player-names");
   const libraryPanel = document.getElementById("sound-library");
   const libraryFiles = document.getElementById("sound-library-files");
+  const eventUpload = document.getElementById("sound-event-upload");
+  const UPLOAD_SOUND = "upload";
   let currentOutput = "auto";
   let currentVolume = 100;
   let previewAudio = null;
@@ -76,7 +78,7 @@
     renderVolume(state.volume);
     renderMixer(state.mixer);
     renderDisplaySound(state.display_sound);
-    container.innerHTML = state.events.map((event) => renderEvent(event, state.library)).join("");
+    container.innerHTML = state.events.map((event) => renderEvent(event, state.library, state.caller)).join("");
   }
 
   const OUTPUT_OPTIONS = [
@@ -150,11 +152,14 @@
     </div>`;
   }
 
-  function renderEvent(event, library) {
+  function renderEvent(event, library, caller) {
     const group = (label, files) => files.length
       ? `<optgroup label="${label}">${files.map(f => option(f.id, f.name, event.selected)).join("")}</optgroup>`
       : "";
     const preview = event.selected === "*" ? event.files[0] : event.playback;
+    const defaultLabel = event.id === "checkout" && caller.checkout_scores?.length
+      ? "Score-specific recording"
+      : event.default?.name || (event.id === "x01_no_score" ? "Recorded zero" : "No sound");
     return `<section class="panel" data-event="${event.id}">
       <div class="panel-head">
         <div>
@@ -163,12 +168,13 @@
         </div>
       </div>
       <div class="sound-event-controls">
-        <select class="form-select" data-event="${event.id}" id="sound-event-${event.id}">
-          ${option("default", `Caller default (${event.default?.name || "No sound"})`, event.selected)}
+        <select class="form-select" data-event="${event.id}" data-selected="${escapeHtml(event.selected)}" id="sound-event-${event.id}">
+          ${option("default", `Caller default (${defaultLabel})`, event.selected)}
           ${option("", "No sound", event.selected)}
           ${event.files.length > 1 || event.selected === "*" ? option("*", "Random caller sound", event.selected) : ""}
           ${group("Caller pack", event.files)}
           ${group("Sound library", library)}
+          ${option(UPLOAD_SOUND, "Upload WAV to library and assign…", event.selected)}
         </select>
         ${listeningButtons(preview, event.label)}
       </div>
@@ -231,15 +237,16 @@
     }
   }
 
-  async function upload(fileList) {
+  async function upload(fileList, eventId = null) {
     const files = [...fileList];
     if (files.length === 0) return;
     const data = new FormData();
     files.forEach((file) => data.append("sound[]", file));
+    if (eventId) data.append("event", eventId);
     try {
       const state = await request("upload", data);
       render(state);
-      showMessage(`Uploaded: ${state.saved.join(", ")}`);
+      showMessage(`${eventId ? "Uploaded and assigned" : "Uploaded"}: ${state.saved.join(", ")}`);
     } catch (error) {
       showMessage(error.message, "danger");
     }
@@ -392,7 +399,19 @@
   });
 
   container.addEventListener("change", (e) => {
-    if (e.target.matches("select[data-event]")) select(e.target.dataset.event, e.target.value);
+    const dropdown = e.target;
+    if (!dropdown.matches("select[data-event]")) return;
+    if (dropdown.value === UPLOAD_SOUND) {
+      dropdown.value = dropdown.dataset.selected;
+      eventUpload.dataset.event = dropdown.dataset.event;
+      eventUpload.click();
+      return;
+    }
+    select(dropdown.dataset.event, dropdown.value);
+  });
+  eventUpload.addEventListener("change", () => {
+    upload(eventUpload.files, eventUpload.dataset.event);
+    eventUpload.value = "";
   });
 
   function handleSoundButton(e) {

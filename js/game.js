@@ -79,6 +79,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (window.DartScoratorChannel.hardwareKeypad) listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
+    if (!resumed) announceGameStart();
     if (gameData.isAroundWorld) gameData.announceTurn();
 
     const saveBeforeLeaving = () => {
@@ -379,7 +380,7 @@ function redo() {
 
 // AUDIO FUNCTIONS
 
-function announce(message, { playerId = null } = {}) {
+function announce(message, { playerId = null, eventId = null } = {}) {
   if (gameData.speechType === "AI") {
     console.log(
       "Announce AI score: ",
@@ -395,7 +396,7 @@ function announce(message, { playerId = null } = {}) {
       "Speech type: ",
       gameData.speechType
     );
-    this.announceWAV(message, playerId);
+    this.announceWAV(message, playerId, eventId);
   } else {
     return;
   }
@@ -468,9 +469,9 @@ async function playQueuedFile(sound) {
 
 async function playRecordedAnnouncement(recording, play) {
   if (typeof recording === "string") return play(recording);
-  const nameResult = await play(recording.name);
-  if (nameResult === "blocked") return nameResult;
-  if (nameResult === "ok") {
+  const introResult = await play(recording.intro ?? recording.name);
+  if (introResult === "blocked") return introResult;
+  if (introResult === "ok") {
     const scoreResult = await play(recording.followUp);
     if (scoreResult !== "error") return scoreResult;
   }
@@ -505,7 +506,7 @@ function sendSoundToDisplay(recording) {
     addLiveEvent("sound", recording, "", { volume: browserVolume() });
   } else {
     addLiveEvent("sound", recording.followUp, "", {
-      volume: browserVolume(), nameAudio: recording.name, fallbackAudio: recording.fallback,
+      volume: browserVolume(), nameAudio: recording.name, introAudio: recording.intro, fallbackAudio: recording.fallback,
     });
   }
 }
@@ -558,13 +559,19 @@ function queueAudioFile(sound) {
 }
 
 // Resolve the caller just before playback so a pack change also reaches open games.
-function announceWAV(score, playerId = null) {
+function scoreRecording(caller, number) {
+  const pack = caller?.scores.includes(number) ? caller.id : "classic";
+  return `audio/packs/${pack}/scores/${number}.wav`;
+}
+
+function announceWAV(score, playerId = null, eventId = null) {
   queueAudioFile((settings) => {
     const number = Number(score);
     if (!Number.isInteger(number) || number < 0 || number > 501) return null;
     const caller = settings?.caller;
-    const pack = caller?.scores.includes(number) ? caller.id : "classic";
-    const fallback = `audio/packs/${pack}/scores/${number}.wav`;
+    const event = soundEvent(settings, eventId);
+    if (event && event.selected !== "default") return eventRecording(event)?.path;
+    const fallback = eventRecording(event)?.path ?? scoreRecording(caller, number);
     const id = Number(playerId);
     if (Number.isInteger(id) && id > 0 && settings?.announce_player_names && caller?.after_name_scores?.includes(number)) {
       return {
@@ -608,6 +615,40 @@ function browserVolume() {
   return Math.pow(volume / 100, 2);
 }
 
+function soundEvent(settings, eventId) {
+  return settings?.events?.find((item) => item.id === eventId);
+}
+
+function eventRecording(event) {
+  if (event?.selected === "*") {
+    return event.files[Math.floor(Math.random() * event.files.length)];
+  }
+  return event?.playback;
+}
+
+function announceGameStart() {
+  const { players, currentPlayerIndex } = gameData;
+  if (players.length) {
+    playEventSound(players.length === 1 ? "practice_start" : "game_start", players[currentPlayerIndex]?.name);
+  }
+}
+
+function announceCheckout(score) {
+  queueAudioFile((settings) => {
+    const event = soundEvent(settings, "checkout");
+    const caller = settings?.caller;
+    if (event?.selected === "default" && caller?.checkout_scores?.includes(score)) {
+      return `audio/packs/${caller.id}/extras/checkout/you_require_${score}.wav`;
+    }
+    const file = eventRecording(event);
+    if (file?.id === "pack:you_require.wav") {
+      const scoreFile = scoreRecording(caller, score);
+      return { intro: file.path, followUp: scoreFile, fallback: scoreFile };
+    }
+    return file?.path;
+  });
+}
+
 function playEventSound(eventId, playerName) {
   // Every event sound site is also a notable moment for the beamer display
   addLiveEvent(
@@ -620,13 +661,7 @@ function playEventSound(eventId, playerName) {
       : ""
   );
 
-  queueAudioFile((settings) => {
-    const event = settings?.events.find((item) => item.id === eventId);
-    if (event?.selected === "*") {
-      return event.files[Math.floor(Math.random() * event.files.length)]?.path;
-    }
-    return event?.playback?.path;
-  });
+  queueAudioFile((settings) => eventRecording(soundEvent(settings, eventId))?.path);
 }
 
 function announceAI(message) {
