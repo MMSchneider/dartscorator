@@ -7,6 +7,7 @@ require_once __DIR__ . '/lib/sound_library.php';
 
 const RANDOM_FILE = '*';
 const OUTPUT_MODES = ['auto', 'server', 'browser', 'both'];
+const SCORE_STYLES = ['score-only', 'with-name'];
 
 // Event labels are shared by all caller packs.
 const SOUND_EVENTS = [
@@ -46,6 +47,17 @@ function activeCaller(array $settings, array $packs): array
     return $packs[$settings['_caller'] ?? DEFAULT_CALLER_PACK] ?? $packs[DEFAULT_CALLER_PACK];
 }
 
+function availableScores(string $directory): array
+{
+    $scores = [];
+    foreach (glob(soundRoot() . '/' . $directory . '/*.wav') ?: [] as $path) {
+        if (is_file($path) && preg_match('/^(0|[1-9][0-9]{0,2})\\.wav$/D', basename($path), $match)) {
+            $scores[] = (int) $match[1];
+        }
+    }
+    return $scores;
+}
+
 function buildList(array $settings, array $packs): array
 {
     $caller = activeCaller($settings, $packs);
@@ -55,6 +67,7 @@ function buildList(array $settings, array $packs): array
     $libraryById = array_column($library, null, 'id');
     $output = $settings['_output'] ?? 'auto';
     $volume = $settings['_volume'] ?? 100;
+    $scoreStyle = $settings['_score_style'] ?? 'score-only';
     $events = [];
     foreach (SOUND_EVENTS as $event => $info) {
         $files = soundFiles($dir . '/events/' . $event, 'pack');
@@ -73,13 +86,14 @@ function buildList(array $settings, array $packs): array
             'playback' => $choice === 'default' ? $default : ($libraryById[$choice] ?? $byId[$choice] ?? null),
         ];
     }
-    $scores = [];
-    foreach (glob(soundRoot() . '/' . $dir . '/scores/*.wav') ?: [] as $path) {
-        if (preg_match('/^(0|[1-9][0-9]{0,2})\\.wav$/D', basename($path), $match)) $scores[] = (int) $match[1];
-    }
     return [
         'callers' => array_values(array_map(static fn($pack) => ['id' => $pack['id'], 'name' => $pack['name']], $packs)),
-        'caller' => ['id' => $id, 'scores' => $scores],
+        'caller' => [
+            'id' => $id,
+            'scores' => availableScores($dir . '/scores'),
+            'after_name_scores' => availableScores($dir . '/extras/after_name'),
+        ],
+        'score_style' => in_array($scoreStyle, SCORE_STYLES, true) ? $scoreStyle : 'score-only',
         'output' => in_array($output, OUTPUT_MODES, true) ? $output : 'auto',
         'volume' => is_numeric($volume) ? max(0, min(100, (int) $volume)) : 100,
         'display_sound' => !empty($settings['_display_sound']),
@@ -122,6 +136,15 @@ try {
         $caller = (string) ($_POST['caller'] ?? '');
         if (!isset($packs[$caller])) fail(400, 'Unknown caller pack');
         $settings['_caller'] = $caller;
+        saveSoundSettings($settings);
+        echo json_encode(buildList($settings, $packs));
+        exit;
+    }
+
+    if ($action === 'score_style') {
+        $style = $_POST['score_style'] ?? '';
+        if (!in_array($style, SCORE_STYLES, true)) fail(400, 'Unknown recorded score style');
+        $settings['_score_style'] = $style;
         saveSoundSettings($settings);
         echo json_encode(buildList($settings, $packs));
         exit;

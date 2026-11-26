@@ -5,6 +5,7 @@
   const container = document.getElementById("sound-events");
   const messageBox = document.getElementById("sound-message");
   const callerSelect = document.getElementById("sound-caller");
+  const scoreStyleSelect = document.getElementById("sound-score-style");
   const libraryPanel = document.getElementById("sound-library");
   const libraryFiles = document.getElementById("sound-library-files");
   let currentOutput = "auto";
@@ -63,6 +64,7 @@
   function render(state) {
     callerSelect.innerHTML = state.callers.map((pack) =>
       option(pack.id, pack.name, state.caller.id)).join("");
+    scoreStyleSelect.value = state.score_style || "score-only";
     libraryFiles.innerHTML = state.library.length
       ? state.library.map(renderLibraryFile).join("")
       : '<p class="panel-hint mb-0">No sounds uploaded yet.</p>';
@@ -270,6 +272,7 @@
   async function load() {
     try {
       render(await request("list"));
+      scoreStyleSelect.disabled = false;
     } catch (error) {
       container.innerHTML = "";
       showMessage(`Could not load the sounds: ${error.message}`, "danger");
@@ -374,6 +377,15 @@
       await saveSetting("caller", "caller", callerSelect.value);
     } finally {
       callerSelect.disabled = false;
+    }
+  });
+
+  scoreStyleSelect.addEventListener("change", async () => {
+    scoreStyleSelect.disabled = true;
+    try {
+      await saveSetting("score_style", "score_style", scoreStyleSelect.value);
+    } finally {
+      scoreStyleSelect.disabled = false;
     }
   });
 

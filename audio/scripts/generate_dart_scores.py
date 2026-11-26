@@ -4,17 +4,21 @@ import argparse
 import getpass
 import json
 import os
+import re
 import time
+import unicodedata
 import wave
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import requests
 from num2words import num2words
 
-VOICE_ID = 'O73CTiyOe8Ln8frcRNwd'
+VOICE_ID = 'F10p6Qo7ukvEZJ2gqMLu'
 MODEL = 'eleven_multilingual_v2'
 RATE = 24000
-DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / 'packs' / 'dart'
+PACKS_DIR = Path(__file__).resolve().parents[1] / 'packs'
+REQUIRED_SCORES = ('scores/0.wav', 'scores/180.wav')
 EVENT_ROUTES = {
     'x01/bust.wav': 'bust',
     'match/leg_won.wav': 'leg_win',
@@ -70,6 +74,11 @@ def checkouts():
 def library():
     items = {f'{n}.wav': ('scores', score(n)) for n in range(1, 181)}
     items['0.wav'] = ('scores', 'No score!')
+    items.update({
+        f'after_name/{n}.wav': ('after_name', f'scores {score(n)}')
+        for n in range(1, 181)
+    })
+    items['after_name/0.wav'] = ('after_name', 'scores nothing!')
     items.update({f'checkout/you_require_{n}.wav': ('checkout', f'You require {words(n)}.') for n in checkouts()})
     phrases = {
         'x01': {'bust': 'Bust!', 'game_shot': 'Game shot!', 'game_on': 'Game on!', 'you_require': 'You require', 'no_score': 'No score!'},
@@ -89,6 +98,35 @@ def valid_wav(path):
             return f.getnchannels() == 1 and f.getsampwidth() == 2 and f.getframerate() == RATE and f.getnframes() > 0 and len(f.readframes(f.getnframes())) == f.getnframes()*2
     except (OSError, EOFError, wave.Error):
         return False
+
+
+def read_manifest(path):
+    try:
+        manifest = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return manifest if isinstance(manifest, dict) else {}
+
+
+def save_new_clip(path, pcm):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, prefix='.recording-', delete=False) as handle:
+        temp = Path(handle.name)
+    try:
+        with wave.open(str(temp), 'wb') as clip:
+            clip.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
+            clip.writeframes(pcm)
+        if not valid_wav(temp):
+            raise RuntimeError('Invalid WAV')
+        temp.chmod(0o644)
+        # Publish the completed recording only if the destination is still free.
+        try:
+            os.link(temp, path)
+        except FileExistsError:
+            if not valid_wav(path):
+                raise
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def generate(session, args, text):
@@ -117,14 +155,13 @@ def generate(session, args, text):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--output', type=Path, default=DEFAULT_OUTPUT)
-    p.add_argument('--name', default='Dart Caller', help='Caller name shown in Settings')
+    p.add_argument('--name', required=True, help='Unique caller pack name shown in Settings')
+    p.add_argument('--resume', action='store_true', help='Fill missing recordings in a pack created by this generator')
     p.add_argument('--voice-id', default=VOICE_ID)
-    p.add_argument('--category', choices=['all','scores','checkout','x01','match','cricket','general'], default='all')
-    p.add_argument('--test', action='store_true', help='Generate five scores and four example phrases')
+    p.add_argument('--category', choices=['all','scores','after_name','checkout','x01','match','cricket','general'], default='all')
+    p.add_argument('--test', action='store_true', help='Generate sample scores in both styles and example phrases')
     p.add_argument('--only', nargs='+', help='Exact relative WAV paths to generate')
     p.add_argument('--dry-run', action='store_true', help='Preview without API calls')
-    p.add_argument('--force', action='store_true', help='Regenerate selected files (uses credits)')
     p.add_argument('--stability', type=float, default=.40)
     p.add_argument('--similarity', type=float, default=.85)
     p.add_argument('--style', type=float, default=.65)
@@ -132,48 +169,78 @@ def main():
     args = p.parse_args()
     if any(not 0 <= v <= 1 for v in (args.stability,args.similarity,args.style)) or not .7 <= args.speed <= 1.2:
         p.error('Voice settings must be in 0..1; speed in 0.7..1.2')
+    name = ' '.join(args.name.split())
+    ascii_name = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode('ascii')
+    pack_id = re.sub(r'[^a-z0-9]+', '-', ascii_name.lower()).strip('-')
+    if not 1 <= len(pack_id) <= 40 or re.fullmatch(r'con|prn|aux|nul|(?:com|lpt)[1-9]', pack_id):
+        p.error('Choose a pack name that produces a usable folder name of 1 to 40 characters.')
+    output = PACKS_DIR / pack_id
+    generation = {key: getattr(args, key) for key in ('voice_id', 'stability', 'similarity', 'style', 'speed')}
+    generation['model'] = MODEL
+    if args.resume:
+        existing = read_manifest(output / 'pack.json') if not output.is_symlink() else {}
+        if existing.get('name') != name or existing.get('generation') != generation:
+            p.error('To resume, use the original generated pack name and voice options.')
+    else:
+        if output.exists() or output.is_symlink():
+            p.error(f'Pack folder {pack_id!r} already exists. Choose a new --name.')
+        for manifest in PACKS_DIR.glob('*/pack.json'):
+            existing_name = read_manifest(manifest).get('name')
+            if isinstance(existing_name, str) and ' '.join(existing_name.split()).casefold() == name.casefold():
+                p.error(f'Pack {name!r} already exists. Choose a new --name.')
+
     items = library()
-    test = {pack_path(name) for name in (
-        '26.wav', '60.wav', '100.wav', '140.wav', '180.wav', '0.wav',
+    sample_scores = (0, 26, 60, 100, 140, 180)
+    test = {pack_path(f'{n}.wav') for n in sample_scores}
+    test.update(pack_path(f'after_name/{n}.wav') for n in sample_scores)
+    test.update(pack_path(name) for name in (
         'x01/game_shot.wav', 'checkout/you_require_170.wav', 'cricket/open.wav',
-    )}
+    ))
     if args.only:
         args.only = [name if name in items else pack_path(name) for name in args.only]
     if args.only and set(args.only)-items.keys():
         p.error('Unknown WAV path(s): '+', '.join(sorted(set(args.only)-items.keys())))
     selected = {k:v for k,v in items.items() if (args.category=='all' or v[0]==args.category) and (not args.test or k in test) and (not args.only or k in args.only)}
-    pending = {k:v for k,v in selected.items() if args.force or not valid_wav(args.output/k)}
+    if not selected:
+        p.error('No recordings match those options.')
+    selected = {**{path: items[path] for path in REQUIRED_SCORES}, **selected}
+    pending = {}
+    for path, details in selected.items():
+        clip = output / path
+        if clip.exists() or clip.is_symlink():
+            if not valid_wav(clip):
+                p.error(f'Existing recording {clip} is invalid. Choose a new --name.')
+        else:
+            pending[path] = details
+    print(f'Output directory: {output}')
     print(f'{len(selected)} selected; {len(pending)} to generate; {sum(len(v[1]) for v in pending.values())} input characters (not a credit quote).')
     if args.dry_run:
         for k,(_,text) in pending.items(): print(f'{k}: {text}')
         return 0
-    args.output.mkdir(parents=True, exist_ok=True)
-    (args.output/'pack.json').write_text(
-        json.dumps({'name': args.name, 'events': EVENT_DEFAULTS}, indent=2) + '\n', encoding='utf-8')
     if not pending: return 0
     key = os.getenv('ELEVENLABS_API_KEY') or getpass.getpass('ElevenLabs API key: ')
     if not key.strip(): p.error('API key required')
-    # Full catalogue for integration, not an assertion that all audio exists.
-    (args.output/'catalogue.json').write_text(json.dumps({k:{'category':c,'text':t} for k,(c,t) in items.items()}, indent=2), encoding='utf-8')
+    if not args.resume:
+        try:
+            output.mkdir()
+        except FileExistsError:
+            p.error(f'Pack folder {pack_id!r} already exists. Choose a new --name.')
+        (output/'pack.json').write_text(json.dumps(
+            {'name': name, 'events': EVENT_DEFAULTS, 'generation': generation},
+            indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        # Catalogue includes recordings that can be added on a later run.
+        (output/'catalogue.json').write_text(json.dumps({k:{'category':c,'text':t} for k,(c,t) in items.items()}, indent=2), encoding='utf-8')
     with requests.Session() as session:
         session.headers.update({'xi-api-key':key.strip(),'Accept':'application/octet-stream'})
-        for i,(name,(_,text)) in enumerate(pending.items(),1):
-            dest = args.output/name
-            temp = dest.with_suffix('.wav.tmp')
-            print(f'[{i}/{len(pending)}] {name}: {text}', flush=True)
+        for i,(path,(_,text)) in enumerate(pending.items(),1):
+            print(f'[{i}/{len(pending)}] {path}: {text}', flush=True)
             try:
-                pcm = generate(session,args,text)
-                dest.parent.mkdir(parents=True,exist_ok=True)
-                with wave.open(str(temp),'wb') as f:
-                    f.setnchannels(1); f.setsampwidth(2); f.setframerate(RATE); f.writeframes(pcm)
-                if not valid_wav(temp): raise RuntimeError('Invalid WAV')
-                temp.replace(dest)
+                save_new_clip(output / path, generate(session, args, text))
             except (Exception, KeyboardInterrupt) as e:
-                temp.unlink(missing_ok=True)
-                print(f'Stopped: {e}. Re-run to resume; existing valid files are skipped.')
+                print(f'Stopped: {e}. Rerun with the same options and --resume to fill missing recordings.')
                 return 1
             time.sleep(.5)
-    print(f'Complete: {args.output.resolve()}')
+    print(f'Complete: {output}. Choose {name} in Settings → Sounds.')
     return 0
 
 if __name__ == '__main__':

@@ -44,4 +44,29 @@ assert.deepEqual(queued, [
 for (const recording of queued) {
   assert.ok(existsSync(path.join(root, recording)), `Missing recording: ${recording}`);
 }
+
+queued.length = 0;
+vm.runInContext(`
+  soundSettings.caller.after_name_scores = [0, 60];
+  soundSettings.score_style = "score-only";
+  announce(60, { roundScore: true });
+  soundSettings.score_style = "with-name";
+  announce(60, { roundScore: true });
+  announce(0, { roundScore: true });
+  announce(20, { roundScore: true });
+  announce(501, { roundScore: true });
+  announce(60);
+  soundSettings.caller = { id: "classic", scores: [60] };
+  announce(60, { roundScore: true });
+`, context);
+assert.deepEqual(queued, [
+  "audio/packs/dart/scores/60.wav",
+  "audio/packs/dart/extras/after_name/60.wav",
+  "audio/packs/dart/extras/after_name/0.wav",
+  "audio/packs/dart/scores/20.wav",
+  "audio/packs/classic/scores/501.wav",
+  "audio/packs/dart/scores/60.wav",
+  "audio/packs/classic/scores/60.wav",
+]);
+
 console.log("Score announcement recordings passed");

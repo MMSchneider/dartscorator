@@ -379,7 +379,7 @@ function redo() {
 
 // AUDIO FUNCTIONS
 
-function announce(message) {
+function announce(message, { roundScore = false } = {}) {
   if (gameData.speechType === "AI") {
     console.log(
       "Announce AI score: ",
@@ -395,7 +395,7 @@ function announce(message) {
       "Speech type: ",
       gameData.speechType
     );
-    this.announceWAV(message);
+    this.announceWAV(message, roundScore);
   } else {
     return;
   }
@@ -531,11 +531,14 @@ function queueAudioFile(sound) {
 }
 
 // Resolve the caller just before playback so a pack change also reaches open games.
-function announceWAV(score) {
+function announceWAV(score, roundScore = false) {
   queueAudioFile((settings) => {
     const number = Number(score);
     if (!Number.isInteger(number) || number < 0 || number > 501) return null;
     const caller = settings?.caller;
+    if (roundScore && settings?.score_style === "with-name" && caller?.after_name_scores?.includes(number)) {
+      return `audio/packs/${caller.id}/extras/after_name/${number}.wav`;
+    }
     const pack = caller?.scores.includes(number) ? caller.id : "classic";
     return `audio/packs/${pack}/scores/${number}.wav`;
   });

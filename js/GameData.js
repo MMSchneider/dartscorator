@@ -505,7 +505,7 @@ class GameData {
 
     if (this.currentPlayer.throws === 3) {
       this.checkForCoolMessages(); // Add this line before announce
-      announce(this.currentPlayer.roundPoints);
+      announce(this.currentPlayer.roundPoints, { roundScore: true });
       // this.addPlayerCard();
       this.updatePlayerCardAfterThrow();
 

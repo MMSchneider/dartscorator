@@ -278,6 +278,8 @@ Open **Settings** from the start page.
 
 **Classic** and **Dart Caller** each supply recorded scores and default event sounds. Choose a caller in **Settings → Sounds**. Dart Caller includes scores up to 180. Higher scores use the Classic recordings. To customize an event, upload a WAV file to **Sound library** and select it in that event's dropdown. You can assign the same file to several events. Library assignments stay active when you switch callers. Select **Caller default** on an event to return to that pack's sound.
 
+Under **Score announcements**, choose **Score only** or **With player name (follow-up clip)**. The second option uses a pack's follow-up recording, such as “scores sixty”, and falls back to the plain score when the recording is missing. Speaking the name itself is planned for local text-to-speech.
+
 To update, open **Settings → General → Software update**, select **Check for updates**, then **Install version ...** if a new published version is available. Changes made after the last release appear only under **Other versions and preview changes → Try the latest changes (preview)** until a new version is published. Finish games before installing an update. Updates restart the app and can take a while, especially on a Pi 3. Leave the Linux system powered on. The update procedure keeps the stored database, sounds and display settings.
 
 On the production Pi installation, the backup job checks at startup and hourly and keeps one backup per local calendar day, retaining the latest eight. It cannot make backups while the Pi is off. The ordinary desktop development setup does not schedule these automatic backups.

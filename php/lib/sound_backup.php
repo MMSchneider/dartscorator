@@ -50,7 +50,7 @@ function validateBackupSoundSettings(array $settings): array
             throw new InvalidArgumentException('Invalid library assignment in the backup.');
         }
     }
-    foreach (['_caller', '_output'] as $key) {
+    foreach (['_caller', '_output', '_score_style'] as $key) {
         if (isset($settings[$key]) && !is_string($settings[$key])) {
             throw new InvalidArgumentException('Invalid sound setting in the backup.');
         }
