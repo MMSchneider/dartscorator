@@ -25,7 +25,7 @@ If port 8088 is already in use, run `.\Install-DartScorator.cmd -Port 8089` and 
 
 - **Update:** Finish any active games. Download a database backup from **Settings → Advanced**, extract the newer source ZIP and run its installer. The database, uploaded sounds and app data stay in Docker volumes.
 - **Stop:** Closing the browser leaves the app running. Use the command below with `Stop` to stop the containers, then reopen from the Start menu when ready.
-- **Remove:** Use the command below with `Remove` to remove the app's containers and shortcut. The Docker volumes and `%LOCALAPPDATA%\DartScorator\.env` are kept so a reinstall can reopen your data.
+- **Remove:** Double-click **Uninstall-DartScorator.cmd** in the extracted source folder, or use the command below with `Remove`. The uninstaller removes the app containers and Start menu shortcut and keeps the Docker volumes and `%LOCALAPPDATA%\DartScorator\.env` for reinstallation.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DartScorator\dartscorator.ps1" -Action Stop

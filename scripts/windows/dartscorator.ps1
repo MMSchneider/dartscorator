@@ -171,6 +171,10 @@ try {
         }
     }
     if ($Action -ne 'Install' -and -not (Test-Path -LiteralPath $composeFile)) {
+        if ($Action -eq 'Remove') {
+            Write-Host 'Dart Scorator is already uninstalled or was never installed.'
+            return
+        }
         throw 'Dart Scorator is not installed. Run Install-DartScorator.cmd from the extracted source folder.'
     }
     $desktop = @(
@@ -188,7 +192,7 @@ try {
         if ($Action -eq 'Stop') {
             Invoke-Compose @('stop')
         } else {
-            Invoke-Compose @('down')
+            Invoke-Compose @('down', '--remove-orphans')
             foreach ($file in @($shortcutFile, $composeFile, $installedScript, (Join-Path $installDir 'favicon.ico'))) {
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
             }

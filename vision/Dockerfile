@@ -7,8 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     VISION_CONFIG=/data/config.json \
     VISION_SNAPSHOT_DIR=/data/snapshots
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
+RUN apt-get -o Acquire::Retries=3 update --error-on=any \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
        python3 python3-venv python3-pip python3-numpy python3-opencv \
        libglib2.0-0 libgl1 v4l-utils \
     && python3 -m venv --system-site-packages /opt/vision-venv \

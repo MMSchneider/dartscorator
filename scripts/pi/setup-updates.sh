@@ -51,14 +51,21 @@ if [ "$PREPARE" -eq 1 ]; then
 fi
 
 if [ "$UNINSTALL" -eq 1 ]; then
-  bash "$here/setup-power.sh" "$OWNER_USER" --uninstall
   sudo systemctl disable --now dartscorator-update.path 2>/dev/null || true
   sudo systemctl disable --now dartscorator-os-update.path 2>/dev/null || true
+  if systemctl is-active --quiet dartscorator-update.service dartscorator-os-update.service; then
+    echo 'An update is running. Wait for it to finish before retrying the removal.' >&2
+    exit 1
+  fi
   sudo systemctl disable --now dartscorator-vision-watchdog.timer 2>/dev/null || true
+  sudo systemctl stop dartscorator-vision-watchdog.service 2>/dev/null || true
+  bash "$here/setup-power.sh" "$OWNER_USER" --uninstall
   sudo rm -f /etc/systemd/system/dartscorator-update.path /etc/systemd/system/dartscorator-update.service \
         /etc/systemd/system/dartscorator-os-update.path /etc/systemd/system/dartscorator-os-update.service \
         /etc/systemd/system/dartscorator-vision-watchdog.service /etc/systemd/system/dartscorator-vision-watchdog.timer \
+        /etc/apt/apt.conf.d/20dartscorator-auto-upgrades /etc/apt/apt.conf.d/52dartscorator-security \
         /usr/local/bin/dartscorator-update /usr/local/bin/dartscorator-diagnose /usr/local/bin/dartscorator-import-db
+  sudo systemctl daemon-reload
   echo "Update tooling removed."
   exit 0
 fi

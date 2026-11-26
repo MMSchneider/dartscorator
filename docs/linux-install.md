@@ -25,6 +25,8 @@ Once the source is ready, the wizard asks for the hostname, kiosk, existing host
 
 The default view shows seven numbered stages. Choose verbose output in the wizard or pass `--verbose` to see command output. The full log is saved as `~/dartscorator-install.log` in either mode. Use `NO_COLOR=1` to suppress color.
 
+Installations and updates build one Docker image at a time and retry temporary DNS failures. This reduces peak resource and network usage. An uncached build can take longer because images build in sequence.
+
 On a desktop installation, open **DartScorator** from the desktop or applications menu. The launcher uses your default browser and starts fullscreen with Firefox and Chromium-based browsers. It uses a separate browser profile for the app. Close the window with **Alt+F4** to return to the desktop. For other default browsers, use their fullscreen shortcut after opening the launcher.
 
 Enable **Settings → General → Desktop startup** to open the app automatically when the installation account next signs in. This also works on Raspberry Pi OS Desktop installed with `--no-kiosk`. If the machine already signs in to the desktop automatically, the app opens after boot.
@@ -65,6 +67,16 @@ Useful options are `--hostname NAME`, `--keep-hostname`, `--kiosk`, `--no-kiosk`
 Use `--with-ai-models` to include the optional Vision AI models on a fresh setup. On an existing deployment, run `bash scripts/pi/install-vision-ai.sh` from the app checkout to update only Vision. See the [local AI guide](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data).
 
 See [Vision Phase 1](vision-install.md) for camera discovery, simulation, calibration and hardware checks.
+
+## Uninstall
+
+From the checkout used for installation, run this as the user who installed Dart Scorator:
+
+```sh
+bash uninstall.sh
+```
+
+This removes the Compose containers and network, the Dart Scorator systemd services and the desktop or kiosk launcher. It keeps Docker, named volumes, credentials, the checkout and backups for reinstallation. Broader host changes such as the hostname, swap and previously disabled services can be managed separately on the host.
 
 ## Supported systems
 

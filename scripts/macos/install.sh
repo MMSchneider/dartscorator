@@ -2,8 +2,8 @@
 set -euo pipefail
 
 usage() {
-  printf '%s\n' 'Usage: bash install.sh [--open | --stop] [--yes] [--verbose | --quiet]' \
-    'Without --open or --stop, install using Docker Desktop.' \
+  printf '%s\n' 'Usage: bash install.sh [--open | --stop | --uninstall] [--yes] [--verbose | --quiet]' \
+    'With no action flag, install using Docker Desktop.' \
     '--yes uses the saved settings or defaults and skips the setup wizard.'
 }
 action=install
@@ -11,7 +11,7 @@ details=auto
 wizard=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --open|--stop)
+    --open|--stop|--uninstall)
       if [[ "$action" != install ]]; then usage >&2; exit 1; fi
       action="${1#--}" ;;
     --verbose) details=yes ;;
@@ -32,6 +32,10 @@ env_file="$install_dir/.env"
 compose_file="$install_dir/compose.yml"
 export DARTSCORATOR_DESKTOP_TAG=macos
 
+if [ "$action" = uninstall ] && [ ! -f "$compose_file" ]; then
+  echo 'Dart Scorator is already uninstalled or was never installed.'
+  exit 0
+fi
 if [ "$action" != install ] && { [ ! -f "$compose_file" ] || [ ! -f "$env_file" ]; }; then
   printf '%s\n' 'Run bash install.sh from the Dart Scorator source folder first.' >&2
   exit 1
@@ -49,6 +53,12 @@ if ! command -v docker >/dev/null || ! docker_desktop info >/dev/null 2>&1; then
 fi
 if [ "$action" = stop ]; then
   compose stop
+  exit 0
+fi
+if [ "$action" = uninstall ]; then
+  compose down --remove-orphans
+  rm -f "$compose_file"
+  echo 'Dart Scorator removed. Docker volumes and database credentials were kept for reinstallation.'
   exit 0
 fi
 

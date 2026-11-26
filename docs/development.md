@@ -29,7 +29,8 @@ For an existing development database, put its current `DB_PASSWORD` and `DB_ROOT
 Then start:
 
 ```sh
-docker compose up -d --build
+docker compose --parallel 1 build
+docker compose up -d --no-build
 ```
 
 - App: `http://localhost` (or the port selected with `WEB_PORT`).

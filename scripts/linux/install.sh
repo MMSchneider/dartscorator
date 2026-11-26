@@ -184,7 +184,7 @@ fi
 
 if [ "$BUILD" -eq 1 ]; then
   progress 4/7 'Building Docker images. This can take several minutes'
-  "${DOCKER[@]}" compose build
+  bash scripts/pi/build-images.sh "${DOCKER[@]}"
 else
   progress 4/7 'Using Docker images already loaded on this computer'
 fi
@@ -201,7 +201,7 @@ progress 6/7 'Starting Dart Scorator and waiting for its services'
 # The web container mounts these folders, they must exist with the right owner before the first start
 bash "$PWD/scripts/pi/setup-kiosk.sh" --prepare
 bash "$PWD/scripts/pi/setup-updates.sh" --prepare
-"${DOCKER[@]}" compose up -d --wait --wait-timeout 600
+"${DOCKER[@]}" compose up -d --no-build --wait --wait-timeout 600
 "${DOCKER[@]}" compose ps
 
 progress 7/7 'Setting up updates and the local launcher'

@@ -167,6 +167,10 @@ Expect `web`, `backup`, and `keyserver` to be running and `db` to be healthy. Th
 
 If the commands report a Docker permission problem immediately after installation, reconnect your SSH session so the new permissions take effect, or use `sudo docker` for the checks.
 
+## Uninstall
+
+Run `bash uninstall.sh` from the [installation checkout](linux-install.md#uninstall) as the user who installed Dart Scorator. This removes the app containers and host services and keeps your data and credentials for reinstallation.
+
 ## If installation gets stuck
 
 | Problem | Next step |

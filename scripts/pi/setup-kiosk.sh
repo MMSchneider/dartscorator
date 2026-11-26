@@ -58,6 +58,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
   sudo systemctl disable --now dartscorator-display.path dartscorator-kiosk.service 2>/dev/null || true
   sudo rm -f /etc/systemd/system/dartscorator-kiosk.service /usr/local/bin/dartscorator-kiosk-session \
         /usr/local/libexec/dartscorator-browser-power.py \
+        /etc/X11/xorg.conf.d/99-dartscorator-vc4.conf \
         /etc/systemd/system/dartscorator-display.path /etc/systemd/system/dartscorator-display.service
   sudo systemctl daemon-reload
   echo "Kiosk service removed (/etc/default/dartscorator-kiosk was kept)."

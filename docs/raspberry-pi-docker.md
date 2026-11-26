@@ -198,7 +198,7 @@ docker compose up -d
 docker image prune -f
 ```
 
-Option B: on the Pi run `git pull`, then `docker compose up -d --build`.
+Option B: on the Pi run `git pull`, then `docker compose --parallel 1 build` and `docker compose up -d --no-build`.
 
 The database lives in a Docker volume and is kept.
 Uploaded event sounds also live in a Docker volume and are kept. When the web container starts,
