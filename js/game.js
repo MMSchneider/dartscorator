@@ -388,7 +388,7 @@ function announce(message, { playerId = null, eventId = null } = {}) {
       "Speech type: ",
       gameData.speechType
     );
-    this.announceAI(message);
+    this.announceAI(message, gameData.speechLanguage);
   } else if (gameData.speechType === "WAV") {
     console.log(
       "Announce WAV score: ",
@@ -434,7 +434,7 @@ let serverAudioDisabledUntil = 0;
 
 async function playQueuedFile(sound) {
   await refreshSoundSettings();
-  const recording = sound(soundSettings);
+  const recording = await sound(soundSettings);
   if (!recording) return "skip";
   sendSoundToDisplay(recording);
   const mode = (soundSettings && soundSettings.output) || "auto";
@@ -513,7 +513,9 @@ function sendSoundToDisplay(recording) {
 
 function playInBrowser(file) {
   return new Promise((resolve) => {
-    const url = file.startsWith("php/player_name_audio.php?") ? file : file.split("/").map(encodeURIComponent).join("/");
+    const dynamic = file.startsWith("php/player_name_audio.php?")
+      || /^php\/audio\/announceScoreAI\.php\?clip=[a-f0-9]{32}$/.test(file);
+    const url = dynamic ? file : file.split("/").map(encodeURIComponent).join("/");
     const audio = new Audio(url);
     audio.volume = browserVolume();
     let finished = false;
@@ -664,36 +666,30 @@ function playEventSound(eventId, playerName) {
   queueAudioFile((settings) => eventRecording(soundEvent(settings, eventId))?.path);
 }
 
-function announceAI(message) {
-  const text = `${message}`;
-  const model = gameData.model; // Assuming `gameData.model` contains the model data you want to pass
-
-  // Log the text and model to verify they are set correctly
-  //console.log("Text to announce:", text);
-  //console.log("Model:", model);
-
-  if (!text || !model) {
-    console.error("AI - No text oder model provided");
-    return;
-  }
-
-  fetch("/php/audio/announceScoreAI.php", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: `text=${encodeURIComponent(text)}&model=${encodeURIComponent(model)}`,
-  })
-    .then((response) => response.json())
-    .then((data) => {
-      //console.log(data);
-      if (data.error) {
-        //console.error(data.error);
-      } else {
-        //console.log(data.success);
-      }
-    })
-    .catch((error) => console.error("Error:", error));
+function announceAI(message, language) {
+  let file;
+  queueAudioFile(async (settings) => {
+    if (file !== undefined) return file;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 55000);
+    try {
+      const response = await fetch("./php/audio/announceScoreAI.php", {
+        method: "POST",
+        body: new URLSearchParams({ text: String(message), language: language || "English" }),
+        signal: controller.signal,
+      });
+      const data = await response.json();
+      if (!response.ok || typeof data.file !== "string") throw new Error(data.error || "Speech generation failed");
+      file = data.file;
+    } catch (error) {
+      console.warn("AI score announcement:", error);
+      const score = Number(message);
+      file = Number.isInteger(score) && score >= 0 && score <= 501 ? scoreRecording(settings?.caller, score) : null;
+    } finally {
+      clearTimeout(timer);
+    }
+    return file;
+  });
 }
 
 // Returning home keeps the active-game checkpoint available for Resume.

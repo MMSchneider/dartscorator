@@ -1,38 +1,54 @@
 <?php
-if (isset($_POST['text']) && isset($_POST['model'])) {
-    $text = $_POST['text'];
-    $audioFile = '/var/www/html/php/audio/round_score.wav';
-    $modelPath = $_POST['model'];
-    error_log("Text: $text");
-    error_log("Model: $modelPath");
-    // Generate speech audio using Piper
-    
-    $command = "echo '$text' | /usr/local/bin/piper --model $modelPath --output_file $audioFile";
-    error_log("Executing command: $command");
-    exec($command, $output, $return_var);
-    error_log("Command output: " . implode("\n", $output));
-    error_log("Command return value: $return_var");
 
-    
-    if ($return_var !== 0) {
-        echo json_encode(['error' => 'Error generating speech']);
+require_once __DIR__ . '/../lib/player_name_audio.php';
+require_once __DIR__ . '/../lib/score_tts_clip.php';
+
+header('Cache-Control: no-store');
+try {
+    $method = $_SERVER['REQUEST_METHOD'];
+    if ($method === 'GET' || $method === 'HEAD') {
+        $path = scoreTtsClipPath($_GET['clip'] ?? null);
+        if ($path === null) jsonError(404, 'Generated audio is no longer available.');
+        header('Content-Type: audio/wav');
+        header('Content-Length: ' . filesize($path));
+        if ($method === 'GET') readfile($path);
         exit;
     }
+    if ($method !== 'POST') jsonError(405, 'Use POST to generate audio.');
 
-    // Play the audio file using aplay
-    $playCommand = "play $audioFile";
-    error_log("Executing play command: $playCommand");
-    exec($playCommand, $playOutput, $playReturnVar);
-    error_log("Play command output: " . implode("\n", $playOutput));
-    error_log("Play command return value: $playReturnVar");
-
-    if ($playReturnVar !== 0) {
-        echo json_encode(['error' => 'Error playing audio']);
-        exit;
+    $action = $_POST['action'] ?? 'score';
+    if (!in_array($action, ['score', 'benchmark'], true)) jsonError(400, 'Unknown speech action.');
+    $settings = readLocalTtsSettings();
+    $engine = playerNameTtsEngine($settings);
+    $profile = PLAYER_NAME_TTS[$engine];
+    $voice = configuredScoreTtsVoice($settings) ?? (
+        $engine === 'piper' && ($_POST['language'] ?? null) === 'Deutsch'
+            ? 'de_DE-thorsten-high' : array_key_first($profile['voices'])
+    );
+    $german = $voice === 'de_DE-thorsten-high';
+    if ($action === 'benchmark') {
+        $text = $german
+            ? 'Einhundertachtzig! Der nächste Spieler benötigt einhundertsiebzig.'
+            : 'One hundred and eighty! The next player requires one hundred and seventy.';
+    } else {
+        $input = $_POST['text'] ?? null;
+        if (!is_string($input) || !preg_match('/^[^\p{C}]{1,512}$/uD', trim($input))) {
+            jsonError(400, 'Enter up to 512 characters of announceable text.');
+        }
+        $text = trim($input);
+        if ($text === '0') $text = $german ? 'Keine Punkte!' : 'No score!';
     }
 
-    echo json_encode(['success' => 'Audio played successfully']);
-} else {
-    echo json_encode(['error' => 'No text or model provided']);
+    $start = hrtime(true);
+    $wav = synthesizeLocalSpeech($text, $voice);
+    $elapsed = (hrtime(true) - $start) / 1_000_000;
+    jsonResponse([
+        'file' => storeScoreTtsClip($wav),
+        'generation_ms' => round($elapsed, 1),
+        'engine' => $profile['label'],
+        'voice' => $profile['voices'][$voice],
+        'text' => $text,
+    ]);
+} catch (RuntimeException $error) {
+    jsonError(503, $error->getMessage());
 }
-?>

@@ -18,7 +18,6 @@
     "speechLanguage",
     "emailSummary",
     "speechType",
-    "model",
     "players",
     "currentPlayerIndex",
     "previousPlayerIndex",

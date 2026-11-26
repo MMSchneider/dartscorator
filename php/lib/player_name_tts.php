@@ -15,15 +15,26 @@ const PLAYER_NAME_TTS = [
     ]],
 ];
 
+function readLocalTtsSettings(): array
+{
+    // Read the atomically published settings without migrating the library from a synthesis request.
+    $raw = @file_get_contents(soundSettingsPath());
+    $settings = is_string($raw) ? json_decode($raw, true) : null;
+    return is_array($settings) ? $settings : [];
+}
+
 function playerNameTtsEngine(?array $settings = null): string
 {
-    if ($settings === null) {
-        // Read the atomically published settings without migrating the library from a player request.
-        $raw = @file_get_contents(soundSettingsPath());
-        $settings = is_string($raw) ? json_decode($raw, true) : [];
-    }
+    $settings ??= readLocalTtsSettings();
     $engine = $settings['_name_tts_engine'] ?? null;
     return is_string($engine) && isset(PLAYER_NAME_TTS[$engine]) ? $engine : 'piper';
+}
+
+function configuredScoreTtsVoice(array $settings): ?string
+{
+    $engine = playerNameTtsEngine($settings);
+    $voice = $settings['_score_tts_voices'][$engine] ?? null;
+    return playerNameVoiceEngine($voice) === $engine ? $voice : null;
 }
 
 function playerNameTtsConfig(): array

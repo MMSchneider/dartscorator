@@ -53,6 +53,7 @@
     });
   }
   function wavUrl(path) {
+    if (typeof path === "string" && /^php\/audio\/announceScoreAI\.php\?clip=[a-f0-9]{32}$/.test(path)) return path;
     if (typeof path !== "string" || !/^audio\/[A-Za-z0-9._ ()/-]+\.wav$/i.test(path)
         || path.split("/").some(part => part === "." || part === "..")) return null;
     return path.split("/").map(encodeURIComponent).join("/");

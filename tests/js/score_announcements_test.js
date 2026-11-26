@@ -6,17 +6,20 @@ const vm = require("node:vm");
 const root = path.resolve(__dirname, "../..");
 const queued = [];
 const liveEvents = [];
+const synthesisRequests = [];
 const context = vm.createContext({
   window: { location: {} },
   document: { addEventListener() {} },
-  console: { log() {} },
+  console: { log() {}, warn() {} },
   updatePlayerCards2() {},
   pushLiveState() {},
   addLiveEvent: (...args) => liveEvents.push(args),
   AbortController,
+  URLSearchParams,
   setTimeout,
   clearTimeout,
   queued,
+  synthesisRequests,
 });
 
 vm.runInContext(readFileSync(path.join(root, "js/GameData.js"), "utf8"), context);
@@ -220,6 +223,33 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
   assert.deepEqual(liveEvents.map(([type, , name]) => [type, name]), [
     ["cricket_bull", "First"], ["cricket_bullseye", "First"], ["cricket_open", "First"],
     ["cricket_turn_end", "Second"], ["cricket_no_score", "Second"], ["cricket_turn_end", "First"],
+  ]);
+
+  queued.length = 0;
+  const clip = "php/audio/announceScoreAI.php?clip=0123456789abcdef0123456789abcdef";
+  context.clip = clip;
+  await vm.runInContext(`
+    (async () => {
+      gameData.speechType = "AI";
+      gameData.speechLanguage = "Deutsch";
+      const aiQueue = [];
+      queueAudioFile = resolve => aiQueue.push(resolve);
+      fetch = async (url, request) => {
+        synthesisRequests.push([url, request.body.toString()]);
+        return { ok: true, json: async () => ({ file: clip }) };
+      };
+      announce(60);
+      queued.push(await aiQueue[0](soundSettings));
+      // Autoplay can retry the same announcement without generating it twice.
+      queued.push(await aiQueue[0](soundSettings));
+      fetch = async () => ({ ok: false, json: async () => ({ error: "Engine unavailable" }) });
+      announce(60);
+      queued.push(await aiQueue[1](soundSettings));
+    })()
+  `, context);
+  assert.deepEqual(queued, [clip, clip, "audio/packs/club-caller/scores/60.wav"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(synthesisRequests)), [
+    ["./php/audio/announceScoreAI.php", "text=60&language=Deutsch"],
   ]);
   console.log("Score announcement recordings passed");
 })().catch(error => {

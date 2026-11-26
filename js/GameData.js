@@ -20,8 +20,6 @@ class GameData {
     this.speechLanguage = "English";
     this.emailSummary = false; // send the statistics e-mail after the game (game setting, off by default)
     this.speechType = "WAV";
-    this.modelPath = "/var/www/html/models/";
-    this.model = this.modelPath + "en_US-hfc_female-medium.onnx";
     this.playerCardsTemplate = 2;
 
     // Player Settings

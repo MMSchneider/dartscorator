@@ -218,9 +218,9 @@
               <label class="form-check-label" for="sound-player-names">Announce player names</label>
               <p class="panel-hint mb-0" id="sound-player-names-hint">Plays the saved name audio before the score. You can generate it in Add / Edit Players.</p>
             </div>
-            <label class="form-label mt-3" for="sound-name-tts">Player-name voice engine</label>
+            <label class="form-label mt-3" for="sound-name-tts">Local TTS engine</label>
             <select class="form-select" id="sound-name-tts" aria-describedby="sound-name-tts-hint"></select>
-            <p class="panel-hint mb-0 mt-2" id="sound-name-tts-hint">Used when you generate or update a name in Add / Edit Players. Existing recordings stay available.</p>
+            <p class="panel-hint mb-0 mt-2" id="sound-name-tts-hint">Generates AI score calls and player-name recordings.</p>
             <div id="sound-message" class="alert d-none" role="alert"></div>
           </section>
 
@@ -301,19 +301,16 @@
               </div>
               <div class="setting">
                 <div class="setting-label">
-                  <label for="speech-language" class="form-label">Language</label>
-                  <button type="button" class="info-btn" aria-label="About the language" data-info-title="Language"
-                    data-info="Language of the AI voice. For recorded announcements, choose a caller pack above.">
-                    <i class="fas fa-circle-info"></i>
-                  </button>
+                  <label for="speech-voice" class="form-label">AI score voice</label>
                 </div>
-                <select id="speech-language" class="form-select">
-                  <option value="English">English</option>
-                  <option value="Deutsch">Deutsch</option>
-                  <option value="Italiano">Italiano</option>
-                  <option value="Française">Française</option>
-                </select>
+                <select id="speech-voice" class="form-select"></select>
               </div>
+            </div>
+            <div class="mt-3">
+              <button type="button" id="speech-benchmark" class="btn btn-outline-primary" disabled>Benchmark AI voice</button>
+              <p class="panel-hint mt-2 mb-0" id="speech-benchmark-status" role="status"></p>
+              <p class="panel-hint mt-2 mb-0" id="speech-benchmark-text" hidden></p>
+              <audio id="speech-benchmark-audio" class="mt-2 w-100" controls preload="none" aria-label="AI voice benchmark recording" hidden></audio>
             </div>
           </section>
 

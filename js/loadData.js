@@ -44,16 +44,6 @@ async function loadSettings(rules = null) {
     emailSummary = false; // the tournament page has its own results
   }
 
-  if (speechLanguage === "English") {
-    gameData.model = gameData.modelPath + "en_US-hfc_female-medium.onnx";
-  } else if (speechLanguage === "Deutsch") {
-    gameData.model = gameData.modelPath + "DE-karlsson-low.onnx";
-  } else if (speechLanguage === "Française") {
-    gameData.model = gameData.modelPath + "FR-upmc-medium.onnx";
-  } else if (speechLanguage === "Italiano") {
-    gameData.model = gameData.modelPath + "IT-riccardo-x_low.onnx";
-  }
-
   gameData.gameType = gameType;
   if (window.ConnectFour) gameData.connectConfig = ConnectFour.normalizeConfig(connectConfig);
   if (window.Cricket) gameData.cricketConfig = Cricket.normalizeConfig(cricketConfig);
@@ -75,8 +65,6 @@ async function loadSettings(rules = null) {
   console.log("Speech Type: ", gameData.speechType);
   gameData.emailSummary = emailSummary;
   console.log("E-mail summary: ", gameData.emailSummary);
-  console.log("Model: ", gameData.model);
-  console.log("Model Path: ", gameData.modelPath);
 }
 
 //Number of darts at a double divided by number of successful darts at double is your checkout percentage.

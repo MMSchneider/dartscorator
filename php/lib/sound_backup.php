@@ -68,6 +68,14 @@ function validateBackupSoundSettings(array $settings): array
         && (!is_string($settings['_name_tts_engine']) || !isset(PLAYER_NAME_TTS[$settings['_name_tts_engine']]))) {
         throw new InvalidArgumentException('Invalid name audio engine in the backup.');
     }
+    if (isset($settings['_score_tts_voices'])) {
+        if (!is_array($settings['_score_tts_voices'])) throw new InvalidArgumentException('Invalid score voices in the backup.');
+        foreach ($settings['_score_tts_voices'] as $engine => $voice) {
+            if (!isset(PLAYER_NAME_TTS[$engine]) || playerNameVoiceEngine($voice) !== $engine) {
+                throw new InvalidArgumentException('Invalid score voice in the backup.');
+            }
+        }
+    }
     $settings['_library_migrated'] = true;
     return $settings;
 }

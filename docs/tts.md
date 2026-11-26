@@ -43,7 +43,9 @@ Cover new-user preview and save in both languages, existing-user generation, lan
 
 ## Installation and storage
 
-Choose **Player-name voice engine** in **Settings → Sounds**. Piper offers Ryan for US English and Thorsten for German. Kokoro offers Heart and Michael for US English and Emma and George for UK English. Open **Add / Edit Players** to choose a voice, preview the pronunciation and generate a new recording. Switching engines keeps existing recordings available until you replace them.
+Choose **Local TTS engine** in **Settings → Sounds**. Piper offers Ryan for US English and Thorsten for German. Kokoro offers Heart and Michael for US English and Emma and George for UK English. Open **Add / Edit Players** to choose a voice, preview the pronunciation and generate a new recording. Switching engines keeps existing recordings available until you replace them.
+
+Under **Score announcements**, choose **AI voice** and select a score voice from the active engine. Use **Benchmark AI voice** to generate and play a dart announcement. The result measures generation on the app server, including loading the model and trimming the WAV. You can run it while score announcements are set to Recorded or Off. If synthesis fails during play, numeric score announcements use the recorded caller.
 
 The Docker, Linux, macOS and Windows installers run the `tts-init` Compose service. It downloads Piper and its two models (about 235 MB), plus the Kokoro ONNX runtime, quantized model and voice pack (about 142 MB for the model and voice pack). The web service mounts the `tts` Docker volume read-only at `/opt/dartscorator/tts`. Both engines generate mono WAV files locally without an internet connection after installation. The app trims silence at both ends and leaves a short margin to protect the pronunciation.
 
@@ -55,4 +57,4 @@ docker compose run --rm tts-init
 
 For a manually configured host, the web service accepts `PIPER_BIN` and `PIPER_MODEL_DIR`. Download both models and config files into the model directory, or copy them from an online installation. For Kokoro, use `KOKORO_TTS_DIR` to point to the directory containing `runtime/bin/python` with `kokoro-onnx` installed, `kokoro-v1.0.int8.onnx`, and `voices-v1.0.bin`. Install SoX to enable trimming. [Piper command-line setup](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md) · [Kokoro ONNX model files](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1)
 
-Generated name WAVs and their voice IDs are stored against the player ID in MariaDB on the persistent `dbdata` volume. Database dumps include them. ZIP backups also preserve the selected engine and per-pack name announcement setting. The engines and models stay on the `tts` volume. A fresh target can restore existing name audio from backup and install the models separately for new synthesis.
+Generated name WAVs and their voice IDs are stored against the player ID in MariaDB on the persistent `dbdata` volume. Database dumps include them. ZIP backups also preserve the selected engine, score voices and per-pack name announcement setting. The engines and models stay on the `tts` volume. A fresh target can restore existing name audio from backup and install the models separately for new synthesis.

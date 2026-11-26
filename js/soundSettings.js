@@ -8,6 +8,11 @@
   const playerNamesRow = document.getElementById("sound-player-names-row");
   const playerNames = document.getElementById("sound-player-names");
   const nameTts = document.getElementById("sound-name-tts");
+  const scoreVoice = document.getElementById("speech-voice");
+  const benchmark = document.getElementById("speech-benchmark");
+  const benchmarkStatus = document.getElementById("speech-benchmark-status");
+  const benchmarkText = document.getElementById("speech-benchmark-text");
+  const benchmarkAudio = document.getElementById("speech-benchmark-audio");
   const libraryPanel = document.getElementById("sound-library");
   const libraryFiles = document.getElementById("sound-library-files");
   const eventUpload = document.getElementById("sound-event-upload");
@@ -16,6 +21,10 @@
   let currentVolume = 100;
   let previewAudio = null;
   let messageTimer = null;
+  let speechLanguage = "English";
+  let scoreVoices = {};
+  let savedScoreVoice = null;
+  let speechControlsBusy = false;
 
   const escapeHtml = (text) =>
     String(text).replace(
@@ -72,6 +81,9 @@
     playerNames.checked = Boolean(state.announce_player_names);
     nameTts.innerHTML = Object.entries(state.name_tts_engines).map(([id, label]) =>
       option(id, label, state.name_tts_engine)).join("");
+    scoreVoices = state.score_tts_voices || {};
+    savedScoreVoice = state.score_tts_voice;
+    renderScoreVoice();
     libraryFiles.innerHTML = state.library.length
       ? state.library.map(renderLibraryFile).join("")
       : '<p class="panel-hint mb-0">No sounds uploaded yet.</p>';
@@ -132,6 +144,50 @@
   function option(id, label, selected) {
     return `<option value="${escapeHtml(id)}"${id === selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
   }
+
+  function renderScoreVoice() {
+    const legacyVoice = speechLanguage === "Deutsch" && scoreVoices["de_DE-thorsten-high"]
+      ? "de_DE-thorsten-high" : Object.keys(scoreVoices)[0];
+    scoreVoice.innerHTML = Object.entries(scoreVoices).map(([id, label]) =>
+      option(id, label, savedScoreVoice ?? legacyVoice)).join("");
+    benchmark.disabled = speechControlsBusy || !scoreVoice.value;
+  }
+
+  function lockSpeechControls(busy) {
+    speechControlsBusy = busy;
+    nameTts.disabled = scoreVoice.disabled = busy;
+    benchmark.disabled = busy || !scoreVoice.value;
+  }
+
+  function clearBenchmark() {
+    benchmarkAudio.pause();
+    benchmarkAudio.removeAttribute("src");
+    benchmarkAudio.hidden = benchmarkText.hidden = true;
+    benchmarkStatus.textContent = "";
+  }
+
+  benchmark.addEventListener("click", async () => {
+    clearBenchmark();
+    lockSpeechControls(true);
+    benchmarkStatus.textContent = "Generating sample on the app server…";
+    try {
+      const response = await fetch("./php/audio/announceScoreAI.php", {
+        method: "POST",
+        body: new URLSearchParams({ action: "benchmark", language: speechLanguage }),
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.file !== "string") throw new Error(result.error || "Could not generate the sample.");
+      benchmarkStatus.textContent = `${result.engine} · ${result.voice} · Generated in ${Number(result.generation_ms).toLocaleString()} ms`;
+      benchmarkText.textContent = result.text;
+      benchmarkAudio.src = result.file;
+      benchmarkAudio.volume = (currentVolume / 100) ** 2;
+      benchmarkAudio.hidden = benchmarkText.hidden = false;
+    } catch (error) {
+      benchmarkStatus.textContent = error.message;
+    } finally {
+      lockSpeechControls(false);
+    }
+  });
 
   function listeningButtons(file, label) {
     if (!file) return "";
@@ -350,10 +406,10 @@
       const settings = await (await fetch("./php/load_settings.php")).json();
       if (settings.error) throw new Error(settings.error);
       const type = settings.speech_type ?? settings.speechType ?? "WAV";
-      const language = settings.speech_language ?? settings.speechLanguage ?? "English";
+      speechLanguage = settings.speech_language ?? settings.speechLanguage ?? "English";
       const radio = document.querySelector(`input[name="speech-type"][value="${type}"]`);
       if (radio) radio.checked = true;
-      document.getElementById("speech-language").value = language;
+      renderScoreVoice();
     } catch (error) {
       showMessage(`Could not load the announcement settings: ${error.message}`, "danger");
     }
@@ -378,9 +434,7 @@
   document.getElementById("speech-type").addEventListener("change", (e) => {
     if (e.target.matches("input[type=radio]")) saveAnnouncement({ speechType: e.target.value });
   });
-  document.getElementById("speech-language").addEventListener("change", (e) => {
-    saveAnnouncement({ speechLanguage: e.target.value });
-  });
+  scoreVoice.addEventListener("change", () => saveSpeechSetting("score_tts_voice", "voice", scoreVoice.value));
 
   callerSelect.addEventListener("change", async () => {
     stopPreview();
@@ -401,14 +455,17 @@
     }
   });
 
-  nameTts.addEventListener("change", async () => {
-    nameTts.disabled = true;
+  async function saveSpeechSetting(action, field, value) {
+    clearBenchmark();
+    lockSpeechControls(true);
     try {
-      await saveSetting("name_tts_engine", "engine", nameTts.value);
+      await saveSetting(action, field, value);
     } finally {
-      nameTts.disabled = false;
+      lockSpeechControls(false);
     }
-  });
+  }
+
+  nameTts.addEventListener("change", () => saveSpeechSetting("name_tts_engine", "engine", nameTts.value));
 
   container.addEventListener("change", (e) => {
     const dropdown = e.target;
@@ -457,7 +514,10 @@
   const tabs = document.getElementById("settings-tabs");
   tabs.addEventListener("shown.bs.tab", (e) => {
     history.replaceState(null, "", "#" + e.target.id.replace("tab-", ""));
-    if (e.target.id !== "tab-sounds") stopPreview();
+    if (e.target.id !== "tab-sounds") {
+      stopPreview();
+      benchmarkAudio.pause();
+    }
   });
   const hashTab = document.getElementById("tab-" + location.hash.slice(1));
   if (hashTab && tabs.contains(hashTab)) {
@@ -466,6 +526,7 @@
 
   window.addEventListener("dartscorator-backup-restored", () => {
     stopPreview();
+    clearBenchmark();
     load();
     loadAnnouncements();
   });

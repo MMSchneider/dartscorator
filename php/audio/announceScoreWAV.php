@@ -17,6 +17,14 @@ if (is_string($_POST['file'] ?? null)) {
             error_log($error->getMessage());
             jsonError(500, 'Name audio is not available.');
         }
+    } elseif (preg_match('/^php\/audio\/announceScoreAI\.php\?clip=([a-f0-9]{32})$/D', $file, $match)) {
+        require_once __DIR__ . '/../lib/score_tts_clip.php';
+        $realFile = scoreTtsClipPath($match[1]);
+        if ($realFile === null) {
+            http_response_code(404);
+            echo json_encode(['error' => 'Generated audio is no longer available.']);
+            exit;
+        }
     } else {
         // Only recordings inside the audio folder may be played.
         $audioRoot = realpath(__DIR__ . '/../../audio');

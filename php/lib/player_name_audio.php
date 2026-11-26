@@ -112,7 +112,11 @@ function trimPlayerNameWav(string $input, string $output): ?string
 
 function synthesizePlayerName(string $name, string $voice): string
 {
-    $text = pronunciationName($name);
+    return synthesizeLocalSpeech(pronunciationName($name), $voice);
+}
+
+function synthesizeLocalSpeech(string $text, string $voice): string
+{
     $tmp = tempnam(sys_get_temp_dir(), 'name-voice-');
     if ($tmp === false) throw new RuntimeException('Could not prepare name audio. Try again.');
     $trimmed = $tmp . '.trimmed';
@@ -128,7 +132,7 @@ function synthesizePlayerName(string $name, string $voice): string
         $status = proc_close($process);
         $wav = $status === 0 ? file_get_contents($tmp, false, null, 0, MAX_NAME_WAV_BYTES + 1) : false;
         if (!is_string($wav) || !validPlayerNameWav($wav)) {
-            throw new RuntimeException($label . ' could not generate name audio. Try again.');
+            throw new RuntimeException($label . ' could not generate audio. Try again.');
         }
         return trimPlayerNameWav($tmp, $trimmed) ?? $wav;
     } finally {

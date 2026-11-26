@@ -149,6 +149,8 @@ function buildList(array $settings, array $packs): array
         'announce_player_names' => $afterNameScores !== [] && !empty($settings['_announce_player_names'][$id]),
         'name_tts_engine' => playerNameTtsEngine($settings),
         'name_tts_engines' => array_map(static fn($profile) => $profile['label'], PLAYER_NAME_TTS),
+        'score_tts_voice' => configuredScoreTtsVoice($settings),
+        'score_tts_voices' => PLAYER_NAME_TTS[playerNameTtsEngine($settings)]['voices'],
         'output' => in_array($output, OUTPUT_MODES, true) ? $output : 'auto',
         'volume' => is_numeric($volume) ? max(0, min(100, (int) $volume)) : 100,
         'display_sound' => !empty($settings['_display_sound']),
@@ -213,6 +215,16 @@ try {
         $engine = $_POST['engine'] ?? null;
         if (!is_string($engine) || !isset(PLAYER_NAME_TTS[$engine])) fail(400, 'Unknown name audio engine.');
         $settings['_name_tts_engine'] = $engine;
+        saveSoundSettings($settings);
+        echo json_encode(buildList($settings, $packs));
+        exit;
+    }
+
+    if ($action === 'score_tts_voice') {
+        $engine = playerNameTtsEngine($settings);
+        $voice = $_POST['voice'] ?? null;
+        if (playerNameVoiceEngine($voice) !== $engine) fail(400, 'Choose a voice from the selected engine.');
+        $settings['_score_tts_voices'][$engine] = $voice;
         saveSoundSettings($settings);
         echo json_encode(buildList($settings, $packs));
         exit;
