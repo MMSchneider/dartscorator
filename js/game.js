@@ -530,15 +530,12 @@ function queueAudioFile(file) {
   }
 }
 
-// Update the announceWAV function to use the queue
+// The bundled recordings are English. The language setting selects the AI voice only.
 function announceWAV(score) {
-  let prefix = "en";
-  if (gameData.speechLanguage === "English") prefix = "en";
-  if (gameData.speechLanguage === "Italiano") prefix = "it";
-  if (["Deutsch", "Detusch"].includes(gameData.speechLanguage)) prefix = "de";
-
-  let wavFile = gameData.wavPath + prefix + "/" + prefix + "-" + score + ".wav";
-  queueAudioFile(wavFile);
+  const recording = score === 0 || score === "0"
+    ? "events/bust/no score.wav"
+    : `en/en-${score}.wav`;
+  queueAudioFile(gameData.wavPath + recording);
 }
 
 // Sounds for game events: audio/events/<event>/<file>.wav, selected on the settings page (Sounds tab)
