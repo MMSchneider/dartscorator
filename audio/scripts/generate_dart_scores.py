@@ -8,7 +8,10 @@ import re
 import time
 import unicodedata
 import wave
+from array import array
+from collections import deque
 from pathlib import Path
+from sys import byteorder
 from tempfile import NamedTemporaryFile
 
 import requests
@@ -109,6 +112,24 @@ def read_manifest(path):
     return manifest if isinstance(manifest, dict) else {}
 
 
+def trim_leading_silence(pcm):
+    samples = array('h', pcm)
+    if byteorder != 'little':
+        samples.byteswap()
+    window_size = RATE // 100  # 10 ms
+    recent = deque(maxlen=5)
+    for offset in range(0, len(samples) - window_size + 1, window_size):
+        window = samples[offset:offset + window_size]
+        recent.append(sum(sample * sample for sample in window) >= 8**2 * window_size)
+        if sum(recent) >= 3:
+            first_window = offset // window_size - len(recent) + 1 + recent.index(True)
+            # Keep 80 ms before the voice and leave ordinary short pauses intact.
+            if first_window >= 25:
+                return pcm[(first_window - 8) * window_size * 2:]
+            break
+    return pcm
+
+
 def save_new_clip(path, pcm):
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, prefix='.recording-', delete=False) as handle:
@@ -116,7 +137,7 @@ def save_new_clip(path, pcm):
     try:
         with wave.open(str(temp), 'wb') as clip:
             clip.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
-            clip.writeframes(pcm)
+            clip.writeframes(trim_leading_silence(pcm))
         if not valid_wav(temp):
             raise RuntimeError('Invalid WAV')
         temp.chmod(0o644)
