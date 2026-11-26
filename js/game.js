@@ -433,47 +433,36 @@ let serverAudioDisabledUntil = 0;
 
 async function playQueuedFile(sound) {
   await refreshSoundSettings();
-  let recording = sound(soundSettings);
+  const recording = sound(soundSettings);
   if (!recording) return "skip";
-  if (typeof recording !== "string") {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2000);
-    try {
-      if (!(await fetch(recording.name, { method: "HEAD", signal: controller.signal })).ok) {
-        recording = recording.fallback;
-      }
-    } catch {
-      recording = recording.fallback;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
   sendSoundToDisplay(recording);
   const mode = (soundSettings && soundSettings.output) || "auto";
   const browser = () => playRecordedAnnouncement(recording, playInBrowser);
+  if (mode === "browser") return browser();
+
   let serverError;
-  const server = () => playRecordedAnnouncement(recording, async (file) => {
+  const playDeviceClip = async (file) => {
+    if (mode === "auto" && Date.now() < serverAudioDisabledUntil) {
+      return playInBrowser(file);
+    }
     const result = await playOnServer(file);
     serverError = result.error;
+    if (serverError === "Error playing audio" && mode === "auto") {
+      // Retry the failing clip before advancing to its follow-up or fallback.
+      serverAudioDisabledUntil = Date.now() + 5 * 60 * 1000;
+      return playInBrowser(file);
+    }
     return serverError ? "error" : "ok";
-  });
+  };
   if (mode === "both") {
     // Device speaker and browser at the same time; a browser that still waits for a click must not repeat the speaker
-    const [browserResult] = await Promise.all([browser(), server()]);
+    const [browserResult] = await Promise.all([browser(), playRecordedAnnouncement(recording, playDeviceClip)]);
     if (browserResult === "blocked") showStatus("Browser sound is blocked. Click once on the page to enable it.");
     return "ok";
   }
-  if (mode === "browser" || (mode === "auto" && Date.now() < serverAudioDisabledUntil)) {
-    return browser();
-  }
 
-  const result = await server();
-  if (serverError === "Error playing audio" && mode === "auto") {
-    // No sound card or audio device failure: use the browser, ask the device again after 5 minutes
-    serverAudioDisabledUntil = Date.now() + 5 * 60 * 1000;
-    return browser();
-  }
-  if (serverError) console.error("Audio:", serverError, recording);
+  const result = await playRecordedAnnouncement(recording, playDeviceClip);
+  if (result === "error" && serverError) console.error("Audio:", serverError, recording);
   return result;
 }
 
