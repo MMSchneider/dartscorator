@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
   <link rel="stylesheet" href="./css/settings.css">
 </head>
-<body>
+<body class="commentary-page">
   <main class="container py-4">
     <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
       <h1 class="h3 mb-0">Dynamic Commentary</h1>
@@ -17,7 +17,7 @@
     </header>
     <p id="commentary-status" class="small" role="status" aria-live="polite">Loading commentary settings…</p>
     <fieldset id="commentary-controls" disabled>
-      <nav class="nav nav-tabs mb-3" role="tablist" aria-label="Commentary settings">
+      <nav class="nav nav-pills gap-1 mb-3" role="tablist" aria-label="Commentary settings">
         <button class="nav-link active" id="general-tab" data-bs-toggle="tab" data-bs-target="#general" type="button" role="tab" aria-controls="general" aria-selected="true">General</button>
         <button class="nav-link" id="voice-tab" data-bs-toggle="tab" data-bs-target="#voice" type="button" role="tab" aria-controls="voice" aria-selected="false">Voice</button>
         <button class="nav-link" id="library-tab" data-bs-toggle="tab" data-bs-target="#library" type="button" role="tab" aria-controls="library" aria-selected="false">Library</button>
@@ -59,10 +59,10 @@
         <section class="tab-pane panel" id="voice" role="tabpanel" aria-labelledby="voice-tab">
           <form id="commentary-voice">
             <div class="row g-3">
-              <label class="col-md-3">Language<select class="form-select" name="language"></select></label>
-              <label class="col-md-3">Provider<select class="form-select" name="provider"></select></label>
-              <label class="col-md-3">Model<select class="form-select" name="model"></select></label>
-              <label class="col-md-3">Voice<select class="form-select" name="voice" required></select></label>
+              <label class="col-sm-6 col-xl-3">Language<select class="form-select" name="language"></select></label>
+              <label class="col-sm-6 col-xl-3">Provider<select class="form-select" name="provider"></select></label>
+              <label class="col-sm-6 col-xl-3">Model<select class="form-select" name="model"></select></label>
+              <label class="col-sm-6 col-xl-3">Voice<select class="form-select" name="voice" required></select></label>
               <label class="col-md-6">Fallback voice<select class="form-select" name="fallbackVoice"></select></label>
               <label class="col-md-6">Audio generation<select class="form-select" name="strategy">
                 <option value="automatic">Automatic</option><option value="realtime">Generate missing clips on demand</option><option value="cached">Use cached clips only</option>

@@ -845,11 +845,23 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
-.settings-tabs .nav-link {
+.settings-tabs :is(.nav-link, .settings-page-link) {
   font-size: 1.15rem;
   padding: 0.75rem 1.5rem;
   color: var(--muted);
   border-radius: 12px 12px 0 0;
+}
+
+.settings-page-link {
+  display: block;
+  border: 1px solid transparent;
+  text-decoration: none;
+}
+
+.settings-page-link:hover,
+.settings-page-link:focus-visible {
+  color: var(--text);
+  background: var(--surface);
 }
 
 .settings-tabs .nav-link.active {
@@ -870,11 +882,35 @@ body {
     display: none;
   }
 
-  .settings-tabs .nav-link {
+  .settings-tabs :is(.nav-link, .settings-page-link) {
     white-space: nowrap;
     font-size: 1rem;
     padding: 0.7rem 1rem;
   }
+}
+
+.commentary-page .nav-pills .nav-link {
+  color: var(--text);
+}
+
+.commentary-page .nav-pills .nav-link.active {
+  color: var(--bg);
+  background-color: var(--accent);
+}
+
+.commentary-page .form-select {
+  min-width: 0;
+  color-scheme: dark;
+}
+
+.commentary-page .form-select option {
+  color: var(--text);
+  background-color: var(--surface-2);
+}
+
+.commentary-page .form-select[multiple] option:checked {
+  color: var(--bg);
+  background-color: var(--accent);
 }
 
 .settings-row {
