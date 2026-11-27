@@ -216,6 +216,19 @@ body.d-around #ticker {
   white-space: nowrap;
 }
 
+.aw-player-progress {
+  display: flex;
+  align-items: baseline;
+  flex: none;
+  gap: 0.5em;
+}
+
+.aw-race-gap {
+  color: var(--aw-muted);
+  font-size: max(0.66rem, 0.6em);
+  white-space: nowrap;
+}
+
 .aw-count {
   flex: none;
   color: var(--aw-player-color);

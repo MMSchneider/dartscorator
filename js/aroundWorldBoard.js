@@ -14,6 +14,9 @@
     const active = players[leg.current];
     if (!active) return;
     const total = leg.numbers.length;
+    const leader = Math.max(...leg.progress);
+    const showRace = players.length > 1 && leader > 0;
+    const tiedLead = showRace && leg.progress.filter((count) => count === leader).length > 1;
     const complete = leg.winner !== null;
     const direction = leg.numbers[0] === 20 ? "20 → 1" : "1 → 20";
     const target = rules.targetFor(leg);
@@ -47,16 +50,26 @@
         const label = dart ? `${dart.text} (${dart.hit ? "target hit" : "off target"})` : "No dart";
         return `<span class="aw-dart ${status}" aria-label="${escape(label)}">${dart ? escape(dart.text) : "–"}</span>`;
       }).join("");
-      const last = count ? rules.label(leg.numbers[count - 1]) : "–";
+      const latestVisit = visit.length ? visit : leg.visits[index] ?? [];
+      const visitHits = latestVisit.filter((dart) => dart.hit).length;
+      const visitStat = latestVisit.length ? `+${visitHits}` : "–";
+      const visitHint = current && visit.length && !complete ? "Targets hit this visit" : "Targets hit in the last visit";
+      const behind = leader - count;
+      const raceLabel = behind ? `${behind} behind` : tiedLead ? "Tied" : "Lead";
+      const raceHint = behind ? `${behind} ${behind === 1 ? "target" : "targets"} behind the leader`
+        : tiedLead ? "Tied for the lead" : "Leading this leg";
       const next = count === total ? "<b>Finished</b>" : `Next <b>${rules.label(rules.targetFor(leg, index))}</b>`;
       return `<article class="aw-player${current ? " is-active" : ""}" style="--aw-player-color:${colorFor(index)}"${current ? ' aria-current="true"' : ""}>
         <div class="aw-player-head">
           <strong title="${escape(player.name)}">${escape(player.name)}</strong>
-          <span class="aw-count">${count}<span>/${total}</span></span>
+          <div class="aw-player-progress">
+            ${showRace ? `<span class="aw-race-gap" title="${raceHint}">${raceLabel}</span>` : ""}
+            <span class="aw-count">${count}<span>/${total}</span></span>
+          </div>
         </div>
         <div class="aw-player-details">
           <div class="aw-player-meta">
-            <span>Last <b>${last}</b></span><span>${next}</span>
+            <span title="${visitHint}">Visit <b>${visitStat}</b></span><span>${next}</span>
             <span>Legs <b>${player.legs || 0}</b></span><span>Sets <b>${player.sets || 0}</b></span>
           </div>
           <div class="aw-darts">${darts}</div>
