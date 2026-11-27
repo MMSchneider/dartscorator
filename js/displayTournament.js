@@ -138,7 +138,11 @@
         return `<div class="tt-row${p.active && !st.finished ? " active" : ""}${win ? " win" : ""}">
           <div class="tt-who">
             <div class="tt-name">${esc(p.name)}${p.started_leg ? '<i class="tt-dot"></i>' : ""}${win ? '<span class="tt-winner">WINNER</span>' : ""}</div>
-            <div class="tt-sub"><span class="tt-boxes">${boxes(p)}</span>${p.finish && !st.finished ? `<span class="tt-fin">${esc(p.finish)}</span>` : ""}<span class="tt-avg">Ø ${Number(p.game_average).toFixed(1)}</span></div>
+            <div class="tt-sub">
+              <span class="tt-boxes">${boxes(p)}</span>${p.finish && !st.finished ? `<span class="tt-fin">${esc(p.finish)}</span>` : ""}
+              <span class="tt-avg">Ø ${Number(p.game_average).toFixed(1)}</span>
+              ${p.nine_darter_on && !st.finished ? '<span class="tt-nine" role="img" aria-label="Nine-darter possible" title="Nine-darter possible">9</span>' : ""}
+            </div>
           </div>
           <div class="tt-pips">${showSets ? `<span>SETS<b>${p.sets}</b></span>` : ""}<span>LEGS<b>${p.legs}</b></span></div>
           <div class="tt-score">${esc(p.score)}</div>

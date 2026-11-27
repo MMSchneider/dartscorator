@@ -9,7 +9,7 @@ const liveEvents = [];
 const synthesisRequests = [];
 const context = vm.createContext({
   window: { location: {} },
-  document: { addEventListener() {} },
+  document: { addEventListener() {}, getElementById() { return null; } },
   console: { log() {}, warn() {} },
   updatePlayerCards2() {},
   pushLiveState() {},
@@ -180,6 +180,7 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     queueAudioFile = resolve => queued.push(resolve(soundSettings));
     announceGameStart();
     gameData.players[1].score = 40;
+    gameData.currentMultiplier = 3;
     for (let dart = 0; dart < 3; dart++) gameData.handleThrow(0);
     const checkout = soundSettings.events.find(event => event.id === "checkout");
     checkout.selected = "pack:you_require.wav";
@@ -202,8 +203,49 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     "checkout.wav", null, "practice.wav",
   ]);
   assert.deepEqual(liveEvents.map(([type, , name]) => [type, name]), [
-    ["game_start", "First"], ["x01_next_player", "Second"], ["practice_start", "First"],
+    ["game_start", "First"], ["message", undefined], ["x01_next_player", "Second"], ["practice_start", "First"],
   ]);
+  assert.equal(liveEvents[1][1], "First: No score");
+  assert.equal(vm.runInContext("gameData.players[0].score", context), 441);
+  assert.equal(vm.runInContext("gameData.previousThrows[0].throwListText.join(',')", context), "0,0,0");
+  assert.equal(vm.runInContext("gameData.throwStats[0][0].join(',')", context), "3,0,0");
+
+  const perfectLeg = vm.runInContext(`
+    gameData = new GameData();
+    gameData.players = [{ id: 1, name: "First" }];
+    gameData.checkoutRule = "Double";
+    gameData.updateKeyserverDisplay = () => {};
+    gameData.updateMultiplierButtons = () => {};
+    gameData.gameInit();
+    const perfect = () => gameData.nineDarterOn(gameData.players[0]);
+    const badgeStates = [perfect()];
+    for (let dart = 0; dart < 6; dart++) {
+      gameData.currentMultiplier = 3;
+      gameData.handleThrow(20);
+    }
+    badgeStates.push(perfect()); // 141 with three darts left
+    const sixDarts = gameData.snapshots[gameData.currentSnapshotIndex];
+    gameData.currentMultiplier = 3;
+    gameData.handleThrow(20);
+    badgeStates.push(perfect()); // 81 with two darts left
+    gameData.currentMultiplier = 3;
+    gameData.handleThrow(19);
+    badgeStates.push(perfect()); // D12 with one dart left
+    gameData.handleThrow(0);
+    badgeStates.push(perfect()); // Missed the final double
+    gameData.restoreState(sixDarts);
+    badgeStates.push(perfect());
+    gameData.players[0].score = 159; // Bogey number
+    badgeStates.push(perfect());
+    gameData.players[0].score = 141;
+    gameData.checkinRule = "Double";
+    badgeStates.push(perfect());
+    gameData.checkinRule = "Straight";
+    gameData.checkoutRule = "Straight";
+    badgeStates.push(perfect());
+    badgeStates.join(",");
+  `, context);
+  assert.equal(perfectLeg, "false,true,true,true,false,true,false,false,false");
 
   for (const script of ["cricket.js", "targetMatch.js", "cricketGame.js"]) {
     if (script === "cricketGame.js") vm.runInContext("const TargetMatch = window.TargetMatch", context);

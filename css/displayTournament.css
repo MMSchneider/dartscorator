@@ -253,7 +253,8 @@ body.is-idle.g-slide #topbar {
   box-shadow: 0 0 calc(var(--u) * 2) var(--green);
 }
 
-.tt-winner {
+.tt-winner,
+.tt-nine {
   flex: none;
   padding: 0 calc(var(--u) * 1.6);
   font-size: calc(var(--u) * 3.6);

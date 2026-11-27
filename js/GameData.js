@@ -378,18 +378,18 @@ class GameData {
     this.calculateCheckout(this.currentPlayer.score);
 
     // Apply multiplier to throw value
-    const multipliedValue = value * this.currentMultiplier;
+    const multiplier = value === 0 ? 1 : this.currentMultiplier;
+    const multipliedValue = value * multiplier;
     window.DartScoratorCommentary?.markDart(this);
-    const newThrowText = this.currentMultiplier === 1 ? value
-      : (this.currentMultiplier === 2 ? "D" : "T") + value;
+    const newThrowText = multiplier === 1 ? value
+      : (multiplier === 2 ? "D" : "T") + value;
 
     // Calculate potential new score
     const potentialNewScore = this.currentPlayer.score - multipliedValue;
 
     // Every dart that is thrown counts for the throw statistics, a busting dart too
     if (value >= 0 && value <= 25) {
-      const multiplierIndex =
-        this.currentMultiplier === 1 ? 0 : this.currentMultiplier === 2 ? 1 : 2;
+      const multiplierIndex = multiplier - 1;
       this.throwStats[this.currentPlayerIndex][value][multiplierIndex] += 1;
       this.setThrowStats[this.currentPlayerIndex][value][multiplierIndex] += 1;
     }
@@ -500,8 +500,9 @@ class GameData {
 
     if (this.currentPlayer.throws === 3) {
       clearGameAudio();
-      this.checkForCoolMessages();
       const score = this.currentPlayer.roundPoints;
+      if (score === 0) showStatus(`${this.currentPlayer.name}: No score`);
+      else this.checkForCoolMessages();
       announce(score, {
         playerId: this.currentPlayer.id,
         playerName: this.currentPlayer.name,
@@ -1431,6 +1432,13 @@ class GameData {
   finishesFor(player, score = player.score) {
     const dartsLeft = player === this.currentPlayer ? 3 - (player.throws || 0) : 3;
     return this.possibleFinishes(score || 0, dartsLeft);
+  }
+
+  nineDarterOn(player) {
+    const darts = player.legThrows;
+    return this.initialScore === 501 && this.checkinRule === "Straight" && this.checkoutRule === "Double"
+      && !this.pendingWin && !this.gameFinished && !player.busted && darts >= 6 && darts < 9
+      && this.possibleFinishes(player.score, 9 - darts).length > 0;
   }
 
   resetGame() {

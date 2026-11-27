@@ -65,7 +65,10 @@ function buildPlayerCardInner(player) {
         </div>
         <div class="pc-score">
           <div class="pc-score-value">${latestCard.score ?? 0}</div>
-          <div class="pc-round">${latestCard.roundSum || 0}</div>
+          <div class="pc-score-details">
+            <div class="pc-round">${latestCard.roundSum || 0}</div>
+            ${gameData.nineDarterOn(player) ? '<span class="pc-nine" role="img" aria-label="Nine-darter possible" title="Nine-darter possible">9</span>' : ""}
+          </div>
         </div>
         <div class="pc-throws">
           <div class="throw-boxes">${throwBoxes}</div>

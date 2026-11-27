@@ -120,7 +120,13 @@
           <div class="dc-name"></div>
           <div class="dc-pips"><span>SETS<b data-f="sets">0</b></span><span>LEGS<b data-f="legs">0</b></span></div>
         </div>
-        <div class="dc-score"><div class="dc-score-value" data-f="score">0</div><div class="dc-round" data-f="round">0</div></div>
+        <div class="dc-score">
+          <div class="dc-score-value" data-f="score">0</div>
+          <div class="dc-score-details">
+            <div class="dc-round" data-f="round">0</div>
+            <span class="dc-nine" role="img" aria-label="Nine-darter possible" title="Nine-darter possible" hidden>9</span>
+          </div>
+        </div>
         <div class="dc-throws">
           <div class="dc-boxes"><div class="dc-box"></div><div class="dc-box"></div><div class="dc-box"></div></div>
           <div class="dc-finish"></div>
@@ -136,6 +142,7 @@
         el,
         name: el.querySelector(".dc-name"),
         score: el.querySelector('[data-f="score"]'),
+        nine: el.querySelector(".dc-nine"),
         shown: null,
         throws: [...el.querySelectorAll(".dc-box")],
         throwText: ["", "", ""],
@@ -186,6 +193,7 @@
       setField(card, "sets", player.sets);
       setField(card, "legs", player.legs);
       setField(card, "round", player.round_sum);
+      card.nine.hidden = !player.nine_darter_on;
       setField(card, "avg", Number(player.game_average).toFixed(1));
       setField(card, "legavg", Number(player.leg_average).toFixed(1));
       setField(card, "darts", player.darts);
