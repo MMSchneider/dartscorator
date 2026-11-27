@@ -12,6 +12,7 @@
     "checkinRule",
     "checkoutRule",
     "gameType",
+    "commentaryOptions",
     "gameFormat",
     "numSets",
     "numLegs",

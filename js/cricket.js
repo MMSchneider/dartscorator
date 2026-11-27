@@ -158,7 +158,7 @@
       result.winner = winner;
       result.complete = "win";
     }
-    consumeDart(leg, playerCount, { text, marks: result.marks, points: result.points });
+    consumeDart(leg, playerCount, { text, marks: result.marks, points: result.points, closed: result.closed });
     return result;
   }
 

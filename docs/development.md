@@ -50,9 +50,22 @@ docker compose exec -T db printenv MARIADB_ROOT_PASSWORD | docker compose exec -
 node tests/js/finishes_test.js
 node tests/js/cricket_test.js
 node tests/js/connect_four_test.js
+node tests/js/commentary_test.js
+node tests/js/commentary_worker_test.js
+node tests/js/audio_queue_test.js
 ```
 
 The PHP suite uses its own `darts_test` database. See the test runner and local database permissions if it cannot create that database.
+
+## Dynamic commentary
+
+Enable it in **Settings → Sounds → Dynamic Commentary**. The Voice tab uses the Piper and Kokoro installations shared with the caller and player names. Choose a language and voice and generate a preview. The Cache tab can prepare phrases for that voice ahead of a game. Comments are off by default, and names, negative remarks, idle remarks and background preparation are independently opt-in. Normal game setup can override commentary settings for one match.
+
+Apache routes `/commentary-api/` to the Node worker in the web container. The worker starts alongside Apache and calls the existing PHP TTS provider adapter from a CLI-only entry point. The browser collects game events from the accepted scorer input, then applies timing and relevance checks before it shares audio through the existing display feed. Commentary yields to score calls and event sounds. A scorer can continue when the worker or a local voice is unavailable.
+
+The initial library uses the 83 rules in the repository root, with German phrases supplied in `commentary/german.json`. X01 and Cricket provide visit metrics. Cross Four and Around the Clock provide turn and match events for general commentary. The Library marks `missed_match_darts`, `missed_three_doubles` and `double_trouble` as unavailable because a scored dart does not record its intended target. Undo discards pending commentary, so the `undo` announcement is disabled.
+
+Settings and edited rules live in `data/commentary_settings.json` and are included in application backups. Generated WAVs live in `data/commentary/` on the existing persistent app-data volume. The WAVs can be rebuilt from the library and installed voices. Clear them in the Cache tab when removing generated speech that contains names. The Debug tab can simulate a delay, a provider failure or a change in match context without altering scores or player statistics.
 
 ## Documentation map
 

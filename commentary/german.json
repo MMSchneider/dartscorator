@@ -1,0 +1,334 @@
+{
+  "three_misses": [
+    "Drei Darts, dreimal vorbei.",
+    "Die Scheibe hatte gerade eine Verschnaufpause."
+  ],
+  "one_point": [
+    "Ein Punkt ist auch ein Anfang.",
+    "Das war ein Punkt im Kleinformat."
+  ],
+  "very_low_score": [
+    "Eine kleine Aufnahme. Die nächste zählt wieder.",
+    "Da ist noch Luft nach oben."
+  ],
+  "low_score": [
+    "Ein paar Punkte sind auf dem Konto.",
+    "Die nächste Aufnahme bietet eine frische Chance."
+  ],
+  "three_single_ones": [
+    "Dreimal die einfache Eins.",
+    "Die Eins hat heute Besuch."
+  ],
+  "three_single_fives": [
+    "Dreimal die einfache Fünf.",
+    "Die Fünf war diesmal fest im Blick."
+  ],
+  "three_single_twenties": [
+    "Dreimal die einfache Zwanzig.",
+    "Drei solide Treffer in der Zwanzig."
+  ],
+  "three_single_nineteens": [
+    "Dreimal die einfache Neunzehn.",
+    "Die Neunzehn hat sich gelohnt."
+  ],
+  "score_26": [
+    "Sechsundzwanzig, das klassische Dartsfrühstück.",
+    "Das Dartsfrühstück ist serviert."
+  ],
+  "score_22": [
+    "Zweiundzwanzig Punkte.",
+    "Zweiundzwanzig kommen vom Rest herunter."
+  ],
+  "score_69": [
+    "Neunundsechzig Punkte in dieser Aufnahme.",
+    "Die Aufnahme endet mit neunundsechzig."
+  ],
+  "score_99": [
+    "Neunundneunzig, knapp an der Hundert vorbei.",
+    "Ein Punkt fehlte zur Hundert."
+  ],
+  "score_100": [
+    "Eine glatte Hundert.",
+    "Drei Darts, hundert Punkte."
+  ],
+  "score_120_plus": [
+    "Eine starke Aufnahme mit mindestens hundertzwanzig Punkten.",
+    "Diese Aufnahme macht deutlich Boden gut."
+  ],
+  "score_140": [
+    "Hundertvierzig Punkte, sehr stark.",
+    "Eine saubere Hundertvierzig."
+  ],
+  "score_180": [
+    "Hundertachtzig! Mehr geht mit drei Darts nicht.",
+    "Das Maximum steht auf der Tafel."
+  ],
+  "score_177": [
+    "Hundertsiebenundsiebzig, fast das Maximum.",
+    "Eine gewaltige Hundertsiebenundsiebzig."
+  ],
+  "score_171": [
+    "Hunderteinundsiebzig, eine starke Aufnahme.",
+    "Hunderteinundsiebzig Punkte auf einen Schlag."
+  ],
+  "three_triples": [
+    "Drei Triple in einer Aufnahme.",
+    "Alle drei Darts finden einen Triple-Ring."
+  ],
+  "three_doubles": [
+    "Drei Doppel in einer Aufnahme.",
+    "Dreimal den äußeren Ring getroffen."
+  ],
+  "three_bulls": [
+    "Dreimal ins Bullseye.",
+    "Alle drei Pfeile treffen die Mitte."
+  ],
+  "two_bulls": [
+    "Zwei Bullseyes in einer Aufnahme.",
+    "Zweimal direkt in die Mitte."
+  ],
+  "all_different_multipliers": [
+    "Einfach, doppelt und dreifach in einer Aufnahme.",
+    "Ein Dart in jeder Wertungsart."
+  ],
+  "repeated_score": [
+    "Schon wieder dieselbe Punktzahl.",
+    "Diese Punktzahl kommt heute öfter vor."
+  ],
+  "first_triple": [
+    "Das erste Triple in diesem Leg.",
+    "Der Triple-Ring ist in diesem Leg eröffnet."
+  ],
+  "score_150_plus": [
+    "Mindestens hundertfünfzig Punkte. Das ist eine Ansage.",
+    "Mit dieser Aufnahme geht es schnell nach unten."
+  ],
+  "two_triple_twenty": [
+    "Zweimal Triple zwanzig in einer Aufnahme.",
+    "Die Triple zwanzig war diesmal das richtige Ziel."
+  ],
+  "miss_then_recovery": [
+    "Nach dem Fehlwurf kam eine starke Antwort.",
+    "Gut erholt nach dem ersten Dart."
+  ],
+  "low_average": [
+    "Der Punkteschnitt in diesem Leg ist niedrig.",
+    "Die Aufnahmen kosten im Moment etwas Mühe."
+  ],
+  "average_under_30": [
+    "Der Schnitt liegt unter dreißig Punkten.",
+    "In diesem Leg kommen die Punkte noch mühsam."
+  ],
+  "average_over_60": [
+    "Der Schnitt in diesem Leg liegt über sechzig.",
+    "Ein stabiler Punkteschnitt über sechzig."
+  ],
+  "average_over_100": [
+    "Über hundert Punkte im Schnitt in diesem Leg.",
+    "Dieser Schnitt ist außergewöhnlich stark."
+  ],
+  "average_improving": [
+    "Die letzten Aufnahmen werden besser.",
+    "Der Punkteschnitt zeigt nach oben."
+  ],
+  "average_declining": [
+    "Der Schnitt ist in den letzten Aufnahmen gefallen.",
+    "Die letzten Aufnahmen waren etwas schwächer."
+  ],
+  "three_low_visits": [
+    "Drei niedrige Aufnahmen in Folge.",
+    "Zeit für einen neuen Anlauf."
+  ],
+  "three_tons": [
+    "Drei Aufnahmen mit mindestens hundert Punkten in Folge.",
+    "Die dritte starke Aufnahme hintereinander."
+  ],
+  "personal_best_visit": [
+    "Das ist eine neue persönliche Bestaufnahme.",
+    "Eine neue persönliche Bestmarke für eine Aufnahme."
+  ],
+  "above_own_average": [
+    "Der Schnitt liegt über der persönlichen Bestandsmarke.",
+    "Heute läuft es besser als im persönlichen Schnitt."
+  ],
+  "long_leg": [
+    "Dieses Leg dauert schon eine Weile.",
+    "In diesem Leg ist Geduld gefragt."
+  ],
+  "score_drought": [
+    "Mehrere Darts hintereinander blieben ohne Treffer.",
+    "Die nächste Aufnahme bietet eine frische Chance."
+  ],
+  "bust": [
+    "Überworfen. Die Aufnahme zählt nicht.",
+    "Der Rest bleibt nach dem Überwerfen bestehen."
+  ],
+  "bust_streak": [
+    "Wieder überworfen.",
+    "Mehrere Aufnahmen wurden hintereinander überworfen."
+  ],
+  "left_double_one": [
+    "Doppel eins bleibt zum Ausmachen.",
+    "Jetzt wartet die Doppel eins."
+  ],
+  "stuck_on_double_one": [
+    "Die Doppel eins bleibt weiter stehen.",
+    "Auf der Doppel eins ist Geduld gefragt."
+  ],
+  "missed_match_darts": [
+    "Die Chance aufs Match blieb ungenutzt.",
+    "Das Match ist noch offen."
+  ],
+  "missed_three_doubles": [
+    "Die Doppelchance blieb ungenutzt.",
+    "Der Checkout muss warten."
+  ],
+  "checkout_170": [
+    "Hundertsiebzig zum Ausmachen! Das höchste Finish.",
+    "Das große Finish über hundertsiebzig sitzt."
+  ],
+  "checkout_100_plus": [
+    "Ein dreistelliger Checkout.",
+    "Starkes Finish über mindestens hundert Punkte."
+  ],
+  "checkout_bull": [
+    "Das Leg endet im Bullseye.",
+    "Mitten ins Bullseye zum Leggewinn."
+  ],
+  "checkout_double_one": [
+    "Doppel eins zum Leggewinn.",
+    "Die Doppel eins macht das Leg zu."
+  ],
+  "first_dart_checkout": [
+    "Schon der erste Dart der Aufnahme macht das Leg zu.",
+    "Ein Dart genügte zum Ausmachen."
+  ],
+  "nine_darter": [
+    "Neun Darts für fünfhunderteins. Das perfekte Leg.",
+    "Ein Neun-Darter! Ein außergewöhnliches Leg."
+  ],
+  "twelve_darts": [
+    "Das Leg ist in höchstens zwölf Darts beendet.",
+    "Ein sehr schnelles Leg."
+  ],
+  "eighteen_darts": [
+    "Ein zügiges Leg in höchstens achtzehn Darts.",
+    "Das Leg ist schnell entschieden."
+  ],
+  "bogey_number": [
+    "Dieser Rest lässt sich mit drei Darts nicht direkt ausmachen.",
+    "Hier ist erst ein Stellwurf nötig."
+  ],
+  "big_fish_available": [
+    "Hundertsiebzig stehen zum höchstmöglichen Checkout bereit.",
+    "Das höchste Finish ist möglich."
+  ],
+  "double_twenty_ready": [
+    "Doppel zwanzig steht bereit.",
+    "Vierzig Rest. Jetzt geht es um Doppel zwanzig."
+  ],
+  "double_sixteen_ready": [
+    "Doppel sechzehn steht bereit.",
+    "Zweiunddreißig Rest. Doppel sechzehn zum Ausmachen."
+  ],
+  "double_trouble": [
+    "Der Checkout auf Doppel muss warten.",
+    "Die Doppel halten das Leg offen."
+  ],
+  "large_lead": [
+    "Ein deutlicher Vorsprung in diesem Leg.",
+    "Die Führung in diesem Leg ist komfortabel."
+  ],
+  "large_deficit": [
+    "Im Moment besteht ein deutlicher Rückstand.",
+    "Hier ist in diesem Leg noch einiges aufzuholen."
+  ],
+  "overtake": [
+    "Die Führung hat gewechselt.",
+    "Ein Wechsel an der Spitze."
+  ],
+  "comeback": [
+    "Ein Leggewinn nach deutlichem Rückstand.",
+    "Der Rückstand wurde noch aufgeholt."
+  ],
+  "neck_and_neck": [
+    "Beide Spieler haben eine Checkout-Chance.",
+    "Das Leg ist eng. Beide können ausmachen."
+  ],
+  "deciding_leg": [
+    "Das nächste Leg entscheidet.",
+    "Jetzt kommt das Entscheidungsleg."
+  ],
+  "whitewash": [
+    "Das Match endet ohne Leggewinn für die Gegenseite.",
+    "Ein klarer Sieg ohne abgegebenes Leg."
+  ],
+  "three_legs_in_row": [
+    "Drei Leggewinne in Folge.",
+    "Das dritte Leg hintereinander ist gewonnen."
+  ],
+  "first_leg": [
+    "Das erste Leg ist entschieden.",
+    "Der erste Leggewinn steht fest."
+  ],
+  "match_dart_available": [
+    "Das Match kann in dieser Aufnahme entschieden werden.",
+    "Jetzt ist ein Matchgewinn möglich."
+  ],
+  "match_winner": [
+    "Das Match ist entschieden.",
+    "Der Matchgewinn steht fest."
+  ],
+  "slow_turn": [
+    "Für diese Aufnahme nimmt sich jemand Zeit.",
+    "In dieser Aufnahme ist Geduld gefragt."
+  ],
+  "very_slow_turn": [
+    "Diese Aufnahme dauert schon eine Weile.",
+    "Die Scheibe kann noch einen Moment warten."
+  ],
+  "quick_turn": [
+    "Das war eine schnelle Aufnahme.",
+    "Drei Darts in kurzer Zeit."
+  ],
+  "undo": [
+    "Die letzte Eingabe wurde korrigiert.",
+    "Der Stand ist korrigiert."
+  ],
+  "random_pub_comment": [
+    "Die Scheibe ist rund. Ausreden gibt es in allen Formen.",
+    "Beim Darts bleibt die Scheibe wenigstens am Platz."
+  ],
+  "random_encouragement": [
+    "Jede Aufnahme ist eine neue Chance.",
+    "Ruhig bleiben und auf den nächsten Dart konzentrieren."
+  ],
+  "long_match": [
+    "Dieses Match läuft schon eine ganze Weile.",
+    "Heute ist Ausdauer gefragt."
+  ],
+  "cricket_three_marks": [
+    "Drei Marken in dieser Aufnahme.",
+    "Eine saubere Aufnahme mit drei Marken."
+  ],
+  "cricket_nine_marks": [
+    "Neun Marken! Das Maximum im Cricket.",
+    "Drei Triple bringen neun Marken."
+  ],
+  "cricket_seven_eight_marks": [
+    "Eine starke Cricket-Aufnahme mit vielen Marken.",
+    "Diese Marken machen im Cricket einen Unterschied."
+  ],
+  "cricket_no_marks": [
+    "In dieser Aufnahme kam keine Marke dazu.",
+    "Die nächste Aufnahme bietet eine neue Chance."
+  ],
+  "cricket_close_two": [
+    "Zwei Zahlen wurden in einer Aufnahme geschlossen.",
+    "Gleich zwei Ziele sind jetzt geschlossen."
+  ],
+  "cricket_point_lead": [
+    "Ein deutlicher Punktevorsprung im Cricket.",
+    "Die Führung auf dem Cricket-Punktekonto wächst."
+  ]
+}

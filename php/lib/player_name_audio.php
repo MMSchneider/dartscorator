@@ -115,7 +115,7 @@ function synthesizePlayerName(string $name, string $voice): string
     return synthesizeLocalSpeech(pronunciationName($name), $voice);
 }
 
-function synthesizeLocalSpeech(string $text, string $voice): string
+function synthesizeLocalSpeech(string $text, string $voice, int $timeoutSeconds = 45): string
 {
     $tmp = tempnam(sys_get_temp_dir(), 'name-voice-');
     if ($tmp === false) throw new RuntimeException('Could not prepare name audio. Try again.');
@@ -124,7 +124,7 @@ function synthesizeLocalSpeech(string $text, string $voice): string
         // Pass the name as UTF-8 on stdin. Arguments contain only trusted paths and fixed flags.
         $command = playerNameSynthesisCommand($voice, $tmp);
         $label = PLAYER_NAME_TTS[playerNameVoiceEngine($voice)]['label'];
-        $process = proc_open(['timeout', '-k', '2', '45', ...$command],
+        $process = proc_open(['timeout', '-k', '2', (string) $timeoutSeconds, ...$command],
             [['pipe', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes);
         if (!is_resource($process)) throw new RuntimeException('Could not start ' . $label . '. Try again.');
         fwrite($pipes[0], $text . "\n");

@@ -50,6 +50,7 @@
       }
       const result = rules.throwDart(this.around, number, multiplier);
       if (!result) return;
+      window.DartScoratorCommentary?.markDart(this);
       if (this.undoActive) blinkingOff();
       this.undoActive = false;
 
@@ -75,7 +76,11 @@
         clearGameAudio();
       }
       if (result.hit) playEventSound("around_hit", player.name);
-      if (result.turnComplete) playEventSound("around_turn", this.currentPlayer.name);
+      if (result.turnComplete) {
+        window.DartScoratorCommentary?.record(this, "turn_completed", { player: result.player });
+        window.DartScoratorCommentary?.record(this, "turn_started");
+        playEventSound("around_turn", this.currentPlayer.name);
+      }
       if (announceTarget) this.announceTurn(false);
       this.createSnapshot();
       updatePlayerCards();

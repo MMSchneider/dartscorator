@@ -107,6 +107,7 @@
       }
       const result = K.throwDart(this.cricket, this.cricketConfig, this.players.length, Number(value), MULTIPLIER[this.currentMultiplier] || "S");
       if (!result.ok) return;
+      window.DartScoratorCommentary?.markDart(this);
       this.resetMultiplier();
       this.afterEvent(result);
     }
@@ -140,6 +141,13 @@
       if (result.dead) playEventSound("cricket_closed", player.name);
       else if (result.closed) playEventSound("cricket_open", player.name);
       if (turnComplete) {
+        const darts = this.cricket.lastVisit.darts;
+        window.DartScoratorCommentary?.record(this, "turn_completed", {
+          player: result.player,
+          cricketMarks: darts.reduce((sum, dart) => sum + dart.marks, 0),
+          cricketTargetsClosed: darts.filter((dart) => dart.closed).length,
+        });
+        window.DartScoratorCommentary?.record(this, "turn_started");
         if (this.cricket.lastVisit.darts.every((dart) => dart.marks === 0 && dart.points === 0)) {
           playEventSound("cricket_no_score", player.name);
         }

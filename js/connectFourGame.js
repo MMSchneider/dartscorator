@@ -132,6 +132,7 @@
         result = C.throwDart(leg, this.connectConfig, players, Number(value), MULTIPLIER[this.currentMultiplier] || "S");
         if (!result.ok) return;
       }
+      window.DartScoratorCommentary?.markDart(this);
       this.resetMultiplier();
       if (result.complete) clearGameAudio();
       const claimed = result.count ?? leg.pending?.claimed?.length ?? 0;
@@ -161,7 +162,11 @@
         this.finishLeg(result.complete);
         return;
       }
-      if (this.currentPlayerIndex !== result.player) playEventSound("connect_four_next_player", this.currentPlayer.name);
+      if (this.currentPlayerIndex !== result.player) {
+        window.DartScoratorCommentary?.record(this, "turn_completed", { player: result.player });
+        window.DartScoratorCommentary?.record(this, "turn_started");
+        playEventSound("connect_four_next_player", this.currentPlayer.name);
+      }
       this.createSnapshot();
       updatePlayerCards();
     }
@@ -212,6 +217,7 @@
       const winner = this.currentPlayer;
       winner.numberOfLegsWon++;
       winner.playerStats.currentNumberOfLegsWon++;
+      window.DartScoratorCommentary?.record(this, "leg_won");
       this.players.forEach((player) => {
         player.playerStats.currentNumberOfLegsPlayed++;
         if (player !== winner) player.playerStats.currentNumberOfLegsLost++;
@@ -236,6 +242,7 @@
       this.pendingWinnerIndex = this.currentPlayerIndex;
       winner.numberOfSetsWon++;
       winner.playerStats.currentNumberOfSetsWon++;
+      window.DartScoratorCommentary?.record(this, "set_won");
       this.players.forEach((player) => {
         player.playerStats.currentNumberOfSetsPlayed++;
         if (player !== winner) player.playerStats.currentNumberOfSetsLost++;

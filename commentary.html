@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dynamic Commentary · DartScorator</title>
+  <script src="./js/uiScale.js"></script>
+  <link rel="icon" href="./favicon.ico">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="./css/settings.css">
+</head>
+<body>
+  <main class="container py-4">
+    <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <h1 class="h3 mb-0">Dynamic Commentary</h1>
+      <a class="btn btn-outline-secondary" href="settings.html#sounds">Back to Sounds</a>
+    </header>
+    <p id="commentary-status" class="small" role="status" aria-live="polite">Loading commentary settings…</p>
+    <fieldset id="commentary-controls" disabled>
+      <nav class="nav nav-tabs mb-3" role="tablist" aria-label="Commentary settings">
+        <button class="nav-link active" id="general-tab" data-bs-toggle="tab" data-bs-target="#general" type="button" role="tab" aria-controls="general" aria-selected="true">General</button>
+        <button class="nav-link" id="voice-tab" data-bs-toggle="tab" data-bs-target="#voice" type="button" role="tab" aria-controls="voice" aria-selected="false">Voice</button>
+        <button class="nav-link" id="library-tab" data-bs-toggle="tab" data-bs-target="#library" type="button" role="tab" aria-controls="library" aria-selected="false">Library</button>
+        <button class="nav-link" id="cache-tab" data-bs-toggle="tab" data-bs-target="#cache" type="button" role="tab" aria-controls="cache" aria-selected="false">Cache</button>
+        <button class="nav-link" id="debug-tab" data-bs-toggle="tab" data-bs-target="#debug" type="button" role="tab" aria-controls="debug" aria-selected="false">Debug</button>
+      </nav>
+      <div class="tab-content">
+        <section class="tab-pane show active panel" id="general" role="tabpanel" aria-labelledby="general-tab">
+          <form id="commentary-general">
+            <label class="form-check form-switch mb-3"><input name="enabled" class="form-check-input" type="checkbox"> Enable dynamic commentary</label>
+            <div class="row g-3">
+              <label class="col-md-4">Humour<select name="humour" class="form-select">
+                <option value="0">Professional</option><option value="1">Friendly</option><option value="2">Funny</option><option value="3">Roast</option><option value="4">Pub mode</option>
+              </select></label>
+              <label class="col-md-4">Frequency<select name="frequency" class="form-select">
+                <option value="rare">Rare</option><option value="occasional">Occasional</option><option value="balanced">Balanced</option><option value="frequent">Frequent</option><option value="very_frequent">Very frequent</option>
+              </select></label>
+              <label class="col-md-4">Commentary volume (%)<input name="volume" type="number" min="0" max="100" class="form-control" required></label>
+              <label class="col-md-4">Seconds between remarks<input name="minimumSeconds" type="number" min="5" max="300" class="form-control" required></label>
+              <label class="col-md-4">Maximum remarks per minute<input name="perMinute" type="number" min="1" max="12" class="form-control" required></label>
+              <label class="col-md-4">Playback locations<select name="remote" class="form-select">
+                <option value="follow">Follow Sounds settings</option><option value="local">Game audio output</option><option value="display">Display only</option><option value="both">Game and display</option>
+              </select></label>
+            </div>
+            <div class="mt-3">
+              <label class="form-check"><input class="form-check-input" type="checkbox" name="names"> Use player names in speech</label>
+              <label class="form-check"><input class="form-check-input" type="checkbox" name="negative"> Allow remarks about poor throws</label>
+              <label class="form-check"><input class="form-check-input" type="checkbox" name="comparisons"> Compare against personal records</label>
+              <label class="form-check"><input class="form-check-input" type="checkbox" name="idle"> Allow commentary during pauses</label>
+              <label class="form-check"><input class="form-check-input" type="checkbox" name="personalised"> Prepare player-specific audio when a match starts</label>
+              <label class="form-check"><input class="form-check-input" type="checkbox" name="predictive"> Prepare likely commentary while playing</label>
+              <label class="form-check"><input class="form-check-input" type="checkbox" name="debug"> Record rule decisions on this browser</label>
+            </div>
+            <fieldset class="mt-3"><legend class="h6">Commentary categories</legend><div id="commentary-categories" class="d-flex flex-wrap gap-3"></div></fieldset>
+            <fieldset class="mt-3"><legend class="h6">Players who opt out of negative remarks</legend><div id="commentary-players" class="d-flex flex-wrap gap-3"></div></fieldset>
+            <button class="btn btn-primary mt-3">Save general settings</button>
+          </form>
+        </section>
+        <section class="tab-pane panel" id="voice" role="tabpanel" aria-labelledby="voice-tab">
+          <form id="commentary-voice">
+            <div class="row g-3">
+              <label class="col-md-3">Language<select class="form-select" name="language"></select></label>
+              <label class="col-md-3">Provider<select class="form-select" name="provider"></select></label>
+              <label class="col-md-3">Model<select class="form-select" name="model"></select></label>
+              <label class="col-md-3">Voice<select class="form-select" name="voice" required></select></label>
+              <label class="col-md-6">Fallback voice<select class="form-select" name="fallbackVoice"></select></label>
+              <label class="col-md-6">Audio generation<select class="form-select" name="strategy">
+                <option value="automatic">Automatic</option><option value="realtime">Generate missing clips on demand</option><option value="cached">Use cached clips only</option>
+              </select></label>
+            </div>
+            <p id="commentary-model-status" class="form-text" aria-live="polite"></p>
+            <p id="commentary-voice-speed" class="form-text" aria-live="polite"></p>
+            <button class="btn btn-primary mt-3">Save voice settings</button>
+          </form>
+          <hr>
+          <label class="form-label w-100">Preview text<input id="commentary-preview-text" class="form-control" maxlength="512"></label>
+          <button class="btn btn-outline-primary" id="commentary-preview" type="button">Generate preview</button>
+          <audio id="commentary-audio" class="d-block mt-3 mw-100" controls preload="none"></audio>
+        </section>
+        <section class="tab-pane panel" id="library" role="tabpanel" aria-labelledby="library-tab">
+          <div class="d-flex flex-wrap gap-2 mb-3">
+            <input id="commentary-search" class="form-control w-auto" type="search" placeholder="Search rules" aria-label="Search rules">
+            <select id="commentary-filter" class="form-select w-auto" aria-label="Filter categories"></select>
+            <select id="commentary-rule" class="form-select w-auto mw-100" aria-label="Select a commentary rule"></select>
+            <button type="button" class="btn btn-outline-primary" id="commentary-new">New rule</button>
+          </div>
+          <p id="commentary-library-info" class="small"></p>
+          <div class="table-responsive mb-3" style="max-height: 18rem">
+            <table class="table table-sm align-middle">
+              <thead><tr><th scope="col">Rule</th><th scope="col">Category</th><th scope="col">Trigger</th><th scope="col">Modes</th><th scope="col">Level</th><th scope="col">Variants</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Cached</th></tr></thead>
+              <tbody id="commentary-library-rows"></tbody>
+            </table>
+          </div>
+          <form id="commentary-rule-form">
+            <div class="row g-2 mb-2">
+              <label class="col-md-4">Rule ID<input class="form-control" name="ruleId" pattern="[a-z0-9_\-]{1,64}" required></label>
+              <label class="col-md-4">Category<input class="form-control" name="category" maxlength="40" required></label>
+              <label class="col-md-4">Trigger<select class="form-select" name="event"></select></label>
+              <label class="col-sm-6 col-md-3">Game modes<select class="form-select" name="gameModes" multiple size="5" required></select></label>
+              <div class="col-sm-6 col-md-9">
+                <div class="row g-2">
+                  <label class="col-sm-4">Humour level<select class="form-select" name="minimumHumourLevel"></select></label>
+                  <label class="col-sm-4">Priority<input class="form-control" name="priority" type="number" min="0" max="100" required></label>
+                  <label class="col-sm-4">Chance (%)<input class="form-control" name="chance" type="number" min="0" max="100" step="any" required></label>
+                  <label class="col-sm-4">Cooldown (seconds)<input class="form-control" name="cooldownSeconds" type="number" min="0" max="3600" required></label>
+                  <label class="col-sm-4">Expires after (seconds)<input class="form-control" name="expiresAfterSeconds" type="number" min="1" max="1200" required></label>
+                  <label class="col-sm-4">Conditions<select class="form-select" name="combination"><option value="all">All must match</option><option value="any">Any may match</option></select></label>
+                </div>
+              </div>
+            </div>
+            <fieldset class="mb-3">
+              <legend class="h6">Conditions</legend>
+              <div id="commentary-conditions"></div>
+              <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="commentary-add-condition">Add condition</button>
+            </fieldset>
+            <fieldset class="mb-3">
+              <legend class="h6">Variants (one phrase per line)</legend>
+              <div class="row g-2">
+                <label class="col-sm-6">English<textarea class="form-control" name="enAnonymous" rows="3"></textarea></label>
+                <label class="col-sm-6">German<textarea class="form-control" name="deAnonymous" rows="3"></textarea></label>
+                <label class="col-sm-6">English with names<textarea class="form-control" name="enNamed" rows="3"></textarea></label>
+                <label class="col-sm-6">German with names<textarea class="form-control" name="deNamed" rows="3"></textarea></label>
+              </div>
+              <p class="form-text">Use {player} and {opponent} in variants for games with names enabled.</p>
+            </fieldset>
+            <div class="d-flex flex-wrap gap-2">
+              <button class="btn btn-primary">Save rule</button>
+
+              <button type="button" class="btn btn-outline-secondary" id="commentary-toggle">Enable or disable</button>
+              <button type="button" class="btn btn-outline-secondary" id="commentary-rule-preview">Preview selected rule</button>
+              <button type="button" class="btn btn-outline-secondary" id="commentary-rule-prepare">Prepare rule audio</button>
+              <button type="button" class="btn btn-outline-secondary" id="commentary-rule-regenerate">Regenerate rule audio</button>
+            </div>
+          </form>
+          <hr>
+          <div class="d-flex flex-wrap gap-2">
+            <button id="commentary-export" class="btn btn-outline-secondary" type="button">Export JSON</button>
+            <label class="btn btn-outline-secondary">Import JSON<input class="visually-hidden" id="commentary-import" type="file" accept=".json,application/json"></label>
+            <button id="commentary-reset" class="btn btn-outline-secondary" type="button">Restore default library</button>
+          </div>
+        </section>
+        <section class="tab-pane panel" id="cache" role="tabpanel" aria-labelledby="cache-tab">
+          <form id="commentary-limits">
+            <div class="row g-3">
+              <label class="col-sm-4">Concurrent jobs<input class="form-control" type="number" name="workers" min="1" max="2" required></label>
+              <label class="col-sm-4">Pending jobs<input class="form-control" type="number" name="pending" min="1" max="16" required></label>
+              <label class="col-sm-4">Ready announcements<input class="form-control" type="number" name="ready" min="1" max="6" required></label>
+              <label class="col-sm-4">Cache size (MiB)<input class="form-control" type="number" name="cacheMiB" min="16" max="512" required></label>
+              <label class="col-sm-4">Background clips per match<input class="form-control" type="number" name="preparationLimit" min="1" max="24" required></label>
+              <label class="col-sm-4">New audio clips per match<input class="form-control" type="number" name="dynamicLimit" min="1" max="80" required></label>
+            </div>
+            <label class="form-check mt-3"><input type="checkbox" name="deferWhenBusy" class="form-check-input"> Pause background preparation when the server is under load</label>
+            <button class="btn btn-primary mt-3">Save resource limits</button>
+          </form>
+          <hr>
+          <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-outline-secondary" id="commentary-refresh" type="button">Refresh</button>
+            <select class="form-select w-auto" id="commentary-prepare-filter" aria-label="Phrases to prepare"></select>
+            <button class="btn btn-outline-primary" id="commentary-prepare" type="button">Generate missing phrases</button>
+            <button class="btn btn-outline-secondary" id="commentary-pause" type="button">Pause background jobs</button>
+            <button class="btn btn-outline-secondary" id="commentary-cancel" type="button">Cancel pending preparation</button>
+            <button class="btn btn-outline-danger" id="commentary-clear-voice" type="button">Clear selected voice</button>
+            <button class="btn btn-outline-danger" id="commentary-clear-unused" type="button">Clear audio unused for 30 days</button>
+            <button class="btn btn-outline-danger" id="commentary-clear" type="button">Clear all generated audio</button>
+          </div>
+          <p id="commentary-cache-info" class="mt-3"></p>
+          <div class="table-responsive">
+            <table class="table table-sm"><caption>Recent audio jobs</caption><thead><tr><th scope="col">Rule</th><th scope="col">Voice</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Actions</th></tr></thead><tbody id="commentary-jobs"></tbody></table>
+          </div>
+        </section>
+        <section class="tab-pane panel" id="debug" role="tabpanel" aria-labelledby="debug-tab">
+          <form id="commentary-simulate">
+            <div class="row g-3">
+              <label class="col-md-5">Scenario<select class="form-select" name="scenario"></select></label>
+              <label class="col-md-3">Simulated delay<select class="form-select" name="delay"><option value="0">None</option><option>1</option><option>5</option><option>15</option><option>30</option><option>60</option><option>120</option></select></label>
+              <label class="col-md-4">Generation result<select class="form-select" name="failure"><option value="">Generate audio</option><option value="failure">Provider failure</option><option value="queue">Queue overload</option></select></label>
+            </div>
+            <label class="form-label mt-3">Change during generation<select class="form-select" name="transition">
+              <option value="">Keep context</option><option value="visit">Complete another visit</option>
+              <option value="improved">Player performance improves</option><option value="undo">Undo the event</option>
+              <option value="match">Start another match</option><option value="voice">Change voice or language</option>
+            </select></label>
+            <div><button class="btn btn-primary">Run simulation</button></div>
+          </form>
+          <pre id="commentary-debug-output" class="border rounded p-3 mt-3 small" style="max-height: 24rem"></pre>
+          <button class="btn btn-outline-secondary" id="commentary-last" type="button">Show last match decision</button>
+        </section>
+      </div>
+    </fieldset>
+    <div id="commentary-preview-region" hidden class="panel mt-3">
+      <p id="commentary-preview-result" role="status"></p>
+      <audio id="commentary-rule-audio" controls preload="none" class="mw-100"></audio>
+    </div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="./js/commentaryRules.js"></script>
+  <script src="./js/commentaryMetrics.js"></script>
+  <script src="./js/commentaryApi.js"></script>
+  <script src="./js/commentaryAdmin.js"></script>
+</body>
+</html>

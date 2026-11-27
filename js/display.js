@@ -273,8 +273,10 @@
   };
 
   function onEvent(event, data) {
-    if (event.type === "sound") {
+    if (["sound", "commentary_sound"].includes(event.type)) {
       window.DartScoratorDisplayAudio.play(event);
+    } else if (event.type === "commentary_stop") {
+      window.DartScoratorDisplayAudio.stopCommentary();
     } else if (event.type === "audio_reset") {
       window.DartScoratorDisplayAudio.stop();
     } else if (event.type === "message") {

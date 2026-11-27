@@ -15,6 +15,9 @@ sql/darts-dump.sql
 
 # Sound selection of the settings page (per installation)
 data/sound_settings.json
+data/commentary_settings.json
+data/commentary_settings.json.tmp
+data/commentary/
 data/.sound-library.lock
 audio/events/
 audio/scripts/__pycache__/

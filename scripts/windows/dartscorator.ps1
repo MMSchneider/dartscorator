@@ -99,7 +99,7 @@ function Build-Images([string]$Source) {
     $context = Join-Path $tempParent ('DartScorator-build-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $context | Out-Null
     try {
-        foreach ($dir in @('audio', 'css', 'images', 'js', 'public', 'vendor')) {
+        foreach ($dir in @('audio', 'commentary', 'css', 'images', 'js', 'public', 'vendor')) {
             Copy-Item -LiteralPath (Join-Path $Source $dir) -Destination $context -Recurse
         }
         foreach ($dir in @('data', 'docker', 'docker/db', 'docs', 'php', 'scripts', 'sql')) {
@@ -113,7 +113,7 @@ function Build-Images([string]$Source) {
             'docker/config.prod.php', 'docker/config_smtp.prod.php', 'docker/seed-sounds.sh',
             'docker/install-tts.sh', 'docker/install-piper.sh', 'docker/install-kokoro.sh',
             'docker/db/Dockerfile', 'scripts/database-auto-backup.php', 'scripts/restore-mixer-volume.php',
-            'scripts/synthesize-kokoro.py',
+            'scripts/synthesize-kokoro.py', 'scripts/commentary-tts.php', 'docker/run-web.sh', 'dartscorator_commentary_rules.json',
             'sql/schema.sql', '.dockerignore', 'favicon.ico', 'settings.js', 'VERSION'
         )) {
             Copy-Item -LiteralPath (Join-Path $Source $file) -Destination (Join-Path $context $file)

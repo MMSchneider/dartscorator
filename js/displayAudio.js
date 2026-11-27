@@ -48,7 +48,7 @@
       if (error.name === "NotAllowedError") {
         clearTimeout(timer);
         current = null;
-        queue.unshift(event);
+        if (!event.commentary) queue.unshift(event);
         blocked = true;
         notice("Press OK or click to enable display audio.");
       } else {
@@ -74,6 +74,19 @@
     }
     next();
   }
+  function stopCommentary(source) {
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].commentary && (source === undefined || queue[i].source === source)) queue.splice(i, 1);
+    }
+    if (current?.commentary && (source === undefined || current.source === source)) {
+      clearTimeout(timer);
+      current = null;
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+      next();
+    }
+  }
   function wavUrl(path) {
     if (typeof path === "string" && /^php\/audio\/announceScoreAI\.php\?clip=[a-f0-9]{32}$/.test(path)) return path;
     if (typeof path !== "string" || !/^audio\/[A-Za-z0-9._ ()/-]+\.wav$/i.test(path)
@@ -81,20 +94,23 @@
     return path.split("/").map(encodeURIComponent).join("/");
   }
   function play(event, source = "") {
-    const url = wavUrl(event.text);
+    const commentary = event.type === "commentary_sound";
+    const url = commentary ? (/^commentary-api\/audio\/[a-f0-9]{64}\.wav$/.test(event.text) ? event.text : null) : wavUrl(event.text);
     if (!url) return;
     const volume = Number(event.volume);
     const now = Date.now();
     const issuedAt = Number.isSafeInteger(event.id) ? Math.floor(event.id / 100) : now;
-    const expiresAt = Math.min(issuedAt, now) + MAX_QUEUE_AGE;
+    const expiresAt = Math.min(Math.min(issuedAt, now) + MAX_QUEUE_AGE, commentary ? Number(event.expiresAt) || 0 : Infinity);
     if (expiresAt <= now) return;
     prune();
+    if (commentary && (blocked || current?.commentary || queue.some((entry) => entry.commentary))) return;
+    if (!commentary) stopCommentary();
     if (queue.length >= 30) queue.shift();
     const fallback = wavUrl(event.fallbackAudio);
     const intro = /^php\/player_name_audio\.php\?id=[1-9][0-9]{0,9}&wav=1$/.test(event.nameAudio)
       ? event.nameAudio
       : wavUrl(event.introAudio);
-    const entry = { url, expiresAt, source, volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1 };
+    const entry = { url, expiresAt, source, commentary, volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1 };
     if (fallback && intro) {
       Object.assign(entry, { url: intro, followUp: url, fallback });
     }
@@ -123,5 +139,5 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     notice("Playing a test tone. For game audio enable Settings → Sounds → Also play on the display.");
   }
-  window.DartScoratorDisplayAudio = { play, stop, unlock, test };
+  window.DartScoratorDisplayAudio = { play, stop, stopCommentary, unlock, test };
 })();

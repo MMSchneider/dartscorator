@@ -82,6 +82,17 @@
         >
           <i class="fas fa-play me-2"></i>Start Game
         </button>
+        <details class="mt-3" id="match-commentary" hidden>
+          <summary>Commentary for the next game</summary>
+          <div class="row g-2 mt-1">
+            <label class="col-sm-6">Commentary<select class="form-select form-select-sm" name="enabled"><option value="">Use default</option><option value="true">On</option><option value="false">Off</option></select></label>
+            <label class="col-sm-6">Voice<select class="form-select form-select-sm" name="voice"><option value="">Use default</option></select></label>
+            <label class="col-sm-6">Humour<select class="form-select form-select-sm" name="humour"><option value="">Use default</option><option value="0">Professional</option><option value="1">Friendly</option><option value="2">Funny</option><option value="3">Roast</option><option value="4">Pub mode</option></select></label>
+            <label class="col-sm-6">Frequency<select class="form-select form-select-sm" name="frequency"><option value="">Use default</option><option value="rare">Rare</option><option value="occasional">Occasional</option><option value="balanced">Balanced</option><option value="frequent">Frequent</option><option value="very_frequent">Very frequent</option></select></label>
+            <label class="col-sm-6">Player names<select class="form-select form-select-sm" name="names"><option value="">Use default</option><option value="true">Use names</option><option value="false">Anonymous</option></select></label>
+            <label class="col-sm-6">Volume (%)<input class="form-control form-control-sm" name="volume" type="number" min="0" max="100" placeholder="Use default"></label>
+          </div>
+        </details>
       </section>
 
       <!-- Selected Players -->
@@ -763,6 +774,8 @@
     <script src="./js/gameFinish.js"></script>
     <script src="./js/gameTheme.js"></script>
     <script src="./js/playerNameAudio.js"></script>
+    <script src="./js/commentaryApi.js"></script>
+    <script src="./js/commentarySetup.js"></script>
     <script type="module" src="./js/settings.js"></script>
     <script>
       document.addEventListener("DOMContentLoaded", function () {

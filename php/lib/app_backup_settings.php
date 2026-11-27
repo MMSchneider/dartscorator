@@ -13,6 +13,7 @@ function appBackupSettingPaths(): array
     $autostart = $data . '/update/desktop-autostart';
     return [
         'mail' => MAIL_SETTINGS_FILE,
+        'commentary' => $data . '/commentary_settings.json',
         'slides' => displaySlidesFile(),
         'display' => is_dir($data . '/display') ? $data . '/display/display.conf' : null,
         'keypad' => $data . '/keypad.json',

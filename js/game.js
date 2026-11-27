@@ -50,6 +50,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       gameData = gameFor(gameData.gameType, gameData);
       await loadPlayers(undefined, matchData ? matchData.players : null);
       gameData.gameInit();
+      if (startFresh) gameData.commentaryOptions = window.CommentaryApi?.takeOverride();
       if (matchData) gameData.gameId = matchData.game_id; // the finished game is linked to the match with this id
 
       // Set all players' startedLeg flag to false then mark the current player.
@@ -433,12 +434,39 @@ let activeAudio = null;
 let nextAudioTimer = null;
 let resumeAudio = null;
 let publishedGameAudio = false;
+let commentaryPlayback = null;
+let publishedCommentaryUntil = 0;
+
+function stopGameCommentary() {
+  commentaryPlayback?.abort();
+  if (publishedCommentaryUntil > Date.now()) addLiveEvent("commentary_stop");
+  publishedCommentaryUntil = 0;
+}
+window.stopGameCommentary = stopGameCommentary;
+
+function gameCommentaryAudioBusy() {
+  discardOldAudio();
+  return Boolean(activeAudio || nextAudioTimer !== null || resumeAudio || audioQueue.length || commentaryPlayback);
+}
+window.gameCommentaryAudioBusy = gameCommentaryAudioBusy;
+
+window.playGameCommentary = async function (url, settings, expiresAt, relevant) {
+  if (gameCommentaryAudioBusy()) return "busy";
+  const controller = new AbortController();
+  commentaryPlayback = controller;
+  try {
+    return await playQueuedFile(() => relevant() ? url : null, controller.signal, expiresAt, settings);
+  } finally {
+    if (commentaryPlayback === controller) commentaryPlayback = null;
+  }
+};
 
 function discardOldAudio() {
   while (audioQueue.length && audioQueue[0].expiresAt <= Date.now()) audioQueue.shift();
 }
 
 function clearGameAudio(notifyDisplay = true) {
+  stopGameCommentary();
   audioQueue.length = 0;
   clearTimeout(nextAudioTimer);
   nextAudioTimer = null;
@@ -484,14 +512,20 @@ async function playNextInQueue() {
 // "auto" uses the device speaker and switches to the browser while the device has no working sound card.
 let serverAudioDisabledUntil = 0;
 
-async function playQueuedFile(sound, signal, expiresAt = Infinity) {
+async function playQueuedFile(sound, signal, expiresAt = Infinity, commentary = null) {
   await refreshSoundSettings();
   if (signal?.aborted || Date.now() >= expiresAt) return "skip";
   const recording = await sound(soundSettings, signal, expiresAt);
   if (!recording || signal?.aborted || Date.now() >= expiresAt) return "skip";
-  sendSoundToDisplay(recording);
+  if (commentary) {
+    if (["both", "display"].includes(commentary.remote) || (commentary.remote === "follow" && soundSettings?.display_sound)) {
+      publishedCommentaryUntil = Math.min(expiresAt, Date.now() + 40000);
+      addLiveEvent("commentary_sound", recording, "", { volume: (commentary.volume / 100) ** 2, expiresAt });
+    }
+    if (commentary.remote === "display") return "ok";
+  } else sendSoundToDisplay(recording);
   const mode = (soundSettings && soundSettings.output) || "auto";
-  const playBrowserClip = (file) => playInBrowser(file, signal);
+  const playBrowserClip = (file) => playInBrowser(file, signal, commentary ? (commentary.volume / 100) ** 2 : browserVolume());
   const browser = () => playRecordedAnnouncement(recording, playBrowserClip);
   if (mode === "browser") return browser();
 
@@ -501,7 +535,7 @@ async function playQueuedFile(sound, signal, expiresAt = Infinity) {
     if (mode === "auto" && Date.now() < serverAudioDisabledUntil) {
       return playBrowserClip(file);
     }
-    const result = await playOnServer(file, signal);
+    const result = await playOnServer(file, signal, commentary?.volume);
     if (signal?.aborted || result.cancelled) return "cancelled";
     serverError = result.error;
     if (serverError === "Error playing audio" && mode === "auto") {
@@ -534,7 +568,7 @@ async function playRecordedAnnouncement(recording, play) {
   return play(recording.fallback);
 }
 
-async function playOnServer(file, signal) {
+async function playOnServer(file, signal, volume) {
   // A sound that hangs (for example a stuck audio device) must not block all following sounds
   const playbackId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -553,7 +587,7 @@ async function playOnServer(file, signal) {
     const response = await fetch("/php/audio/announceScoreWAV.php", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ file, playback_id: playbackId }),
+      body: new URLSearchParams({ file, playback_id: playbackId, ...(volume === undefined ? {} : { volume }) }),
       signal: controller.signal,
     });
     return JSON.parse(await response.text());
@@ -581,14 +615,14 @@ function sendSoundToDisplay(recording) {
   }
 }
 
-function playInBrowser(file, signal) {
+function playInBrowser(file, signal, volume = browserVolume()) {
   if (signal?.aborted) return Promise.resolve("cancelled");
   return new Promise((resolve) => {
     const dynamic = file.startsWith("php/player_name_audio.php?")
       || /^php\/audio\/announceScoreAI\.php\?clip=[a-f0-9]{32}$/.test(file);
     const url = dynamic ? file : file.split("/").map(encodeURIComponent).join("/");
     const audio = new Audio(url);
-    audio.volume = browserVolume();
+    audio.volume = volume;
     let finished = false;
     const finish = (result) => {
       if (finished) return;
@@ -628,6 +662,7 @@ function waitForUserGesture() {
 }
 
 function queueAudioFile(sound) {
+  stopGameCommentary();
   discardOldAudio();
   audioQueue.push({ sound, expiresAt: Date.now() + AUDIO_QUEUE_MAX_AGE });
   playNextInQueue();
@@ -825,6 +860,7 @@ function announceCheckout(score) {
 }
 
 function playEventSound(eventId, playerName, { replace = ["bust", "leg_win", "set_win", "game_win"].includes(eventId) } = {}) {
+  if (eventId === "game_win") window.DartScoratorCommentary?.record(gameData, "match_won");
   if (replace) clearGameAudio();
   const { currentPlayer, players, speechType, speechLanguage } = gameData;
   const name = playerName ?? currentPlayer?.name ?? "";

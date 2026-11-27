@@ -6,10 +6,12 @@ let livePushTimer = null;
 
 // Notable moments (180, bust, leg won, ...) and status messages, shown as animations on the display
 function addLiveEvent(type, text, playerName, extra) {
-  if (type === "audio_reset") {
+  if (type === "audio_reset" || type === "commentary_stop") {
     // A display that missed an update should receive the replacement cues only.
     for (let i = liveEvents.length - 1; i >= 0; i--) {
-      if (["sound", "audio_reset"].includes(liveEvents[i].type)) liveEvents.splice(i, 1);
+      const eventType = liveEvents[i].type;
+      if (["commentary_sound", "commentary_stop"].includes(eventType) ||
+          (type === "audio_reset" && ["sound", "audio_reset"].includes(eventType))) liveEvents.splice(i, 1);
     }
   }
   liveEvents.push(
@@ -134,6 +136,7 @@ function pushLiveState() {
 // replaced, or completed.
 setInterval(pushLiveState, 30000);
 window.addEventListener("pagehide", () => {
+  window.stopGameCommentary?.();
   if (window.DartScoratorGameEnded) return;
   if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
   navigator.sendBeacon(

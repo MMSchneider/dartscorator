@@ -1,0 +1,2257 @@
+{
+  "schemaVersion": 1,
+  "language": "en",
+  "enabled": true,
+  "settings": {
+    "humourLevel": 2,
+    "minimumSecondsBetweenComments": 25,
+    "maxCommentsPerTurn": 1,
+    "maxQueueSize": 3,
+    "sameAnnouncementCooldownSeconds": 900,
+    "playOnlyWhenScoreAudioIdle": true,
+    "playOnlyInSafeWindow": true,
+    "interruptCommentaryForScoreAudio": true,
+    "discardStaleEvents": true,
+    "suppressAfterUndo": true,
+    "allowPlayerNames": true,
+    "selectionStrategy": "highest_priority_then_weighted_random",
+    "conditionCombination": "all",
+    "missingMetricPolicy": "skip_rule",
+    "commentaryVoice": "configurable",
+    "ttsMode": "background_cache"
+  },
+  "rules": [
+    {
+      "id": "three_misses",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.misses",
+          "operator": "eq",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 65,
+      "probability": 0.85,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "{player}, the board is still waiting for an introduction.",
+        "Three darts, zero points. The wall is having a great game."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "one_point",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 1
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 55,
+      "probability": 0.75,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Every point counts. Especially when there is only one.",
+        "One mighty point for {player}."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "very_low_score",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "between",
+          "value": [
+            2,
+            9
+          ]
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 45,
+      "probability": 0.55,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "That score is available in pocket size.",
+        "{player} is taking the scenic route."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "low_score",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "between",
+          "value": [
+            10,
+            19
+          ]
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 35,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The calculator barely noticed that.",
+        "A small contribution to a very large problem."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "three_single_ones",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.hits",
+          "operator": "eq",
+          "value": [
+            "S1",
+            "S1",
+            "S1"
+          ]
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 65,
+      "probability": 0.8,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Three ones! Consistency has never looked so unfortunate.",
+        "A hat trick of ones. Technically impressive."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "three_single_fives",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.hits",
+          "operator": "eq",
+          "value": [
+            "S5",
+            "S5",
+            "S5"
+          ]
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 55,
+      "probability": 0.7,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The five sector has filed a noise complaint.",
+        "Three fives. At least the grouping is lovely."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "three_single_twenties",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.hits",
+          "operator": "eq",
+          "value": [
+            "S20",
+            "S20",
+            "S20"
+          ]
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 40,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Steady sixties from {player}.",
+        "Three twenties. Reliable work."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "three_single_nineteens",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.hits",
+          "operator": "eq",
+          "value": [
+            "S19",
+            "S19",
+            "S19"
+          ]
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 40,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The nineteen sector is getting plenty of attention.",
+        "Three neat nineteens."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_26",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 26
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 50,
+      "probability": 0.6,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The classic breakfast. Twenty-six, served cold.",
+        "Breakfast is served!"
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_22",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 22
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 30,
+      "probability": 0.35,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Two little ducks have entered the building.",
+        "Quack quack. Twenty-two."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_69",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 69
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 30,
+      "probability": 0.5,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Sixty-nine. Moving swiftly on.",
+        "A score that needs no further commentary."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_99",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 99
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 40,
+      "probability": 0.5,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Ninety-nine. The ton was just out of reach.",
+        "So close to three digits!"
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_100",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 100
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 55,
+      "probability": 0.65,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "A lovely ton for {player}.",
+        "That is more like it! One hundred."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_120_plus",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "between",
+          "value": [
+            120,
+            139
+          ]
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 55,
+      "probability": 0.5,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Now we are getting somewhere.",
+        "{player} is turning up the heat."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_140",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 140
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 70,
+      "probability": 0.8,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "One hundred and forty. Beautiful darts!",
+        "That is a serious statement from {player}."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_180",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 180
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 95,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Somebody check the board for magnets!",
+        "{player} has just made this look ridiculously easy."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_177",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 177
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 75,
+      "probability": 0.9,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "One seventy-seven. Three superb trebles.",
+        "Outstanding scoring from {player}."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_171",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "eq",
+          "value": 171
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 75,
+      "probability": 0.9,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "One seventy-one. Absolutely clinical.",
+        "That is a seriously impressive visit."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "three_triples",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.triples",
+          "operator": "eq",
+          "value": 3
+        },
+        {
+          "field": "turn.score",
+          "operator": "lt",
+          "value": 171
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 70,
+      "probability": 0.7,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Three trebles in one visit. Lovely work.",
+        "That is some precision throwing."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "three_doubles",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.doubles",
+          "operator": "eq",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 70,
+      "probability": 0.8,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Three doubles! Save some for the checkout.",
+        "Double trouble from {player}."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "three_bulls",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.innerBulls",
+          "operator": "eq",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 95,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Three bullseyes! Is this board remotely controlled?",
+        "The bullseye has nowhere left to hide."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "two_bulls",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.innerBulls",
+          "operator": "eq",
+          "value": 2
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 75,
+      "probability": 0.8,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Two bullseyes in one visit. Impressive!",
+        "The centre of the board is under attack."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "all_different_multipliers",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.distinctMultipliers",
+          "operator": "eq",
+          "value": 3
+        },
+        {
+          "field": "turn.misses",
+          "operator": "eq",
+          "value": 0
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 30,
+      "probability": 0.35,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "A single, a double and a treble. The full tasting menu.",
+        "A little bit of everything from {player}."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "repeated_score",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.sameScoreStreak",
+          "operator": "gte",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 45,
+      "probability": 0.65,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Has somebody put {player} on repeat?",
+        "Same score again. Predictability is a skill."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "first_triple",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.legTriples",
+          "operator": "eq",
+          "value": 1
+        },
+        {
+          "field": "turn.triples",
+          "operator": "eq",
+          "value": 1
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 40,
+      "probability": 0.5,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The first treble has arrived!",
+        "There it is. The treble bed is open for business."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_150_plus",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.score",
+          "operator": "between",
+          "value": [
+            150,
+            170
+          ]
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 70,
+      "probability": 0.7,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "That is a monster visit.",
+        "{player} is in serious scoring form."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "two_triple_twenty",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.t20Count",
+          "operator": "eq",
+          "value": 2
+        },
+        {
+          "field": "turn.score",
+          "operator": "lt",
+          "value": 140
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 50,
+      "probability": 0.55,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Two beautiful trebles and a plot twist.",
+        "The third dart had other plans."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "miss_then_recovery",
+      "category": "score",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.hits.0",
+          "operator": "eq",
+          "value": "MISS"
+        },
+        {
+          "field": "turn.score",
+          "operator": "gte",
+          "value": 100
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 60,
+      "probability": 0.75,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "What a recovery after that first dart!",
+        "A slow start and a spectacular rescue."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "low_average",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.legDarts",
+          "operator": "gte",
+          "value": 12
+        },
+        {
+          "field": "player.legAverage",
+          "operator": "lt",
+          "value": 20
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 40,
+      "probability": 0.45,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "{player} is playing the long game. Very long.",
+        "At this pace, we may need another round of drinks."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "average_under_30",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.legDarts",
+          "operator": "gte",
+          "value": 12
+        },
+        {
+          "field": "player.legAverage",
+          "operator": "between",
+          "value": [
+            20,
+            29.99
+          ]
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 35,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The average is currently on an extended holiday.",
+        "Plenty of room for an impressive comeback."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "average_over_60",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.legDarts",
+          "operator": "gte",
+          "value": 12
+        },
+        {
+          "field": "player.legAverage",
+          "operator": "gte",
+          "value": 60
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 40,
+      "probability": 0.35,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "A healthy average for {player}.",
+        "Some very solid scoring tonight."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "average_over_100",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.legDarts",
+          "operator": "gte",
+          "value": 9
+        },
+        {
+          "field": "player.legAverage",
+          "operator": "gte",
+          "value": 100
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 75,
+      "probability": 0.7,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "A three-digit average! Someone is on fire.",
+        "Professional territory for {player}."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "average_improving",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.legDarts",
+          "operator": "gte",
+          "value": 12
+        },
+        {
+          "field": "player.averageChangeLast3Turns",
+          "operator": "gte",
+          "value": 10
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 45,
+      "probability": 0.5,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Things are looking up for {player}.",
+        "The engine is warming up nicely."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "average_declining",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.legDarts",
+          "operator": "gte",
+          "value": 12
+        },
+        {
+          "field": "player.averageChangeLast3Turns",
+          "operator": "lte",
+          "value": -10
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 35,
+      "probability": 0.5,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "A little turbulence on the scoring flight.",
+        "That average has discovered gravity."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "three_low_visits",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.lowScoreStreak",
+          "operator": "gte",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 55,
+      "probability": 0.65,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Three quiet visits. Time to wake up the board.",
+        "The trebles are beginning to feel neglected."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "three_tons",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.tonStreak",
+          "operator": "gte",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 75,
+      "probability": 0.8,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Three consecutive tons! Relentless scoring.",
+        "{player} is building a scoring machine."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "personal_best_visit",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.isNewPersonalBestVisit",
+          "operator": "eq",
+          "value": true
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 80,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "A new personal best visit for {player}!",
+        "That one belongs in the record books."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "above_own_average",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.legDarts",
+          "operator": "gte",
+          "value": 12
+        },
+        {
+          "field": "player.historicalDarts",
+          "operator": "gte",
+          "value": 100
+        },
+        {
+          "field": "player.averageVsHistorical",
+          "operator": "gte",
+          "value": 15
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 55,
+      "probability": 0.5,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "{player} is outperforming their usual standard.",
+        "Someone has brought their good darts today."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "long_leg",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.legDarts",
+          "operator": "gte",
+          "value": 60
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 40,
+      "probability": 0.45,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "This leg is becoming a limited television series.",
+        "We are now entering the extended edition."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "score_drought",
+      "category": "performance",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.consecutiveMisses",
+          "operator": "gte",
+          "value": 6
+        }
+      ],
+      "minimumHumourLevel": 3,
+      "priority": 65,
+      "probability": 0.7,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The board is considering reporting {player} missing.",
+        "Six misses. Even the scoreboard looks concerned."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "bust",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.bust",
+          "operator": "eq",
+          "value": true
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 65,
+      "probability": 0.65,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "And all that hard work has gone straight back into the box.",
+        "A generous donation of points to absolutely nobody."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "bust_streak",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.bustStreak",
+          "operator": "gte",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 3,
+      "priority": 75,
+      "probability": 0.8,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Three busts. The reset button is getting a workout.",
+        "Groundhog Day, darts edition."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "left_double_one",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.remaining",
+          "operator": "eq",
+          "value": 2
+        },
+        {
+          "field": "turn.bust",
+          "operator": "eq",
+          "value": false
+        },
+        {
+          "field": "game.finishMode",
+          "operator": "eq",
+          "value": "double"
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 60,
+      "probability": 0.65,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Welcome to the madhouse.",
+        "Double one. Where dreams go to negotiate."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "stuck_on_double_one",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.remaining",
+          "operator": "eq",
+          "value": 2
+        },
+        {
+          "field": "player.turnsAtSameRemaining",
+          "operator": "gte",
+          "value": 3
+        },
+        {
+          "field": "game.finishMode",
+          "operator": "eq",
+          "value": "double"
+        }
+      ],
+      "minimumHumourLevel": 3,
+      "priority": 75,
+      "probability": 0.8,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "The madhouse now has a permanent resident.",
+        "{player}, would you like to register a postal address at double one?"
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "missed_match_darts",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.missedMatchDarts",
+          "operator": "gte",
+          "value": 1
+        },
+        {
+          "field": "turn.legWon",
+          "operator": "eq",
+          "value": false
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 85,
+      "probability": 0.8,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "A chance to win the match slips away.",
+        "The match is not over just yet."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "missed_three_doubles",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.missedCheckoutDoubles",
+          "operator": "eq",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 70,
+      "probability": 0.75,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Three invitations to finish. All politely declined.",
+        "The double bed remains strictly reservation only."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "checkout_170",
+      "category": "x01",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "leg.checkoutScore",
+          "operator": "eq",
+          "value": 170
+        },
+        {
+          "field": "game.finishMode",
+          "operator": "eq",
+          "value": "double"
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 100,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "The big fish! Somebody bring a fishing net!",
+        "One seventy checkout. Absolutely magnificent."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "checkout_100_plus",
+      "category": "x01",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "leg.checkoutScore",
+          "operator": "between",
+          "value": [
+            100,
+            167
+          ]
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 90,
+      "probability": 0.9,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "A three-figure finish. Superb darts!",
+        "That is how you close a leg in style."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "checkout_bull",
+      "category": "x01",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "leg.finalHit",
+          "operator": "eq",
+          "value": "BULL"
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 85,
+      "probability": 0.85,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Right in the middle to finish the job.",
+        "Bullseye! What a way to close the leg."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "checkout_double_one",
+      "category": "x01",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "leg.finalHit",
+          "operator": "eq",
+          "value": "D1"
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 85,
+      "probability": 0.85,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "The madhouse has finally released its prisoner.",
+        "Double one conquered. Freedom at last!"
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "first_dart_checkout",
+      "category": "x01",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "leg.finalVisitDarts",
+          "operator": "eq",
+          "value": 1
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 75,
+      "probability": 0.6,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "One dart was all that was needed.",
+        "Efficient work. The other darts can take the afternoon off."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "nine_darter",
+      "category": "x01",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "game.startScore",
+          "operator": "eq",
+          "value": 501
+        },
+        {
+          "field": "game.startMode",
+          "operator": "eq",
+          "value": "straight"
+        },
+        {
+          "field": "game.finishMode",
+          "operator": "eq",
+          "value": "double"
+        },
+        {
+          "field": "leg.winnerDarts",
+          "operator": "eq",
+          "value": 9
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 100,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Nine darts! That is perfection!",
+        "Ladies and gentlemen, we have a nine-dart finish!"
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "twelve_darts",
+      "category": "x01",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "game.startScore",
+          "operator": "eq",
+          "value": 501
+        },
+        {
+          "field": "leg.winnerDarts",
+          "operator": "between",
+          "value": [
+            10,
+            12
+          ]
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 95,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "An outstanding leg completed in {darts} darts.",
+        "That is top-class finishing speed."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "eighteen_darts",
+      "category": "x01",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "game.startScore",
+          "operator": "eq",
+          "value": 501
+        },
+        {
+          "field": "leg.winnerDarts",
+          "operator": "between",
+          "value": [
+            13,
+            18
+          ]
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 85,
+      "probability": 0.8,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "A very tidy leg for {player}.",
+        "Excellent scoring and finishing."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "bogey_number",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "game.finishMode",
+          "operator": "eq",
+          "value": "double"
+        },
+        {
+          "field": "player.remaining",
+          "operator": "in",
+          "value": [
+            159,
+            162,
+            163,
+            165,
+            166,
+            168,
+            169
+          ]
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 50,
+      "probability": 0.6,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "A bogey number. The checkout calculator refuses to cooperate.",
+        "That number is not on the three-dart checkout menu."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "big_fish_available",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "game.finishMode",
+          "operator": "eq",
+          "value": "double"
+        },
+        {
+          "field": "player.remaining",
+          "operator": "eq",
+          "value": 170
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 65,
+      "probability": 0.7,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The big fish is available.",
+        "One hundred and seventy left. Fishing season is open."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "double_twenty_ready",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "game.finishMode",
+          "operator": "eq",
+          "value": "double"
+        },
+        {
+          "field": "player.remaining",
+          "operator": "eq",
+          "value": 40
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 35,
+      "probability": 0.35,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Double top is waiting.",
+        "A familiar finish is on the menu."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "double_sixteen_ready",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "game.finishMode",
+          "operator": "eq",
+          "value": "double"
+        },
+        {
+          "field": "player.remaining",
+          "operator": "eq",
+          "value": 32
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 35,
+      "probability": 0.35,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Double sixteen. A favourite for many.",
+        "Thirty-two remaining. Time to finish the job."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "double_trouble",
+      "category": "x01",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.checkoutDoubleAttempts",
+          "operator": "gte",
+          "value": 9
+        },
+        {
+          "field": "turn.legWon",
+          "operator": "eq",
+          "value": false
+        },
+        {
+          "field": "game.finishMode",
+          "operator": "eq",
+          "value": "double"
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 65,
+      "probability": 0.65,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The doubles are proving remarkably elusive.",
+        "The scoring department is waiting for the finishing department."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "large_lead",
+      "category": "match",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "game.mode",
+          "operator": "eq",
+          "value": "x01"
+        },
+        {
+          "field": "player.leadOverNearestOpponent",
+          "operator": "gte",
+          "value": 150
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 40,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "{player} has opened up quite a gap.",
+        "The opposition may need a faster mode of transport."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "large_deficit",
+      "category": "match",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "game.mode",
+          "operator": "eq",
+          "value": "x01"
+        },
+        {
+          "field": "player.deficitToLeader",
+          "operator": "gte",
+          "value": 200
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 40,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "{player} is currently providing the chasing entertainment.",
+        "A comeback would make quite a story now."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "overtake",
+      "category": "match",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "game.mode",
+          "operator": "eq",
+          "value": "x01"
+        },
+        {
+          "field": "player.justTookLead",
+          "operator": "eq",
+          "value": true
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 60,
+      "probability": 0.65,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "And we have a new leader!",
+        "The balance of power has shifted."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "comeback",
+      "category": "match",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "game.mode",
+          "operator": "eq",
+          "value": "x01"
+        },
+        {
+          "field": "leg.winnerMaxDeficit",
+          "operator": "gte",
+          "value": 150
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 90,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "What a comeback from {player}!",
+        "Never write off {player}. That was a spectacular recovery."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "neck_and_neck",
+      "category": "match",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "game.mode",
+          "operator": "eq",
+          "value": "x01"
+        },
+        {
+          "field": "match.activePlayerCount",
+          "operator": "eq",
+          "value": 2
+        },
+        {
+          "field": "match.remainingGap",
+          "operator": "lte",
+          "value": 10
+        },
+        {
+          "field": "match.bothOnCheckout",
+          "operator": "eq",
+          "value": true
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 75,
+      "probability": 0.65,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Nothing between them now.",
+        "This is getting deliciously tense."
+      ],
+      "gameModes": [
+        "x01"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "deciding_leg",
+      "category": "match",
+      "event": "leg_started",
+      "conditions": [
+        {
+          "field": "match.isDecidingLeg",
+          "operator": "eq",
+          "value": true
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 90,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "One leg to decide it all.",
+        "This is where the nerves come into play."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 15
+    },
+    {
+      "id": "whitewash",
+      "category": "match",
+      "event": "match_won",
+      "conditions": [
+        {
+          "field": "match.isWhitewash",
+          "operator": "eq",
+          "value": true
+        },
+        {
+          "field": "match.winnerLegs",
+          "operator": "gte",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 90,
+      "probability": 0.9,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "A clean sweep. The scoreboard needs dusting on one side only.",
+        "Not a single leg conceded. Dominant performance."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "three_legs_in_row",
+      "category": "match",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "player.legWinStreak",
+          "operator": "gte",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 70,
+      "probability": 0.7,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Three legs on the bounce for {player}.",
+        "Momentum is firmly on one side now."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "first_leg",
+      "category": "match",
+      "event": "leg_won",
+      "conditions": [
+        {
+          "field": "match.completedLegs",
+          "operator": "eq",
+          "value": 1
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 65,
+      "probability": 0.6,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "First blood to {player}.",
+        "The opening leg is in the books."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "match_dart_available",
+      "category": "match",
+      "event": "turn_started",
+      "conditions": [
+        {
+          "field": "player.canWinMatchThisTurn",
+          "operator": "eq",
+          "value": true
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 85,
+      "probability": 0.65,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "This could be the match-winning visit.",
+        "The finish line is in sight for {player}."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 15
+    },
+    {
+      "id": "match_winner",
+      "category": "match",
+      "event": "match_won",
+      "conditions": [],
+      "minimumHumourLevel": 1,
+      "priority": 100,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Give it up for {player}, our match winner!",
+        "And that is the match. Congratulations, {player}!"
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 45
+    },
+    {
+      "id": "slow_turn",
+      "category": "general",
+      "event": "turn_idle",
+      "conditions": [
+        {
+          "field": "turn.activeSeconds",
+          "operator": "gte",
+          "value": 45
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 30,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "The board is ready whenever you are.",
+        "A strategic pause, clearly."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "requiresLiveThrowTiming": true,
+      "expiresAfterSeconds": 15
+    },
+    {
+      "id": "very_slow_turn",
+      "category": "general",
+      "event": "turn_idle",
+      "conditions": [
+        {
+          "field": "turn.activeSeconds",
+          "operator": "gte",
+          "value": 90
+        }
+      ],
+      "minimumHumourLevel": 3,
+      "priority": 45,
+      "probability": 0.6,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Are we waiting for planning permission?",
+        "This visit now qualifies as a short documentary."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "requiresLiveThrowTiming": true,
+      "expiresAfterSeconds": 15
+    },
+    {
+      "id": "quick_turn",
+      "category": "general",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.activeSeconds",
+          "operator": "between",
+          "value": [
+            2,
+            6
+          ]
+        },
+        {
+          "field": "turn.score",
+          "operator": "gte",
+          "value": 60
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 30,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Express delivery from {player}.",
+        "No time wasted there!"
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "requiresLiveThrowTiming": true,
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "undo",
+      "category": "general",
+      "event": "score_undone",
+      "conditions": [],
+      "minimumHumourLevel": 2,
+      "priority": 35,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "A little revision of history.",
+        "Even the scoreboard gets a second chance."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 15
+    },
+    {
+      "id": "random_pub_comment",
+      "category": "general",
+      "event": "safe_idle",
+      "conditions": [
+        {
+          "field": "match.idleSeconds",
+          "operator": "gte",
+          "value": 20
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 10,
+      "probability": 0.2,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Remember, the board is round. The excuses can be any shape.",
+        "Darts: the only sport where standing still can be exhausting."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 15
+    },
+    {
+      "id": "random_encouragement",
+      "category": "general",
+      "event": "safe_idle",
+      "conditions": [
+        {
+          "field": "match.idleSeconds",
+          "operator": "gte",
+          "value": 15
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 10,
+      "probability": 0.2,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Every visit is a fresh opportunity.",
+        "Relax the arm and trust the throw."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 15
+    },
+    {
+      "id": "long_match",
+      "category": "general",
+      "event": "safe_idle",
+      "conditions": [
+        {
+          "field": "match.elapsedMinutes",
+          "operator": "gte",
+          "value": 60
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 20,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "One hour of darts. That is dedication.",
+        "This match has officially become an evening programme."
+      ],
+      "gameModes": [
+        "all"
+      ],
+      "expiresAfterSeconds": 15
+    },
+    {
+      "id": "cricket_three_marks",
+      "category": "cricket",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.cricketMarks",
+          "operator": "eq",
+          "value": 3
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 35,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "Three useful marks for {player}.",
+        "Steady progress around the board."
+      ],
+      "gameModes": [
+        "cricket"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "cricket_nine_marks",
+      "category": "cricket",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.cricketMarks",
+          "operator": "eq",
+          "value": 9
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 95,
+      "probability": 1,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Nine marks! That is magnificent Cricket.",
+        "The board has just received a masterclass."
+      ],
+      "gameModes": [
+        "cricket"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "cricket_seven_eight_marks",
+      "category": "cricket",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.cricketMarks",
+          "operator": "between",
+          "value": [
+            7,
+            8
+          ]
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 75,
+      "probability": 0.8,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "A huge marking visit!",
+        "{player} is making quick work of this board."
+      ],
+      "gameModes": [
+        "cricket"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "cricket_no_marks",
+      "category": "cricket",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.cricketMarks",
+          "operator": "eq",
+          "value": 0
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 55,
+      "probability": 0.6,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "No useful marks. A sightseeing tour of the board.",
+        "The Cricket scoreboard remains unimpressed."
+      ],
+      "gameModes": [
+        "cricket"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "cricket_close_two",
+      "category": "cricket",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "turn.cricketTargetsClosed",
+          "operator": "gte",
+          "value": 2
+        }
+      ],
+      "minimumHumourLevel": 1,
+      "priority": 70,
+      "probability": 0.7,
+      "cooldownSeconds": 30,
+      "announcements": [
+        "Two or more targets closed in one visit.",
+        "Doors are closing all over the board."
+      ],
+      "gameModes": [
+        "cricket"
+      ],
+      "expiresAfterSeconds": 25
+    },
+    {
+      "id": "cricket_point_lead",
+      "category": "cricket",
+      "event": "turn_completed",
+      "conditions": [
+        {
+          "field": "player.cricketPointsLead",
+          "operator": "gte",
+          "value": 100
+        }
+      ],
+      "minimumHumourLevel": 2,
+      "priority": 40,
+      "probability": 0.4,
+      "cooldownSeconds": 90,
+      "announcements": [
+        "{player} is building quite a points cushion.",
+        "That is a substantial Cricket advantage."
+      ],
+      "gameModes": [
+        "cricket"
+      ],
+      "expiresAfterSeconds": 25
+    }
+  ]
+}

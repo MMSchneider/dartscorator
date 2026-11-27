@@ -379,6 +379,9 @@ class GameData {
 
     // Apply multiplier to throw value
     const multipliedValue = value * this.currentMultiplier;
+    window.DartScoratorCommentary?.markDart(this);
+    const newThrowText = this.currentMultiplier === 1 ? value
+      : (this.currentMultiplier === 2 ? "D" : "T") + value;
 
     // Calculate potential new score
     const potentialNewScore = this.currentPlayer.score - multipliedValue;
@@ -392,7 +395,7 @@ class GameData {
     }
 
     // Check for bust conditions
-    if (this.checkBust(potentialNewScore)) {
+    if (this.checkBust(potentialNewScore, newThrowText)) {
       // The checkBust method will handle restoring the score to the start of the turn
       return;
     }
@@ -453,12 +456,6 @@ class GameData {
         this.currentPlayer.roundPoints;
     }
 
-    const newThrowText =
-      this.currentMultiplier === 1
-        ? value
-        : this.currentMultiplier === 2
-        ? `D${value}`
-        : `T${value}`;
 
     //console.log("Throw:", multipliedValue + " ThrowText: " + newThrowText);
     if (this.currentPlayer.throws === 1) {
@@ -514,6 +511,7 @@ class GameData {
       // this.addPlayerCard();
       this.updatePlayerCardAfterThrow();
 
+      window.DartScoratorCommentary?.record(this, "turn_completed", { score, darts: [...this.throwListText] });
       this.nextPlayer();
     }
     //this.updateKeyboard();
@@ -763,7 +761,7 @@ class GameData {
     });
   }
 
-  checkBust(potentialScore) {
+  checkBust(potentialScore, failedDart) {
     // handleBust advances to the next player. Keep the thrower's name before
     // that happens so the live display does not attribute the bust to them.
     const playerName = this.currentPlayer.name;
@@ -772,7 +770,7 @@ class GameData {
     if (this.checkoutRule === "Double") {
       // If score would be 1, it's a bust (no possible double-out)
       if (potentialScore === 1) {
-        this.handleBust();
+        this.handleBust(failedDart);
         showStatus(
           playerName +
             " must check out with a double! Can't finish with 1!"
@@ -781,7 +779,7 @@ class GameData {
       }
       // If score would be 0 but not with a double, it's a bust
       if (potentialScore === 0 && this.currentMultiplier !== 2) {
-        this.handleBust();
+        this.handleBust(failedDart);
         showStatus(playerName + " must check out with a double!");
         return true;
       }
@@ -791,14 +789,14 @@ class GameData {
       potentialScore < 0 ||
       (potentialScore === 1 && this.checkoutRule !== "Straight")
     ) {
-      this.handleBust();
+      this.handleBust(failedDart);
       showStatus(playerName + " busted!");
       return true;
     }
     return false;
   }
 
-  handleBust() {
+  handleBust(failedDart) {
     // Find the score at the start of the turn
     const scoreAtStartOfTurn = this.findScoreAtStartOfTurn();
     const player = this.currentPlayer;
@@ -825,6 +823,11 @@ class GameData {
     this.currentPlayer.busted = true;
     this.currentPlayer.score = scoreAtStartOfTurn;
     this.currentPlayer.roundPoints = 0;
+
+    window.DartScoratorCommentary?.record(this, "turn_completed", {
+      score: 0, bust: true,
+      darts: failedDart === undefined ? [...this.throwListText] : [...this.throwListText, failedDart],
+    });
 
     // Mark all throws in this round as busted for display
     this.currentPlayer.keyServerThrow1busted = true;
@@ -925,6 +928,7 @@ class GameData {
     this.updateKeyserverDisplay();
     updatePlayerCards();
     if (this.players.length > 1) playEventSound("x01_next_player", this.currentPlayer.name);
+    window.DartScoratorCommentary?.record(this, "turn_started");
     const { score } = this.currentPlayer;
     if (score > 0 && score <= 180 && this.possibleFinishes(score).length) announceCheckout(score);
   }
@@ -1053,6 +1057,9 @@ class GameData {
       }
     });
 
+    window.DartScoratorCommentary?.record(this, "leg_won", {
+      score: this.currentPlayer.roundPoints, darts: [...this.throwListText],
+    });
     this.currentPlayer.successfulCheckouts++;
     this.currentPlayer.playerStats.currentSuccessfulCheckouts++;
     this.updateCheckoutQuote();
@@ -1087,6 +1094,7 @@ class GameData {
     this.pendingWinnerIndex = this.currentPlayerIndex;
     this.currentPlayer.numberOfSetsWon++;
     this.currentPlayer.playerStats.currentNumberOfSetsWon++;
+    window.DartScoratorCommentary?.record(this, "set_won");
     this.currentPlayer.playerStats.currentNumberOfSetsPlayed++;
 
     // Update all other players allTimeSetsPlayed and allTimeSetsLost
@@ -1297,6 +1305,7 @@ class GameData {
     if (this.currentSnapshotIndex > 0) {
       this.currentSnapshotIndex--;
       this.restoreState(this.snapshots[this.currentSnapshotIndex]);
+      window.DartScoratorCommentary?.restore(this);
       updatePlayerCards();
       this.syncWinnerModal();
     }
@@ -1310,6 +1319,7 @@ class GameData {
     if (this.currentSnapshotIndex < this.snapshots.length - 1) {
       this.currentSnapshotIndex++;
       this.restoreState(this.snapshots[this.currentSnapshotIndex]);
+      window.DartScoratorCommentary?.restore(this);
       updatePlayerCards(); // Update the view after state restoration
       this.syncWinnerModal();
     }

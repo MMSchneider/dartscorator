@@ -20,6 +20,7 @@ if (($_POST['action'] ?? null) === 'stop') {
 if (is_string($_POST['file'] ?? null)) {
     $file = $_POST['file'];
     $format = [];
+    $commentaryVolume = null;
     if (preg_match('/^php\/player_name_audio\.php\?id=([1-9][0-9]{0,9})&wav=1$/D', $file, $match)) {
         require_once __DIR__ . '/../lib/player_name_audio.php';
         try {
@@ -42,6 +43,15 @@ if (is_string($_POST['file'] ?? null)) {
             echo json_encode(['error' => 'Generated audio is no longer available.']);
             exit;
         }
+    } elseif (preg_match('/^commentary-api\/audio\/([a-f0-9]{64})\.wav$/D', $file, $match)) {
+        $cacheRoot = realpath(__DIR__ . '/../../data/commentary');
+        $realFile = $cacheRoot === false ? false : realpath($cacheRoot . '/' . $match[1] . '.wav');
+        if ($realFile === false || dirname($realFile) !== $cacheRoot || !is_file($realFile)) {
+            http_response_code(404);
+            echo json_encode(['error' => 'Generated commentary is no longer available.']);
+            exit;
+        }
+        $commentaryVolume = is_numeric($_POST['volume'] ?? null) ? max(0, min(100, (int) $_POST['volume'])) : null;
     } else {
         // Only recordings inside the audio folder may be played.
         $audioRoot = realpath(__DIR__ . '/../../audio');
@@ -67,6 +77,7 @@ if (is_string($_POST['file'] ?? null)) {
         $volume = is_array($settings) && is_numeric($settings['_volume'] ?? null)
             ? max(0, min(100, (int) $settings['_volume']))
             : 100;
+        $volume = $commentaryVolume ?? $volume;
         $volumeEffect = $volume < 100 ? ['vol', number_format(($volume / 100) ** 2, 4, '.', '')] : [];
         $playCommand = ['play', ...$format, $realFile, ...$volumeEffect];
     }

@@ -31,6 +31,7 @@
         player.playerStats.currentNumberOfLegsPlayed++;
         if (player !== winner) player.playerStats.currentNumberOfLegsLost++;
       });
+      window.DartScoratorCommentary?.record(this, "leg_won");
       this.pendingWin = "leg";
       this.pendingWinnerIndex = winnerIndex;
       if (this.checkSetWin()) {
@@ -51,6 +52,7 @@
       this.pendingWinnerIndex = this.currentPlayerIndex;
       winner.numberOfSetsWon++;
       winner.playerStats.currentNumberOfSetsWon++;
+      window.DartScoratorCommentary?.record(this, "set_won");
       this.players.forEach((player) => {
         player.playerStats.currentNumberOfSetsPlayed++;
         if (player !== winner) player.playerStats.currentNumberOfSetsLost++;

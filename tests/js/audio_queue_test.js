@@ -91,6 +91,29 @@ async function gameAudio() {
   assert.deepEqual(game.track(), ["name.wav", "new-score.wav", "latest.wav"]);
 }
 
+async function gameCommentaryPriority() {
+  const game = fixture("game.js");
+  game.run('refreshSoundSettings = async () => {}; soundSettings = { output: "browser", display_sound: true };');
+  game.run('queueAudioFile(() => "score.wav");');
+  await flush();
+  const remark = "commentary-api/audio/" + "a".repeat(64) + ".wav";
+  const startRemark = () => game.run('window.playGameCommentary(' + JSON.stringify(remark) + ', { volume: 50, remote: "both" }, Date.now() + 5000, () => true)');
+  assert.equal(await startRemark(), "busy");
+  game.played[0].audio.finish();
+  await flush();
+  game.advance(500);
+  const result = startRemark();
+  await flush();
+  assert.equal(game.played[1].audio.volume, 0.25);
+  assert.deepEqual(game.track(), ["score.wav", remark]);
+  game.run('queueAudioFile(() => "new-score.wav");');
+  assert.equal(await result, "cancelled");
+  await flush();
+  assert.deepEqual(game.paused, [remark]);
+  assert.deepEqual(game.track(), ["score.wav", remark, "new-score.wav"]);
+  assert.deepEqual(game.liveEvents.map(([type]) => type), ["sound", "commentary_sound", "commentary_stop", "sound"]);
+}
+
 function displayAudio() {
   const display = fixture("displayAudio.js");
   const audio = display.run("window.DartScoratorDisplayAudio");
@@ -112,8 +135,30 @@ function displayAudio() {
   assert.equal(display.track().length, 3);
 }
 
-gameAudio().then(() => {
+function displayCommentaryPriority() {
+  const display = fixture("displayAudio.js");
+  const audio = display.run("window.DartScoratorDisplayAudio");
+  const remark = "commentary-api/audio/" + "f".repeat(64) + ".wav";
+  const original = { id: display.now() * 100, type: "sound", text: "audio/score.wav" };
+  const comment = { id: original.id + 1, type: "commentary_sound", text: remark, expiresAt: display.now() + 5000 };
+  audio.play(original, "other-board");
+  audio.play(comment, "current-board");
+  assert.deepEqual(display.track(), ["audio/score.wav"]);
+  display.played[0].audio.finish();
+  assert.deepEqual(display.track(), ["audio/score.wav", remark]);
+  audio.stopCommentary("other-board");
+  assert.deepEqual(display.paused, []);
+  audio.play({ ...original, text: "audio/next-turn.wav" }, "other-board");
+  assert.deepEqual(display.paused, [remark]);
+  audio.play(comment, "current-board");
+  audio.stopCommentary("current-board");
+  display.played[2].audio.finish();
+  assert.deepEqual(display.track(), ["audio/score.wav", remark, "audio/next-turn.wav"]);
+}
+
+gameAudio().then(gameCommentaryPriority).then(() => {
   displayAudio();
+  displayCommentaryPriority();
   console.log("Audio interruption, queue expiry, and independent display boards passed");
 }).catch((error) => {
   console.error(error);
