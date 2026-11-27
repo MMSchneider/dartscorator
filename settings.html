@@ -206,55 +206,14 @@
 
         <!-- Sounds -->
         <div class="tab-pane fade" id="pane-sounds" role="tabpanel">
-          <section class="panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Caller pack</h2>
-            </div>
-            <label class="form-label" for="sound-caller">Recorded caller and event defaults</label>
-            <select class="form-select" id="sound-caller"></select>
-            <p class="panel-hint mt-2 mb-0">Library assignments stay active when you change the caller.</p>
-            <div class="form-check mt-3" id="sound-player-names-row" hidden>
-              <input type="checkbox" class="form-check-input" id="sound-player-names" aria-describedby="sound-player-names-hint" />
-              <label class="form-check-label" for="sound-player-names">Announce player names</label>
-              <p class="panel-hint mb-0" id="sound-player-names-hint">Plays the saved name audio before the score. You can generate it in Add / Edit Players.</p>
-            </div>
-            <label class="form-label mt-3" for="sound-name-tts">Local TTS engine</label>
-            <select class="form-select" id="sound-name-tts" aria-describedby="sound-name-tts-hint"></select>
-            <p class="panel-hint mb-0 mt-2" id="sound-name-tts-hint">Generates AI score calls and player-name recordings.</p>
-            <div id="sound-message" class="alert d-none" role="alert"></div>
-          </section>
-
-          <section class="panel" id="sound-library">
-            <div class="panel-head">
-              <h2 class="panel-title">Sound library</h2>
-            </div>
-            <label class="form-label" for="sound-library-upload">Upload WAV files</label>
-            <input class="form-control" type="file" id="sound-library-upload" accept=".wav,audio/wav,audio/x-wav" aria-describedby="sound-library-hint" multiple />
-            <input type="file" id="sound-event-upload" accept=".wav,audio/wav,audio/x-wav" hidden />
-            <p class="panel-hint mt-2 mb-3" id="sound-library-hint">Upload or drop WAV files here, then choose them in any event below.</p>
-            <div id="sound-library-files"></div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Audio output</h2>
-            </div>
-            <p class="panel-hint">
-              Where the sounds and score announcements are played. Choose <strong>Browser</strong> if
-              the device that runs the app has no sound card. The browser may ask for a click on the
-              game page once before it plays sound (or start the browser with
-              <code>--autoplay-policy=no-user-gesture-required</code>).
-            </p>
-            <div class="sound-options" id="sound-output"></div>
-          </section>
+          <div id="sound-message" class="alert d-none" role="alert"></div>
 
           <section class="panel">
             <div class="panel-head">
               <h2 class="panel-title">Volume</h2>
             </div>
             <p class="panel-hint">
-              Volume of all sounds and announcements, for the device speaker, the browser and the display.
-              It is applied to the sound itself, so it works with every output.
+              Applies to sounds and announcements on every output.
             </p>
             <div class="volume-row">
               <i class="fas fa-volume-low"></i>
@@ -274,47 +233,93 @@
               <i class="fas fa-volume-high"></i>
               <span id="mixer-volume-value" class="volume-value">100%</span>
             </div>
-            <div class="sound-options mt-3" id="sound-display"></div>
           </section>
 
           <section class="panel">
             <div class="panel-head">
-              <h2 class="panel-title">Score announcements</h2>
+              <h2 class="panel-title" id="speech-type-label">Score announcements</h2>
+              <button type="button" class="info-btn" aria-label="About score announcements" data-info-title="Score announcements"
+                data-info="Recorded plays a caller pack. AI voice generates the score on the app server. Off silences score announcements. Individual sounds still play.">
+                <i class="fas fa-circle-info" aria-hidden="true"></i>
+              </button>
             </div>
-            <div class="settings-grid">
-              <div class="setting">
-                <div class="setting-label">
-                  <span class="form-label">Announce the score</span>
-                  <button type="button" class="info-btn" aria-label="About score announcements" data-info-title="Score announcements"
-                    data-info="Reads the score out loud after every round. Recorded: plays the recorded voice files (fast, works offline). AI voice: creates the voice with a text-to-speech model on the device. Off: no score announcements. The event sounds below are not affected.">
-                    <i class="fas fa-circle-info"></i>
-                  </button>
-                </div>
-                <div class="segmented" id="speech-type">
-                  <input class="btn-check" type="radio" name="speech-type" id="speech-off" value="off" />
-                  <label class="btn btn-outline-primary" for="speech-off">Off</label>
-                  <input class="btn-check" type="radio" name="speech-type" id="speech-wav" value="WAV" />
-                  <label class="btn btn-outline-primary" for="speech-wav">Recorded</label>
-                  <input class="btn-check" type="radio" name="speech-type" id="speech-ai" value="AI" />
-                  <label class="btn btn-outline-primary" for="speech-ai">AI voice</label>
+            <div class="segmented" id="speech-type" role="group" aria-labelledby="speech-type-label">
+              <input class="btn-check" type="radio" name="speech-type" id="speech-off" value="off" />
+              <label class="btn btn-outline-primary" for="speech-off">Off</label>
+              <input class="btn-check" type="radio" name="speech-type" id="speech-wav" value="WAV" />
+              <label class="btn btn-outline-primary" for="speech-wav">Recorded</label>
+              <input class="btn-check" type="radio" name="speech-type" id="speech-ai" value="AI" />
+              <label class="btn btn-outline-primary" for="speech-ai">AI voice</label>
+            </div>
+            <div class="mt-3" id="sound-recorded-options" hidden>
+              <div id="sound-caller-settings">
+                <fieldset id="sound-caller">
+                  <legend class="form-label">Caller pack</legend>
+                  <div id="sound-caller-options"></div>
+                </fieldset>
+                <p class="panel-hint mt-2 mb-0">Library assignments stay active when you change the caller.</p>
+                <div class="form-check mt-3" id="sound-player-names-row" hidden>
+                  <input type="checkbox" class="form-check-input" id="sound-player-names" aria-describedby="sound-player-names-hint" />
+                  <label class="form-check-label" for="sound-player-names">Announce player names</label>
+                  <p class="panel-hint mb-0" id="sound-player-names-hint">Plays the saved name audio before the score. You can generate it in Add / Edit Players.</p>
                 </div>
               </div>
-              <div class="setting">
-                <div class="setting-label">
+            </div>
+            <div class="mt-3" id="sound-ai-options" hidden>
+              <div class="settings-grid" id="sound-ai-voices">
+                <div class="setting" id="sound-engine-settings">
+                  <label class="form-label" for="sound-name-tts">Local text-to-speech engine</label>
+                  <select class="form-select" id="sound-name-tts" aria-describedby="sound-name-tts-hint"></select>
+                  <p class="panel-hint mt-2 mb-0" id="sound-name-tts-hint">Generates AI scores and player-name recordings.</p>
+                </div>
+                <div class="setting">
                   <label for="speech-voice" class="form-label">AI score voice</label>
+                  <select id="speech-voice" class="form-select"></select>
                 </div>
-                <select id="speech-voice" class="form-select"></select>
               </div>
-            </div>
-            <div class="mt-3">
-              <button type="button" id="speech-benchmark" class="btn btn-outline-primary" disabled>Benchmark AI voice</button>
-              <p class="panel-hint mt-2 mb-0" id="speech-benchmark-status" role="status"></p>
-              <p class="panel-hint mt-2 mb-0" id="speech-benchmark-text" hidden></p>
-              <audio id="speech-benchmark-audio" class="mt-2 w-100" controls preload="none" aria-label="AI voice benchmark recording" hidden></audio>
+              <div class="mt-3">
+                <button type="button" id="speech-benchmark" class="btn btn-outline-primary" disabled>Benchmark AI voice</button>
+                <p class="panel-hint mt-2 mb-0" id="speech-benchmark-status" role="status"></p>
+                <p class="panel-hint mt-2 mb-0" id="speech-benchmark-text" hidden></p>
+                <audio id="speech-benchmark-audio" class="mt-2 w-100" controls preload="none" aria-label="AI voice benchmark recording" hidden></audio>
+              </div>
             </div>
           </section>
 
-          <div id="sound-events"></div>
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Audio output</h2>
+            </div>
+            <div class="sound-options" id="sound-output"></div>
+            <div class="sound-options mt-3" id="sound-display"></div>
+          </section>
+
+          <details class="panel sound-disclosure" id="sound-library">
+            <summary class="panel-title">Sound library</summary>
+            <label class="form-label" for="sound-library-upload">Upload WAV files</label>
+            <input class="form-control" type="file" id="sound-library-upload" accept=".wav,audio/wav,audio/x-wav" aria-describedby="sound-library-hint" multiple />
+            <input type="file" id="sound-event-upload" accept=".wav,audio/wav,audio/x-wav" hidden />
+            <p class="panel-hint mt-2 mb-3" id="sound-library-hint">Upload or drop WAV files here, then choose them in any event below.</p>
+            <div id="sound-library-files"></div>
+          </details>
+
+          <details class="panel sound-disclosure" id="sound-individual">
+            <summary class="panel-title">Individual sounds</summary>
+            <div id="sound-caller-fallback"></div>
+            <div class="mb-3" id="sound-engine-fallback" hidden></div>
+            <div class="nav nav-pills gap-2 mb-3" id="sound-event-tabs" role="tablist" aria-label="Individual sounds by game">
+              <button type="button" class="nav-link active" id="sound-tab-general" role="tab" data-bs-toggle="pill" data-bs-target="#sound-events-general" aria-controls="sound-events-general" aria-selected="true">General</button>
+              <button type="button" class="nav-link" id="sound-tab-x01" role="tab" data-bs-toggle="pill" data-bs-target="#sound-events-x01" aria-controls="sound-events-x01" aria-selected="false" tabindex="-1">X01</button>
+              <button type="button" class="nav-link" id="sound-tab-cricket" role="tab" data-bs-toggle="pill" data-bs-target="#sound-events-cricket" aria-controls="sound-events-cricket" aria-selected="false" tabindex="-1">Cricket</button>
+              <button type="button" class="nav-link" id="sound-tab-around" role="tab" data-bs-toggle="pill" data-bs-target="#sound-events-around" aria-controls="sound-events-around" aria-selected="false" tabindex="-1">Around the World</button>
+            </div>
+            <div class="tab-content" id="sound-events">
+              <div class="tab-pane active" id="sound-events-general" role="tabpanel" aria-labelledby="sound-tab-general"></div>
+              <div class="tab-pane" id="sound-events-x01" role="tabpanel" aria-labelledby="sound-tab-x01"></div>
+              <div class="tab-pane" id="sound-events-cricket" role="tabpanel" aria-labelledby="sound-tab-cricket"></div>
+              <div class="tab-pane" id="sound-events-around" role="tabpanel" aria-labelledby="sound-tab-around"></div>
+            </div>
+          </details>
         </div>
 
         <!-- Display -->

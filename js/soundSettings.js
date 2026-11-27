@@ -3,8 +3,20 @@
 (function () {
   const API = "./php/sounds.php";
   const container = document.getElementById("sound-events");
+  const eventTabs = document.getElementById("sound-event-tabs");
+  const eventPanels = [...container.children];
+  const x01Events = new Set(["bust", "checkout", "classical", "big_fish", "champagne", "shanghai"]);
   const messageBox = document.getElementById("sound-message");
-  const callerSelect = document.getElementById("sound-caller");
+  const callerField = document.getElementById("sound-caller");
+  const callerOptions = document.getElementById("sound-caller-options");
+  const callerSettings = document.getElementById("sound-caller-settings");
+  const callerFallback = document.getElementById("sound-caller-fallback");
+  const engineSettings = document.getElementById("sound-engine-settings");
+  const engineFallback = document.getElementById("sound-engine-fallback");
+  const speechType = document.getElementById("speech-type");
+  const recordedOptions = document.getElementById("sound-recorded-options");
+  const aiOptions = document.getElementById("sound-ai-options");
+  const aiVoices = document.getElementById("sound-ai-voices");
   const playerNamesRow = document.getElementById("sound-player-names-row");
   const playerNames = document.getElementById("sound-player-names");
   const nameTts = document.getElementById("sound-name-tts");
@@ -22,6 +34,7 @@
   let previewAudio = null;
   let messageTimer = null;
   let speechLanguage = "English";
+  let activeCaller = "";
   let scoreVoices = {};
   let savedScoreVoice = null;
   let speechControlsBusy = false;
@@ -75,8 +88,12 @@
   }
 
   function render(state) {
-    callerSelect.innerHTML = state.callers.map((pack) =>
-      option(pack.id, pack.name, state.caller.id)).join("");
+    activeCaller = state.caller.id;
+    callerOptions.innerHTML = state.callers.map((pack) => `
+      <label class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="sound-caller" value="${escapeHtml(pack.id)}" ${pack.id === activeCaller ? "checked" : ""} />
+        <span class="form-check-label">${escapeHtml(pack.name)}</span>
+      </label>`).join("");
     playerNamesRow.hidden = !state.caller.after_name_scores?.length;
     playerNames.checked = Boolean(state.announce_player_names);
     nameTts.innerHTML = Object.entries(state.name_tts_engines).map(([id, label]) =>
@@ -93,7 +110,17 @@
     renderVolume(state.volume);
     renderMixer(state.mixer);
     renderDisplaySound(state.display_sound);
-    container.innerHTML = state.events.map((event) => renderEvent(event, state.library, state.caller)).join("");
+    for (const panel of eventPanels) {
+      panel.innerHTML = state.events.filter((event) => panel.id === `sound-events-${eventGroup(event.id)}`)
+        .map((event) => renderEvent(event, state.library, state.caller)).join("");
+    }
+  }
+
+  function eventGroup(id) {
+    if (id.startsWith("cricket_")) return "cricket";
+    if (id.startsWith("around_")) return "around";
+    if (id.startsWith("x01_") || id.startsWith("score_") || x01Events.has(id)) return "x01";
+    return "general";
   }
 
   const OUTPUT_OPTIONS = [
@@ -341,7 +368,7 @@
     try {
       render(await request("list"));
     } catch (error) {
-      container.innerHTML = "";
+      eventPanels.forEach((panel) => { panel.innerHTML = ""; });
       showMessage(`Could not load the sounds: ${error.message}`, "danger");
     }
   }
@@ -401,14 +428,27 @@
   });
 
   // Score announcements are a game setting (php/load_settings.php, php/save_settings.php): every request only sends its own field
+  function showSpeechMode(type) {
+    const recorded = type === "WAV";
+    const ai = type === "AI";
+    recordedOptions.hidden = !recorded;
+    aiOptions.hidden = !ai;
+    engineFallback.hidden = ai;
+    // The caller also supplies individual sounds, and the engine also generates player names.
+    (recorded ? recordedOptions : callerFallback).append(callerSettings);
+    (ai ? aiVoices : engineFallback).prepend(engineSettings);
+    if (!ai) benchmarkAudio.pause();
+  }
+
   async function loadAnnouncements() {
     try {
       const settings = await (await fetch("./php/load_settings.php")).json();
       if (settings.error) throw new Error(settings.error);
-      const type = settings.speech_type ?? settings.speechType ?? "WAV";
+      const savedType = settings.speech_type ?? settings.speechType;
+      const type = ["WAV", "AI", "off"].includes(savedType) ? savedType : "WAV";
       speechLanguage = settings.speech_language ?? settings.speechLanguage ?? "English";
-      const radio = document.querySelector(`input[name="speech-type"][value="${type}"]`);
-      if (radio) radio.checked = true;
+      speechType.querySelector(`input[value="${type}"]`).checked = true;
+      showSpeechMode(type);
       renderScoreVoice();
     } catch (error) {
       showMessage(`Could not load the announcement settings: ${error.message}`, "danger");
@@ -431,27 +471,32 @@
     }
   }
 
-  document.getElementById("speech-type").addEventListener("change", (e) => {
-    if (e.target.matches("input[type=radio]")) saveAnnouncement({ speechType: e.target.value });
+  speechType.addEventListener("change", (e) => {
+    if (!e.target.matches("input[type=radio]")) return;
+    showSpeechMode(e.target.value);
+    saveAnnouncement({ speechType: e.target.value });
   });
   scoreVoice.addEventListener("change", () => saveSpeechSetting("score_tts_voice", "voice", scoreVoice.value));
 
-  callerSelect.addEventListener("change", async () => {
+  callerField.addEventListener("change", async (e) => {
+    if (!e.target.matches("input[type=radio]")) return;
     stopPreview();
-    callerSelect.disabled = playerNames.disabled = true;
+    callerField.disabled = playerNames.disabled = true;
     try {
-      await saveSetting("caller", "caller", callerSelect.value);
+      await saveSetting("caller", "caller", e.target.value);
     } finally {
-      callerSelect.disabled = playerNames.disabled = false;
+      callerField.disabled = playerNames.disabled = false;
+      const selected = callerField.querySelector("input:checked");
+      if (document.activeElement === document.body) selected?.focus({ preventScroll: true });
     }
   });
 
   playerNames.addEventListener("change", async () => {
-    callerSelect.disabled = playerNames.disabled = true;
+    callerField.disabled = playerNames.disabled = true;
     try {
-      await saveSetting("announce_player_names", "enabled", playerNames.checked ? "1" : "0", callerSelect.value);
+      await saveSetting("announce_player_names", "enabled", playerNames.checked ? "1" : "0", activeCaller);
     } finally {
-      callerSelect.disabled = playerNames.disabled = false;
+      callerField.disabled = playerNames.disabled = false;
     }
   });
 
@@ -492,6 +537,7 @@
   }
 
   container.addEventListener("click", handleSoundButton);
+  eventTabs.addEventListener("hide.bs.tab", stopPreview);
   libraryFiles.addEventListener("click", handleSoundButton);
   document.getElementById("sound-library-upload").addEventListener("change", (e) => {
     upload(e.target.files);
@@ -507,6 +553,7 @@
   libraryPanel.addEventListener("drop", (e) => {
     e.preventDefault();
     libraryPanel.classList.remove("drop-target");
+    libraryPanel.open = true;
     upload(e.dataTransfer.files);
   });
 

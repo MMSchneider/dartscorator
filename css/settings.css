@@ -1034,6 +1034,44 @@ body {
 }
 
 /* Sounds tab */
+#pane-sounds .panel-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sound-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.sound-disclosure > summary::-webkit-details-marker { display: none; }
+
+.sound-disclosure > summary::after {
+  content: "";
+  flex: none;
+  width: .65rem;
+  height: .65rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.sound-disclosure[open] > summary { margin-bottom: 1rem; }
+.sound-disclosure[open] > summary::after { transform: rotate(225deg); }
+.sound-disclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: .25rem; }
+#sound-caller-fallback:not(:empty) { margin-bottom: 1rem; }
+#sound-caller-fallback #sound-player-names-row { display: none; }
+#sound-caller > legend { font-size: inherit; }
+#sound-events .panel:last-child { margin-bottom: 0; }
+#speech-type { flex-wrap: wrap; }
+#speech-type > label { flex-basis: auto; }
+#speech-benchmark { max-width: 100%; overflow-wrap: anywhere; }
+[data-ui-narrow] #sound-ai-voices { grid-template-columns: minmax(0, 1fr); }
+
 .sound-options {
   display: flex;
   flex-direction: column;
