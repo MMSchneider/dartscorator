@@ -18,6 +18,7 @@ services:
       KEYSERVER_PORT: ${KEYSERVER_PORT:-8080}
       VISION_PORT: ${VISION_PORT:-8001}
       VISION_PROXY_PATH: /vision-api/
+      DARTS_VISION_DATA_DIR: /run/dartscorator-vision
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-tls}
@@ -32,6 +33,7 @@ services:
       - appdata:/var/www/html/data
       # Display settings shared with the kiosk on the Pi host, see scripts/pi/setup-kiosk.sh
       - /var/lib/dartscorator/display:/var/www/html/data/display
+      - /var/lib/dartscorator/vision:/run/dartscorator-vision
       # Update requests/status shared with the Pi host, see scripts/pi/setup-updates.sh
       - /var/lib/dartscorator/update:/var/www/html/data/update
       # Local browser and system power controls. Keep their grants outside the document root.
@@ -81,9 +83,13 @@ services:
     command: ["sh", "-c", "while true; do su -s /bin/sh www-data -c 'php /var/www/html/scripts/database-auto-backup.php'; sleep 3600; done"]
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DARTS_VISION_DATA_DIR: /run/dartscorator-vision
     volumes:
       - appdata:/var/www/html/data
       - sounds:/var/www/html/audio/events
+      - /var/lib/dartscorator/display:/var/www/html/data/display:ro
+      - /var/lib/dartscorator/update:/var/www/html/data/update:ro
+      - /var/lib/dartscorator/vision:/run/dartscorator-vision:ro
     depends_on:
       db:
         condition: service_healthy
@@ -126,6 +132,7 @@ services:
     environment:
       VISION_SIMULATION: ${VISION_SIMULATION:-false}
       VISION_DEVICE_ROOT: /host/dev
+      VISION_BACKUP_GROUP: "33"
     volumes:
       - /dev:/host/dev:ro
       - /run/udev:/run/udev:ro

@@ -1,5 +1,8 @@
 # The saved mail settings contain the SMTP password: never serve them (classic Apache installs;
 # the Docker image does the same in its Apache configuration).
-<FilesMatch "^mail_settings\.json">
+<FilesMatch "^(mail_settings\.json|\.backup-setting-)">
     Require all denied
 </FilesMatch>
+<If "%{REQUEST_URI} =~ m#(?:^|/)data/database_backups(?:/|$)#">
+    Require all denied
+</If>

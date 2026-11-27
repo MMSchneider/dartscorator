@@ -1,3 +1,35 @@
+.app-footer.home-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  padding-inline: 1rem;
+  gap: .5rem;
+  container-type: inline-size;
+}
+
+.home-footer > span { grid-column: 2; }
+.home-footer > button {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+}
+
+[data-ui-narrow] .app-footer.home-footer {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline: .75rem;
+  font-size: .75rem;
+  line-height: 1.15;
+}
+
+[data-ui-narrow] .home-footer > span { grid-column: 1; }
+
+@container (max-width: 15rem) {
+  .home-footer > span { line-height: 1.05; }
+  .home-footer > button { font-size: .875rem; padding-inline: .375rem; }
+  .home-footer > button i { display: none; }
+}
+
 .power-menu {
   box-sizing: border-box;
   width: min(28rem, calc(100% - 24px));

@@ -44,14 +44,15 @@
   }
 
   function confirmRestore(name) {
-    const items = /\.zip$/i.test(name) ? "database, sound settings, and sound library" : "database";
+    const items = /\.zip$/i.test(name) ? "database, sound library, and any settings included in the backup" : "database";
     return confirm(`Restore ${name}? This replaces the current ${items}. A safety backup will be created first.`);
   }
 
   function restored(result) {
     render(result.backups || []);
     window.dispatchEvent(new Event("dartscorator-backup-restored"));
-    showMessage(`Backup restored. Safety backup: ${result.safety_backup}. Reload the app on other open devices.`);
+    const notices = (result.notices || []).join(" ");
+    showMessage(`Backup restored. Safety backup: ${result.safety_backup}. Reload the app on open devices. ${notices}`.trim());
   }
 
   async function load() {

@@ -274,7 +274,7 @@ Open **Settings** from the start page.
 | **Sounds** | Choose a caller pack, event sounds, score announcement mode, output and volume. AI voice needs extra software and models. |
 | **Display** | Choose audience slides. On a configured Pi kiosk, change screen resolution, rotation and mouse pointer behaviour. |
 | **Mail** | Enter the mail account settings and send a test message. Ask the person who manages your mail account if you do not know them. |
-| **Advanced** | Create, download and restore backups of the database, sound library and sound settings. |
+| **Advanced** | Create, download and restore backups of the database, saved app settings, and custom WAV files. |
 
 **Classic** and **Dart Caller** each supply recorded scores and default event sounds. Choose a caller in **Settings → Sounds**. Dart Caller includes scores up to 180. Higher scores use the Classic recordings. To customize an event, upload a WAV file to **Sound library** and select it in that event's dropdown. You can assign the same file to several events. Library assignments stay active when you switch callers. Select **Caller default** on an event to return to that pack's sound.
 
@@ -284,7 +284,9 @@ To update, open **Settings → General → Software update**, select **Check for
 
 On the production Pi installation, the backup job checks at startup and hourly and keeps one backup per local calendar day, retaining the latest eight. It cannot make backups while the Pi is off. The ordinary desktop development setup does not schedule these automatic backups.
 
-Download a backup to another device to keep a copy outside your installation. **Restoring a ZIP backup replaces the database, sound library and sound settings**, so finish games first. The app creates a safety backup before restoring. Older SQL backups restore the database alone.
+Download a backup to another device to keep a copy outside your installation. Keep it private because it can contain player data and your saved mail password. The ZIP includes the database, sound settings and custom WAV files, mail settings, and display slides. It also includes kiosk, desktop autostart, keypad, and Vision settings where available. Vision backups include the calibration reference images.
+
+Finish games before restoring. The app creates a safety backup first. Older ZIP backups restore the database and audio. SQL backups restore the database alone. On installations with Vision or a USB keypad, the restore message tells you when to restart those services. Browser preferences are stored separately on each device.
 
 ## If something does not work
 

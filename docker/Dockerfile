@@ -14,7 +14,7 @@ RUN usermod -aG audio www-data
 RUN printf 'upload_max_filesize = 256M\npost_max_size = 265M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
 
 # Development bind-mounts the entire checkout, including local credentials and SQL backups.
-RUN printf '<FilesMatch "^\\.env(\\..*)?$">\n  Require all denied\n</FilesMatch>\n<Directory /var/www/html/sql>\n  Require all denied\n</Directory>\n<Directory /var/www/html/data>\n  <FilesMatch "^mail_settings\\.json">\n    Require all denied\n  </FilesMatch>\n</Directory>\n' \
+RUN printf '<FilesMatch "^\\.env(\\..*)?$">\n  Require all denied\n</FilesMatch>\n<Directory /var/www/html/sql>\n  Require all denied\n</Directory>\n<Directory /var/www/html/data>\n  <FilesMatch "^(mail_settings\\.json|\\.backup-setting-)">\n    Require all denied\n  </FilesMatch>\n</Directory>\n' \
       > /etc/apache2/conf-available/dartscorator-private.conf \
     && printf '<Directory /var/www/html/data/database_backups>\n  Require all denied\n</Directory>\n' \
       >> /etc/apache2/conf-available/dartscorator-private.conf \
@@ -23,7 +23,7 @@ RUN printf '<FilesMatch "^\\.env(\\..*)?$">\n  Require all denied\n</FilesMatch>
 # Pages, scripts and styles are revalidated on every load (cheap 304 answers), so a browser never shows
 # an old version after an update; images and sounds can still be cached
 RUN a2enmod headers \
-    && printf '<FilesMatch "\\.(html|js|css|php|json)$">\n  Header set Cache-Control "no-cache"\n</FilesMatch>\n' \
+    && printf '<FilesMatch "^(?!database_backup\\.php$).*\\.(html|js|css|php|json)$">\n  Header set Cache-Control "no-cache"\n</FilesMatch>\n' \
       > /etc/apache2/conf-available/dartscorator-cache.conf \
     && a2enconf dartscorator-cache
 

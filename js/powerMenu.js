@@ -56,10 +56,7 @@
     let available = false;
     const unavailableHint = hint.textContent;
 
-    dialog.addEventListener("close", () => {
-      const control = button.getClientRects().length ? button : document.getElementById("gameMenuToggle");
-      control?.focus();
-    });
+    dialog.addEventListener("close", () => button.focus());
 
     button.addEventListener("click", async () => {
       status.textContent = "";

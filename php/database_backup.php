@@ -2,12 +2,14 @@
 
 require_once __DIR__ . '/lib/db.php';
 require_once __DIR__ . '/lib/sound_backup.php';
+require_once __DIR__ . '/lib/alsa_mixer.php';
 
 const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
 const MAX_STORED_BACKUPS = 20;
 const MAX_AUTOMATIC_BACKUPS = 8;
 
 $backupDir = __DIR__ . '/../data/database_backups';
+header('Cache-Control: no-store');
 
 function backupFail(int $status, string $message): void
 {
@@ -39,13 +41,19 @@ function shortDatabaseError(string $error): string
 
 function backupFileName(string $prefix = 'dartscorator'): string
 {
-    return $prefix . '-' . date('Y-m-d-His') . '.zip';
+    $base = $prefix . '-' . date('Y-m-d-His');
+    $dir = ensureBackupDir();
+    $name = $base . '.zip';
+    for ($number = 2; file_exists($dir . '/' . $name); $number++) {
+        $name = $base . '-' . $number . '.zip';
+    }
+    return $name;
 }
 
 function validBackupName(?string $name): string
 {
     $name = basename((string) $name);
-    if (!preg_match('/^(?:dartscorator|before-restore|automatic)-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}\.(?:sql|zip)$/', $name)) {
+    if (!preg_match('/^(?:dartscorator|before-restore|automatic)-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}(?:-[0-9]+)?\.(?:sql|zip)$/D', $name)) {
         backupFail(400, 'Invalid backup name');
     }
     return $name;
@@ -197,6 +205,9 @@ function restoreDatabaseBackup(string $path, string $format): array
 {
     $stage = null;
     $sql = $path;
+    $appSettings = null;
+    $undo = [];
+    $notices = [];
     $safetySql = tempnam(ensureBackupDir(), '.rollback-');
     if ($safetySql === false) throw new RuntimeException('Cannot prepare the restore safety backup.');
     try {
@@ -205,7 +216,7 @@ function restoreDatabaseBackup(string $path, string $format): array
             if (!mkdir($stage, 0700)) throw new RuntimeException('Cannot prepare the sound library for restore.');
             $sql = tempnam(ensureBackupDir(), '.restore-');
             if ($sql === false) throw new RuntimeException('Cannot stage the database backup.');
-            $sounds = stageBackupArchive($path, $sql, $stage);
+            [$sounds, $appSettings, $references] = stageBackupArchive($path, $sql, $stage);
         }
         validateRestoreFile($sql);
         $safety = createDatabaseBackup('before-restore', $safetySql);
@@ -214,19 +225,36 @@ function restoreDatabaseBackup(string $path, string $format): array
             dartsPdo()->exec('DROP TABLE IF EXISTS player_name_audio');
             [$status, $error] = importDatabase($sql);
             if ($status !== 0) throw new RuntimeException($error ? shortDatabaseError($error) : 'Database import failed.');
+            if ($appSettings !== null) {
+                $notices = restoreAppBackupSettings($appSettings, $references, $undo);
+            }
             if ($stage !== null) {
                 chmod($stage, 0775);
                 restoreSoundLibrary($stage, $sounds);
             }
         } catch (Throwable $error) {
+            $settingsRollbackFailed = false;
+            foreach (array_reverse($undo) as [$file, $value, $mode]) {
+                try {
+                    writeBackupSetting($file, $value, $mode);
+                } catch (Throwable) {
+                    $settingsRollbackFailed = true;
+                }
+            }
             [$rollbackStatus, $rollbackError] = importDatabase($safetySql);
-            $message = $rollbackStatus === 0
-                ? 'Restore failed; the previous database was restored'
+            $message = $rollbackStatus === 0 && !$settingsRollbackFailed
+                ? 'Restore failed and the previous data was restored'
                 : 'Restore and automatic rollback failed. Safety backup: ' . $safety['name'];
             throw new RuntimeException($message . ': ' . $error->getMessage()
                 . ($rollbackError ? ' / ' . shortDatabaseError($rollbackError) : ''), 0, $error);
         }
-        return $safety;
+        if ($stage !== null && isset($sounds['_mixer_volume']) && is_numeric($sounds['_mixer_volume'])) {
+            $mixer = alsaMixerState();
+            if ($mixer['available'] && !alsaMixerSet(max(0, min(100, (int) $sounds['_mixer_volume'])))['available']) {
+                $notices[] = 'The saved speaker volume will be reapplied when the web service restarts.';
+            }
+        }
+        return ['success' => true, 'safety_backup' => $safety['name'], 'backups' => listBackups(), 'notices' => $notices];
     } finally {
         @unlink($safetySql);
         if (is_string($sql) && $sql !== $path) @unlink($sql);
@@ -241,7 +269,6 @@ function sendBackup(string $name): void
     header('Content-Type: ' . (str_ends_with($name, '.zip') ? 'application/zip' : 'application/sql'));
     header('Content-Disposition: attachment; filename="' . basename($path) . '"');
     header('Content-Length: ' . filesize($path));
-    header('Cache-Control: no-store');
     readfile($path);
     exit;
 }
@@ -276,8 +303,7 @@ try {
         $name = validBackupName($_POST['file'] ?? null);
         $path = ensureBackupDir() . '/' . $name;
         if (!is_file($path)) backupFail(404, 'Backup not found');
-        $safety = restoreDatabaseBackup($path, pathinfo($name, PATHINFO_EXTENSION));
-        jsonResponse(['success' => true, 'safety_backup' => $safety['name'], 'backups' => listBackups()]);
+        jsonResponse(restoreDatabaseBackup($path, pathinfo($name, PATHINFO_EXTENSION)));
     }
 
     if ($action === 'restore') {
@@ -288,8 +314,7 @@ try {
         }
         $format = strtolower(pathinfo((string) $upload['name'], PATHINFO_EXTENSION));
         if (!in_array($format, ['sql', 'zip'], true)) backupFail(400, 'Select a ZIP or SQL backup file');
-        $safety = restoreDatabaseBackup($upload['tmp_name'], $format);
-        jsonResponse(['success' => true, 'safety_backup' => $safety['name'], 'backups' => listBackups()]);
+        jsonResponse(restoreDatabaseBackup($upload['tmp_name'], $format));
     }
 
     backupFail(400, 'Unknown action');

@@ -121,7 +121,7 @@ Open the app's **Live Display** on a browser connected to the TV or projector. I
 
 Use **Settings → Display** for the supported screen size and rotation on a Pi kiosk. **Apply and restart display** can leave the screen black briefly while the browser restarts. These hardware screen controls are not available when the app runs only in a normal desktop browser.
 
-On the Pi kiosk or in the browser opened by the Linux **DartScorator** desktop launcher, use **Power** on the home screen or in the scoring menu. **Close browser** exits that DartScorator session and leaves the machine running. **Shut down system** turns off the host after confirmation.
+On the Pi kiosk or in the browser opened by the Linux **DartScorator** desktop launcher, use **Power** at the bottom right of the home screen. **Close browser** exits that DartScorator session and leaves the machine running. **Shut down system** turns off the host after confirmation.
 
 Existing installations receive the host controls through the application update. Reopen the desktop app from its launcher after updating. In a regular browser, use **Close browser** to close the tab if the browser permits it, or close the tab yourself.
 
@@ -131,7 +131,9 @@ Open **Settings → Mail**, enter the mail-server details and use **Send test e-
 
 ### Bring across existing results
 
-On the old installation, download a backup from **Settings → Advanced**. On the new installation, use **Restore backup** and select that file. A ZIP backup replaces the database, uploaded sounds, caller selection and sound settings. Older SQL backups restore the database alone. Restore before recording games or adding sounds you want to keep.
+On the old installation, download a backup from **Settings → Advanced**. On the new installation, use **Restore backup** and select that file. A new ZIP includes the database, saved app settings, and custom WAV files. Keep it private because it can contain your mail password. Older ZIPs restore the database and audio. SQL backups restore the database alone. Restore before recording games or adding sounds you want to keep.
+
+On Raspberry Pi, follow the restore message to restart Vision or the keypad bridge if their settings changed. From the Compose directory, use `docker compose restart vision` for Vision and `docker compose restart keyserver` for the USB keypad. Camera and kiosk settings depend on the connected hardware. Host settings in `.env` and preferences saved in individual browsers are managed separately.
 
 ## Updates and backups
 

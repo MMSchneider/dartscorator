@@ -10,11 +10,13 @@ services:
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env, see docs/development.md}
       VISION_PORT: ${VISION_PORT:-8001}
+      DARTS_VISION_DATA_DIR: /run/dartscorator-vision
     volumes:
       - tts:/opt/dartscorator/tts:ro
       - .:/var/www/html
       - ./docker/config.php:/var/www/html/php/config.php:ro
       - ./docker/config_smtp.php:/var/www/html/php/config_smtp.php:ro
+      - visiondata:/run/dartscorator-vision
     depends_on:
       tts-init:
         condition: service_completed_successfully
@@ -86,6 +88,7 @@ services:
     environment:
       VISION_SIMULATION: ${VISION_SIMULATION:-true}
       VISION_RELOAD: ${VISION_RELOAD:-false}
+      VISION_BACKUP_GROUP: "33"
     volumes:
       - ./vision/app:/app/app:ro
       - visiondata:/data

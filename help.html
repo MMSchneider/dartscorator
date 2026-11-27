@@ -354,7 +354,7 @@
 </tr>
 <tr>
 <td><strong>Advanced</strong></td>
-<td>Create, download and restore backups of the database, sound library and sound settings.</td>
+<td>Create, download and restore backups of the database, saved app settings, and custom WAV files.</td>
 </tr>
 </tbody>
 </table>
@@ -362,7 +362,8 @@
 <p>For caller packs with follow-up recordings, turn on <strong>Announce player names</strong> in the <strong>Caller pack</strong> panel. The app plays the saved pronunciation followed by the score and uses the plain score when either clip is missing. Use <strong>Name pronunciation</strong> in <strong>Add / Edit Players</strong> to preview and save a name in English (US) or German.</p>
 <p>To update, open <strong>Settings → General → Software update</strong>, select <strong>Check for updates</strong>, then <strong>Install version ...</strong> if a new published version is available. Changes made after the last release appear only under <strong>Other versions and preview changes → Try the latest changes (preview)</strong> until a new version is published. Finish games before installing an update. Updates restart the app and can take a while, especially on a Pi 3. Leave the Linux system powered on. The update procedure keeps the stored database, sounds and display settings.</p>
 <p>On the production Pi installation, the backup job checks at startup and hourly and keeps one backup per local calendar day, retaining the latest eight. It cannot make backups while the Pi is off. The ordinary desktop development setup does not schedule these automatic backups.</p>
-<p>Download a backup to another device to keep a copy outside your installation. <strong>Restoring a ZIP backup replaces the database, sound library and sound settings</strong>, so finish games first. The app creates a safety backup before restoring. Older SQL backups restore the database alone.</p>
+<p>Download a backup to another device to keep a copy outside your installation. Keep it private because it can contain player data and your saved mail password. The ZIP includes the database, sound settings and custom WAV files, mail settings, and display slides. It also includes kiosk, desktop autostart, keypad, and Vision settings where available. Vision backups include the calibration reference images.</p>
+<p>Finish games before restoring. The app creates a safety backup first. Older ZIP backups restore the database and audio. SQL backups restore the database alone. On installations with Vision or a USB keypad, the restore message tells you when to restart those services. Browser preferences are stored separately on each device.</p>
 <h2 id="if-something-does-not-work">If something does not work</h2>
 <table>
 <thead>
