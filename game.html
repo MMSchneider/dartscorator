@@ -88,6 +88,17 @@
               <i class="fas fa-mobile-screen-button" aria-hidden="true"></i> Connect Phone
             </button>
             <button
+              id="gameSoundButton"
+              class="btn btn-secondary back-button"
+              type="button"
+              data-bs-toggle="modal"
+              data-bs-target="#gameSoundModal"
+              aria-haspopup="dialog"
+              hidden
+            >
+              <i class="fas fa-volume-high" aria-hidden="true"></i> Sound
+            </button>
+            <button
               id="toggleButton"
               class="btn btn-secondary back-button"
               type="button"
@@ -249,6 +260,49 @@
     <!-- Result of a won leg / set / game: replaces the winner pop-ups (js/resultView.js) -->
     <section id="resultView" class="rv" role="dialog" aria-modal="true" aria-label="Result" hidden></section>
 
+    <div class="modal fade" id="gameSoundModal" tabindex="-1" aria-labelledby="gameSoundTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="gameSoundForm">
+          <div class="modal-header">
+            <h2 class="modal-title h5" id="gameSoundTitle"><i class="fas fa-volume-high mr-2" aria-hidden="true"></i>Sound</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <fieldset id="gameSoundControls" disabled>
+              <div class="d-flex justify-content-between">
+                <label for="gameSoundVolume">Volume</label>
+                <output id="gameSoundVolumeValue" for="gameSoundVolume"></output>
+              </div>
+              <input id="gameSoundVolume" class="custom-range" type="range" min="0" max="100" step="1">
+
+              <label for="gameSoundScore" class="mt-3">Score announcements</label>
+              <select id="gameSoundScore" class="custom-select">
+                <option value="default">Use Sounds settings</option>
+                <option value="off">Off</option>
+                <option value="WAV">Recorded</option>
+                <option value="Hybrid">Hybrid</option>
+                <option value="AI">AI voice</option>
+              </select>
+              <label class="game-sound-option mt-2">
+                <input type="checkbox" id="gameSoundNames"> Player names with recorded scores
+              </label>
+              <div id="gameSoundCalls"></div>
+
+              <fieldset class="mt-3">
+                <legend class="h6">Event sounds</legend>
+                <div id="gameSoundEvents"></div>
+              </fieldset>
+            </fieldset>
+            <p class="game-sound-status mt-2 mb-0" id="gameSoundStatus" role="status" hidden></p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="gameSoundSave" disabled>Save</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- Phone keypad: QR code and address, also while a game is running (js/gameKeypad.js) -->
     <div class="modal fade" id="gameKeypadModal" tabindex="-1" aria-labelledby="gameKeypadLabel" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered">
@@ -318,6 +372,7 @@
     <script src="/js/matchMode.js"></script>
 
     <script src="/js/game.js"></script>
+    <script src="/js/gameSound.js"></script>
 
     <script>
       document.addEventListener("DOMContentLoaded", function () {
@@ -383,9 +438,11 @@
             setMenuOpen(false, true);
           }
         });
-        document.getElementById("gameKeypadModal").addEventListener("hidden.bs.modal", () => {
-          if (isCompactMenu()) gameMenuToggle.focus();
-        });
+        for (const modalId of ["gameKeypadModal", "gameSoundModal"]) {
+          document.getElementById(modalId).addEventListener("hidden.bs.modal", () => {
+            if (isCompactMenu()) gameMenuToggle.focus();
+          });
+        }
         compactMenu.addEventListener?.("change", () => setMenuOpen(false));
       });
     </script>

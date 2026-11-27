@@ -289,8 +289,11 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   equal([t.leg.dart, t.leg.darts[0]], [0, 0], "no dart used up yet");
   r = C.selectField(t.leg, t.cfg, 2, 3);
   equal([r.type, r.candidates], ["select", [0, 1, 3]], "the second choice without the chosen field");
+  equal(C.selectionKeys(t.leg), [1, 2, 4], "the remaining fields keep their numbers");
   equal(t.leg.owners[2], 0, "the first choice is owned already");
-  r = C.selectField(t.leg, t.cfg, 2, 3);
+  equal(C.selectField(t.leg, t.cfg, 2, 3).reason, "invalid-number", "the spent number cannot claim another field");
+  t.leg = JSON.parse(JSON.stringify(t.leg));
+  r = C.selectField(t.leg, t.cfg, 2, 4);
   equal([r.type, r.indexes, r.count], ["claimed", [2, 3], 2], "both chosen fields belong to one dart");
   equal([t.leg.mode, t.leg.dart, t.leg.darts[0], t.leg.claims[0], t.leg.visit.length], ["THROW_ENTRY", 1, 1, 2, 1], "one dart, two fields");
   // cancel in the middle of a dart: the first choice is free again
@@ -314,9 +317,10 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   r = throwN(t.leg, t.cfg, 20, "T");
   equal(r.candidates.length, 5, "T20 with five 20s: choose");
   C.selectField(t.leg, t.cfg, 2, 1);
-  C.selectField(t.leg, t.cfg, 2, 1);
-  r = C.selectField(t.leg, t.cfg, 2, 1);
-  equal([r.type, r.count], ["claimed", 3], "three choices, three fields");
+  C.selectField(t.leg, t.cfg, 2, 4);
+  equal(C.selectionKeys(t.leg), [2, 3, 5], "third choice preserves its original numbers");
+  r = C.selectField(t.leg, t.cfg, 2, 5);
+  equal([r.type, r.indexes], ["claimed", [0, 3, 4]], "three choices, three fields");
 
   // doubles on the matrix: a triple claims a double plus one single
   const mixed = Array.from({ length: 20 }, (_, i) => (i === 0 ? "D20" : i === 1 ? 20 : i === 2 ? 20 : i - 2));
@@ -539,6 +543,10 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
   equal(restored.mode, "FIELD_SELECTION", "even a pending selection");
   const r = C.selectField(restored, cfg, 2, 3);
   equal([r.ok, restored.owners[9]], [true, 0], "the restored state is playable");
+  const legacy = JSON.parse(saved);
+  delete legacy.pending.numbers;
+  equal(C.selectionKeys(legacy), [1, 2, 3, 4], "a saved game without explicit numbers still accepts its visible choices");
+  equal(C.selectField(legacy, cfg, 2, 3).index, 9, "an older pending choice still resolves the same field");
   equal(leg.owners[9], null, "the saved copy is not changed (snapshots are copies)");
   // undo = going back to a snapshot: the field, the dart and the player are all back
   const before = JSON.stringify(legWith(4, 5, labels).leg);
@@ -567,7 +575,10 @@ const own = (leg, indices, player) => indices.forEach((i) => (leg.owners[i] = pl
     while (leg.mode !== "LEG_COMPLETE" && guard++ < 2000) {
       if (leg.mode === "FIELD_SELECTION") {
         if (rng() < 0.1) C.cancelSelection(leg);
-        else C.selectField(leg, config, players, 1 + Math.floor(rng() * leg.pending.candidates.length));
+        else {
+          const choices = C.selectionKeys(leg);
+          C.selectField(leg, config, players, choices[Math.floor(rng() * choices.length)]);
+        }
         check(leg.mode === "LEG_COMPLETE" || C.hasPossibleLine(leg), "a running leg always has a possible line (selection)");
         continue;
       }

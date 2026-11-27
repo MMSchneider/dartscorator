@@ -70,20 +70,27 @@
         this.finishLeg(this.around.winner);
         return;
       }
+      const announceTarget = result.turnComplete || (result.hit && this.aroundConfig.announcements === "target");
+      if (announceTarget && this.aroundConfig.announcements !== "off" && ["AI", "WAV", "Hybrid"].includes(this.speechType)) {
+        clearGameAudio();
+      }
       if (result.hit) playEventSound("around_hit", player.name);
       if (result.turnComplete) playEventSound("around_turn", this.currentPlayer.name);
-      if (result.turnComplete || (result.hit && this.aroundConfig.announcements === "target")) {
-        this.announceTurn();
-      }
+      if (announceTarget) this.announceTurn(false);
       this.createSnapshot();
       updatePlayerCards();
     }
 
-    announceTurn() {
+    announceTurn(replace = true) {
       if (this.aroundConfig.announcements === "off" || this.pendingWin || !this.currentPlayer) return;
-      if (this.speechType !== "AI" && this.speechType !== "WAV") return;
+      if (!["AI", "WAV", "Hybrid"].includes(this.speechType)) return;
       const target = rules.targetFor(this.around);
-      window.announce(this.speechType === "AI" ? `${this.currentPlayer.name}, aim for ${rules.label(target)}.` : target);
+      window.announce(target, {
+        playerId: this.currentPlayer.id,
+        playerName: this.currentPlayer.name,
+        targetLabel: rules.label(target),
+        replace,
+      });
     }
 
     beginLeg() {

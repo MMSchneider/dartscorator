@@ -104,7 +104,8 @@
 
   function boardHtml(game, leg) {
     const badge = new Map();
-    if (leg.mode === C.MODE.SELECT && leg.pending) leg.pending.candidates.forEach((cell, i) => badge.set(cell, i + 1));
+    const numbers = C.selectionKeys(leg);
+    if (numbers.length) leg.pending.candidates.forEach((cell, i) => badge.set(cell, numbers[i]));
     const win = new Set(leg.winLine || []);
     return leg.cells
       .map((cell, index) => {
@@ -130,9 +131,8 @@
     box.dataset.mode = leg.mode;
     cancel.hidden = leg.mode !== C.MODE.SELECT;
     if (leg.mode === C.MODE.SELECT && leg.pending) {
-      const k = leg.pending.candidates.length;
       main.textContent = `SELECT FIELD — ${leg.pending.text}`;
-      sub.textContent = `${player.name} · press ${k === 2 ? "1 or 2" : `1-${k}`} on the keypad (Undo cancels)`;
+      sub.textContent = `${player.name} · press ${C.selectionKeys(leg).join(", ")} on the keypad (Undo cancels)`;
     } else if (leg.mode === C.MODE.COMPLETE) {
       main.textContent = leg.draw ? "LEG DRAWN" : `${game.players[leg.winner].name.toUpperCase()} CONNECTS FOUR`;
       sub.textContent = leg.draw ? "No four in a row is possible any more - press OK to play again" : "Press OK to go on";
@@ -156,13 +156,13 @@
     const box = document.getElementById("buttonContainer");
     if (!box) return;
     const selecting = leg.mode === C.MODE.SELECT && leg.pending;
-    const choices = selecting ? leg.pending.candidates.length : 0;
+    const choices = C.selectionKeys(leg);
     const locked = Boolean(game.pendingWin || game.gameFinished);
     box.dataset.mode = leg.mode;
     box.querySelectorAll(".c4k-key").forEach((key) => {
       if (key.dataset.n !== undefined) {
         const n = Number(key.dataset.n);
-        const choice = selecting && n >= 1 && n <= choices;
+        const choice = choices.includes(n);
         key.classList.toggle("is-choice", Boolean(choice));
         key.disabled = locked || (selecting && !choice);
       } else if (key.dataset.act === "double" || key.dataset.act === "triple") {

@@ -15,6 +15,7 @@ const context = vm.createContext({
   pushLiveState() {},
   addLiveEvent: (...args) => liveEvents.push(args),
   AbortController,
+  AbortSignal,
   URLSearchParams,
   setTimeout,
   clearTimeout,
@@ -249,7 +250,69 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
   `, context);
   assert.deepEqual(queued, [clip, clip, "audio/packs/club-caller/scores/60.wav"]);
   assert.deepEqual(JSON.parse(JSON.stringify(synthesisRequests)), [
-    ["./php/audio/announceScoreAI.php", "text=60&language=Deutsch"],
+    ["./php/audio/announceScoreAI.php", "text=60+Punkte.&language=Deutsch"],
+  ]);
+
+  queued.length = 0;
+  vm.runInContext(`
+    gameData = { speechType: "off" };
+    soundSettings = {
+      caller: { id: "club-caller", scores: [60], after_name_scores: [60] },
+      events: [{ id: "game_start", selected: "library:start.wav", playback: { path: "start.wav" } }],
+      announce_player_names: true,
+      x01_sound: { score_mode: "WAV", player_names: false, muted_events: ["x01_no_score", "checkout", "game_start"] },
+    };
+    queueAudioFile = resolve => queued.push(resolve(soundSettings));
+    announce(60, { playerId: 7 });
+    announce(0, { eventId: "x01_no_score" });
+    announceCheckout(40);
+    playEventSound("game_start");
+    soundSettings.x01_sound.score_mode = "AI";
+    announce(0, { eventId: "x01_no_score" });
+    soundSettings.x01_sound.score_mode = "off";
+    gameData.speechType = "WAV";
+    announce(60);
+    gameData.isCricket = true;
+    playEventSound("game_start");
+    announce(60);
+  `, context);
+  assert.deepEqual(queued, [
+    "audio/packs/club-caller/scores/60.wav", null, null, null, null, null,
+    "start.wav", "audio/packs/club-caller/scores/60.wav",
+  ]);
+
+  const requestsBeforeHybrid = synthesisRequests.length;
+  await vm.runInContext(`
+    (async () => {
+      gameData = { speechType: "AI", speechLanguage: "English", currentPlayer: { id: 7, name: "Mike" } };
+      soundSettings = { caller: { id: "classic", scores: [60] }, events: [] };
+      const speechQueue = [];
+      queueAudioFile = resolve => speechQueue.push(resolve);
+      fetch = async (url, request) => {
+        if (request.method === "HEAD") return { ok: false };
+        synthesisRequests.push(request.body.get("text"));
+        return { ok: true, json: async () => ({ file: clip }) };
+      };
+      playEventSound("x01_next_player", "Mike");
+      announce(60, { playerId: 7, playerName: "Mike" });
+      announceCheckout(40);
+      for (const resolve of speechQueue.splice(0)) await resolve(soundSettings);
+
+      gameData.speechType = "Hybrid";
+      soundSettings.events = [{ id: "bust", selected: "library:custom.wav", playback: { path: "custom.wav" } }];
+      playEventSound("x01_next_player", "Mike");
+      announce(60, { playerId: 7, playerName: "Mike" });
+      playEventSound("bust", "Mike");
+      for (const resolve of speechQueue) queued.push(await resolve(soundSettings));
+    })()
+  `, context);
+  assert.deepEqual(synthesisRequests.slice(requestsBeforeHybrid), [
+    "Mike is the next player.", "Mike scores 60.", "Mike needs 40 to finish.", "Mike.",
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(queued.slice(-3))), [
+    { intro: clip, followUp: "audio/library/nextPlayer.wav", fallback: "audio/library/nextPlayer.wav" },
+    { intro: clip, followUp: "audio/packs/classic/scores/60.wav", fallback: "audio/packs/classic/scores/60.wav" },
+    "custom.wav",
   ]);
   console.log("Score announcement recordings passed");
 })().catch(error => {

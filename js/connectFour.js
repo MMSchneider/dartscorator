@@ -112,7 +112,7 @@
       dart: 0, // darts of the visit that are used up (0-2)
       visit: [], // the darts of the visit of the player on turn: {text, result: "claim" | "none", cell}
       lastVisit: null, // the visit of the player who threw before: {player, darts}
-      pending: null, // the dart that is being resolved: {n, m, text, candidates: [cell indices], seq, plan, claimed}
+      pending: null, // the dart being resolved: {n, m, text, candidates: [cell indices], numbers, seq, plan, claimed}
       seq: 0, // counts the field selections: an answer for an old selection is refused
       winner: null,
       winLine: [],
@@ -247,6 +247,8 @@
       const free = freeFields(leg, pending.n, kind);
       if (free.length > slots) {
         leg.seq += 1;
+        const previous = new Map(pending.candidates.map((cell, i) => [cell, pending.numbers?.[i] ?? i + 1]));
+        pending.numbers = free.map((cell, i) => previous.get(cell) ?? i + 1);
         pending.candidates = free;
         pending.seq = leg.seq;
         leg.mode = MODE.SELECT;
@@ -284,9 +286,10 @@
   function selectField(leg, config, playerCount, number, seq) {
     if (leg.mode !== MODE.SELECT || !leg.pending) return reject("not-selecting");
     if (seq !== undefined && seq !== null && seq !== leg.pending.seq) return reject("stale");
-    if (!Number.isInteger(number) || number < 1 || number > leg.pending.candidates.length) return reject("invalid-number");
+    const choice = selectionKeys(leg).indexOf(number);
+    if (choice < 0) return reject("invalid-number");
     const pending = leg.pending;
-    const index = pending.candidates[number - 1];
+    const index = pending.candidates[choice];
     // a selection saved before "strike several" existed has no plan: it was one field
     pending.claimed = pending.claimed || [];
     pending.plan = pending.plan || [leg.cells[index].m];
@@ -325,7 +328,9 @@
 
   // The keys of the keypad that are valid right now (for the keypad displays): numbers 1-20 as selection numbers in FIELD_SELECTION
   function selectionKeys(leg) {
-    return leg.mode === MODE.SELECT && leg.pending ? leg.pending.candidates.map((_, i) => i + 1) : [];
+    if (leg.mode !== MODE.SELECT || !leg.pending) return [];
+    const { candidates, numbers } = leg.pending;
+    return candidates.map((_, i) => Number.isInteger(numbers?.[i]) ? numbers[i] : i + 1);
   }
 
   const api = {

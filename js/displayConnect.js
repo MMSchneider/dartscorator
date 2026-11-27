@@ -32,7 +32,9 @@
 
   function boardHtml(c) {
     const badge = new Map();
-    if (c.mode === "FIELD_SELECTION" && c.pending) c.pending.candidates.forEach((cell, i) => badge.set(cell, i + 1));
+    if (c.mode === "FIELD_SELECTION" && c.pending) {
+      c.pending.candidates.forEach((cell, i) => badge.set(cell, c.pending.numbers?.[i] ?? i + 1));
+    }
     const win = new Set(c.winLine || []);
     return c.labels
       .map((label, index) => {
@@ -42,7 +44,7 @@
         if (previousOwners && owner !== null && previousOwners[index] === null) classes.push("just-claimed");
         if (badge.has(index)) classes.push("is-candidate");
         if (win.has(index)) classes.push("is-win");
-        return `<div class="${classes.join(" ")}"${owner !== null ? ` data-owner="${owner}"` : ""}><span class="c4-label">${esc(label)}</span>${badge.has(index) ? `<span class="c4-badge">${badge.get(index)}</span>` : ""}</div>`;
+        return `<div class="${classes.join(" ")}"${owner !== null ? ` data-owner="${owner}"` : ""}><span class="c4-label">${esc(label)}</span>${badge.has(index) ? `<span class="c4-badge">${esc(badge.get(index))}</span>` : ""}</div>`;
       })
       .join("");
   }
@@ -57,7 +59,7 @@
     previousGame = state.game_id;
     const player = state.players[c.current];
     const sub = c.mode === "FIELD_SELECTION" && c.pending
-      ? `${player.name} chooses a field (1-${c.pending.candidates.length})`
+      ? `${player.name} chooses a field (${c.pending.candidates.map((_, i) => c.pending.numbers?.[i] ?? i + 1).join(", ")})`
       : c.mode === "LEG_COMPLETE"
       ? c.draw ? "No four in a row is possible any more - the leg is played again" : `${state.players[c.winner].name} wins the leg`
       : `${player.name} · Dart ${Math.min(c.dart + 1, 3)}/3`;

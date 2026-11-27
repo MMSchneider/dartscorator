@@ -118,6 +118,7 @@
 
   function eventGroup(id) {
     if (id.startsWith("cricket_")) return "cricket";
+    if (id.startsWith("connect_four_")) return "connect";
     if (id.startsWith("around_")) return "around";
     if (id.startsWith("x01_") || id.startsWith("score_") || x01Events.has(id)) return "x01";
     return "general";
@@ -429,14 +430,18 @@
 
   // Score announcements are a game setting (php/load_settings.php, php/save_settings.php): every request only sends its own field
   function showSpeechMode(type) {
-    const recorded = type === "WAV";
+    const hybrid = type === "Hybrid";
+    const recorded = type === "WAV" || hybrid;
     const ai = type === "AI";
     recordedOptions.hidden = !recorded;
-    aiOptions.hidden = !ai;
-    engineFallback.hidden = ai;
+    recordedOptions.dataset.mode = type;
+    aiOptions.hidden = !ai && !hybrid;
+    engineFallback.hidden = ai || hybrid;
+    document.getElementById("speech-voice-label").textContent = hybrid ? "Hybrid name voice" : "AI score voice";
+    document.getElementById("speech-benchmark-controls").hidden = !ai;
     // The caller also supplies individual sounds, and the engine also generates player names.
     (recorded ? recordedOptions : callerFallback).append(callerSettings);
-    (ai ? aiVoices : engineFallback).prepend(engineSettings);
+    (ai || hybrid ? aiVoices : engineFallback).prepend(engineSettings);
     if (!ai) benchmarkAudio.pause();
   }
 
@@ -445,7 +450,7 @@
       const settings = await (await fetch("./php/load_settings.php")).json();
       if (settings.error) throw new Error(settings.error);
       const savedType = settings.speech_type ?? settings.speechType;
-      const type = ["WAV", "AI", "off"].includes(savedType) ? savedType : "WAV";
+      const type = ["WAV", "AI", "Hybrid", "off"].includes(savedType) ? savedType : "WAV";
       speechLanguage = settings.speech_language ?? settings.speechLanguage ?? "English";
       speechType.querySelector(`input[value="${type}"]`).checked = true;
       showSpeechMode(type);

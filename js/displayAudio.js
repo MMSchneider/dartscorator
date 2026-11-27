@@ -4,6 +4,7 @@
   const player = new Audio();
   player.preload = "auto";
   const queue = [];
+  const MAX_QUEUE_AGE = 10000;
   let current = null;
   let blocked = false;
   let timer;
@@ -20,18 +21,22 @@
     clearTimeout(timer);
     current = null;
     if (played && event.followUp) {
-      queue.unshift({ url: event.followUp, volume: event.volume, fallback: event.fallback });
+      queue.unshift({ ...event, url: event.followUp, followUp: null });
     } else if (!played && event.fallback) {
-      queue.unshift({ url: event.fallback, volume: event.volume });
+      queue.unshift({ ...event, url: event.fallback, followUp: null, fallback: null });
     }
     next();
   }
-  player.addEventListener("ended", () => finish(current, true));
+  player.addEventListener("ended", () => {
+    if (player.ended) finish(current, true);
+  });
   player.addEventListener("error", () => {
+    if (!current || !player.error) return;
     if (!current?.fallback) notice("Display audio could not load. Check the sound file and TV volume.");
     finish(current, false);
   });
   function next() {
+    prune();
     if (current || blocked || !queue.length) return;
     const event = queue.shift();
     current = event;
@@ -52,22 +57,44 @@
       }
     });
   }
+  function prune(source) {
+    const now = Date.now();
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].expiresAt <= now || (source !== undefined && queue[i].source === source)) queue.splice(i, 1);
+    }
+  }
+  function stop(source = "") {
+    prune(source);
+    if (current?.source === source) {
+      clearTimeout(timer);
+      current = null;
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+    }
+    next();
+  }
   function wavUrl(path) {
     if (typeof path === "string" && /^php\/audio\/announceScoreAI\.php\?clip=[a-f0-9]{32}$/.test(path)) return path;
     if (typeof path !== "string" || !/^audio\/[A-Za-z0-9._ ()/-]+\.wav$/i.test(path)
         || path.split("/").some(part => part === "." || part === "..")) return null;
     return path.split("/").map(encodeURIComponent).join("/");
   }
-  function play(event) {
+  function play(event, source = "") {
     const url = wavUrl(event.text);
     if (!url) return;
     const volume = Number(event.volume);
+    const now = Date.now();
+    const issuedAt = Number.isSafeInteger(event.id) ? Math.floor(event.id / 100) : now;
+    const expiresAt = Math.min(issuedAt, now) + MAX_QUEUE_AGE;
+    if (expiresAt <= now) return;
+    prune();
     if (queue.length >= 30) queue.shift();
     const fallback = wavUrl(event.fallbackAudio);
     const intro = /^php\/player_name_audio\.php\?id=[1-9][0-9]{0,9}&wav=1$/.test(event.nameAudio)
       ? event.nameAudio
       : wavUrl(event.introAudio);
-    const entry = { url, volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1 };
+    const entry = { url, expiresAt, source, volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1 };
     if (fallback && intro) {
       Object.assign(entry, { url: intro, followUp: url, fallback });
     }
@@ -92,9 +119,9 @@
     for (let i = 0; i < count; i++) view.setInt16(44 + i * 2, Math.sin(i * 2 * Math.PI * 660 / rate) * 6000 * Math.min(1, i / 200, (count - i) / 200), true);
     const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
     blocked = false;
-    queue.push({ url, volume: 1 }); next();
+    queue.push({ url, volume: 1, expiresAt: Date.now() + MAX_QUEUE_AGE }); next();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     notice("Playing a test tone. For game audio enable Settings → Sounds → Also play on the display.");
   }
-  window.DartScoratorDisplayAudio = { play, unlock, test };
+  window.DartScoratorDisplayAudio = { play, stop, unlock, test };
 })();

@@ -115,11 +115,12 @@
       if (this.pendingWin || this.gameFinished || !this.connect) return; // the result of a leg / set / game is on screen until OK
       const leg = this.connect;
       const players = this.players.length;
+      const alreadyClaimed = leg.pending?.claimed?.length ?? 0;
       let result;
       if (leg.mode === C.MODE.SELECT) {
         result = C.selectField(leg, this.connectConfig, players, Number(value), leg.pending.seq);
         if (!result.ok) {
-          this.refuse(`Choose a field: press 1-${leg.pending.candidates.length} (Undo cancels)`);
+          this.refuse(`Choose a field: press ${C.selectionKeys(leg).join(", ")} (Undo cancels)`);
           return;
         }
       } else {
@@ -132,6 +133,9 @@
         if (!result.ok) return;
       }
       this.resetMultiplier();
+      if (result.complete) clearGameAudio();
+      const claimed = result.count ?? leg.pending?.claimed?.length ?? 0;
+      if (claimed > alreadyClaimed) playEventSound("connect_four_claim", this.players[result.player].name);
       this.afterEvent(result);
     }
 
@@ -157,6 +161,7 @@
         this.finishLeg(result.complete);
         return;
       }
+      if (this.currentPlayerIndex !== result.player) playEventSound("connect_four_next_player", this.currentPlayer.name);
       this.createSnapshot();
       updatePlayerCards();
     }
@@ -220,7 +225,7 @@
       this.pendingResult = window.DartScoratorResult.build(this, "leg");
       window.DartScoratorResult.render(this.pendingResult);
       showStatus(`${winner.name} won the leg!`);
-      playEventSound("leg_win", winner.name);
+      playEventSound("leg_win", winner.name, { replace: false });
       this.createSnapshot();
       updatePlayerCards();
     }
@@ -243,7 +248,7 @@
       this.pendingResult = window.DartScoratorResult.build(this, "set");
       window.DartScoratorResult.render(this.pendingResult);
       showStatus(`${winner.name} won the set!`);
-      playEventSound("set_win", winner.name);
+      playEventSound("set_win", winner.name, { replace: false });
       this.currentSet++;
       this.currentLeg = 1;
       this.players.forEach((player) => {
@@ -263,7 +268,7 @@
       const message = `Game Over! ${winner.name} wins!`;
       this.statusMessage = message;
       showStatus(message);
-      playEventSound("game_win", winner.name);
+      playEventSound("game_win", winner.name, { replace: false });
       winner.numberOfGamesWon = (winner.numberOfGamesWon || 0) + 1;
       winner.playerStats.currentNumberOfGamesWon++;
       this.players.forEach((player) => {
@@ -310,6 +315,7 @@
       this.pendingWin = null;
       this.pendingWinnerIndex = null;
       this.pendingResult = null;
+      const previous = this.currentPlayerIndex;
       const starter = C.nextStarter(this.connect.starter, this.players.length);
       this.connect = C.newLeg(this.connectConfig, this.players.length, starter);
       this.players.forEach((player) => {
@@ -321,6 +327,7 @@
       this.currentRound = 1;
       this.resetMultiplier();
       this.syncCurrent();
+      if (starter !== previous) playEventSound("connect_four_next_player", this.currentPlayer.name);
     }
 
     resetGame() {
@@ -383,7 +390,7 @@
         winner: leg.winner,
         draw: leg.draw,
         winLine: leg.winLine,
-        pending: leg.pending ? { text: leg.pending.text, candidates: leg.pending.candidates } : null,
+        pending: leg.pending ? { text: leg.pending.text, candidates: leg.pending.candidates, numbers: C.selectionKeys(leg) } : null,
         prompt: this.promptText(),
       };
       return state;
@@ -408,7 +415,7 @@
       return {
         cmd: "displayPlayer",
         playerName: player.name,
-        remainingScore: selecting ? `PICK 1-${leg.pending.candidates.length}` : String(owned),
+        remainingScore: selecting ? `PICK ${C.selectionKeys(leg).join(",")}` : String(owned),
         roundSums: "0",
         box1: selecting ? leg.pending.text : darts[0] ? darts[0].text : "",
         color1: "black",

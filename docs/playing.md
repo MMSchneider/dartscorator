@@ -113,7 +113,9 @@ Set the grid size with **Rows** and **Columns**, from 4 to 8 each. Choose whethe
 4. If several free fields match, the app highlights them and gives each a **choice number**. Press that choice number on the keypad. You are choosing a field, not entering another dart.
 5. If no free field matches, the dart still counts, but you gain no field.
 
-For example, after hitting 20 you may see three highlighted 20 fields labelled **1**, **2** and **3**. Press **2** to take the second highlighted field. Do not press 20 again. Use **Cancel / Undo** if you entered the wrong dart. You never need to tap the grid itself.
+For example, after hitting 20 you may see three highlighted 20 fields labelled **1**, **2** and **3**. Press **2** to take the second highlighted field. If the dart lets you take another field, the remaining fields keep their original numbers. Use **Cancel / Undo** if you entered the wrong dart.
+
+Change the next-player and field-claimed sounds under **Settings → Sounds → Individual sounds → Connect Four**.
 
 ### Doubles and triples on single fields
 
@@ -279,6 +281,10 @@ Open **Settings** from the start page.
 **Classic** and **Dart Caller** each supply recorded scores and default event sounds. In **Settings → Sounds → Score announcements**, choose **Recorded** to pick a pack, or **AI voice** to choose and benchmark a generated voice. Dart Caller includes scores up to 180. Higher scores use the Classic recordings. To customize an event, expand **Sound library** to upload a WAV file, then expand **Individual sounds**. Choose the game tab for mode-specific sounds or **General** for shared sounds such as wins. You can assign the same file to several events. Library assignments stay active when you switch callers. Select **Caller default** on an event to return to that pack's sound.
 
 For caller packs with follow-up recordings, turn on **Announce player names** under **Score announcements → Recorded**. The app plays the saved pronunciation followed by the score and uses the plain score when either clip is missing. Use **Name pronunciation** in **Add / Edit Players** to preview and save a name in English (US) or German.
+
+During X01, open **Menu → Sound** to change the app volume or choose which announcements and event sounds play in X01. Select **Save** to use those choices in future games. Muting an event keeps its assigned sound for when you turn it back on.
+
+**AI voice** can speak full calls such as “Mike is the next player” and “Mike scores 60.” **Hybrid** keeps the caller-pack recordings and adds player names using saved pronunciations or local text-to-speech. If the name audio is unavailable, the recorded call still plays. Custom event assignments and muted events apply in both modes.
 
 To update, open **Settings → General → Software update**, select **Check for updates**, then **Install version ...** if a new published version is available. Changes made after the last release appear only under **Other versions and preview changes → Try the latest changes (preview)** until a new version is published. Finish games before installing an update. Updates restart the app and can take a while, especially on a Pi 3. Leave the Linux system powered on. The update procedure keeps the stored database, sounds and display settings.
 

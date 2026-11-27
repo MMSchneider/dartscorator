@@ -65,32 +65,33 @@
   }
 
   // Connect Four: while a field is chosen only its numbers and Undo (= cancel) are keys; the others are dimmed and ignored
-  let selecting = 0; // number of fields to choose from, 0 = a dart is expected
+  let selectionKeys = [];
+  const fieldKey = (key) => key >= "1" && key <= "9" ? Number(key) : key === "0" ? 10 : key >= "A" && key <= "J" ? key.charCodeAt(0) - 54 : 0;
   function pressable(key) {
-    if (!selecting) return true;
+    if (!selectionKeys.length) return true;
     if (key === "Q") return true;
-    const n = key >= "1" && key <= "9" ? Number(key) : key === "0" ? 10 : key >= "A" && key <= "J" ? key.charCodeAt(0) - 54 : 0;
-    return n >= 1 && n <= selecting;
+    return selectionKeys.includes(fieldKey(key));
   }
 
   function renderConnect(state, current) {
     const connect = state.connect;
     app.dataset.game = connect ? "connect" : "x01";
-    selecting = connect && connect.mode === "FIELD_SELECTION" && connect.pending ? connect.pending.candidates.length : 0;
+    const pending = connect?.mode === "FIELD_SELECTION" ? connect.pending : null;
+    selectionKeys = pending?.candidates.map((_, i) => Number.isInteger(pending.numbers?.[i]) ? pending.numbers[i] : i + 1) ?? [];
+    const selecting = selectionKeys.length > 0;
     app.dataset.mode = connect ? connect.mode : "";
     document.querySelectorAll(".pad .k[data-key], .actions .undo").forEach((button) => {
       const key = button.dataset.key;
       const allowed = !connect || pressable(key);
       button.classList.toggle("off", !allowed);
-      const n = key >= "1" && key <= "9" ? Number(key) : key === "0" ? 10 : key >= "A" && key <= "J" ? key.charCodeAt(0) - 54 : 0;
-      button.classList.toggle("choice", Boolean(selecting) && button.classList.contains("num") && n >= 1 && n <= selecting);
+      button.classList.toggle("choice", button.classList.contains("num") && selectionKeys.includes(fieldKey(key)));
     });
     document.querySelector(".actions .undo").textContent = selecting ? "Cancel" : "Undo";
     if (!connect) return;
     els.score.textContent = connect.prompt;
     els.roundSum.innerHTML = `<b>${current.score ?? 0}</b>fields`;
     els.finish.innerHTML = selecting
-      ? `<span>Press ${selecting === 2 ? "1 or 2" : `1-${selecting}`}</span>`
+      ? `<span>Press ${selectionKeys.join(", ")}</span>`
       : connect.mode === "LEG_COMPLETE"
       ? "<span>Press OK</span>"
       : `<span>Fields ${current.score ?? 0}</span>`;

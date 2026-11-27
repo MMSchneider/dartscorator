@@ -172,6 +172,38 @@
   overflow-y: auto;
 }
 
+#gameSoundButton[hidden] { display: none !important; }
+
+#gameSoundModal .modal-dialog { max-width: min(32rem, calc(100% - 1rem)); }
+
+#gameSoundModal .modal-content {
+  background: #171b22;
+  color: #e8eaed;
+  border: 1px solid #2a303b;
+  border-radius: 18px;
+}
+
+#gameSoundModal .modal-header, #gameSoundModal .modal-footer { border-color: #2a303b; }
+#gameSoundModal .btn-close { filter: invert(1) grayscale(1) brightness(1.4); }
+
+#gameSoundEvents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .25rem .75rem;
+}
+
+.game-sound-option {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 2rem;
+  margin-bottom: 0;
+  cursor: pointer;
+}
+
+.game-sound-option input { flex: none; }
+.game-sound-status { color: #ffcd85; }
+
 .modal-table {
   width: 100%;
   border-collapse: collapse;

@@ -71,6 +71,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     gameData.playerCardsTemplate = window.DartScoratorGameTheme.get();
     loadSoundSettings(); // event sounds, selected on the settings page
+    const soundButton = document.getElementById("gameSoundButton");
+    if (soundButton) soundButton.hidden = !isX01Game();
     updateGameSettings();
     updatePlayerCards();
     // a game that was left while the popup of a won leg / set was open shows the popup again
@@ -80,7 +82,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
     if (!resumed) announceGameStart();
-    if (gameData.isAroundWorld) gameData.announceTurn();
+    if (gameData.isAroundWorld) gameData.announceTurn(false);
 
     const saveBeforeLeaving = () => {
       if (window.DartScoratorGameEnded) return;
@@ -90,7 +92,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     };
     window.DartScoratorSaveBeforeExit = saveBeforeLeaving;
-    window.addEventListener("pagehide", saveBeforeLeaving);
+    window.addEventListener("pagehide", () => {
+      clearGameAudio(false);
+      saveBeforeLeaving();
+    });
 
     // The running game was deleted (or finished) on another device: close it here and go back to the start page
     const leaveEndedGame = () => {
@@ -368,97 +373,148 @@ function handleMultiplier(multiplier) {
 
 function undo() {
   if (!gameData) return;
+  if (!gameData.gameFinished && gameData.currentSnapshotIndex > 0) clearGameAudio();
   gameData.undo();
   console.log("Undo");
 }
 
 function redo() {
   if (!gameData) return;
+  if (!gameData.gameFinished && gameData.currentSnapshotIndex < gameData.snapshots.length - 1) clearGameAudio();
   gameData.redo();
   console.log("Redo");
 }
 
 // AUDIO FUNCTIONS
 
-function announce(message, { playerId = null, eventId = null } = {}) {
-  if (gameData.speechType === "AI") {
-    console.log(
-      "Announce AI score: ",
-      message,
-      "Speech type: ",
-      gameData.speechType
-    );
-    this.announceAI(message, gameData.speechLanguage);
-  } else if (gameData.speechType === "WAV") {
-    console.log(
-      "Announce WAV score: ",
-      message,
-      "Speech type: ",
-      gameData.speechType
-    );
-    this.announceWAV(message, playerId, eventId);
-  } else {
-    return;
-  }
+function isX01Game() {
+  return gameData && !gameData.isConnectFour && !gameData.isCricket && !gameData.isAroundWorld;
 }
 
-// Add global audio queue system
-const audioQueue = [];
-let isPlayingAudio = false;
+function x01EventMuted(settings, eventId) {
+  return isX01Game() && settings?.x01_sound?.muted_events?.includes(eventId);
+}
 
-function playNextInQueue() {
-  if (audioQueue.length === 0) {
-    isPlayingAudio = false;
+function announcementMode(settings, speechType) {
+  const x01Mode = isX01Game() ? settings?.x01_sound?.score_mode : null;
+  return x01Mode && x01Mode !== "default" ? x01Mode : speechType;
+}
+
+function announce(message, { playerId = null, playerName = "", eventId = null, targetLabel = "", replace = true } = {}) {
+  if (replace) clearGameAudio();
+  const { speechLanguage, speechType } = gameData;
+  const speech = localSpeechClip(speechLanguage);
+  queueAudioFile((settings, signal, expiresAt) => {
+    if (x01EventMuted(settings, eventId)) return null;
+    const mode = announcementMode(settings, speechType);
+    if (mode === "WAV") return wavScoreRecording(settings, message, playerId, eventId);
+    if (mode === "AI" || mode === "Hybrid") {
+      const recorded = wavScoreRecording(settings, message, null, eventId);
+      if (customSoundAssignment(soundEvent(settings, eventId))) return recorded;
+      if (mode === "AI") {
+        const german = germanSpeech(settings, speechLanguage);
+        const text = targetLabel ? targetSpeech(targetLabel, playerName, german) : scoreSpeech(message, playerName, german);
+        return speech(text, signal, expiresAt).then((file) => file ?? recorded);
+      }
+      const number = Number(message);
+      const caller = settings?.caller;
+      const followUp = !targetLabel && caller?.after_name_scores?.includes(number)
+        ? `audio/packs/${caller.id}/extras/after_name/${number}.wav` : recorded;
+      return withHybridName(settings, { id: playerId, name: playerName }, speechLanguage, recorded, followUp, signal, expiresAt);
+    }
+    return null;
+  });
+}
+
+// Pending cues describe the current visit and should not be replayed late.
+const AUDIO_QUEUE_MAX_AGE = 10000;
+const audioQueue = [];
+let activeAudio = null;
+let nextAudioTimer = null;
+let resumeAudio = null;
+let publishedGameAudio = false;
+
+function discardOldAudio() {
+  while (audioQueue.length && audioQueue[0].expiresAt <= Date.now()) audioQueue.shift();
+}
+
+function clearGameAudio(notifyDisplay = true) {
+  audioQueue.length = 0;
+  clearTimeout(nextAudioTimer);
+  nextAudioTimer = null;
+  if (resumeAudio) {
+    document.removeEventListener("pointerdown", resumeAudio);
+    document.removeEventListener("keydown", resumeAudio);
+    resumeAudio = null;
+  }
+  activeAudio?.abort();
+  activeAudio = null;
+  if (notifyDisplay && publishedGameAudio) addLiveEvent("audio_reset");
+  publishedGameAudio = false;
+}
+
+async function playNextInQueue() {
+  if (activeAudio || nextAudioTimer !== null || resumeAudio) return;
+  discardOldAudio();
+  const entry = audioQueue.shift();
+  if (!entry) return;
+
+  const controller = new AbortController();
+  activeAudio = controller;
+  let result = "skip";
+  try {
+    result = await playQueuedFile(entry.sound, controller.signal, entry.expiresAt);
+  } catch (error) {
+    if (!controller.signal.aborted) console.error("Audio:", error);
+  }
+  if (activeAudio !== controller) return;
+  activeAudio = null;
+  if (result === "blocked" && entry.expiresAt > Date.now()) {
+    audioQueue.unshift(entry);
+    waitForUserGesture();
     return;
   }
-
-  isPlayingAudio = true;
-  const nextFile = audioQueue.shift();
-
-  playQueuedFile(nextFile).then((result) => {
-    if (result === "blocked") {
-      // The browser needs a click first: keep the sound and continue after the next click or key press
-      audioQueue.unshift(nextFile);
-      isPlayingAudio = false;
-      waitForUserGesture();
-      return;
-    }
-    // Add delay before playing next audio
-    setTimeout(playNextInQueue, result === "skip" ? 0 : 500);
-  });
+  nextAudioTimer = setTimeout(() => {
+    nextAudioTimer = null;
+    playNextInQueue();
+  }, result === "skip" ? 0 : 500);
 }
 
 // Sounds can be played on the speaker of the device that runs the app (SoX on the Pi) or in the browser.
 // "auto" uses the device speaker and switches to the browser while the device has no working sound card.
 let serverAudioDisabledUntil = 0;
 
-async function playQueuedFile(sound) {
+async function playQueuedFile(sound, signal, expiresAt = Infinity) {
   await refreshSoundSettings();
-  const recording = await sound(soundSettings);
-  if (!recording) return "skip";
+  if (signal?.aborted || Date.now() >= expiresAt) return "skip";
+  const recording = await sound(soundSettings, signal, expiresAt);
+  if (!recording || signal?.aborted || Date.now() >= expiresAt) return "skip";
   sendSoundToDisplay(recording);
   const mode = (soundSettings && soundSettings.output) || "auto";
-  const browser = () => playRecordedAnnouncement(recording, playInBrowser);
+  const playBrowserClip = (file) => playInBrowser(file, signal);
+  const browser = () => playRecordedAnnouncement(recording, playBrowserClip);
   if (mode === "browser") return browser();
 
   let serverError;
   const playDeviceClip = async (file) => {
+    if (signal?.aborted) return "cancelled";
     if (mode === "auto" && Date.now() < serverAudioDisabledUntil) {
-      return playInBrowser(file);
+      return playBrowserClip(file);
     }
-    const result = await playOnServer(file);
+    const result = await playOnServer(file, signal);
+    if (signal?.aborted || result.cancelled) return "cancelled";
     serverError = result.error;
     if (serverError === "Error playing audio" && mode === "auto") {
       // Retry the failing clip before advancing to its follow-up or fallback.
       serverAudioDisabledUntil = Date.now() + 5 * 60 * 1000;
-      return playInBrowser(file);
+      return playBrowserClip(file);
     }
     return serverError ? "error" : "ok";
   };
   if (mode === "both") {
     // Device speaker and browser at the same time; a browser that still waits for a click must not repeat the speaker
     const [browserResult] = await Promise.all([browser(), playRecordedAnnouncement(recording, playDeviceClip)]);
-    if (browserResult === "blocked") showStatus("Browser sound is blocked. Click once on the page to enable it.");
+    if (!signal?.aborted && browserResult === "blocked") showStatus("Browser sound is blocked. Click once on the page to enable it.");
     return "ok";
   }
 
@@ -470,7 +526,7 @@ async function playQueuedFile(sound) {
 async function playRecordedAnnouncement(recording, play) {
   if (typeof recording === "string") return play(recording);
   const introResult = await play(recording.intro ?? recording.name);
-  if (introResult === "blocked") return introResult;
+  if (introResult === "blocked" || introResult === "cancelled") return introResult;
   if (introResult === "ok") {
     const scoreResult = await play(recording.followUp);
     if (scoreResult !== "error") return scoreResult;
@@ -478,23 +534,36 @@ async function playRecordedAnnouncement(recording, play) {
   return play(recording.fallback);
 }
 
-async function playOnServer(file) {
+async function playOnServer(file, signal) {
   // A sound that hangs (for example a stuck audio device) must not block all following sounds
+  const playbackId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
   const controller = new AbortController();
-  const abortTimer = setTimeout(() => controller.abort(), 40000);
+  const stop = () => {
+    controller.abort();
+    fetch("/php/audio/announceScoreWAV.php", {
+      method: "POST",
+      body: new URLSearchParams({ action: "stop", playback_id: playbackId }),
+      keepalive: true,
+    }).catch(() => {});
+  };
+  signal?.addEventListener("abort", stop, { once: true });
+  const abortTimer = setTimeout(stop, 40000);
   try {
     const response = await fetch("/php/audio/announceScoreWAV.php", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: `file=${encodeURIComponent(file)}`,
+      body: new URLSearchParams({ file, playback_id: playbackId }),
       signal: controller.signal,
     });
     return JSON.parse(await response.text());
   } catch (error) {
+    if (signal?.aborted) return { cancelled: true };
     console.error("Audio error:", error);
     return { error: "Audio request failed" };
   } finally {
     clearTimeout(abortTimer);
+    signal?.removeEventListener("abort", stop);
   }
 }
 
@@ -502,6 +571,7 @@ async function playOnServer(file) {
 // of the file and the volume as a live event, see js/display.js
 function sendSoundToDisplay(recording) {
   if (!soundSettings?.display_sound) return;
+  publishedGameAudio = true;
   if (typeof recording === "string") {
     addLiveEvent("sound", recording, "", { volume: browserVolume() });
   } else {
@@ -511,7 +581,8 @@ function sendSoundToDisplay(recording) {
   }
 }
 
-function playInBrowser(file) {
+function playInBrowser(file, signal) {
+  if (signal?.aborted) return Promise.resolve("cancelled");
   return new Promise((resolve) => {
     const dynamic = file.startsWith("php/player_name_audio.php?")
       || /^php\/audio\/announceScoreAI\.php\?clip=[a-f0-9]{32}$/.test(file);
@@ -523,8 +594,14 @@ function playInBrowser(file) {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
       resolve(result);
     };
+    const stop = () => {
+      audio.pause();
+      finish("cancelled");
+    };
+    signal?.addEventListener("abort", stop, { once: true });
     const timer = setTimeout(() => {
       audio.pause();
       finish("error");
@@ -538,26 +615,22 @@ function playInBrowser(file) {
   });
 }
 
-let waitingForGesture = false;
 function waitForUserGesture() {
-  if (waitingForGesture) return;
-  waitingForGesture = true;
   showStatus("Sound is blocked by the browser. Click once on the page to enable it.");
-  const resume = () => {
-    waitingForGesture = false;
-    document.removeEventListener("pointerdown", resume);
-    document.removeEventListener("keydown", resume);
+  resumeAudio = () => {
+    document.removeEventListener("pointerdown", resumeAudio);
+    document.removeEventListener("keydown", resumeAudio);
+    resumeAudio = null;
     playNextInQueue();
   };
-  document.addEventListener("pointerdown", resume);
-  document.addEventListener("keydown", resume);
+  document.addEventListener("pointerdown", resumeAudio);
+  document.addEventListener("keydown", resumeAudio);
 }
 
 function queueAudioFile(sound) {
-  audioQueue.push(sound);
-  if (!isPlayingAudio) {
-    playNextInQueue();
-  }
+  discardOldAudio();
+  audioQueue.push({ sound, expiresAt: Date.now() + AUDIO_QUEUE_MAX_AGE });
+  playNextInQueue();
 }
 
 // Resolve the caller just before playback so a pack change also reaches open games.
@@ -566,39 +639,45 @@ function scoreRecording(caller, number) {
   return `audio/packs/${pack}/scores/${number}.wav`;
 }
 
-function announceWAV(score, playerId = null, eventId = null) {
-  queueAudioFile((settings) => {
-    const number = Number(score);
-    if (!Number.isInteger(number) || number < 0 || number > 501) return null;
-    const caller = settings?.caller;
-    const event = soundEvent(settings, eventId);
-    if (event && event.selected !== "default") return eventRecording(event)?.path;
-    const fallback = eventRecording(event)?.path ?? scoreRecording(caller, number);
-    const id = Number(playerId);
-    if (Number.isInteger(id) && id > 0 && settings?.announce_player_names && caller?.after_name_scores?.includes(number)) {
-      return {
-        name: `php/player_name_audio.php?id=${id}&wav=1`,
-        followUp: `audio/packs/${caller.id}/extras/after_name/${number}.wav`,
-        fallback,
-      };
-    }
-    return fallback;
-  });
+function wavScoreRecording(settings, score, playerId, eventId) {
+  const number = Number(score);
+  if (!Number.isInteger(number) || number < 0 || number > 501) return null;
+  const caller = settings?.caller;
+  const event = soundEvent(settings, eventId);
+  if (event && event.selected !== "default") return eventRecording(event)?.path;
+  const fallback = eventRecording(event)?.path ?? scoreRecording(caller, number);
+  const id = Number(playerId);
+  const namePreference = isX01Game() ? settings?.x01_sound?.player_names : null;
+  const namesEnabled = namePreference ?? settings?.announce_player_names;
+  if (namesEnabled && Number.isInteger(id) && id > 0 && caller?.after_name_scores?.includes(number)) {
+    return {
+      name: `php/player_name_audio.php?id=${id}&wav=1`,
+      followUp: `audio/packs/${caller.id}/extras/after_name/${number}.wav`,
+      fallback,
+    };
+  }
+  return fallback;
 }
 
 let soundSettings = null;
 let soundSettingsRequest = null;
 
+function applySoundSettings(settings) {
+  soundSettings = settings;
+  lastSoundSettingsLoad = Date.now();
+}
+
 function loadSoundSettings() {
   if (soundSettingsRequest) return soundSettingsRequest;
-  soundSettingsRequest = fetch("./php/sounds.php?action=list")
+  const previous = soundSettings;
+  soundSettingsRequest = fetch("./php/sounds.php?action=list", { signal: AbortSignal.timeout?.(5000) })
     .then((response) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
     })
     .then((settings) => {
-      soundSettings = settings;
-      lastSoundSettingsLoad = Date.now();
+      if (soundSettings === previous) applySoundSettings(settings);
+      return soundSettings;
     })
     .catch((error) => console.error("Could not load the sound settings:", error))
     .finally(() => { soundSettingsRequest = null; });
@@ -628,6 +707,80 @@ function eventRecording(event) {
   return event?.playback;
 }
 
+function customSoundAssignment(event) {
+  return event && event.selected !== "default";
+}
+
+function germanSpeech(settings, language) {
+  if (settings?.score_tts_voice) return settings.score_tts_voice === "de_DE-thorsten-high";
+  return settings?.name_tts_engine !== "kokoro" && language === "Deutsch";
+}
+
+function scoreSpeech(message, name, german) {
+  const score = Number(message);
+  if (!Number.isInteger(score)) return String(message);
+  if (score === 0) {
+    return german ? (name ? `${name} erzielt keine Punkte.` : "Keine Punkte.")
+      : (name ? `${name} scores no points.` : "No score.");
+  }
+  return german ? (name ? `${name} erzielt ${score} Punkte.` : `${score} Punkte.`)
+    : (name ? `${name} scores ${score}.` : `Score: ${score}.`);
+}
+
+function targetSpeech(target, name, german) {
+  if (german) return name ? `${name}, das Ziel ist ${target}.` : `Ziel ist ${target}.`;
+  return name ? `${name}, aim for ${target}.` : `Aim for ${target}.`;
+}
+
+const NEXT_PLAYER_EVENTS = ["x01_next_player", "connect_four_next_player", "cricket_turn_end", "around_turn"];
+
+function eventSpeech(eventId, name, german) {
+  if (!name) return null;
+  if (NEXT_PLAYER_EVENTS.includes(eventId)) {
+    return german ? `${name} ist jetzt an der Reihe.` : `${name} is the next player.`;
+  }
+  switch (eventId) {
+    case "bust":
+      return german ? `${name} hat überworfen.` : `${name} busts.`;
+    case "leg_win":
+      return german ? `${name} gewinnt das Leg.` : `${name} wins the leg.`;
+    case "set_win":
+      return german ? `${name} gewinnt den Satz.` : `${name} wins the set.`;
+    case "game_win":
+      return german ? `${name} gewinnt das Spiel.` : `${name} wins the game.`;
+    default:
+      return null;
+  }
+}
+
+const hybridNames = new Map();
+
+async function withHybridName(settings, player, language, recorded, followUp, signal, expiresAt) {
+  if (typeof recorded !== "string" || !player?.name ||
+      (isX01Game() && settings?.x01_sound?.player_names === false)) return recorded;
+  const id = Number(player.id);
+  const key = JSON.stringify([id, player.name, language, settings?.name_tts_engine, settings?.score_tts_voice]);
+  const cached = hybridNames.get(key);
+  let intro = cached?.expiresAt > Date.now() ? cached.file : null;
+  if (!intro && Number.isInteger(id) && id > 0) {
+    const path = `php/player_name_audio.php?id=${id}&wav=1`;
+    try {
+      const response = await fetch(path, { method: "HEAD", signal: AbortSignal.timeout?.(1000) });
+      if (response.ok) intro = path;
+    } catch (_) {
+      // A name without a saved recording can still be synthesized below.
+    }
+  }
+  if (!intro && !signal?.aborted && Date.now() < (expiresAt ?? Infinity)) {
+    intro = await localSpeechClip(language)(player.name + ".", signal, expiresAt);
+  }
+  if (!intro) return recorded;
+  if (intro !== cached?.file) hybridNames.set(key, { file: intro, expiresAt: Date.now() + 12 * 60 * 1000 });
+  return intro.startsWith("php/player_name_audio.php?")
+    ? { name: intro, followUp, fallback: recorded }
+    : { intro, followUp, fallback: recorded };
+}
+
 function announceGameStart() {
   const { players, currentPlayerIndex } = gameData;
   if (players.length) {
@@ -635,61 +788,93 @@ function announceGameStart() {
   }
 }
 
+function recordedCheckout(settings, event, score) {
+  const caller = settings?.caller;
+  if (event?.selected === "default" && caller?.checkout_scores?.includes(score)) {
+    return `audio/packs/${caller.id}/extras/checkout/you_require_${score}.wav`;
+  }
+  const file = eventRecording(event);
+  if (file?.id === "pack:you_require.wav") {
+    const scoreFile = scoreRecording(caller, score);
+    return { intro: file.path, followUp: scoreFile, fallback: scoreFile };
+  }
+  return file?.path;
+}
+
 function announceCheckout(score) {
-  queueAudioFile((settings) => {
+  const { currentPlayer, speechLanguage, speechType } = gameData;
+  const speech = localSpeechClip(speechLanguage);
+  queueAudioFile((settings, signal, expiresAt) => {
+    if (x01EventMuted(settings, "checkout")) return null;
     const event = soundEvent(settings, "checkout");
-    const caller = settings?.caller;
-    if (event?.selected === "default" && caller?.checkout_scores?.includes(score)) {
-      return `audio/packs/${caller.id}/extras/checkout/you_require_${score}.wav`;
+    const recorded = recordedCheckout(settings, event, score);
+    if (customSoundAssignment(event)) return recorded;
+    const mode = announcementMode(settings, speechType);
+    if (mode === "AI") {
+      const name = currentPlayer?.name;
+      const german = germanSpeech(settings, speechLanguage);
+      const text = german ? (name ? `${name} benötigt ${score} Punkte zum Checkout.` : `${score} Punkte zum Checkout.`)
+        : (name ? `${name} needs ${score} to finish.` : `You need ${score} to finish.`);
+      return speech(text, signal, expiresAt).then((file) => file ?? recorded);
     }
-    const file = eventRecording(event);
-    if (file?.id === "pack:you_require.wav") {
-      const scoreFile = scoreRecording(caller, score);
-      return { intro: file.path, followUp: scoreFile, fallback: scoreFile };
+    if (mode === "Hybrid") {
+      return withHybridName(settings, currentPlayer, speechLanguage, recorded, recorded, signal, expiresAt);
     }
-    return file?.path;
+    return recorded;
   });
 }
 
-function playEventSound(eventId, playerName) {
+function playEventSound(eventId, playerName, { replace = ["bust", "leg_win", "set_win", "game_win"].includes(eventId) } = {}) {
+  if (replace) clearGameAudio();
+  const { currentPlayer, players, speechType, speechLanguage } = gameData;
+  const name = playerName ?? currentPlayer?.name ?? "";
+  const player = currentPlayer?.name === name ? currentPlayer : players?.find((item) => item.name === name) ?? { name };
   // Every event sound site is also a notable moment for the beamer display
-  addLiveEvent(
-    eventId,
-    "",
-    playerName !== undefined
-      ? playerName
-      : gameData.currentPlayer
-      ? gameData.currentPlayer.name
-      : ""
-  );
-
-  queueAudioFile((settings) => eventRecording(soundEvent(settings, eventId))?.path);
+  addLiveEvent(eventId, "", name);
+  const speech = localSpeechClip(speechLanguage);
+  queueAudioFile((settings, signal, expiresAt) => {
+    if (x01EventMuted(settings, eventId)) return null;
+    const event = soundEvent(settings, eventId);
+    const recorded = eventRecording(event)?.path;
+    if (customSoundAssignment(event)) return recorded;
+    const mode = announcementMode(settings, speechType);
+    if (mode !== "AI" && mode !== "Hybrid") return recorded;
+    const text = eventSpeech(eventId, name, germanSpeech(settings, speechLanguage));
+    if (!text) return recorded;
+    const fallback = recorded ?? (NEXT_PLAYER_EVENTS.includes(eventId) ? "audio/library/nextPlayer.wav" : null);
+    if (mode === "AI") return speech(text, signal, expiresAt).then((file) => file ?? fallback);
+    return withHybridName(settings, player, speechLanguage, fallback, fallback, signal, expiresAt);
+  });
 }
 
-function announceAI(message, language) {
+function localSpeechClip(language) {
   let file;
-  queueAudioFile(async (settings) => {
+  return async (text, signal, expiresAt = Infinity) => {
     if (file !== undefined) return file;
+    if (signal?.aborted || Date.now() >= expiresAt) return null;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 55000);
+    const stop = () => controller.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    const timer = setTimeout(stop, Math.min(55000, Math.max(0, expiresAt - Date.now())));
     try {
       const response = await fetch("./php/audio/announceScoreAI.php", {
         method: "POST",
-        body: new URLSearchParams({ text: String(message), language: language || "English" }),
+        body: new URLSearchParams({ text, language: language || "English" }),
         signal: controller.signal,
       });
       const data = await response.json();
       if (!response.ok || typeof data.file !== "string") throw new Error(data.error || "Speech generation failed");
       file = data.file;
     } catch (error) {
-      console.warn("AI score announcement:", error);
-      const score = Number(message);
-      file = Number.isInteger(score) && score >= 0 && score <= 501 ? scoreRecording(settings?.caller, score) : null;
+      if (controller.signal.aborted) return null;
+      console.warn("Local voice announcement:", error);
+      file = null;
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
     }
     return file;
-  });
+  };
 }
 
 // Returning home keeps the active-game checkpoint available for Resume.

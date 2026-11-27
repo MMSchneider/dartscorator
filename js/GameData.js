@@ -502,9 +502,15 @@ class GameData {
     if (this.checkBust(previousScore)) return;
 
     if (this.currentPlayer.throws === 3) {
-      this.checkForCoolMessages(); // Add this line before announce
+      clearGameAudio();
+      this.checkForCoolMessages();
       const score = this.currentPlayer.roundPoints;
-      announce(score, { playerId: this.currentPlayer.id, eventId: score === 0 ? "x01_no_score" : null });
+      announce(score, {
+        playerId: this.currentPlayer.id,
+        playerName: this.currentPlayer.name,
+        eventId: score === 0 ? "x01_no_score" : null,
+        replace: false,
+      });
       // this.addPlayerCard();
       this.updatePlayerCardAfterThrow();
 

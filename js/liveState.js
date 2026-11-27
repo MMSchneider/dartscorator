@@ -6,6 +6,12 @@ let livePushTimer = null;
 
 // Notable moments (180, bust, leg won, ...) and status messages, shown as animations on the display
 function addLiveEvent(type, text, playerName, extra) {
+  if (type === "audio_reset") {
+    // A display that missed an update should receive the replacement cues only.
+    for (let i = liveEvents.length - 1; i >= 0; i--) {
+      if (["sound", "audio_reset"].includes(liveEvents[i].type)) liveEvents.splice(i, 1);
+    }
+  }
   liveEvents.push(
     Object.assign(
       {

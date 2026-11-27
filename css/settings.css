@@ -1065,6 +1065,7 @@ body {
 .sound-disclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: .25rem; }
 #sound-caller-fallback:not(:empty) { margin-bottom: 1rem; }
 #sound-caller-fallback #sound-player-names-row { display: none; }
+#sound-recorded-options[data-mode="Hybrid"] #sound-player-names-row { display: none; }
 #sound-caller > legend { font-size: inherit; }
 #sound-events .panel:last-child { margin-bottom: 0; }
 #speech-type { flex-wrap: wrap; }

@@ -8,6 +8,7 @@ require_once __DIR__ . '/lib/player_name_tts.php';
 
 const RANDOM_FILE = '*';
 const OUTPUT_MODES = ['auto', 'server', 'browser', 'both'];
+const X01_SCORE_MODES = ['default', 'off', 'WAV', 'Hybrid', 'AI'];
 
 // Event labels are shared by all caller packs.
 const SOUND_EVENTS = [
@@ -33,6 +34,8 @@ const SOUND_EVENTS = [
     'cricket_no_score' => ['label' => 'Cricket: no score', 'description' => 'After a visit with zero marks and zero points'],
     'cricket_bull' => ['label' => 'Cricket: bull', 'description' => 'When a dart hits the outer bull'],
     'cricket_bullseye' => ['label' => 'Cricket: bullseye', 'description' => 'When a dart hits the inner bull'],
+    'connect_four_next_player' => ['label' => 'Next player', 'description' => 'When the turn passes to another player in Connect Four'],
+    'connect_four_claim' => ['label' => 'Field claimed', 'description' => 'When a dart or field selection claims a box in Connect Four'],
     'around_hit' => ['label' => 'Around the World: target hit', 'description' => 'When a dart advances to the next target. The usual win sound plays when the leg ends.'],
     'around_turn' => ['label' => 'Around the World: next turn', 'description' => 'After the third dart, when the next turn begins'],
 ];
@@ -51,6 +54,12 @@ const EVENT_EXTRA_FILES = [
     'cricket_bullseye' => ['extras/cricket/bullseye.wav'],
     'x01_next_player' => ['events/cricket_turn_end/next_player.wav'],
     'around_turn' => ['events/cricket_turn_end/next_player.wav'],
+    'connect_four_next_player' => ['events/cricket_turn_end/next_player.wav'],
+];
+
+const EVENT_FACTORY_FILES = [
+    'connect_four_next_player' => 'nextPlayer.wav',
+    'connect_four_claim' => 'dart_hit.wav',
 ];
 
 const EXTRA_EVENT_DEFAULTS = [
@@ -61,6 +70,7 @@ const EXTRA_EVENT_DEFAULTS = [
     'cricket_no_score' => 'no_score.wav',
     'cricket_bull' => 'bull.wav',
     'cricket_bullseye' => 'bullseye.wav',
+    'connect_four_next_player' => 'next_player.wav',
 ];
 
 function fail(int $status, string $message): void
@@ -74,6 +84,48 @@ function validEvent(mixed $event): string
 {
     if (!is_string($event) || !isset(SOUND_EVENTS[$event])) fail(400, 'Unknown event');
     return $event;
+}
+
+function isX01SoundEvent(string $event): bool
+{
+    return isset(SOUND_EVENTS[$event]) && !str_starts_with($event, 'cricket_')
+        && !str_starts_with($event, 'around_') && !str_starts_with($event, 'connect_four_');
+}
+
+function x01SoundPreferences(array $settings): array
+{
+    $saved = $settings['_x01_sound'] ?? [];
+    $mode = $saved['score_mode'] ?? 'default';
+    $muted = is_array($saved['muted_events'] ?? null) ? $saved['muted_events'] : [];
+    return [
+        'score_mode' => in_array($mode, X01_SCORE_MODES, true) ? $mode : 'default',
+        'player_names' => is_bool($saved['player_names'] ?? null) ? $saved['player_names'] : null,
+        'muted_events' => array_values(array_filter($muted, static fn($event) => is_string($event) && isX01SoundEvent($event))),
+    ];
+}
+
+function applyX01SoundPreferences(array $preferences, array $input): array
+{
+    if (isset($input['score_mode'])) {
+        if (!in_array($input['score_mode'], X01_SCORE_MODES, true)) fail(400, 'Unknown X01 score announcement mode.');
+        $preferences['score_mode'] = $input['score_mode'];
+    }
+    if (isset($input['player_names'])) {
+        if (!in_array($input['player_names'], ['0', '1'], true)) fail(400, 'Invalid player-name setting.');
+        $preferences['player_names'] = $input['player_names'] === '1';
+    }
+    $changes = $input['events'] ?? [];
+    if (!is_array($changes)) fail(400, 'Invalid X01 event settings.');
+    $muted = array_fill_keys($preferences['muted_events'], true);
+    foreach ($changes as $event => $enabled) {
+        if (!isX01SoundEvent((string) $event) || !in_array($enabled, ['0', '1'], true)) {
+            fail(400, 'Invalid X01 event setting.');
+        }
+        if ($enabled === '0') $muted[$event] = true;
+        else unset($muted[$event]);
+    }
+    $preferences['muted_events'] = array_keys($muted);
+    return $preferences;
 }
 
 function activeCaller(array $settings, array $packs): array
@@ -92,6 +144,14 @@ function callerEventFiles(string $caller, string $event): array
         $absolute = soundRoot() . '/' . $path;
         if (!isset($files[$id]) && is_file($absolute) && !is_link($absolute)) {
             $files[$id] = ['id' => $id, 'name' => $name, 'path' => 'audio/' . $path, 'size' => filesize($absolute)];
+        }
+    }
+    if (isset(EVENT_FACTORY_FILES[$event])) {
+        $name = EVENT_FACTORY_FILES[$event];
+        $id = 'pack:' . $name;
+        $path = soundRoot() . '/library/' . $name;
+        if (!isset($files[$id]) && is_file($path)) {
+            $files[$id] = ['id' => $id, 'name' => $name, 'path' => 'audio/library/' . $name, 'size' => filesize($path)];
         }
     }
     return array_values($files);
@@ -124,7 +184,8 @@ function buildList(array $settings, array $packs): array
     foreach (SOUND_EVENTS as $event => $info) {
         $files = callerEventFiles($id, $event);
         $byId = array_column($files, null, 'id');
-        $default = $byId['pack:' . ($caller['events'][$event] ?? EXTRA_EVENT_DEFAULTS[$event] ?? '')] ?? null;
+        $default = $byId['pack:' . ($caller['events'][$event] ?? EXTRA_EVENT_DEFAULTS[$event] ?? '')]
+            ?? $byId['pack:' . (EVENT_FACTORY_FILES[$event] ?? '')] ?? null;
         $libraryId = 'library:' . ($settings['_library_choices'][$event] ?? '');
         $choice = isset($libraryById[$libraryId]) ? $libraryId : ($settings['_pack_choices'][$id][$event] ?? 'default');
         if ($choice !== '' && $choice !== RANDOM_FILE && !isset($byId[$choice]) && !isset($libraryById[$choice])) {
@@ -132,6 +193,7 @@ function buildList(array $settings, array $packs): array
         }
         $events[] = $info + [
             'id' => $event,
+            'x01' => isX01SoundEvent($event),
             'files' => $files,
             'selected' => $choice,
             'default' => $default,
@@ -153,6 +215,7 @@ function buildList(array $settings, array $packs): array
         'score_tts_voices' => PLAYER_NAME_TTS[playerNameTtsEngine($settings)]['voices'],
         'output' => in_array($output, OUTPUT_MODES, true) ? $output : 'auto',
         'volume' => is_numeric($volume) ? max(0, min(100, (int) $volume)) : 100,
+        'x01_sound' => x01SoundPreferences($settings),
         'display_sound' => !empty($settings['_display_sound']),
         'mixer' => alsaMixerState(),
         'library' => $library,
@@ -241,12 +304,17 @@ try {
         exit;
     }
 
-    if ($action === 'volume') {
-        $volume = $_POST['volume'] ?? '';
-        if (!is_numeric($volume) || $volume < 0 || $volume > 100) {
-            fail(400, 'Volume must be between 0 and 100');
+    if ($action === 'volume' || $action === 'x01_sound') {
+        if ($action === 'volume' || isset($_POST['volume'])) {
+            $volume = $_POST['volume'] ?? '';
+            if (!is_numeric($volume) || $volume < 0 || $volume > 100) {
+                fail(400, 'Volume must be between 0 and 100');
+            }
+            $settings['_volume'] = (int) round((float) $volume);
         }
-        $settings['_volume'] = (int) round((float) $volume);
+        if ($action === 'x01_sound') {
+            $settings['_x01_sound'] = applyX01SoundPreferences(x01SoundPreferences($settings), $_POST);
+        }
         saveSoundSettings($settings);
         echo json_encode(buildList($settings, $packs));
         exit;

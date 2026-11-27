@@ -275,6 +275,8 @@
   function onEvent(event, data) {
     if (event.type === "sound") {
       window.DartScoratorDisplayAudio.play(event);
+    } else if (event.type === "audio_reset") {
+      window.DartScoratorDisplayAudio.stop();
     } else if (event.type === "message") {
       showBanner(event.text);
     } else if (event.type === "bust") {
