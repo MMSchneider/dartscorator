@@ -7,6 +7,7 @@
   <script src="./js/uiScale.js"></script>
   <link rel="icon" href="./favicon.ico">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
   <link rel="stylesheet" href="./css/settings.css">
 </head>
 <body class="commentary-page">
@@ -31,53 +32,110 @@
       <div class="tab-content">
         <section class="tab-pane show active panel" id="general" role="tabpanel" aria-labelledby="general-tab">
           <form id="commentary-general">
-            <label class="form-check form-switch mb-3"><input name="enabled" class="form-check-input" type="checkbox"> Enable dynamic commentary</label>
-            <div class="row g-3">
-              <label class="col-md-4">Humour<select name="humour" class="form-select">
-                <option value="0">Professional</option><option value="1">Friendly</option><option value="2">Funny</option><option value="3">Roast</option><option value="4">Pub mode</option>
-              </select></label>
-              <label class="col-md-4">Frequency<select name="frequency" class="form-select">
-                <option value="rare">Rare</option><option value="occasional">Occasional</option><option value="balanced">Balanced</option><option value="frequent">Frequent</option><option value="very_frequent">Very frequent</option>
-              </select></label>
+            <div class="d-flex flex-wrap align-items-center mb-3">
+              <label class="form-check form-switch mb-0"><input name="enabled" class="form-check-input" type="checkbox"> Enable dynamic commentary</label>
+              <button type="button" class="info-btn" aria-label="About Dynamic commentary" data-info-title="Dynamic commentary"
+                data-info="Adds spoken reactions to the match. For example, a 180 might get “Three perfect darts!” Score calls and event sounds play first. You can override these defaults for the next game from the start page."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+            </div>
+            <div class="row g-3 align-items-end">
+              <div class="col-md-4">
+                <label for="commentary-humour">Humour</label>
+                <button type="button" class="info-btn" aria-label="About Humour" data-info-title="Humour"
+                data-info="Sets the highest humour level allowed. For example, Friendly also allows Professional remarks and leaves out rules marked Funny, Roast or Pub mode. Remarks about poor throws have their own switch."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                <select id="commentary-humour" name="humour" class="form-select">
+                  <option value="0">Professional</option><option value="1">Friendly</option><option value="2">Funny</option><option value="3">Roast</option><option value="4">Pub mode</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label for="commentary-frequency">Frequency</label>
+                <button type="button" class="info-btn" aria-label="About Frequency and timing" data-info-title="Frequency and timing"
+                  data-info="Frequency changes how likely a matching rule is to be picked. The timing limits still apply. With 25 seconds between remarks and a maximum of 2 per minute, the third remark can play at least a minute after the first, if it is still relevant."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                <select id="commentary-frequency" name="frequency" class="form-select">
+                  <option value="rare">Rare</option><option value="occasional">Occasional</option><option value="balanced">Balanced</option><option value="frequent">Frequent</option><option value="very_frequent">Very frequent</option>
+                </select>
+              </div>
               <label class="col-md-4">Commentary volume (%)<input name="volume" type="number" min="0" max="100" class="form-control" required></label>
               <label class="col-md-4">Seconds between remarks<input name="minimumSeconds" type="number" min="5" max="300" class="form-control" required></label>
               <label class="col-md-4">Maximum remarks per minute<input name="perMinute" type="number" min="1" max="12" class="form-control" required></label>
-              <label class="col-md-4">Playback locations<select name="remote" class="form-select">
-                <option value="follow">Follow Sounds settings</option><option value="local">Game audio output</option><option value="display">Display only</option><option value="both">Game and display</option>
-              </select></label>
+              <div class="col-md-4">
+                <label for="commentary-playback">Playback locations</label>
+                <button type="button" class="info-btn" aria-label="About Playback locations" data-info-title="Playback locations"
+                data-info="Choose where commentary is sent. For example, use Display only when you want the connected scoreboard to speak. Follow Sounds settings uses the existing game audio routing."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                <select id="commentary-playback" name="remote" class="form-select">
+                  <option value="follow">Follow Sounds settings</option><option value="local">Game audio output</option><option value="display">Display only</option><option value="both">Game and display</option>
+                </select>
+              </div>
             </div>
             <div class="mt-3">
-              <label class="form-check"><input class="form-check-input" type="checkbox" name="names"> Use player names in speech</label>
+              <div class="d-flex flex-wrap align-items-center">
+                <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="names"> Use player names in speech</label>
+                <button type="button" class="info-btn" aria-label="About Player names in speech" data-info-title="Player names in speech"
+                data-info="Allows lines such as “Nice visit, Alex!” when a named variant is available. Generated clips can contain player names. Use Cache to remove those clips when needed."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+              </div>
               <label class="form-check"><input class="form-check-input" type="checkbox" name="negative"> Allow remarks about poor throws</label>
               <label class="form-check"><input class="form-check-input" type="checkbox" name="comparisons"> Compare against personal records</label>
               <label class="form-check"><input class="form-check-input" type="checkbox" name="idle"> Allow commentary during pauses</label>
-              <label class="form-check"><input class="form-check-input" type="checkbox" name="personalised"> Prepare player-specific audio when a match starts</label>
-              <label class="form-check"><input class="form-check-input" type="checkbox" name="predictive"> Prepare likely commentary while playing</label>
+              <div class="d-flex flex-wrap align-items-center">
+                <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="personalised"> Prepare player-specific audio when a match starts</label>
+                <button type="button" class="info-btn" aria-label="About Preparing player-specific audio" data-info-title="Preparing player-specific audio"
+                data-info="With names and Automatic audio generation enabled, the app can prepare a named line ahead of time, such as “Well played, Alex.”"><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+              </div>
+              <div class="d-flex flex-wrap align-items-center">
+                <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="predictive"> Prepare likely commentary while playing</label>
+                <button type="button" class="info-btn" aria-label="About Preparing likely commentary" data-info-title="Preparing likely commentary"
+                data-info="With Automatic audio generation, the app can prepare an X01 phrase it might need soon. For example, when a checkout is in range, it can prepare a finish remark ahead of time."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+              </div>
               <label class="form-check"><input class="form-check-input" type="checkbox" name="debug"> Record rule decisions on this browser</label>
             </div>
             <fieldset class="mt-3"><legend class="h6">Commentary categories</legend><div id="commentary-categories" class="d-flex flex-wrap gap-3"></div></fieldset>
-            <fieldset class="mt-3"><legend class="h6">Players who opt out of negative remarks</legend><div id="commentary-players" class="d-flex flex-wrap gap-3"></div></fieldset>
+            <fieldset class="mt-3">
+              <legend class="h6">Players who opt out of negative remarks
+                <button type="button" class="info-btn" aria-label="About Negative remark opt-outs" data-info-title="Negative remark opt-outs"
+                data-info="Select a player to skip remarks about their poor throws even when those remarks are allowed for the group. For example, Alex can still hear a 180 celebration."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+              </legend>
+              <div id="commentary-players" class="d-flex flex-wrap gap-3"></div>
+            </fieldset>
             <button class="btn btn-primary mt-3">Save general settings</button>
           </form>
         </section>
         <section class="tab-pane panel" id="voice" role="tabpanel" aria-labelledby="voice-tab">
           <form id="commentary-voice">
-            <div class="row g-3">
+            <div class="row g-3 align-items-end">
               <label class="col-sm-6 col-xl-3">Language<select class="form-select" name="language"></select></label>
-              <label class="col-sm-6 col-xl-3">Provider<select class="form-select" name="provider"></select></label>
+              <div class="col-sm-6 col-xl-3">
+                <label for="commentary-provider">Provider</label>
+                <button type="button" class="info-btn" aria-label="About Provider, model and voice" data-info-title="Provider, model and voice"
+                data-info="Piper and Kokoro create speech on the app server. Choose an installed model for your language, then a voice from it. Use Generate preview to hear how it sounds and see how long generation takes."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                <select id="commentary-provider" class="form-select" name="provider"></select>
+              </div>
               <label class="col-sm-6 col-xl-3">Model<select class="form-select" name="model"></select></label>
               <label class="col-sm-6 col-xl-3">Voice<select class="form-select" name="voice" required></select></label>
-              <label class="col-md-6">Fallback voice<select class="form-select" name="fallbackVoice"></select></label>
-              <label class="col-md-6">Audio generation<select class="form-select" name="strategy">
-                <option value="automatic">Automatic</option><option value="realtime">Generate missing clips on demand</option><option value="cached">Use cached clips only</option>
-              </select></label>
+              <div class="col-md-6">
+                <label for="commentary-fallback-voice">Fallback voice</label>
+                <button type="button" class="info-btn" aria-label="About Fallback voice" data-info-title="Fallback voice"
+                data-info="A backup voice in the same language. For example, if your English Kokoro voice is unavailable, an installed English Piper voice can speak the remark if it is still relevant."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                <select id="commentary-fallback-voice" class="form-select" name="fallbackVoice"></select>
+              </div>
+              <div class="col-md-6">
+                <label for="commentary-strategy">Audio generation</label>
+                <button type="button" class="info-btn" aria-label="About Audio generation" data-info-title="Audio generation"
+                data-info="Automatic looks for cached variants and can skip generation if it expects a remark to arrive too late. On demand generates the chosen line if its clip is missing. Cached only skips remarks without a ready clip. For a slower server, try preparing phrases in Cache first."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                <select id="commentary-strategy" class="form-select" name="strategy">
+                  <option value="automatic">Automatic</option><option value="realtime">Generate missing clips on demand</option><option value="cached">Use cached clips only</option>
+                </select>
+              </div>
             </div>
             <p id="commentary-model-status" class="form-text" aria-live="polite"></p>
             <p id="commentary-voice-speed" class="form-text" aria-live="polite"></p>
             <button class="btn btn-primary mt-3">Save voice settings</button>
           </form>
           <hr>
-          <label class="form-label w-100">Preview text<input id="commentary-preview-text" class="form-control" maxlength="512"></label>
+          <div class="mb-2">
+            <label for="commentary-preview-text">Preview text</label>
+            <button type="button" class="info-btn" aria-label="About Voice preview" data-info-title="Voice preview"
+                data-info="Try “What a finish!” or leave the field blank to use the built-in sample. Generate the preview, then press Play in the audio player. You can try a voice before saving it."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+            <input id="commentary-preview-text" class="form-control" maxlength="512">
+          </div>
           <button class="btn btn-outline-primary" id="commentary-preview" type="button">Generate preview</button>
           <audio id="commentary-audio" class="d-block mt-3 mw-100" controls preload="none"></audio>
         </section>
@@ -86,6 +144,8 @@
             <input id="commentary-search" class="form-control w-auto" type="search" placeholder="Search rules" aria-label="Search rules">
             <select id="commentary-filter" class="form-select w-auto" aria-label="Filter categories"></select>
             <select id="commentary-rule" class="form-select w-auto mw-100" aria-label="Select a commentary rule"></select>
+            <button type="button" class="info-btn" aria-label="About Commentary rules" data-info-title="Commentary rules"
+              data-info="A rule says when a remark can play and what it can say. For example, score_180 looks for a completed turn worth 180 points. Select a rule to inspect it, then use Preview selected rule to hear its first usable phrase."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
             <button type="button" class="btn btn-outline-primary" id="commentary-new">New rule</button>
           </div>
           <p id="commentary-library-info" class="small"></p>
@@ -99,26 +159,52 @@
             <div class="row g-2 mb-2">
               <label class="col-md-4">Rule ID<input class="form-control" name="ruleId" pattern="[a-z0-9_\-]{1,64}" required></label>
               <label class="col-md-4">Category<input class="form-control" name="category" maxlength="40" required></label>
-              <label class="col-md-4">Trigger<select class="form-select" name="event"></select></label>
+              <div class="col-md-4">
+                <label for="commentary-trigger">Trigger</label>
+                <button type="button" class="info-btn" aria-label="About Rule triggers" data-info-title="Rule triggers"
+                  data-info="The event that makes the app check the rule. For example, use Turn completed with a score condition for a 180 remark. Game modes limit where the rule can run."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                <select id="commentary-trigger" class="form-select" name="event"></select>
+              </div>
               <label class="col-sm-6 col-md-3">Game modes<select class="form-select" name="gameModes" multiple size="5" required></select></label>
               <div class="col-sm-6 col-md-9">
-                <div class="row g-2">
+                <div class="row g-2 align-items-end">
                   <label class="col-sm-4">Humour level<select class="form-select" name="minimumHumourLevel"></select></label>
                   <label class="col-sm-4">Priority<input class="form-control" name="priority" type="number" min="0" max="100" required></label>
-                  <label class="col-sm-4">Chance (%)<input class="form-control" name="chance" type="number" min="0" max="100" step="any" required></label>
-                  <label class="col-sm-4">Cooldown (seconds)<input class="form-control" name="cooldownSeconds" type="number" min="0" max="3600" required></label>
-                  <label class="col-sm-4">Expires after (seconds)<input class="form-control" name="expiresAfterSeconds" type="number" min="1" max="1200" required></label>
+                  <div class="col-sm-4">
+                    <label for="commentary-chance">Chance (%)</label>
+                    <button type="button" class="info-btn" aria-label="About Priority and chance" data-info-title="Priority and chance"
+                      data-info="Higher priority wins when several eligible rules pass their chance checks. Give a 180 remark priority 90 and a general good-turn remark 50. At Balanced frequency, a 25% chance passes about one in four eligible events."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                    <input id="commentary-chance" class="form-control" name="chance" type="number" min="0" max="100" step="any" required>
+                  </div>
+                  <div class="col-sm-4">
+                    <label for="commentary-cooldown">Cooldown (seconds)</label>
+                    <button type="button" class="info-btn" aria-label="About Cooldown" data-info-title="Cooldown"
+                      data-info="Wait this long before the same rule can speak again for the same player. For example, a 60-second cooldown prevents a repeat for Alex within the next minute."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                    <input id="commentary-cooldown" class="form-control" name="cooldownSeconds" type="number" min="0" max="3600" required>
+                  </div>
+                  <div class="col-sm-4">
+                    <label for="commentary-expiration">Expires after (seconds)</label>
+                    <button type="button" class="info-btn" aria-label="About Expiration" data-info-title="Expiration"
+                      data-info="How long a selected remark can wait to play. With 10 seconds set, the app drops it if it cannot play in that time. A change in the match can make it irrelevant sooner."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                    <input id="commentary-expiration" class="form-control" name="expiresAfterSeconds" type="number" min="1" max="1200" required>
+                  </div>
                   <label class="col-sm-4">Conditions<select class="form-select" name="combination"><option value="all">All must match</option><option value="any">Any may match</option></select></label>
                 </div>
               </div>
             </div>
             <fieldset class="mb-3">
-              <legend class="h6">Conditions</legend>
+              <legend class="h6">Conditions
+                <button type="button" class="info-btn" aria-label="About Rule conditions" data-info-title="Rule conditions"
+                  data-info="Conditions compare game data with a value. For a 180 remark, choose turn.score, Equals, and 180. All must match requires every condition. Any may match lets you combine alternatives such as a score of 140 or 180."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+              </legend>
               <div id="commentary-conditions"></div>
               <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="commentary-add-condition">Add condition</button>
             </fieldset>
             <fieldset class="mb-3">
-              <legend class="h6">Variants (one phrase per line)</legend>
+              <legend class="h6">Variants (one phrase per line)
+                <button type="button" class="info-btn" aria-label="About Phrase variants" data-info-title="Phrase variants"
+                  data-info="Add alternatives like “What a visit!” and “Brilliant darts!” on separate lines. In a named variant, “What a visit, {player}!” becomes “What a visit, Alex!” when names are enabled."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+              </legend>
               <div class="row g-2">
                 <label class="col-sm-6">English<textarea class="form-control" name="enAnonymous" rows="3"></textarea></label>
                 <label class="col-sm-6">German<textarea class="form-control" name="deAnonymous" rows="3"></textarea></label>
@@ -145,6 +231,11 @@
         </section>
         <section class="tab-pane panel" id="cache" role="tabpanel" aria-labelledby="cache-tab">
           <form id="commentary-limits">
+            <div class="d-flex align-items-center">
+              <h2 class="h6 mb-0">Resource limits</h2>
+              <button type="button" class="info-btn" aria-label="About Resource limits" data-info-title="Resource limits"
+                data-info="Concurrent jobs sets how many clips can generate at once. Pending jobs limits the queue. Ready announcements caps clips waiting to play. For example, use 1 concurrent job on a slower device. Cache size caps disk use."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+            </div>
             <div class="row g-3">
               <label class="col-sm-4">Concurrent jobs<input class="form-control" type="number" name="workers" min="1" max="2" required></label>
               <label class="col-sm-4">Pending jobs<input class="form-control" type="number" name="pending" min="1" max="16" required></label>
@@ -161,6 +252,8 @@
             <button class="btn btn-outline-secondary" id="commentary-refresh" type="button">Refresh</button>
             <select class="form-select w-auto" id="commentary-prepare-filter" aria-label="Phrases to prepare"></select>
             <button class="btn btn-outline-primary" id="commentary-prepare" type="button">Generate missing phrases</button>
+            <button type="button" class="info-btn" aria-label="About Preparing cached audio" data-info-title="Preparing cached audio"
+              data-info="Build clips for the saved voice before a match, for phrases whose text is already known. Choose a category to start with a smaller batch. During generation, select Refresh, then Play beside a completed clip."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
             <button class="btn btn-outline-secondary" id="commentary-pause" type="button">Pause background jobs</button>
             <button class="btn btn-outline-secondary" id="commentary-cancel" type="button">Cancel pending preparation</button>
             <button class="btn btn-outline-danger" id="commentary-clear-voice" type="button">Clear selected voice</button>
@@ -175,16 +268,26 @@
         </section>
         <section class="tab-pane panel" id="debug" role="tabpanel" aria-labelledby="debug-tab">
           <form id="commentary-simulate">
-            <div class="row g-3">
-              <label class="col-md-5">Scenario<select class="form-select" name="scenario"></select></label>
+            <div class="row g-3 align-items-end">
+              <div class="col-md-5">
+                <label for="commentary-scenario">Scenario</label>
+                <button type="button" class="info-btn" aria-label="About Simulating commentary" data-info-title="Simulating commentary"
+                  data-info="Try a 180 to see which rules match and which line is selected. The simulation leaves scores and stats alone. Use Show last match decision after enabling rule decision recording in General."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+                <select id="commentary-scenario" class="form-select" name="scenario"></select>
+              </div>
               <label class="col-md-3">Simulated delay<select class="form-select" name="delay"><option value="0">None</option><option>1</option><option>5</option><option>15</option><option>30</option><option>60</option><option>120</option></select></label>
               <label class="col-md-4">Generation result<select class="form-select" name="failure"><option value="">Generate audio</option><option value="failure">Provider failure</option><option value="queue">Queue overload</option></select></label>
             </div>
-            <label class="form-label mt-3">Change during generation<select class="form-select" name="transition">
-              <option value="">Keep context</option><option value="visit">Complete another visit</option>
-              <option value="improved">Player performance improves</option><option value="undo">Undo the event</option>
-              <option value="match">Start another match</option><option value="voice">Change voice or language</option>
-            </select></label>
+            <div class="mt-3 mb-2">
+              <label for="commentary-transition">Change during generation</label>
+              <button type="button" class="info-btn" aria-label="About testing late remarks" data-info-title="Testing late remarks"
+                data-info="Try a 5-second delay and Undo the event to see whether the remark would still play. You can also simulate a provider failure or queue overload to see how missing audio is reported."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
+              <select id="commentary-transition" class="form-select w-auto mw-100" name="transition">
+                <option value="">Keep context</option><option value="visit">Complete another visit</option>
+                <option value="improved">Player performance improves</option><option value="undo">Undo the event</option>
+                <option value="match">Start another match</option><option value="voice">Change voice or language</option>
+              </select>
+            </div>
             <div><button class="btn btn-primary">Run simulation</button></div>
           </form>
           <pre id="commentary-debug-output" class="border rounded p-3 mt-3 small" style="max-height: 24rem"></pre>
@@ -202,5 +305,6 @@
   <script src="./js/commentaryMetrics.js"></script>
   <script src="./js/commentaryApi.js"></script>
   <script src="./js/commentaryAdmin.js"></script>
+  <script src="./js/infoPopovers.js"></script>
 </body>
 </html>
