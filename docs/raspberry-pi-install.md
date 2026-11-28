@@ -14,7 +14,7 @@ Works on a Raspberry Pi 3, 4 and 5 with a **64-bit** OS. The same installer is u
 
 Choose the matching device in the Raspberry Pi Imager; everything after that is identical. A Pi 4 or Pi 5 can also boot from an SSD or USB stick, which is more robust than an SD card.
 
-What you get: Docker containers `web` (Apache + PHP), `db` (MariaDB) and `keyserver` (Dartkeypad bridge and diagnostics). The bridge stays idle when no keypad is attached. Details and day-to-day operation are in [raspberry-pi-docker.md](./raspberry-pi-docker.md).
+The installer sets up the web app and commentary worker, MariaDB, the Dartkeypad bridge, Vision and scheduled backups. It also prepares local speech models. The keypad bridge stays available so Settings can detect a keypad when you connect one. [Pi Docker services](raspberry-pi-docker.md) · [Vision installation](vision-install.md)
 
 ## Overview
 
@@ -198,21 +198,21 @@ The **Game Report** page (`gameCompletionStats.html?gameId=...`, opened with **F
 
 ## Updating
 
-Updates are never installed automatically. Push your changes from the PC to GitHub, then update the Pi in one of two ways.
+Finish active games and download an app backup from **Settings → Advanced** before updating.
 
-**In the app:** open **Settings → General → Software update** and press **Check for updates**. It compares the Pi's version with GitHub and lists the new changes. **Install update** then updates and restarts the app; the page shows the progress, and the app is unavailable for a while (10-20 minutes on a Pi 3, do not switch the Pi off). If the update fails, the end of the log is shown there and the old database is untouched.
+Open **Settings → General → Software update**, press **Check for updates**, and select **Install version …** for a newer tagged release. **Other versions and preview changes** offers older releases and preview changes from `main`. Watch the progress and leave the Pi powered on while it builds and restarts. The update panel shows the log if the update fails.
 
-**On the Pi:** run the command
+For a branch-based checkout, you can update the checked-out branch from the Pi:
 
 ```bash
-dartscorator-update              # add --no-backup to skip the database backup
+dartscorator-update
 ```
 
-(it is the same as `bash ~/dartscorator/scripts/pi/update-pi.sh`). Both ways back up the database to `~/dartscorator-backups/`, run `git pull`, rebuild and restart the containers and refresh the kiosk. The database, sounds and display settings are kept.
+The command uses a fast-forward-only pull. For a checkout pinned to a tag, use the version selector in Settings. Both routes take a SQL backup of the running database in `~/dartscorator-backups/`, rebuild and restart the containers, and refresh the kiosk when enabled. The database, sounds and saved settings remain in persistent storage.
 
 How the button works: the web container has no access to GitHub or to the Pi itself. The page writes a request file into the shared folder `/var/lib/dartscorator/update`; the systemd path unit `dartscorator-update.path` notices it and runs `scripts/pi/update-service.sh` as root, which does the `git fetch` / update with the Pi's GitHub deploy key and writes `status.txt` and `update.log` back into the folder. Check it with `systemctl status dartscorator-update.path`, `cat /var/lib/dartscorator/update/status.txt`.
 
-A Pi installed before the update button existed needs the one-time step `cd ~/dartscorator && git pull && bash scripts/pi/update-pi.sh`; after that the command and the button are there.
+For image-only installations, follow the [update steps for the Pi Docker setup](raspberry-pi-docker.md#update-to-a-new-version) or the [GitHub Compose bundle](docker-install.md#backups-and-updates).
 
 ## Quick reference
 

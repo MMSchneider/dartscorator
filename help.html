@@ -28,6 +28,8 @@
 <li><a href="#around-the-world">Around the World</a></li>
 <li><a href="#phone-and-hardware-keypads">Phone and hardware keypads</a></li>
 <li><a href="#live-view-on-a-tv-or-projector">Live view on a TV or projector</a></li>
+<li><a href="#dynamic-commentary">Dynamic Commentary</a></li>
+<li><a href="#vision-camera-setup-and-scoring-tests">Vision camera setup and scoring tests</a></li>
 <li><a href="#tournaments">Tournaments</a></li>
 <li><a href="#pause-resume-and-review-your-progress">Pause, resume and review your progress</a></li>
 <li><a href="#settings-updates-and-backups">Settings, updates and backups</a></li>
@@ -40,13 +42,13 @@
     </nav>
     <main id="guide" class="help-content" tabindex="-1">
       <h1 id="help-playing-guide">Help &amp; playing guide</h1>
-<p>Dart Scorator keeps score while you play on a real dartboard. You enter where each dart lands; the app adds the points, follows the match and shows the result. It does not detect darts automatically.</p>
+<p>Dart Scorator keeps score while you play on a real dartboard. Enter each dart on the scoring screen, a phone or a compatible Dartkeypad. Turn on Dynamic Commentary for spoken match remarks, or open the experimental Vision workspace to test camera-based detection.</p>
 <p>New here? Start with <strong>Your first game</strong>. Organising an evening? Jump to <strong>Tournaments</strong>. Installing the app for the first time? Use the <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md">installation guide</a>.</p>
 <p>The pictures below are real screenshots of the app, using fictional players in a separate demonstration installation.</p>
 <h2 id="your-first-game">Your first game</h2>
 <ol>
 <li>Open Dart Scorator on the scoring screen. Keep this screen open during play.</li>
-<li>Choose <strong>Add / Edit Players</strong>. Add a new player with <strong>New Player</strong>, then use <strong>Add</strong> beside each person who is playing. An e-mail address is optional. Choose <strong>Done</strong> to return.</li>
+<li>Choose <strong>Add / Edit Players</strong>. Use <strong>New Player</strong> to create a player and <strong>Add to game</strong> beside any saved player you want to select. An e-mail address is optional. Choose <strong>Done</strong> to return.</li>
 <li>Check <strong>Selected Players</strong>. Their order is the throwing order. Use <strong>Randomize Order</strong> if you want the app to choose it. <strong>Clear Selection</strong> removes people from this match, not from the player list.</li>
 <li>In <strong>Match</strong>, choose <strong>301</strong>, <strong>First to</strong>, <strong>1 set</strong>, <strong>1 leg</strong>, <strong>Straight in</strong> and <strong>Straight out</strong> for a short first game. For a familiar competition-style game, choose <strong>501</strong> and <strong>Double out</strong>.</li>
 <li>Press <strong>Start Game</strong>. The highlighted player throws first.</li>
@@ -109,6 +111,7 @@
 <li><strong>701</strong> gives you a longer scoring game.</li>
 </ul>
 <p><img loading="lazy" decoding="async" alt="501 scoreboard showing the active player, remaining scores, recent darts and averages" src="docs/images/x01-scoring.png" /></p>
+<p>In straight-in, double-out 501, a <strong>9</strong> beside a player means a nine-dart leg is still possible after their first six darts. It can appear on the scorer, the audience display and the tournament board overview. The player's remaining score and checkout route show what they need next.</p>
 <h3 id="finishing-a-leg">Finishing a leg</h3>
 <p>With <strong>Straight out</strong>, any scoring dart may take you to exactly zero. For example, with 20 left, a single 20 wins.</p>
 <p>With <strong>Double out</strong>, the final dart must be a double. With 40 left, D20 wins. The centre bull, D25, also counts as a double. The app can show a suggested finish; you may choose another valid route.</p>
@@ -200,6 +203,7 @@
 <h2 id="around-the-world">Around the World</h2>
 <p>Choose <strong>Around the World (Around the Clock)</strong> in <strong>Game type</strong>. Set <strong>Direction</strong> to 1 → 20 or 20 → 1. With <strong>Finish on Bull</strong>, clear the numbers first, then hit the outer bull (25) or inner bull (50).</p>
 <p>The clock highlights the current player's next target. Each player has a colored progress ring and a matching dot beside the last number they hit. Players on the same number share that position, and the stacked cards show each player's last and next targets.</p>
+<p><img loading="lazy" decoding="async" alt="Around the World scoreboard showing the active target and both players' progress around the board" src="docs/images/around-the-world.png" /></p>
 <p>A single, double, or triple of the current target moves you forward one step. A miss or a hit on a different number uses a dart without advancing. Each player has up to three darts per turn. The first to clear all their targets wins the leg.</p>
 <p>Use <strong>Spoken targets</strong> to hear the target at the start of a turn, at turn start and after each advance, or to turn these calls off. In <strong>Settings → Sounds</strong>, choose the speech mode and configure the separate sounds for target hits and new turns.</p>
 <h2 id="phone-and-hardware-keypads">Phone and hardware keypads</h2>
@@ -233,6 +237,26 @@
 <p>For tournaments, <strong>All boards</strong> can rotate through live scores, the draw, standings and statistics. Choose the slides and their timing in <strong>Settings → Display</strong>. An individual-board display follows only that board.</p>
 <p>For sound on the audience screen, open <strong>Settings → Sounds</strong>, enable <strong>Also play on the display</strong>, choose sounds and set an audible volume. A browser may need a click or tap before allowing audio. Avoid playing the same audio through both a nearby Pi speaker and TV if it creates an echo.</p>
 <p>The optional <a href="https://github.com/MMSchneider/dartscorator/blob/main/FireTV/README.md">Fire TV app</a> provides a full-screen wrapper. On its remote, <strong>OK</strong> opens the display selector, a long press opens server settings, and <strong>Menu</strong> opens settings directly. Installing that optional app is separate from using the normal browser display.</p>
+<h2 id="dynamic-commentary">Dynamic Commentary</h2>
+<p>Dynamic Commentary adds spoken remarks about the match. X01 and Cricket supply visit and performance details. Connect Four and Around the World provide general turn and match events. Score calls and event sounds play first. A remark can be skipped if the match has moved on by the time its audio is ready.</p>
+<ol>
+<li>Open <strong>Settings → Dynamic Commentary</strong>. In <strong>General</strong>, turn on <strong>Enable dynamic commentary</strong>, choose the humour, frequency, volume and playback location, then select <strong>Save general settings</strong>.</li>
+<li>Open <strong>Voice</strong>. Choose English or German, then an installed Piper or Kokoro provider, model and voice. Select <strong>Save voice settings</strong> and use <strong>Generate preview</strong> to hear it.</li>
+<li>On slower hardware, open <strong>Cache → Generate missing phrases</strong> before the match. In <strong>Voice</strong>, choose <strong>Use cached clips only</strong> if you want gameplay to use prepared audio.</li>
+<li>For a single normal match, expand <strong>Commentary for the next game</strong> on the start page before selecting <strong>Start Game</strong>. You can override the default for voice, humour, frequency, names and volume, or turn commentary off for that match.</li>
+</ol>
+<p><img loading="lazy" decoding="async" alt="Dynamic Commentary Voice tab with language, provider, voice, audio generation and preview controls" src="docs/images/commentary.png" /></p>
+<p>Player names and remarks about poor throws are opt-in. <strong>General</strong> also lets individual players opt out of negative remarks. Use <strong>Library</strong> to preview or edit the phrases and their rules. Use <strong>Debug</strong> to simulate a match event without recording a score. If you used player names and want to remove generated name clips, clear the generated audio in <strong>Cache</strong>.</p>
+<h2 id="vision-camera-setup-and-scoring-tests">Vision camera setup and scoring tests</h2>
+<p>Vision is experimental. The Linux and Raspberry Pi installer includes the service for up to three supported USB cameras. Use the normal scoring controls for matches and <strong>Live scoring test</strong> to evaluate camera recognition on its own. Local OpenCV processing works without model downloads. Optional AI models can assist calibration and tip detection. <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/vision-install.md">Camera installation</a> · <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/vision-phase-3-usage.md#install-the-optional-runtime-and-model-data">Optional AI models</a></p>
+<ol>
+<li>Connect the cameras, light the board evenly and remove all darts. Open <strong>Settings → Vision</strong> and turn on <strong>Vision enabled</strong>. In <strong>Camera setup</strong>, check that each camera sees the whole board in the correct orientation.</li>
+<li>Open <strong>Calibration</strong>, select a camera and capture a clear board image. Fit the board automatically or place reference points by hand, mark a visible printed number and check the overlay against the wires. Save after the checks pass. Repeat for each camera and check for <strong>Verified</strong> status.</li>
+<li>In <strong>Live scoring test</strong>, start detection with an empty board. Throw one dart and wait for it to settle. Compare the combined score and each camera's guess against the physical board. Select <strong>Score is right</strong>, <strong>Choose actual hit</strong> or <strong>No new dart</strong> to review a proposal.</li>
+<li>Use <strong>Record miss (0)</strong> for a dart that missed the board. Clear the board before selecting <strong>Reset test turn</strong>. If estimates repeatedly land in the wrong segment, check the calibration or use <strong>Improve calibration with placed darts</strong>. <strong>Diagnostics</strong> shows camera and detection evidence.</li>
+</ol>
+<p><img loading="lazy" decoding="async" alt="Vision Live scoring test in simulation showing the test visit, dartboard and combined score review" src="docs/images/vision.png" /></p>
+<p>Clicking the test board checks a position without recording a throw. The workspace leaves active game scores untouched. <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/vision-calibration.md">Detailed calibration guide</a></p>
 <h2 id="tournaments">Tournaments</h2>
 <p>A tournament organises a series of two-player matches and works out who plays next. One installation can run <strong>up to four boards within a tournament</strong>, each with its own scoring screen, keypad and audience display.</p>
 <p><strong>Tournament matches use 301, 501 or 701. Cricket, Connect Four and Around the World are available as normal matches.</strong></p>
@@ -346,8 +370,16 @@
 <td>Choose a caller pack, event sounds, score announcement mode, output and volume. AI voice needs extra software and models.</td>
 </tr>
 <tr>
+<td><strong>Dynamic Commentary</strong></td>
+<td>Set match remarks, voices, phrases and playback.</td>
+</tr>
+<tr>
 <td><strong>Display</strong></td>
 <td>Choose audience slides. On a configured Pi kiosk, change screen resolution, rotation and mouse pointer behaviour.</td>
+</tr>
+<tr>
+<td><strong>Vision</strong></td>
+<td>Set up cameras, calibrate the board and run experimental scoring tests.</td>
 </tr>
 <tr>
 <td><strong>Mail</strong></td>
@@ -359,13 +391,20 @@
 </tr>
 </tbody>
 </table>
-<p><strong>Classic</strong> and <strong>Dart Caller</strong> each supply recorded scores and default event sounds. In <strong>Settings → Sounds → Score announcements</strong>, choose <strong>Recorded</strong> to pick a pack, or <strong>AI voice</strong> to choose and benchmark a generated voice. Dart Caller includes scores up to 180. Higher scores use the Classic recordings. To customize an event, expand <strong>Sound library</strong> to upload a WAV file, then expand <strong>Individual sounds</strong>. Choose the game tab for mode-specific sounds or <strong>General</strong> for shared sounds such as wins. You can assign the same file to several events. Library assignments stay active when you switch callers. Select <strong>Caller default</strong> on an event to return to that pack's sound.</p>
+<p>The recorded packs include <strong>Classic</strong>, <strong>Dart Caller</strong> and <strong>Club Caller</strong>. In <strong>Settings → Sounds → Score announcements</strong>, choose <strong>Recorded</strong> to pick a pack or <strong>AI voice</strong> to choose and benchmark a generated voice. To customize an event, expand <strong>Sound library</strong> to upload a WAV file, then expand <strong>Individual sounds</strong>. Choose the game tab for mode-specific sounds or <strong>General</strong> for shared sounds such as wins. You can assign the same file to several events. Library assignments stay active when you switch callers. Select <strong>Caller default</strong> on an event to return to that pack's sound.</p>
 <p>For caller packs with follow-up recordings, turn on <strong>Announce player names</strong> under <strong>Score announcements → Recorded</strong>. The app plays the saved pronunciation followed by the score and uses the plain score when either clip is missing. Use <strong>Name pronunciation</strong> in <strong>Add / Edit Players</strong> to preview and save a name in English (US) or German.</p>
 <p>During X01, open <strong>Menu → Sound</strong> to change the app volume or choose which announcements and event sounds play in X01. Select <strong>Save</strong> to use those choices in future games. Muting an event keeps its assigned sound for when you turn it back on.</p>
 <p><strong>AI voice</strong> can speak full calls such as “Mike is the next player” and “Mike scores 60.” <strong>Hybrid</strong> keeps the caller-pack recordings and adds player names using saved pronunciations or local text-to-speech. If the name audio is unavailable, the recorded call still plays. Custom event assignments and muted events apply in both modes.</p>
-<p>To update, open <strong>Settings → General → Software update</strong>, select <strong>Check for updates</strong>, then <strong>Install version ...</strong> if a new published version is available. Changes made after the last release appear only under <strong>Other versions and preview changes → Try the latest changes (preview)</strong> until a new version is published. Finish games before installing an update. Updates restart the app and can take a while, especially on a Pi 3. Leave the Linux system powered on. The update procedure keeps the stored database, sounds and display settings.</p>
-<p>On the production Pi installation, the backup job checks at startup and hourly and keeps one backup per local calendar day, retaining the latest eight. It cannot make backups while the Pi is off. The ordinary desktop development setup does not schedule these automatic backups.</p>
-<p>Download a backup to another device to keep a copy outside your installation. Keep it private because it can contain player data and your saved mail password. The ZIP includes the database, sound settings and custom WAV files, mail settings, and display slides. It also includes kiosk, desktop autostart, keypad, and Vision settings where available. Vision backups include the calibration reference images.</p>
+<h3 id="update-your-installation">Update your installation</h3>
+<p>Finish games and download a backup from <strong>Settings → Advanced</strong> before updating.</p>
+<ul>
+<li><strong>Raspberry Pi or Linux installer:</strong> open <strong>Settings → General → Software update</strong>, select <strong>Check for updates</strong>, then <strong>Install version …</strong>. Changes after the last tagged release are available under <strong>Other versions and preview changes → Try the latest changes (preview)</strong>. Leave the host powered on while it rebuilds and restarts. <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/install.md#updates-and-backups">Linux and Pi update guide</a></li>
+<li><strong>Prebuilt Docker release:</strong> replace the Compose file with the one from the new release and pull the new images. <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/docker-install.md#backups-and-updates">Docker update guide</a></li>
+<li><strong>Windows or macOS source installer:</strong> run the installer from the newer source package. <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/windows-install.md#update-stop-or-remove">Windows update guide</a> · <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/macos-install.md#data-and-updates">macOS update guide</a></li>
+</ul>
+<h3 id="download-or-restore-a-backup">Download or restore a backup</h3>
+<p>The backup service in packaged installations checks at startup and hourly and keeps up to one backup per local calendar day, retaining the latest eight. The service runs while the app stack is up. The desktop development stack omits it.</p>
+<p>Download a backup to another device to keep a copy outside your installation. Keep it private because it can contain player data and your saved mail password. The ZIP includes the database, sound settings and custom WAV files, commentary settings and edited phrases, mail settings, and display slides. It also includes kiosk, desktop autostart, keypad, and Vision settings where available. Vision backups include the calibration reference images. Generated commentary WAVs can be recreated with the installed voices.</p>
 <p>Finish games before restoring. The app creates a safety backup first. Older ZIP backups restore the database and audio. SQL backups restore the database alone. On installations with Vision or a USB keypad, the restore message tells you when to restart those services. Browser preferences are stored separately on each device.</p>
 <h2 id="if-something-does-not-work">If something does not work</h2>
 <table>
@@ -379,6 +418,10 @@
 <tr>
 <td><strong>Start Game</strong> is unavailable</td>
 <td>Add at least one player to <strong>Selected Players</strong>, not just to the saved-player list.</td>
+</tr>
+<tr>
+<td>The app says it could not save game settings</td>
+<td>On a fresh installation, choose <strong>First to</strong> or <strong>Best of</strong> in <strong>Format</strong>, then try <strong>Start Game</strong> again.</td>
 </tr>
 <tr>
 <td>The phone says <strong>Waiting for a game</strong></td>
@@ -411,6 +454,14 @@
 <tr>
 <td>There is no sound</td>
 <td>Check volume, selected event sounds and output in <strong>Settings → Sounds</strong>. Tap the browser once to allow audio. For TV sound, also enable <strong>Also play on the display</strong>.</td>
+</tr>
+<tr>
+<td>Score calls play but commentary is quiet</td>
+<td>Check that commentary is enabled for the match, generate a voice preview and verify <strong>Playback locations</strong>. With <strong>Use cached clips only</strong>, prepare the phrases for the selected voice first.</td>
+</tr>
+<tr>
+<td>Vision cannot start detection</td>
+<td>Open <strong>Camera setup</strong>, check the view and verify calibration with a clear board. For physical cameras, use a supported Linux installation.</td>
 </tr>
 <tr>
 <td>A tournament has no playable match</td>

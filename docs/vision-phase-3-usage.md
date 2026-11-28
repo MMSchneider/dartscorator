@@ -2,6 +2,8 @@
 
 Phase 3 adds optional, local AI inference to the existing camera calibration and dart review flow. OpenCV remains the default. Model files live in the persistent Vision data directory, outside Git.
 
+For the current Vision 3.1 interface, follow [Vision calibration and camera administration](vision-calibration.md).
+
 ## Model evaluation
 
 | Candidate | Available artifact and schema | License and deployment finding |
@@ -47,21 +49,19 @@ docker compose build vision
 docker compose up -d --no-build --no-deps vision
 ```
 
-Open **Settings → Vision → AI Settings**. The model status should say **ready**. Select `throwvision-calibration` and `throwvision-tip`, check **Enable local AI**, choose **Hybrid**, and save. Installed models can still produce “No active local calibration model” when local AI is disabled, no calibration model is selected, or the current mode does not run AI. Test calibration first on a clear board. The **AI Auto Calibrate** button captures a frozen image and compares an AI seeded proposal against the existing OpenCV fit. Review the point overlays and confirm the sector numbering before saving. AI never replaces a saved calibration automatically.
+Open **Settings → Vision → Overview → Configure AI**. The model status should say **ready**. Select `throwvision-calibration` and `throwvision-tip`, check **Enable local AI**, choose **Hybrid**, and save. In **Calibration**, capture a clear board photo and use **Fit and edit points → AI landmark fit**. Review the point overlays and confirm the sector numbering before saving. The existing calibration stays active until you save a validated replacement.
 
-For all three cameras, use **Settings → Vision → Calibration → Start camera setup**. Clear the board and run **Check camera placement** first. Each frozen view reports image clarity, lighting, board framing, viewing angle and whether the selected calibration AI model can see the bull and outer scoring ring. Warnings allow a first fit; failures call for repositioning, lighting changes or guided points. **Fit cameras using these images** then uses AI when the calibration model passes its check, otherwise OpenCV. Choose a visible numbered field for each camera, click inside that field, check alignment and save. The saved calibration is the same one shown in Advanced calibration and used by Tune with darts. Guided points reuse the checked image and draft when opened from this setup.
-
-The single-camera guided wizard also shows the placement check before fitting. It lets you retake the view or continue to manual reference points if the automatic outline cannot be found.
+To capture and fit all connected cameras, open **Calibration → All cameras**. With the board empty, select **Capture all connected cameras**, then **Auto fit all photos**. Check the fit and numbering on each view before saving. If the outline fit fails, use **Check placement**, retake the photo or choose **Place points manually** under **Fit and edit points**.
 
 Tip inference runs only after a throw has settled. It uses the changed image region to reject detections on existing darts. Hybrid mode keeps the OpenCV tip if it disagrees with AI and records the difference for review. **Compare OpenCV and AI** records both guesses while keeping OpenCV in charge. Detection remains a proposal that the user can accept, correct or reject.
 
-**Tune with darts** uses the currently saved calibration and the current detection mode. Start with an empty board, throw in several areas, and compare each camera's numbered marker and score with the physical dart. The optional **Actual score** field highlights score disagreements in that session; it does not alter scoring or label the exact tip pixel. Each camera also shows whether OpenCV, AI or both supplied its tip, and their pixel separation when available. Mark each camera Correct, Wrong or Skip. A correction needs several throws where another camera was marked Correct. Its replay adjusts the camera's board geometry using frozen tip positions; it does not retrain the AI model or fix a tip detector that chose the wrong pixel. Recheck new throws after saving a correction.
+In **Live scoring test**, compare each camera's estimate with the physical dart. Each camera shows whether OpenCV, AI or both supplied its tip, and their pixel separation when available. Use **Improve calibration with placed darts** to mark physical entry points in frozen views and evaluate a geometry correction. Recheck new throws after saving a correction.
 
 The model input is derived from the already corrected camera image. Lens correction uses saved lens parameters; perspective rectification is a separate later step. Without lens parameters, the rectified board has not been lens-undistorted.
 
 ## Diagnostics and data
 
-AI Settings shows model version, status, load time, inference time and errors. The Live Hit Map shows the model method and AI/OpenCV pixel difference for a reviewed throw. The existing Diagnostics tab still provides before/after frames, mask, annotated tip, camera guesses, CPU, capture FPS and processing FPS.
+**Overview** shows local model status and version. **Live scoring test** shows the method and AI/OpenCV pixel difference for a reviewed throw. Use **Diagnostics** to inspect captured images, processing stages and logs.
 
 Enable **Record datasets** in Diagnostics before collecting examples. After saving an AI-assisted calibration, the frozen image, predicted points, OpenCV points, final points, camera identity and lens settings are stored in `/data/datasets/calibration`. Reviewed throw evidence stays under `/data/datasets/<event-id>`.
 

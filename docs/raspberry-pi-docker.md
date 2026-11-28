@@ -1,14 +1,17 @@
 # Dart Scorator on a Raspberry Pi with Docker
 
-> New to the app? Start with the plain-language [installation guide](install.md). This page is the detailed technical reference. For game rules, see [How to play](playing.md).
+> For the normal installer and in-app updates, start with [Install on Raspberry Pi](install.md). This page covers manual builds and copying Pi images. For the Compose bundle downloaded from GitHub Releases, use the [Docker installation guide](docker-install.md).
 
 This guide installs the whole app on a Raspberry Pi as containers:
 
 | Container | What it does |
 |-----------|--------------|
-| `web` | Apache + PHP with the app code, config and access to the Pi audio device |
+| `web` | App, commentary worker and access to the Pi audio device |
 | `db` | MariaDB with the empty database schema created on first start |
 | `keyserver` | Dartkeypad bridge and diagnostics: serial port to WebSocket on port 8080 |
+| `vision` | Experimental camera setup, calibration and scoring test |
+| `tts-init` | Prepares the local Piper and Kokoro engines and voices |
+| `backup` | Scheduled app backups |
 
 The Pi does **not** need the project folder, PHP, Apache, MariaDB or Node. It only needs Docker, a `docker-compose.yml` and a `.env` file.
 
@@ -20,7 +23,7 @@ Works on a Raspberry Pi 3, 4 and 5 running a **64-bit** OS. The Pi 3 has only 1 
 
 ## Quick install (script)
 
-The repository is private, so use the bootstrap script, which sets up read-only GitHub access, clones the repository and runs the installer. The full walkthrough from a blank SD card is in [raspberry-pi-install.md](./raspberry-pi-install.md). In short, after flashing the 64-bit OS and logging in over SSH (step 1.1-1.2), this installs everything (Docker, `.env` with random DB passwords, swap, build, start):
+The bootstrap script clones the repository and runs the installer. It sets up read-only GitHub access if the repository is private. After flashing the 64-bit OS and logging in over SSH, run the script to install Docker, generate database passwords, build and start the app. [Detailed Pi installer walkthrough](raspberry-pi-install.md)
 
 ```bash
 bash bootstrap.sh      # copied from the repository root with scp
@@ -71,7 +74,7 @@ Docker starts automatically on boot, and the containers use `restart: unless-sto
 
 Choose **one** of the two ways.
 
-### Option A (recommended): build on the PC, send to the Pi
+### Option A: build on the PC, send to the Pi
 
 The Pi 3 is slow at building. Your PC builds the ARM images (Docker Desktop includes the emulation needed) and sends them over SSH. Run in the project folder on the PC:
 
@@ -80,6 +83,15 @@ powershell -ExecutionPolicy Bypass -File scripts/build-pi-images.ps1 -PiHost <us
 ```
 
 This builds the three images for `linux/arm64`, copies `docker-compose.pi.yml` to `~/dartscorator/docker-compose.yml` and `.env.pi.example` to `~/dartscorator/.env.example` on the Pi, and loads the images there. The first run takes several minutes; later runs are faster.
+
+The transfer script covers web, database and keypad. Build and transfer Vision from the same revision as well, because the Pi Compose file starts it as part of the stack:
+
+```powershell
+docker buildx build --platform linux/arm64 -f vision/Dockerfile -t dartscorator-vision:pi --load .
+docker save -o dartscorator-vision-pi.tar dartscorator-vision:pi
+scp dartscorator-vision-pi.tar user@dartscorator.local:dartscorator/
+ssh user@dartscorator.local "docker load -i ~/dartscorator/dartscorator-vision-pi.tar"
+```
 
 Use `-BuildOnly` to just build without touching a Pi.
 
@@ -116,7 +128,7 @@ Set at least:
 - `SMTP_*`, `SMTP_FROM_EMAIL`, `ADMIN_EMAIL`: optional defaults for the statistics e-mails. Easier: leave them empty and enter the mail server in the app under Settings → Mail (it overrides these values).
 - `WEB_PORT`: browser port, normally `80`.
 - `KEYSERVER_PORT`: hardware-keypad WebSocket port, normally `8080`.
-- `DB_HOST_PORT`: blank by default; set a free port to make MariaDB available to local host tools on `127.0.0.1` only.
+- `VISION_PORT`: direct Vision diagnostics port, normally `8001`. The app reaches Vision through the web port.
 - `SMTP_PORT`: outbound destination port on the configured mail server; it does not reserve a local host port.
 
 Keep `.env` private: it holds passwords and is excluded from git.
@@ -190,15 +202,14 @@ All commands run in `~/dartscorator` on the Pi.
 
 ## Update to a new version
 
-Option A: re-run `scripts/build-pi-images.ps1 -PiHost <user>@dartscorator.local` on the PC, then on the Pi:
+Option A: download an app backup, then repeat [the build and transfer](#option-a-build-on-the-pc-send-to-the-pi) for all four images. On the Pi, apply the updated Compose file while keeping its existing `.env`:
 
 ```bash
 cd ~/dartscorator
-docker compose up -d
-docker image prune -f
+docker compose up -d --no-build
 ```
 
-Option B: on the Pi run `git pull`, then `docker compose --parallel 1 build` and `docker compose up -d --no-build`.
+Option B: for a manual installation that tracks a branch, run `git pull --ff-only`, then `docker compose --parallel 1 build` and `docker compose up -d --no-build`. For an installation made with the bootstrap script, use [the in-app update flow](install.md#install-an-update).
 
 The database lives in a Docker volume and is kept.
 Uploaded event sounds also live in a Docker volume and are kept. When the web container starts,
@@ -218,7 +229,7 @@ with `journalctl -u dartscorator-vision-watchdog.service`.
 
 ## Backup and restore
 
-The browser UI under Settings → Advanced can create, download and restore SQL backups. It keeps the newest 20 manual and
+The browser UI under Settings → Advanced can create, download and restore app ZIP backups with the database, saved settings and custom WAV files. It also accepts older SQL backups. It keeps the newest 20 manual and
 safety backups in the persistent app-data volume. A small backup container runs at system startup and checks hourly. It creates no more
 than one automatic backup per local calendar day and rotates the newest eight. Automatic backups are dated and can be
 downloaded or restored directly from the browser. Every restore creates a safety backup first and attempts an automatic

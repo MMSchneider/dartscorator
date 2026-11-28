@@ -63,7 +63,7 @@ The workflow does not change repository or package visibility. For anonymous ins
 
 4. Create a GitHub Release from that existing tag and put the longer release notes there.
 
-The Linux update service fetches tags over the existing SSH deploy key. Settings shows the newest published version as the normal update path and offers older versions and preview changes under **Other versions and preview changes**. The service refuses to install a tag unless its `VERSION` file matches the tag exactly. A release is installed as a detached, immutable checkout; selecting another release switches to that release. Commits on `main` after the newest tag are available through the preview option until the next release.
+The Linux update service fetches tags using the checkout's existing Git remote and credentials. Settings shows the newest release as the normal update path and offers older versions and preview changes under **Other versions and preview changes**. A release tag must match the `VERSION` file at that revision. A release is installed as a detached checkout. Commits on `main` after the newest tag are available through the preview option until the next release. [Update instructions by installation type](playing.md#update-your-installation)
 
 ## Update channels
 

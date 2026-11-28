@@ -8,11 +8,11 @@ For everyday use, run `bash install.sh --open` or visit the app address while Do
 
 The wizard lets you choose the web port, network access, whether to open the browser, and how much output to show. Use `bash install.sh --yes` to accept saved settings or defaults without prompts. Add `--verbose` to stream command output. The full log is saved as `install.log` in the installation folder.
 
-The Mac installation includes scoring, tournaments, browser audio, mail settings and database backups. Select **Browser only** in **Settings → Sounds** to play sounds on the Mac. USB Dartkeypad, Vision camera integration and kiosk controls require the Linux installation.
+The Mac installation includes tournaments, browser audio, local Piper and Kokoro voices, mail settings and automatic backups. Select **Browser only** in **Settings → Sounds** to play sounds on the Mac. USB Dartkeypads, Vision cameras and kiosk controls use the [Linux installer](linux-install.md). [Dynamic Commentary setup](playing.md#dynamic-commentary)
 
 ## Data and updates
 
-Setup generates distinct database passwords and stores them in `~/Library/Application Support/Dart Scorator/.env`. Keep that file to reopen your database. Finish active games and download a database backup from **Settings → Advanced** before running `bash install.sh` from a newer source ZIP or checkout. Docker volumes retain the database, sounds and app data, and setup keeps the existing passwords.
+Setup generates distinct database passwords and stores them in `~/Library/Application Support/Dart Scorator/.env`. Keep that file to reopen your database. Finish active games and download an app backup from **Settings → Advanced** before running `bash install.sh` from a newer source package or checkout. Docker volumes retain the database, sounds and app data, and setup keeps the existing passwords.
 
 If port 8088 is in use, add `WEB_PORT=8089` to the installation's `.env` and run `bash install.sh --open`. For a phone keypad or second display on a trusted LAN, add `WEB_BIND=0.0.0.0` and rerun the same command. Open the app using the Mac's LAN IP address on both devices before generating the keypad QR code.
 

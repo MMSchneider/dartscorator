@@ -66,7 +66,11 @@ Useful options are `--hostname NAME`, `--keep-hostname`, `--kiosk`, `--no-kiosk`
 
 Use `--with-ai-models` to include the optional Vision AI models on a fresh setup. On an existing deployment, run `bash scripts/pi/install-vision-ai.sh` from the app checkout to update only Vision. See the [local AI guide](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data).
 
-See [Vision Phase 1](vision-install.md) for camera discovery, simulation, calibration and hardware checks.
+See [Vision installation](vision-install.md) for camera discovery, simulation and hardware checks, and the [playing guide](playing.md#vision-camera-setup-and-scoring-tests) for calibration and the scoring test.
+
+## Updates and backups
+
+The Linux and Pi installers use the same **Settings → General → Software update** workflow. Use **Install version …** for tagged releases and **Other versions and preview changes** to select an older release or follow the preview branch. The command `dartscorator-update` updates the checked-out branch. Download a backup before updating from **Settings → Advanced**. [Update and backup walkthrough](install.md#updates-and-backups)
 
 ## Uninstall
 

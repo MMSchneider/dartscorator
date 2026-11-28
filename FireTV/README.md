@@ -26,13 +26,13 @@ A small native Android kiosk app that opens the existing DartScorator web applic
 
 The server address is syntax-checked and contacted before it can be saved. Normal trusted HTTPS certificates are supported; invalid or self-signed certificates are rejected for safety.
 
-The display selection is remembered on this Fire TV. If the selected tournament stops running, the display returns to the normal board. Failed tournament-list requests leave the current view unchanged. Deploy the updated `display.html`, `js/displayRemoteMenu.js`, `js/displayAudio.js`, `js/display.js`, `js/displayTournament.js`, and `css/displayMenu.css` to the web server along with the APK update.
+The display selection is remembered on this Fire TV. If the selected tournament stops running, the display returns to the normal board. Failed tournament-list requests leave the current view unchanged. Update the web server through its normal Dart Scorator update method to get new display features. [Server update instructions](../docs/playing.md#update-your-installation)
 
 ## TV audio
 
-In the web application's **Settings > Sounds**, enable **Also play on the display** and choose a nonzero volume. Use **Recorded** score announcements and select the event WAV sounds you want. Every new sound event is fetched from the server and played through the TV's audio output. Tournament overview sounds from multiple boards are queued to avoid overlapping announcements; individual-board views play only that board.
+In the web application's **Settings → Sounds**, enable **Also play on the display** and choose a nonzero volume. The TV plays the app's audio clips, including recorded or generated score calls and event sounds. To hear Dynamic Commentary, enable it and choose a playback location that includes the display. The tournament overview queues audio from multiple boards. An individual-board view follows its own board. [Commentary setup](../docs/playing.md#dynamic-commentary)
 
-Press OK on the TV and select **Test TV audio** to play a local test tone. If the tone works but game sounds do not, check **Also play on the display**, the score announcement selection, and whether the sound files exist on the server. Existing events are intentionally not replayed when opening a display. This plays recorded announcements/event sounds; it does not capture or stream arbitrary Raspberry Pi system audio or AI voice output.
+Press OK on the TV and select **Test TV audio** to play a local test tone. If the tone works but game sounds are quiet, check **Also play on the display**, the score announcement selection and the server's audio files. Leave a match running while you test so the display has a new sound to play.
 
 ## Build on Windows
 

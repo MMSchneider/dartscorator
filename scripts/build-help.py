@@ -37,11 +37,11 @@ def app_link(match):
 
 def render():
     md = markdown.Markdown(extensions=['tables', 'fenced_code', 'toc'], extension_configs={'toc': {'toc_depth': '2-2'}})
-    body = md.convert((ROOT / 'docs/playing.md').read_text())
+    body = md.convert((ROOT / 'docs/playing.md').read_text(encoding='utf-8'))
     body = re.sub(r'(href|src)="([^"]+)"', app_link, body)
     # Local pictures load without a CDN and retain useful alternative text.
     body = body.replace('<img ', '<img loading="lazy" decoding="async" ')
-    template = (ROOT / 'scripts/help-template.html').read_text()
+    template = (ROOT / 'scripts/help-template.html').read_text(encoding='utf-8')
     return template.replace('{{TOC}}', md.toc).replace('{{CONTENT}}', body)
 
 
@@ -52,9 +52,9 @@ if __name__ == '__main__':
     output = ROOT / 'help.html'
     expected = render()
     if args.check:
-        if not output.exists() or output.read_text() != expected:
+        if not output.exists() or output.read_text(encoding='utf-8') != expected:
             raise SystemExit('help.html is out of date; run scripts/build-help.py')
         print('help.html matches docs/playing.md')
     else:
-        output.write_text(expected)
+        output.write_text(expected, encoding='utf-8', newline='\n')
         print('Built help.html from docs/playing.md')

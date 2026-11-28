@@ -30,11 +30,11 @@ For a different port, create a file named `.env` next to `compose.yaml` and add 
 
 This package supports browser audio, phone keypads, live displays and tournaments. Select **Browser only** under **Settings → Sounds** for local audio. The Linux installer covers host hardware such as USB keypads, Vision cameras and kiosk setup.
 
-During installation, `tts-init` downloads Piper and Kokoro with their models to the server's local `tts` volume. Either engine can then generate player-name audio offline. See [Player-name audio setup](tts.md#installation-and-storage).
+During installation, `tts-init` downloads Piper and Kokoro with their models to the server's local `tts` volume. The installed engines can generate player names, score calls and commentary offline. For an offline bundle, complete voice setup while the server has internet access. [Voice installation and storage](https://github.com/MMSchneider/dartscorator/blob/main/docs/tts.md#installation-and-storage) · [Dynamic Commentary setup](https://github.com/MMSchneider/dartscorator/blob/main/docs/playing.md#dynamic-commentary)
 
 ## Backups and updates
 
-Database records, player-name audio, settings and uploaded sounds live in named Docker volumes. Automatic and manual ZIP backups include the database with name audio, the shared sound library and sound settings. Before upgrading, download a backup from **Settings → Advanced**, read the release notes, then replace `compose.yaml` in the installation folder with the file from the new release. Run:
+Database records, player-name audio, settings and uploaded sounds live in named Docker volumes. Automatic and manual ZIP backups include the database, saved app settings including commentary rules, and custom WAV files. Finish active games and download a backup from **Settings → Advanced** before upgrading. Read the release notes, then replace `compose.yaml` in the existing installation folder with the file from the new release. Run:
 
 ```sh
 docker compose pull

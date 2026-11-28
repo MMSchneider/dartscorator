@@ -54,13 +54,15 @@ bash bootstrap.sh
 
 Run this as your normal Pi user. Do not put `sudo` before it; the script asks for elevated access where needed.
 
+The default bootstrap command checks out `main`, which can contain preview changes. To install a published version, use the tag from the GitHub Release, for example `bash bootstrap.sh --branch v1.4.0`.
+
 To include local AI calibration and dart-tip models on a new install, opt in with:
 
 ```sh
 bash bootstrap.sh -- --with-ai-models
 ```
 
-This downloads the verified model files into persistent storage and builds the optional AI runtime. AI detection stays off until you enable it under **Settings → Vision → AI Settings**. See the [Vision Phase 3 guide](vision-phase-3-usage.md) for model details and license information.
+This downloads the verified model files into persistent storage and builds the optional AI runtime. AI detection stays off until you enable it in **Settings → Vision → Overview → Configure AI**. See the [local AI guide](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data) for model details and license information.
 
 On an existing installation, run `bash scripts/pi/install-vision-ai.sh` from the app checkout to add the optional runtime and models. This rebuilds and restarts only Vision.
 
@@ -91,7 +93,7 @@ This route installs a dedicated darts system. On an existing Pi, the installer c
 ![Dart Scorator start page with players and match settings](images/home.png)
 
 1. Open **Add / Edit Players → New Player**, save a player and add them to the match. Repeat for another player if wanted.
-2. Choose **301**, **1 set**, **1 leg**, **Straight in**, **Straight out**.
+2. Choose **301**, **First to**, **1 set**, **1 leg**, **Straight in** and **Straight out**.
 3. Press **Start Game**.
 4. Open **Connect Phone**, scan the QR code on a phone on the same network and enter 20. Check the correct player's score drops from 301 to 281.
 5. Press **Undo** to take back that test dart. You can finish the short game or return home and discard it.
@@ -111,7 +113,11 @@ Do not assume every USB number pad speaks the Dartkeypad protocol. In tournament
 
 In **Settings → Sounds**, choose the event sounds and output, set a volume and use **Recorded** score announcements if wanted. Start quietly and test it. If the screen has no speakers, choose the Pi's connected speaker or another output that exists.
 
-For TV sound, enable **Also play on the display**. A browser may require a tap or click before playing sound. AI voice is optional and needs additional software and voice models; the basic installation does not guarantee it is ready.
+For TV sound, enable **Also play on the display**. A browser may require a tap or click before playing sound. The installer prepares local Piper and Kokoro voices for generated calls and [Dynamic Commentary](playing.md#dynamic-commentary). Check the voice preview before play.
+
+### Try Vision
+
+The Linux installer includes the experimental Vision service. Connect supported USB cameras, turn on **Vision enabled** in **Settings → Vision**, and use calibration and the live scoring test to check camera estimates. [Vision setup](playing.md#vision-camera-setup-and-scoring-tests) · [Camera requirements](vision-install.md)
 
 ### Add a TV or projector
 
@@ -139,15 +145,15 @@ On Raspberry Pi, follow the restore message to restart Vision or the keypad brid
 
 ### Install an update
 
-Finish any game first. In **Settings → General → Software update**, choose **Check for updates**, then **Install update**. The app shows progress while the Pi downloads the changes, rebuilds the application and restarts it. Leave the Pi powered on until it finishes.
+Finish any game first and download a backup from **Settings → Advanced**. In **Settings → General → Software update**, choose **Check for updates**, then **Install version …** when a newer release is available. **Other versions and preview changes** lists older releases and **Try the latest changes (preview)** for changes on `main` since the last release. Leave the Pi powered on while the app downloads the changes, rebuilds and restarts.
 
-If you prefer the Pi command window:
+To update a branch-based checkout from the Pi command window:
 
 ```sh
 dartscorator-update
 ```
 
-Updates are initiated by you, not installed automatically. The installer route above keeps the project on the Pi so it can download updates. An installation made only from prebuilt images uses a different update route; see the [Docker reference](raspberry-pi-docker.md).
+Use the app's version selector for a checkout pinned to a release tag. For the GitHub Docker Compose bundle, follow the [prebuilt Docker update steps](docker-install.md#backups-and-updates). For Pi images built and copied from another computer, follow the [Pi Docker reference](raspberry-pi-docker.md#update-to-a-new-version).
 
 The database, uploaded sounds and display settings are kept by the normal update process. A database backup is also made before updating. Keep important backup downloads on another device as well.
 
@@ -165,7 +171,7 @@ docker compose ps -a
 docker compose logs --tail=20 backup
 ```
 
-Expect `web`, `backup`, and `keyserver` to be running and `db` to be healthy. The keypad bridge stays running even when no keypad is attached so Settings can detect one later. The backup job is a Docker service, **not a cron job**. The normal desktop development Compose setup has no scheduled backup service.
+Expect `web`, `backup`, `keyserver` and `vision` to be running and `db` to be healthy. The keypad bridge stays running even when no keypad is attached so Settings can detect one later. The desktop development stack omits the backup service.
 
 If the commands report a Docker permission problem immediately after installation, reconnect your SSH session so the new permissions take effect, or use `sudo docker` for the checks.
 

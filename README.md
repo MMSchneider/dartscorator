@@ -2,26 +2,26 @@
 
 **Your darts night, on the big screen.**
 
-Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and let Dart Scorator keep the scores, suggest finishes and follow the competition. Run a quick match with friends or a tournament across up to four boards, with a live audience view on a TV or projector.
+Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and let Dart Scorator keep the scores, suggest finishes and follow the competition. Run a quick match with friends or a tournament across up to four boards, with a live audience view on a TV or projector. Add spoken match commentary or try experimental camera recognition on a supported Linux installation.
 
-[How to play](docs/playing.md) · [Install with Docker](docs/docker-install.md) · [Install on Raspberry Pi](docs/install.md) · [Install on Linux](docs/linux-install.md) · [Install on macOS](docs/macos-install.md) · [Install on Windows](docs/windows-install.md) · [Vision setup](docs/vision-install.md) · [Tournament guide](docs/playing.md#tournaments) · [UX findings](ux.md)
+[How to play](docs/playing.md) · [Install with Docker](docs/docker-install.md) · [Install on Raspberry Pi](docs/install.md) · [Install on Linux](docs/linux-install.md) · [Install on macOS](docs/macos-install.md) · [Install on Windows](docs/windows-install.md) · [Vision](#camera-recognition-with-vision) · [Commentary](#dynamic-commentary)
 
 ![Real 501 scoring screen with Alex and Jamie playing](docs/images/x01-scoring.png)
 
-*Real app screenshots with fictional players from a separate demonstration installation.*
+*Screenshots from the current source with fictional players in a separate demo installation.*
 
 ## Make it a darts night
 
 - **Play your way:** 301, 501 and 701, three Cricket variants, Connect Four darts, and Around the World.
 - **Keep matches moving:** individual dart entry, automatic player changes, checkout suggestions, legs, sets, Undo and saved games you can resume.
 - **Use the screen you have:** on-screen scoring buttons, a phone or tablet keypad, or a compatible physical Dartkeypad on the Pi.
-- **Give the room a scoreboard:** large live scores, player highlights, celebrations and optional sound on a TV or projector.
+- **Give the room a scoreboard:** large live scores, visit details, checkout routes, nine-darter indicators in straight-in, double-out 501, celebrations and optional sound on a TV or projector.
 - **Run an event:** five tournament formats, guests, seeding, round-specific match lengths and up to four boards within one tournament.
 - **See your progress:** game history, player comparisons, averages, records, results and optional e-mail reports.
-- **Make it yours:** scoreboard themes, event sounds, recorded score announcements and configurable display slides.
-- **Keep your results:** database backup downloads and daily automatic backups on the production Pi installation.
+- **Make it yours:** scoreboard themes, custom WAVs, recorded or locally generated score announcements, and configurable display slides.
+- **Keep your results:** downloadable backups of the database, saved settings and custom sounds. Packaged installations also schedule daily backups.
 
-Dart Scorator runs on your own server, with Raspberry Pi installation scripts included. Phones and audience screens connect through a browser on the same network. You enter the darts yourself; no camera or automatic dart detection is required.
+Dart Scorator runs on your own server. Phones and audience screens connect through a browser on the same network. Manual scoring works without cameras or a hardware keypad.
 
 ## Choose a game
 
@@ -35,6 +35,8 @@ Dart Scorator runs on your own server, with Raspberry Pi installation scripts in
 ![Cricket marks and scoring in a real game](docs/images/cricket.png)
 
 ![Connect Four darts grid and field selection](docs/images/connect-four.png)
+
+![Around the World showing the next target and each player's progress](docs/images/around-the-world.png)
 
 New to darts? The [playing guide](docs/playing.md) explains singles, doubles, triples, busts, legs and sets with examples. It also explains the current limits of the selectable check-in and Bulls-out rules.
 
@@ -60,6 +62,24 @@ A browser-based display works on another computer or suitable TV device. An opti
 
 [Keypads](docs/playing.md#phone-and-hardware-keypads) · [Live view](docs/playing.md#live-view-on-a-tv-or-projector)
 
+## Dynamic commentary
+
+Hear remarks about big visits, checkouts, streaks and match events alongside the regular score caller. Choose English or German, a local Piper or Kokoro voice, how often to hear remarks, and whether to use player names. You can override those choices for a normal match and prepare common phrases before play.
+
+![Dynamic Commentary voice settings with language, provider and preview controls](docs/images/commentary.png)
+
+[Set up commentary and preview a voice →](docs/playing.md#dynamic-commentary)
+
+## Camera recognition with Vision
+
+Vision 3.1 is an experimental workspace for up to three supported USB cameras on Linux or Raspberry Pi. It brings together camera setup, board calibration, a live scoring test and diagnostics. Compare each camera's guess against the board, then accept, correct or reject proposed hits in the test. The test leaves your match scores untouched. OpenCV runs locally and optional local AI models can assist calibration and tip detection.
+
+![Vision live scoring test with the combined board and camera review controls in simulation](docs/images/vision.png)
+
+*Live scoring test with simulated cameras.*
+
+[Try Vision](docs/playing.md#vision-camera-setup-and-scoring-tests) · [Install and connect cameras](docs/vision-install.md)
+
 ## Get started
 
 **Already installed?** Open the app, choose **Add / Edit Players**, select your players and press **Start Game**. The **Help** button opens the illustrated guide inside the app. Help from a scoring screen opens separately so the game can stay open.
@@ -79,9 +99,9 @@ A browser-based display works on another computer or suitable TV device. An opti
 | Install on Ubuntu, Linux Mint or Debian | [Linux installation](docs/linux-install.md) |
 | Install on macOS | [macOS installation](docs/macos-install.md) |
 | Install on Windows | [Windows installation](docs/windows-install.md) |
-| Update or check backups | [Installation and maintenance](docs/install.md#updates-and-backups) |
+| Update or check backups | [Update instructions by installation type](docs/playing.md#update-your-installation) |
 | Use a phone or TV | [Keypads](docs/playing.md#phone-and-hardware-keypads) and [Live Display](docs/playing.md#live-view-on-a-tv-or-projector) |
-| Configure and calibrate cameras | [Vision Phase 1](docs/vision-install.md) |
+| Set up a commentary voice or camera | [Dynamic Commentary](docs/playing.md#dynamic-commentary) and [Vision installation](docs/vision-install.md) |
 | Investigate a more technical Pi problem | [Pi installation reference](docs/raspberry-pi-install.md) and [Docker reference](docs/raspberry-pi-docker.md) |
 | Understand or improve usability | [UX findings and observation log](ux.md) |
 

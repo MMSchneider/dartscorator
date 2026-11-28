@@ -1,5 +1,7 @@
 # DartScorator – Dynamic Commentary and Player Performance Rating Engine
 
+For voice setup, playback options and generating a preview, use the [Dynamic Commentary playing guide](playing.md#dynamic-commentary). For the implementation and storage, see the [development guide](development.md#dynamic-commentary).
+
 ## 1. Objective
 
 Extend the existing DartScorator application with a professional, entertaining and highly configurable Dynamic Commentary Engine.

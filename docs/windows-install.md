@@ -7,7 +7,7 @@
 
 The wizard lets you choose the web port, network access, whether to open the browser, and how much output to show. Run `.\Install-DartScorator.cmd -Yes` in PowerShell to use saved settings or defaults without prompts. Add `-Verbose` to stream Docker output. The full log is saved in `%LOCALAPPDATA%\DartScorator\install.log`.
 
-The Windows package includes scoring, tournaments, browser audio, email configuration and database backups. The Pi USB Dartkeypad bridge, camera-based Vision, and Pi kiosk and power controls are outside this package. For sound on the PC, select **Browser only** under **Settings → Sounds**.
+The Windows package includes tournaments, browser audio, local Piper and Kokoro voices, email configuration and automatic backups. For sound on the PC, select **Browser only** under **Settings → Sounds**. For USB Dartkeypads, Vision cameras or kiosk controls, use the [Linux installer](linux-install.md). [Dynamic Commentary setup](playing.md#dynamic-commentary)
 
 ## Connect a phone or second display
 
@@ -23,7 +23,7 @@ If port 8088 is already in use, run `.\Install-DartScorator.cmd -Port 8089` and 
 
 ## Update, stop or remove
 
-- **Update:** Finish any active games. Download a database backup from **Settings → Advanced**, extract the newer source ZIP and run its installer. The database, uploaded sounds and app data stay in Docker volumes.
+- **Update** by finishing any active games, downloading an app backup from **Settings → Advanced**, and running the installer from the newly extracted source package. The database, uploaded sounds and app data stay in Docker volumes.
 - **Stop:** Closing the browser leaves the app running. Use the command below with `Stop` to stop the containers, then reopen from the Start menu when ready.
 - **Remove:** Double-click **Uninstall-DartScorator.cmd** in the extracted source folder, or use the command below with `Remove`. The uninstaller removes the app containers and Start menu shortcut and keeps the Docker volumes and `%LOCALAPPDATA%\DartScorator\.env` for reinstallation.
 

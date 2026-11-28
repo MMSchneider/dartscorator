@@ -1,6 +1,6 @@
 # Vision installation
 
-Dart Scorator Vision is an independent FastAPI/OpenCV service for up to three V4L2 scoring cameras. See the [calibration and administration guide](vision-calibration.md) for setup, verification, detection review and diagnostics.
+Dart Scorator Vision 3.1 is an experimental camera recognition workspace for up to three V4L2 cameras. The Linux and Raspberry Pi installers include Vision. Enable it in **Settings → Vision** and use **Camera setup** to check the previews. [Calibration and scoring test](vision-calibration.md)
 
 Optional local model inference and its installation steps are described in [Phase 3 AI usage](vision-phase-3-usage.md).
 
@@ -20,7 +20,7 @@ docker compose -f docker-compose.pi.yml up -d --build vision web
 docker compose -f docker-compose.pi.yml logs -f vision
 ```
 
-Open **Settings → Vision → Camera Settings** to see the streams. Production stores profiles, calibration, references, snapshots, datasets and rotating logs below `/var/lib/dartscorator/vision`.
+Open **Settings → Vision → Camera setup** to see the streams. Production stores profiles, calibration, references, snapshots, datasets and rotating logs below `/var/lib/dartscorator/vision`.
 
 The production Compose definition passes Linux video devices using the Video4Linux major device number (`81`). This supports unplugging and reconnecting cameras without changing the Compose file.
 

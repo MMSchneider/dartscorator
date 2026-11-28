@@ -59,7 +59,7 @@ The PHP suite uses its own `darts_test` database. See the test runner and local 
 
 ## Dynamic commentary
 
-Enable it in **Settings → Sounds → Dynamic Commentary**. The Voice tab uses the Piper and Kokoro installations shared with the caller and player names. Choose a language and voice and generate a preview. The Cache tab can prepare phrases for that voice ahead of a game. Comments are off by default, and names, negative remarks, idle remarks and background preparation are independently opt-in. Normal game setup can override commentary settings for one match.
+Enable it in **Settings → Dynamic Commentary**. The Voice tab uses the Piper and Kokoro installations shared with the caller and player names. Choose a language and voice and generate a preview. The Cache tab can prepare phrases for that voice ahead of a game. Comments are off by default, and names, negative remarks, idle remarks and background preparation are independently opt-in. Normal game setup can override commentary settings for one match.
 
 Apache routes `/commentary-api/` to the Node worker in the web container. The worker starts alongside Apache and calls the existing PHP TTS provider adapter from a CLI-only entry point. The browser collects game events from the accepted scorer input, then applies timing and relevance checks before it shares audio through the existing display feed. Commentary yields to score calls and event sounds. A scorer can continue when the worker or a local voice is unavailable.
 
