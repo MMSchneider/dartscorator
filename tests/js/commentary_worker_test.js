@@ -71,9 +71,13 @@ async function run() {
     const [accepted, high] = await submit("Queue high", 90);
     assert.equal(accepted, 202);
     assert.equal((await complete(low)).state, "cancelled");
-    assert.equal((await complete(blocker)).state, "completed");
+    const completed = await complete(blocker);
+    assert.equal(completed.state, "completed");
     assert.equal((await json("jobs/" + high.id))[1].state, "generating");
     assert.equal((await json("jobs/" + normal.id))[1].state, "waiting");
+    const [, activeStatus] = await json("status");
+    assert.equal(activeStatus.jobs.find((job) => job.id === blocker.id).url, completed.url);
+    assert.equal(activeStatus.jobs.find((job) => job.id === high.id).url, undefined);
     assert.equal((await complete(normal)).state, "completed");
 
     const [, stale] = await submit("Expire result while generating", 100, 200);
@@ -90,13 +94,18 @@ async function run() {
     const [, otherLanguage] = await preview("Expire result while generating", "de_DE-thorsten-high", "de");
     const [, otherProvider] = await preview("Expire result while generating", "af_heart", "en");
     assert.notEqual((await complete(otherLanguage)).url, cached.url);
-    assert.notEqual((await complete(otherProvider)).url, cached.url);
+    const otherAudio = await complete(otherProvider);
+    assert.notEqual(otherAudio.url, cached.url);
 
     const [, failed] = await preview("Fail generation");
     assert.equal((await complete(failed)).state, "failed");
     const [, retried] = await json("queue", { operation: "retry", job: failed.id });
     assert.notEqual(retried.id, failed.id);
     assert.equal((await complete(retried)).state, "failed");
+    assert.equal((await json("clear", { scope: "voice", voice: "af_heart" }))[0], 200);
+    const [, clearedStatus] = await json("status");
+    assert.equal(clearedStatus.jobs.find((job) => job.id === otherProvider.id).url, undefined);
+    assert.equal(clearedStatus.jobs.find((job) => job.id === blocker.id).url, completed.url);
     await new Promise((resolve) => service.close(resolve));
     delete require.cache[modulePath];
     service = require(modulePath).server;

@@ -381,7 +381,23 @@
         row.insertCell().textContent = text;
       }
       const action = row.insertCell();
-      if (job.state === "failed") {
+      if (job.state === "completed" && job.url) {
+        const play = document.createElement("button");
+        play.type = "button";
+        play.className = "btn btn-sm btn-outline-secondary";
+        play.textContent = "Play";
+        play.addEventListener("click", async () => {
+          const audio = $("cache-audio");
+          audio.src = job.url;
+          audio.hidden = false;
+          try {
+            await audio.play();
+          } catch (error) {
+            if (error.name !== "AbortError") status("Could not play this clip. Refresh the cache list and try again.", true);
+          }
+        });
+        action.append(play);
+      } else if (job.state === "failed") {
         const retry = document.createElement("button");
         retry.type = "button";
         retry.className = "btn btn-sm btn-outline-secondary";
@@ -396,12 +412,17 @@
     }));
   }
   document.getElementById("library-tab").addEventListener("shown.bs.tab", () => run(refreshCoverage));
-  document.getElementById("cache-tab").addEventListener("shown.bs.tab", () => run(showCache));
-  $("refresh").addEventListener("click", () => run(showCache));
+  const refreshCache = () => showCache().catch((error) => status(error.message, true));
+  document.getElementById("cache-tab").addEventListener("shown.bs.tab", refreshCache);
+  $("refresh").addEventListener("click", refreshCache);
   for (const [button, scope] of [["clear", "all"], ["clear-voice", "voice"], ["clear-unused", "unused"]]) {
     $(button).addEventListener("click", () => {
       if (window.confirm("Delete the selected generated commentary clips?")) run(async () => {
         await request("clear", { method: "POST", data: { scope, voice: config.settings.voice } });
+        const audio = $("cache-audio");
+        audio.removeAttribute("src");
+        audio.load();
+        audio.hidden = true;
         await showCache();
         status("Selected commentary cache cleared.");
       });
@@ -419,37 +440,49 @@
   }
 
   async function prepare(entries, { regenerate = false } = {}) {
+    if (preparation) return;
+    const { revision } = config;
     const { language, voice } = config.settings;
-    const phrases = new Set(entries.filter((rule) => !rules.unsupported(rule) && rule.enabled !== false)
-      .flatMap((rule) => rules.variants(rule, language, false)).filter((phrase) => !/[{}]/.test(phrase)));
-    if (!phrases.size) throw new Error("No static phrases are available for this selection.");
-    let count = 0;
+    const progress = $("preparation-status");
+    progress.hidden = false;
+    progress.classList.remove("text-danger");
     preparation = new AbortController();
     try {
-      for (const text of phrases) {
-        await generate({ kind: "prepare", text, language, voice, regenerate, revision: config.revision }, {
+      const phrases = new Map();
+      for (const rule of entries.filter((rule) => !rules.unsupported(rule) && rule.enabled !== false)) {
+        for (const text of rules.variants(rule, language, false)) {
+          if (!/[{}]/.test(text) && !phrases.has(text)) phrases.set(text, rule.id);
+        }
+      }
+      if (!phrases.size) throw new Error("No static phrases are available for this selection.");
+      let count = 0;
+      for (const [text, rule] of phrases) {
+        await generate({ kind: "prepare", rule, text, language, voice, regenerate, revision }, {
           signal: preparation.signal,
-          update: (job) => status("Preparing " + (count + 1) + " of " + phrases.size + " · " + job.state),
+          update: (job) => { progress.textContent = "Preparing " + (count + 1) + " of " + phrases.size + " · " + job.state; },
         });
         count++;
       }
-      status(count + " static phrases ready.");
-      await showCache();
+      progress.textContent = count + " static phrases ready.";
+      await refreshCache();
+    } catch (error) {
+      progress.textContent = error.message;
+      progress.classList.add("text-danger");
     } finally { preparation = null; }
   }
 
-  $("prepare").addEventListener("click", () => run(() => {
+  $("prepare").addEventListener("click", () => {
     const selection = $("prepare-filter").value;
-    return prepare(config.library.rules.filter((rule) => !selection ||
+    prepare(config.library.rules.filter((rule) => !selection ||
       selection === "category:" + rule.category || selection === "humour:" + rule.minimumHumourLevel ||
       (selection === "evergreen" && (rule.relevance === "evergreen" || (rule.event === "safe_idle" && rule.conditions.every((c) => c.field === "match.idleSeconds"))))));
-  }));
+  });
   for (const [button, regenerate] of [["rule-prepare", false], ["rule-regenerate", true]]) {
-    $(button).addEventListener("click", () => run(() => {
+    $(button).addEventListener("click", () => {
       const rule = config.library.rules.find((item) => item.id === $("rule").value);
-      if (!rule) throw new Error("Save this rule before preparing its audio.");
-      return prepare([rule], { regenerate });
-    }));
+      if (!rule) return status("Save this rule before preparing its audio.", true);
+      prepare([rule], { regenerate });
+    });
   }
 
   choices($("simulate").elements.scenario, Object.keys(scenarios).map((name) => [name, name]));

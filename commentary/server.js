@@ -440,8 +440,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/status") {
       pruneJobs();
       const info = await cacheInfo();
+      const files = new Set(info.items.map((item) => item.name));
+      const recentJobs = [...jobs.values()].slice(-25).reverse().map((job) => {
+        const result = publicJob(job);
+        if (!files.has(job.key + ".wav")) delete result.url;
+        return result;
+      });
       const profiles = Object.fromEntries([...new Set(samples.map((item) => item.voice))].map((id) => [id, generationProfile(id)]));
-      return json(res, 200, { files: info.files, bytes: info.bytes, ...stats, active, profiles, preparationPaused, jobs: [...jobs.values()].slice(-25).reverse().map(publicJob) });
+      return json(res, 200, { files: info.files, bytes: info.bytes, ...stats, active, profiles, preparationPaused, jobs: recentJobs });
     }
     if (req.method === "POST" && pathname === "/queue") {
       const input = await body(req);

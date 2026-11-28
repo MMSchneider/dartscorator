@@ -19,6 +19,7 @@
       </nav>
     </header>
     <p id="commentary-status" class="small" role="status" aria-live="polite">Loading commentary settings…</p>
+    <p id="commentary-preparation-status" class="small" role="status" hidden></p>
     <fieldset id="commentary-controls" disabled>
       <nav class="nav nav-pills gap-1 mb-3" role="tablist" aria-label="Commentary settings">
         <button class="nav-link active" id="general-tab" data-bs-toggle="tab" data-bs-target="#general" type="button" role="tab" aria-controls="general" aria-selected="true">General</button>
@@ -167,6 +168,7 @@
             <button class="btn btn-outline-danger" id="commentary-clear" type="button">Clear all generated audio</button>
           </div>
           <p id="commentary-cache-info" class="mt-3"></p>
+          <audio id="commentary-cache-audio" class="mw-100 mb-2" controls preload="none" aria-label="Cached commentary preview" hidden></audio>
           <div class="table-responsive">
             <table class="table table-sm"><caption>Recent audio jobs</caption><thead><tr><th scope="col">Rule</th><th scope="col">Voice</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Actions</th></tr></thead><tbody id="commentary-jobs"></tbody></table>
           </div>
