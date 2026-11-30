@@ -324,7 +324,8 @@ Finish games and download a backup from **Settings → Advanced** before updatin
 
 - **Linux installer:** open **Settings → General → Software update**, select **Check for updates**, then **Install version …**. Changes after the last tagged release are available under **Other versions and preview changes → Try the latest changes (preview)**. Leave the host powered on while it rebuilds and restarts. [Linux update guide](install.md#updates-and-backups)
 - **Prebuilt Docker release:** replace the Compose file with the one from the new release and pull the new images. [Docker update guide](docker-install.md#backups-and-updates)
-- **Windows or macOS source installer:** run the installer from the newer source package. [Windows update guide](windows-install.md#update-stop-or-remove) · [macOS update guide](macos-install.md#data-and-updates)
+- **Windows installer:** in **Settings → General → Software update**, check for a newer release and download the installer ZIP. Extract it and run **Install-DartScorator.cmd** on the host. [Windows update guide](windows-install.md#update-stop-or-remove)
+- **macOS source installer:** run the installer from the newer source package. [macOS update guide](macos-install.md#data-and-updates)
 
 ### Download or restore a backup
 

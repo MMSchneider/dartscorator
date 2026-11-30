@@ -57,7 +57,7 @@ If port 8088 is already in use, run `.\Install-DartScorator.cmd -Port 8089` and 
 
 ## Update, stop or remove
 
-- **Update** by finishing any active games, downloading an app backup from **Settings → Advanced**, and running the installer from the newly extracted source package. The database, uploaded sounds and app data stay in Docker volumes.
+- **Update:** Finish any active games and download an app backup from **Settings → Advanced**. In **Settings → General → Software update**, select **Check for updates** and download the installer ZIP when a newer version is offered. On the Windows PC running DartScorator, extract the ZIP and run **Install-DartScorator.cmd**. On older installs, get the installer ZIP from the [latest GitHub release](https://github.com/MMSchneider/dartscorator/releases/latest). The database, uploaded sounds and app data stay in Docker volumes.
 - **Stop:** Closing the browser leaves the app running. Use the command below with `Stop` to stop the containers, then reopen from the Start menu when ready.
 - **Remove:** Double-click **Uninstall-DartScorator.cmd** in the extracted source folder, or use the command below with `Remove`. The uninstaller removes the app containers and Start menu shortcut and keeps the Docker volumes and `%LOCALAPPDATA%\DartScorator\.env` for reinstallation.
 

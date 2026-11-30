@@ -6,6 +6,7 @@ services:
       - "${DARTSCORATOR_WINDOWS_BIND:-${WEB_BIND:-127.0.0.1}}:${DARTSCORATOR_WINDOWS_PORT:-${WEB_PORT:-8088}}:80"
     environment:
       DB_PASSWORD: &db-password ${DARTSCORATOR_WINDOWS_DB_PASSWORD:-${DB_PASSWORD:?Run the installer first}}
+      DARTSCORATOR_DESKTOP_PLATFORM: ${DARTSCORATOR_DESKTOP_TAG:-windows}
     volumes:
       - tts:/opt/dartscorator/tts:ro
       - logs:/var/www/html/logs

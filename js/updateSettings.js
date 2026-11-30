@@ -57,6 +57,73 @@
     return 0;
   };
 
+  function showWindowsUpdates() {
+    const repository = "MMSchneider/dartscorator";
+    const releases = `https://github.com/${repository}/releases`;
+    const t = (source, values = {}) =>
+      window.DartScoratorLanguage?.text(source, values) ??
+      source.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
+
+    root.innerHTML = `
+      <p class="panel-hint">On the Windows PC running DartScorator, extract the installer ZIP and run Install-DartScorator.cmd. The installer keeps your app data.</p>
+      <p class="panel-hint" id="windows-update-status" role="status"></p>
+      <div class="update-main-actions">
+        <button type="button" class="btn btn-outline-primary" id="windows-update-check"><i class="fas fa-rotate me-2"></i>Check for updates</button>
+        <a class="btn btn-primary" id="windows-update-download" hidden>Download Windows installer ZIP</a>
+        <a class="btn btn-outline-secondary" href="${releases}/latest" target="_blank" rel="noopener">View latest release</a>
+      </div>`;
+    window.DartScoratorLanguage?.localizeMarkup(root);
+    const button = root.querySelector("#windows-update-check");
+    const status = root.querySelector("#windows-update-status");
+    const download = root.querySelector("#windows-update-download");
+    const readJson = async (url) => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    };
+
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      download.hidden = true;
+      download.removeAttribute("href");
+      status.textContent = t("Checking for updates...");
+      try {
+        const [release, installed] = await Promise.all([
+          readJson(`https://api.github.com/repos/${repository}/releases/latest`),
+          readJson("./php/version.php").catch(() => ({})),
+        ]);
+        const latestVersion = versionOf(release.tag_name);
+        const currentVersion = versionOf(`v${installed.version}`);
+        if (!latestVersion) throw new Error("Unrecognized release tag");
+
+        if (currentVersion && compareVersions(currentVersion, latestVersion) >= 0) {
+          status.textContent = t("No newer published version. Installed version: {version}.", { version: currentVersion });
+          return;
+        }
+
+        const packageName = `dartscorator-installers-${latestVersion}.zip`;
+        if (release.assets?.some((asset) => asset.name === packageName && asset.state === "uploaded")) {
+          download.href = `${releases}/download/${release.tag_name}/${packageName}`;
+          download.hidden = false;
+          status.textContent = currentVersion
+            ? t("Version {version} is ready to install.", { version: latestVersion })
+            : t("Latest published version: {version}. The installed version could not be determined.", { version: latestVersion });
+        } else {
+          status.textContent = t("Version {version} was published. See the release page for downloads.", { version: latestVersion });
+        }
+      } catch (_) {
+        status.textContent = t("Could not check for updates. Try again or open the release page.");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  if (window.DartScoratorConfig?.desktopPlatform === "windows") {
+    showWindowsUpdates();
+    return;
+  }
+
   function latestRelease() {
     return (state.releases || []).filter((release) => versionOf(release.tag))
       .sort((a, b) => compareVersions(versionOf(b.tag), versionOf(a.tag)))[0];
@@ -71,7 +138,7 @@
   function render() {
     if (!state) return;
     if (!state.available) {
-      root.innerHTML = `<p class="panel-hint mb-0">Updates are available on configured Linux installations.</p>`;
+      root.innerHTML = `<p class="panel-hint mb-0">Use the installer or Docker instructions for your installation to update DartScorator.</p>`;
       window.DartScoratorLanguage?.localizeMarkup(root);
       return;
     }
