@@ -11,10 +11,12 @@ The Windows package includes tournaments, browser audio, local Piper and Kokoro 
 
 ## Set up a USB Dartkeypad
 
-Install Node.js LTS (22 or later) with npm, then open a new PowerShell window. Connect the Dartkeypad and confirm that it appears under **Ports (COM & LPT)** in Windows Device Manager. Choose **Install USB Dartkeypad bridge** in the wizard or run:
+Connect the Dartkeypad and confirm that it appears under **Ports (COM & LPT)** in Windows Device Manager. Choose **Install USB Dartkeypad bridge** in the wizard. If a working Node.js 22 or later with npm is unavailable, the wizard offers to download Node.js 22 LTS with npm into Dart Scorator's installation folder. On a first install, declining continues setup without the USB bridge.
+
+For unattended setup with permission to install Node.js and npm when needed, run:
 
 ```powershell
-.\Install-DartScorator.cmd -Yes -UsbKeypad
+.\Install-DartScorator.cmd -Yes -UsbKeypad -InstallNode
 ```
 
 In Dart Scorator, open **Settings → Keypad**, choose the matching COM port, and select **Use this port**. Press a key and check that it appears in the key test. The Start menu shortcut starts the bridge alongside the app, and Windows setup remembers the option on updates. [Node.js downloads](https://nodejs.org/en/download)

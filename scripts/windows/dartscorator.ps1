@@ -10,6 +10,7 @@ param(
     [switch]$VisionSimulation,
     [switch]$VisionCameras,
     [switch]$UsbKeypad,
+    [switch]$InstallNode,
     [switch]$NoBrowser,
     [switch]$Yes,
     [switch]$Quiet,
@@ -25,6 +26,7 @@ $nativeComposeFile = Join-Path $installDir 'compose.vision-native.yml'
 $keyserverComposeFile = Join-Path $installDir 'compose.keyserver.yml'
 $keyserverProxyFile = Join-Path $installDir 'keyserver-proxy.conf'
 $keyserverRuntime = Join-Path $installDir 'keyserver-runtime'
+$keyserverNodeDir = Join-Path $installDir 'keyserver-node'
 $keyserverEntry = Join-Path $keyserverRuntime 'keyserver.js'
 $keyserverLog = Join-Path $installDir 'keyserver-error.log'
 $visionRuntime = Join-Path $installDir 'vision-runtime'
@@ -180,39 +182,92 @@ function Stop-InstalledProcesses([string]$Executable, [string]$Script) {
     }
 }
 
-function Get-KeyserverNode {
-    $command = Get-Command node.exe -ErrorAction SilentlyContinue
-    if (-not $command) { throw 'Install Node.js LTS (22 or later) with npm, then rerun the Windows installer.' }
-    $node = $command.Source
-    $version = & $node --version
-    if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v(\d+)\.' -or [int]$Matches[1] -lt 22) {
-        throw 'The Windows Dartkeypad bridge requires Node.js 22 or later.'
+function Find-KeyserverRuntime([switch]$RequireNpm) {
+    $ErrorActionPreference = 'Continue'
+    $systemNode = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+    foreach ($node in @((Join-Path $keyserverNodeDir 'node.exe'), $systemNode)) {
+        if (-not $node -or -not (Test-Path -LiteralPath $node -PathType Leaf)) { continue }
+        $version = & $node --version 2>$null
+        if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v(\d+)\.' -or [int]$Matches[1] -lt 22) { continue }
+        $npm = Join-Path (Split-Path -Parent $node) 'npm.cmd'
+        if ($RequireNpm) {
+            if (-not (Test-Path -LiteralPath $npm -PathType Leaf)) { continue }
+            $npmVersion = & $npm --version 2>$null
+            if ($LASTEXITCODE -ne 0 -or $npmVersion -notmatch '^\d+\.\d+') { continue }
+        }
+        return @{ Node = $node; Npm = $npm }
     }
-    return $node
 }
 
-function Install-Keyserver([string]$Source) {
-    $npm = Join-Path (Split-Path -Parent $keyserverNode) 'npm.cmd'
-    if (-not (Test-Path -LiteralPath $npm)) { throw 'Install Node.js with npm, then rerun setup.' }
+function Install-KeyserverRuntime {
+    $platform = $env:PROCESSOR_ARCHITEW6432
+    if (-not $platform) { $platform = $env:PROCESSOR_ARCHITECTURE }
+    $architecture = switch ($platform) {
+        'AMD64' { 'x64' }
+        'ARM64' { 'arm64' }
+        'x86' { 'x86' }
+        default { throw "No automatic Node.js installation is available for $platform. Install Node.js LTS with npm and retry." }
+    }
+
+    $ProgressPreference = 'SilentlyContinue'
+    $distribution = 'https://nodejs.org/dist'
+    Write-Host 'Downloading Node.js 22 LTS with npm for Dart Scorator...'
+    $checksums = (Invoke-WebRequest -UseBasicParsing -Uri "$distribution/latest-v22.x/SHASUMS256.txt" -TimeoutSec 60).Content
+    $asset = [regex]::Match([string]$checksums,
+        "(?m)^([a-f0-9]{64})[ \t]+(node-(v22\.\d+\.\d+)-win-$architecture)\.zip\r?$")
+    if (-not $asset.Success) { throw "The Node.js download for Windows $architecture was missing from the checksum list." }
+    $folder = $asset.Groups[2].Value
+    $version = $asset.Groups[3].Value
+    $tempParent = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
+    $temp = Join-Path $tempParent ('DartScorator-node-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $temp | Out-Null
+    try {
+        $archive = Join-Path $temp "$folder.zip"
+        Invoke-WebRequest -UseBasicParsing -Uri "$distribution/$version/$folder.zip" -OutFile $archive -TimeoutSec 300
+        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $asset.Groups[1].Value) {
+            throw 'The downloaded Node.js archive failed SHA-256 verification.'
+        }
+        Expand-Archive -LiteralPath $archive -DestinationPath $temp
+        $extracted = Join-Path $temp $folder
+        if (-not (Test-Path -LiteralPath (Join-Path $extracted 'node.exe')) -or
+                -not (Test-Path -LiteralPath (Join-Path $extracted 'npm.cmd'))) {
+            throw 'The verified Node.js archive did not contain both Node.js and npm.'
+        }
+        Stop-InstalledProcesses 'node.exe' $keyserverEntry
+        New-Item -ItemType Directory -Path $keyserverNodeDir -Force | Out-Null
+        Get-ChildItem -LiteralPath $extracted | Copy-Item -Destination $keyserverNodeDir -Recurse -Force
+    } finally {
+        $resolvedTemp = (Resolve-Path -LiteralPath $temp).Path
+        if ($resolvedTemp -eq $temp) { Remove-Item -LiteralPath $resolvedTemp -Recurse -Force }
+    }
+}
+
+function Install-Keyserver([string]$Source, [hashtable]$Runtime) {
     New-Item -ItemType Directory -Path $keyserverRuntime -Force | Out-Null
     Stop-InstalledProcesses 'node.exe' $keyserverEntry
     Copy-Item -LiteralPath (Join-Path $Source 'scripts/windows/keyserver/package.json'), `
         (Join-Path $Source 'scripts/windows/keyserver/package-lock.json'), `
         (Join-Path $Source 'RP5/server/keyserver.js') -Destination $keyserverRuntime -Force
     Push-Location $keyserverRuntime
+    $savedPath = $env:Path
     try {
-        & $npm ci --omit=dev
+        $env:Path = (Split-Path -Parent $Runtime.Node) + ';' + $savedPath
+        & $Runtime.Npm ci --omit=dev
         if ($LASTEXITCODE -ne 0) { throw 'Could not install the Windows Dartkeypad bridge dependencies.' }
-    } finally { Pop-Location }
+    } finally {
+        $env:Path = $savedPath
+        Pop-Location
+    }
 }
 
 function Start-Keyserver([int]$KeyserverPort) {
     if (Get-InstalledProcesses 'node.exe' $keyserverEntry) { return }
-    $node = Get-KeyserverNode
+    $runtime = Find-KeyserverRuntime
+    if (-not $runtime) { throw 'The keypad bridge requires Node.js 22 or later. Rerun Windows setup with -UsbKeypad.' }
     $env:KEYSERVER_HOST = '127.0.0.1'
     $env:KEYSERVER_PORT = "$KeyserverPort"
     $env:KEYPAD_SETTINGS_FILE = Join-Path $installDir 'keypad.json'
-    Start-Process -FilePath $node -ArgumentList "`"$keyserverEntry`"" -WorkingDirectory $keyserverRuntime `
+    Start-Process -FilePath $runtime.Node -ArgumentList "`"$keyserverEntry`"" -WorkingDirectory $keyserverRuntime `
         -RedirectStandardError $keyserverLog -RedirectStandardOutput (Join-Path $installDir 'keyserver-output.log') `
         -WindowStyle Hidden
 }
@@ -282,7 +337,8 @@ try {
         $VisionSimulation = -not $VisionCameras -and (Test-Path -LiteralPath $visionComposeFile)
     }
     $portChosen = $PSBoundParameters.ContainsKey('Port')
-    if ($Action -eq 'Install' -and -not $Yes -and -not [Console]::IsInputRedirected) {
+    $interactiveSetup = $Action -eq 'Install' -and -not $Yes -and -not [Console]::IsInputRedirected
+    if ($interactiveSetup) {
         $savedPort = 8088
         $savedLan = $false
         if (Test-Path -LiteralPath $envFile) {
@@ -371,7 +427,22 @@ try {
             & $pythonLauncher -3.12 -c "import struct; assert struct.calcsize('P') == 8"
             if ($LASTEXITCODE -ne 0) { throw 'Windows Vision requires 64-bit Python 3.12.' }
         }
-        if ($UsbKeypad) { $keyserverNode = Get-KeyserverNode }
+        if ($UsbKeypad) {
+            $keypadTools = Find-KeyserverRuntime -RequireNpm
+            if (-not $keypadTools -and ($InstallNode -or ($interactiveSetup -and
+                    (Read-SetupChoice 'Install Node.js LTS with npm for Dart Scorator' $false)))) {
+                Install-KeyserverRuntime
+                $keypadTools = Find-KeyserverRuntime -RequireNpm
+                if (-not $keypadTools) { throw 'The app-local Node.js installation did not provide a working npm.' }
+            }
+            if (-not $keypadTools) {
+                if (-not $interactiveSetup -or (Test-Path -LiteralPath $keyserverComposeFile)) {
+                    throw 'USB Dartkeypad setup requires Node.js 22 or later with npm. Rerun with -InstallNode to install it.'
+                }
+                Write-Host 'Continuing without the USB Dartkeypad bridge.' -ForegroundColor Yellow
+                $UsbKeypad = $false
+            }
+        }
         if (-not (Test-Path -LiteralPath $envFile)) {
             $existingVolumes = & $docker --context desktop-linux volume ls --format '{{.Name}}'
             if ($LASTEXITCODE -ne 0) { throw 'Could not check for an existing Dart Scorator database.' }
@@ -386,7 +457,7 @@ try {
         Invoke-Docker @('compose', 'version')
         Build-Images $source
         if ($VisionCameras) { Install-NativeVision $source }
-        if ($UsbKeypad) { Install-Keyserver $source }
+        if ($UsbKeypad) { Install-Keyserver $source $keypadTools }
     }
 
     $config = @{}
