@@ -42,6 +42,8 @@ jobs:
           set -euo pipefail
           version="$(cat VERSION)"
           test "$RELEASE_TAG" = "v$version"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf 'RELEASE_VERSION=%s\nRELEASE_IMAGE=%s\n' "$version" "$image" >> "$GITHUB_ENV"
           assets="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
           docker_zip="dartscorator-docker-$version.zip"
           installer_zip="dartscorator-installers-$version.zip"
@@ -55,8 +57,6 @@ jobs:
             exit 0
           fi
           echo 'build=true' >> "$GITHUB_OUTPUT"
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          printf 'RELEASE_VERSION=%s\nRELEASE_IMAGE=%s\n' "$version" "$image" >> "$GITHUB_ENV"
           python3 scripts/package-docker-release.py --image "$image" --output "$RUNNER_TEMP/docker-release"
           git archive --format=zip --prefix="DartScorator-$version/" \
             --output="$RUNNER_TEMP/docker-release/$installer_zip" HEAD
@@ -105,8 +105,20 @@ jobs:
           )
           docker buildx build "${common[@]}" -f docker/Dockerfile --target prod -t "$RELEASE_IMAGE-web:$RELEASE_VERSION" .
           docker buildx build "${common[@]}" -f docker/db/Dockerfile -t "$RELEASE_IMAGE-db:$RELEASE_VERSION" .
+
+      - name: Verify both release images can be pulled anonymously
+        run: |
+          set -euo pipefail
+          anonymous_config="$(mktemp -d)"
+          # An empty GHCR auth entry avoids falling back to a credential helper.
+          printf '%s\n' '{"auths":{"ghcr.io":{}}}' > "$anonymous_config/config.json"
           for component in web db; do
-            docker buildx imagetools inspect --raw "$RELEASE_IMAGE-$component:$RELEASE_VERSION" |
+            image="$RELEASE_IMAGE-$component:$RELEASE_VERSION"
+            if ! docker --config "$anonymous_config" pull --platform linux/amd64 "$image"; then
+              echo "::error::Anonymous pull failed for $image. Check that the GHCR package is public and the release tag exists."
+              exit 1
+            fi
+            docker --config "$anonymous_config" buildx imagetools inspect --raw "$image" |
               jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] |
               (index("amd64") != null and index("arm64") != null)' >/dev/null
           done
