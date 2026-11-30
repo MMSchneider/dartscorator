@@ -1,0 +1,7 @@
+services:
+  web:
+    environment:
+      KEYSERVER_PROXY_PATH: /keyserver-ws
+      DARTS_KEYSERVER_PORT: ${DARTSCORATOR_WINDOWS_KEYSERVER_PORT:?Run the Windows installer first}
+    volumes:
+      - ./keyserver-proxy.conf:/etc/apache2/conf-enabled/dartscorator-keyserver.conf:ro

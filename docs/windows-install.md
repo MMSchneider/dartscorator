@@ -7,7 +7,17 @@
 
 The wizard lets you choose the web port, network access, whether to open the browser, and how much output to show. Run `.\Install-DartScorator.cmd -Yes` in PowerShell to use saved settings or defaults without prompts. Add `-Verbose` to stream Docker output. The full log is saved in `%LOCALAPPDATA%\DartScorator\install.log`.
 
-The Windows package includes tournaments, browser audio, local Piper and Kokoro voices, email configuration and automatic backups. For sound on the PC, select **Browser only** under **Settings → Sounds**. For USB Dartkeypads or kiosk controls, use the [Linux installer](linux-install.md). [Dynamic Commentary setup](playing.md#dynamic-commentary)
+The Windows package includes tournaments, browser audio, local Piper and Kokoro voices, email configuration and automatic backups. For sound on the PC, select **Browser only** under **Settings → Sounds**. The Linux installer supports kiosk controls. [Dynamic Commentary setup](playing.md#dynamic-commentary) · [Linux installer](linux-install.md)
+
+## Set up a USB Dartkeypad
+
+Install Node.js LTS (22 or later) with npm, then open a new PowerShell window. Connect the Dartkeypad and confirm that it appears under **Ports (COM & LPT)** in Windows Device Manager. Choose **Install USB Dartkeypad bridge** in the wizard or run:
+
+```powershell
+.\Install-DartScorator.cmd -Yes -UsbKeypad
+```
+
+In Dart Scorator, open **Settings → Keypad**, choose the matching COM port, and select **Use this port**. Press a key and check that it appears in the key test. The Start menu shortcut starts the bridge alongside the app, and Windows setup remembers the option on updates. [Node.js downloads](https://nodejs.org/en/download)
 
 ## Set up Vision with real cameras
 

@@ -9,6 +9,7 @@ param(
     [switch]$LocalOnly,
     [switch]$VisionSimulation,
     [switch]$VisionCameras,
+    [switch]$UsbKeypad,
     [switch]$NoBrowser,
     [switch]$Yes,
     [switch]$Quiet,
@@ -21,6 +22,11 @@ $envFile = Join-Path $installDir '.env'
 $composeFile = Join-Path $installDir 'compose.yml'
 $visionComposeFile = Join-Path $installDir 'compose.vision.yml'
 $nativeComposeFile = Join-Path $installDir 'compose.vision-native.yml'
+$keyserverComposeFile = Join-Path $installDir 'compose.keyserver.yml'
+$keyserverProxyFile = Join-Path $installDir 'keyserver-proxy.conf'
+$keyserverRuntime = Join-Path $installDir 'keyserver-runtime'
+$keyserverEntry = Join-Path $keyserverRuntime 'keyserver.js'
+$keyserverLog = Join-Path $installDir 'keyserver-error.log'
 $visionRuntime = Join-Path $installDir 'vision-runtime'
 $visionEntry = Join-Path $visionRuntime 'main.py'
 $visionPython = Join-Path $visionRuntime '.venv\Scripts\python.exe'
@@ -72,6 +78,7 @@ function Invoke-Compose([string[]]$ComposeArgs) {
     } elseif (Test-Path -LiteralPath $visionComposeFile) {
         $files += @('-f', $visionComposeFile)
     }
+    if (Test-Path -LiteralPath $keyserverComposeFile) { $files += @('-f', $keyserverComposeFile) }
     Invoke-Docker (@('compose', '--project-name', 'dartscorator-windows', '--env-file', $envFile) + $files + $ComposeArgs)
 }
 
@@ -161,21 +168,79 @@ function Build-Images([string]$Source) {
     }
 }
 
-function Get-NativeVisionProcesses {
-    Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
-        $_.CommandLine -and $_.CommandLine.Contains('"' + $visionEntry + '"')
+function Get-InstalledProcesses([string]$Executable, [string]$Script) {
+    Get-CimInstance Win32_Process -Filter "Name = '$Executable'" | Where-Object {
+        $_.CommandLine -and $_.CommandLine.Contains('"' + $Script + '"')
     }
 }
 
-function Stop-NativeVision {
-    Get-NativeVisionProcesses | ForEach-Object {
+function Stop-InstalledProcesses([string]$Executable, [string]$Script) {
+    Get-InstalledProcesses $Executable $Script | ForEach-Object {
         Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
     }
 }
 
+function Get-KeyserverNode {
+    $command = Get-Command node.exe -ErrorAction SilentlyContinue
+    if (-not $command) { throw 'Install Node.js LTS (22 or later) with npm, then rerun the Windows installer.' }
+    $node = $command.Source
+    $version = & $node --version
+    if ($LASTEXITCODE -ne 0 -or $version -notmatch '^v(\d+)\.' -or [int]$Matches[1] -lt 22) {
+        throw 'The Windows Dartkeypad bridge requires Node.js 22 or later.'
+    }
+    return $node
+}
+
+function Install-Keyserver([string]$Source) {
+    $npm = Join-Path (Split-Path -Parent $keyserverNode) 'npm.cmd'
+    if (-not (Test-Path -LiteralPath $npm)) { throw 'Install Node.js with npm, then rerun setup.' }
+    New-Item -ItemType Directory -Path $keyserverRuntime -Force | Out-Null
+    Stop-InstalledProcesses 'node.exe' $keyserverEntry
+    Copy-Item -LiteralPath (Join-Path $Source 'scripts/windows/keyserver/package.json'), `
+        (Join-Path $Source 'scripts/windows/keyserver/package-lock.json'), `
+        (Join-Path $Source 'RP5/server/keyserver.js') -Destination $keyserverRuntime -Force
+    Push-Location $keyserverRuntime
+    try {
+        & $npm ci --omit=dev
+        if ($LASTEXITCODE -ne 0) { throw 'Could not install the Windows Dartkeypad bridge dependencies.' }
+    } finally { Pop-Location }
+}
+
+function Start-Keyserver([int]$KeyserverPort) {
+    if (Get-InstalledProcesses 'node.exe' $keyserverEntry) { return }
+    $node = Get-KeyserverNode
+    $env:KEYSERVER_HOST = '127.0.0.1'
+    $env:KEYSERVER_PORT = "$KeyserverPort"
+    $env:KEYPAD_SETTINGS_FILE = Join-Path $installDir 'keypad.json'
+    Start-Process -FilePath $node -ArgumentList "`"$keyserverEntry`"" -WorkingDirectory $keyserverRuntime `
+        -RedirectStandardError $keyserverLog -RedirectStandardOutput (Join-Path $installDir 'keyserver-output.log') `
+        -WindowStyle Hidden
+}
+
+function Test-Keyserver([int]$WebPort) {
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        $socket = New-Object Net.WebSockets.ClientWebSocket
+        $timeout = New-Object Threading.CancellationTokenSource 2000
+        try {
+            $null = $socket.ConnectAsync([Uri]"ws://127.0.0.1:$WebPort/keyserver-ws", $timeout.Token).GetAwaiter().GetResult()
+            $buffer = New-Object byte[] 4096
+            $result = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $timeout.Token).GetAwaiter().GetResult()
+            if ([Text.Encoding]::UTF8.GetString($buffer, 0, $result.Count) -match '^\{"type":"keypad-status"') { return }
+            $failure = 'Unexpected keypad status message.'
+        } catch {
+            $failure = $_.Exception.Message
+        } finally {
+            $socket.Dispose()
+            $timeout.Dispose()
+        }
+        Start-Sleep -Seconds 1
+    }
+    throw "The Windows Dartkeypad bridge could not be reached. See $keyserverLog. $failure"
+}
+
 function Install-NativeVision([string]$Source) {
     New-Item -ItemType Directory -Path $visionRuntime, $visionData -Force | Out-Null
-    Stop-NativeVision
+    Stop-InstalledProcesses 'python.exe' $visionEntry
     if (-not (Test-Path -LiteralPath $visionPython)) {
         & $pythonLauncher -3.12 -m venv (Join-Path $visionRuntime '.venv')
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the Vision Python environment.' }
@@ -186,7 +251,7 @@ function Install-NativeVision([string]$Source) {
 }
 
 function Start-NativeVision([int]$VisionPort) {
-    if (-not (Get-NativeVisionProcesses)) {
+    if (-not (Get-InstalledProcesses 'python.exe' $visionEntry)) {
         $env:VISION_HOST = '127.0.0.1'
         $env:VISION_PORT = "$VisionPort"
         $env:VISION_RELOAD = 'false'
@@ -201,7 +266,7 @@ function Start-NativeVision([int]$VisionPort) {
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
         try {
             $health = Invoke-RestMethod -Uri "http://127.0.0.1:$VisionPort/api/health" -TimeoutSec 2
-            if ($health.service -eq 'dartscorator-vision' -and -not $health.simulation -and (Get-NativeVisionProcesses)) { return }
+            if ($health.service -eq 'dartscorator-vision' -and -not $health.simulation -and (Get-InstalledProcesses 'python.exe' $visionEntry)) { return }
         } catch { }
         Start-Sleep -Seconds 1
     }
@@ -210,6 +275,7 @@ function Start-NativeVision([int]$VisionPort) {
 
 try {
     if ($Lan -and $LocalOnly) { throw 'Choose either -Lan or -LocalOnly.' }
+    if ($Action -eq 'Install' -and (Test-Path -LiteralPath $keyserverComposeFile)) { $UsbKeypad = $true }
     if ($VisionSimulation -and $VisionCameras) { throw 'Choose either -VisionSimulation or -VisionCameras.' }
     if ($Action -eq 'Install' -and -not ($VisionSimulation -or $VisionCameras)) {
         $VisionCameras = Test-Path -LiteralPath $nativeComposeFile
@@ -244,6 +310,7 @@ try {
             $VisionCameras = Read-SetupChoice 'Install Vision for Windows cameras (requires Python 3.12)' $false
             if (-not $VisionCameras) { $VisionSimulation = Read-SetupChoice 'Install Vision with simulated cameras' $false }
         }
+        if (-not $UsbKeypad) { $UsbKeypad = Read-SetupChoice 'Install USB Dartkeypad bridge (requires Node.js)' $false }
         if (-not $NoBrowser) { $NoBrowser = -not (Read-SetupChoice 'Open the browser when setup finishes' $true) }
         if (-not $Quiet -and -not $showDetails) { $showDetails = Read-SetupChoice 'Show detailed command output' $false }
         Write-Host "`nReview setup" -ForegroundColor Cyan
@@ -251,6 +318,7 @@ try {
         Write-Host "  Allow network devices: $Lan"
         $visionMode = if ($VisionCameras) { 'Windows cameras' } elseif ($VisionSimulation) { 'Simulation' } else { 'Off' }
         Write-Host "  Vision: $visionMode"
+        Write-Host "  USB Dartkeypad bridge: $UsbKeypad"
         Write-Host "  Open browser: $(-not $NoBrowser)"
         Write-Host "  Verbose output: $showDetails"
         if (-not (Read-SetupChoice 'Start installation' $true)) {
@@ -277,12 +345,14 @@ try {
     Connect-DockerDesktop
 
     if ($Action -in @('Stop', 'Remove')) {
-        if (Test-Path -LiteralPath $nativeComposeFile) { Stop-NativeVision }
+        if (Test-Path -LiteralPath $nativeComposeFile) { Stop-InstalledProcesses 'python.exe' $visionEntry }
+        if (Test-Path -LiteralPath $keyserverComposeFile) { Stop-InstalledProcesses 'node.exe' $keyserverEntry }
         if ($Action -eq 'Stop') {
             Invoke-Compose @('stop')
         } else {
             Invoke-Compose @('down', '--remove-orphans')
-            foreach ($file in @($shortcutFile, $composeFile, $visionComposeFile, $nativeComposeFile, $installedScript, (Join-Path $installDir 'favicon.ico'))) {
+            foreach ($file in @($shortcutFile, $composeFile, $visionComposeFile, $nativeComposeFile, $keyserverComposeFile,
+                $keyserverProxyFile, $installedScript, (Join-Path $installDir 'favicon.ico'))) {
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
             }
             Write-Host 'Dart Scorator removed. Docker volumes and database credentials were kept for reinstallation.'
@@ -301,6 +371,7 @@ try {
             & $pythonLauncher -3.12 -c "import struct; assert struct.calcsize('P') == 8"
             if ($LASTEXITCODE -ne 0) { throw 'Windows Vision requires 64-bit Python 3.12.' }
         }
+        if ($UsbKeypad) { $keyserverNode = Get-KeyserverNode }
         if (-not (Test-Path -LiteralPath $envFile)) {
             $existingVolumes = & $docker --context desktop-linux volume ls --format '{{.Name}}'
             if ($LASTEXITCODE -ne 0) { throw 'Could not check for an existing Dart Scorator database.' }
@@ -315,6 +386,7 @@ try {
         Invoke-Docker @('compose', 'version')
         Build-Images $source
         if ($VisionCameras) { Install-NativeVision $source }
+        if ($UsbKeypad) { Install-Keyserver $source }
     }
 
     $config = @{}
@@ -341,13 +413,17 @@ try {
         if ($VisionCameras -and -not $config.DARTSCORATOR_WINDOWS_VISION_PORT) {
             $config.DARTSCORATOR_WINDOWS_VISION_PORT = '18001'
         }
+        if ($UsbKeypad -and (-not $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT -or
+                $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT -eq $config.DARTSCORATOR_WINDOWS_PORT)) {
+            $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT = if ($config.DARTSCORATOR_WINDOWS_PORT -eq '18080') { '18081' } else { '18080' }
+        }
         $config.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } |
             Set-Content -LiteralPath "$envFile.tmp" -Encoding ascii
         Move-Item -LiteralPath "$envFile.tmp" -Destination $envFile -Force
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../desktop/compose.yml') -Destination $composeFile -Force
         if ($VisionSimulation) {
             if (Test-Path -LiteralPath $nativeComposeFile) {
-                Stop-NativeVision
+                Stop-InstalledProcesses 'python.exe' $visionEntry
                 Remove-Item -LiteralPath $nativeComposeFile
             }
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'compose.vision.yml') -Destination $visionComposeFile -Force
@@ -357,6 +433,10 @@ try {
                 Remove-Item -LiteralPath $visionComposeFile
             }
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'compose.vision-native.yml') -Destination $nativeComposeFile -Force
+        }
+        if ($UsbKeypad) {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'keyserver-proxy.conf') -Destination $keyserverProxyFile -Force
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'compose.keyserver.yml') -Destination $keyserverComposeFile -Force
         }
         Copy-Item -LiteralPath $PSCommandPath -Destination $installedScript -Force
         Copy-Item -LiteralPath (Join-Path $source 'favicon.ico') -Destination $installDir -Force
@@ -368,10 +448,16 @@ try {
         Write-Host 'Starting Dart Scorator...'
     }
     $nativeVision = Test-Path -LiteralPath $nativeComposeFile
+    $keyserverInstalled = Test-Path -LiteralPath $keyserverComposeFile
     if ($nativeVision) { Start-NativeVision $config.DARTSCORATOR_WINDOWS_VISION_PORT }
+    if ($keyserverInstalled) { Start-Keyserver $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT }
     Invoke-Compose @('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '600')
     $url = "http://127.0.0.1:$($config.DARTSCORATOR_WINDOWS_PORT)/"
     Invoke-WebRequest -Uri "${url}php/load_settings.php" -UseBasicParsing -TimeoutSec 10 | Out-Null
+    if ($keyserverInstalled) {
+        Test-Keyserver $config.DARTSCORATOR_WINDOWS_PORT
+        Write-Host 'Open Settings > Keypad to select and test the USB Dartkeypad.'
+    }
     if ($nativeVision -or (Test-Path -LiteralPath $visionComposeFile)) {
         $vision = Invoke-RestMethod -Uri "${url}vision-api/health" -TimeoutSec 10
         if ($vision.service -ne 'dartscorator-vision' -or $vision.simulation -eq $nativeVision) {

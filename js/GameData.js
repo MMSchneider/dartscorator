@@ -9,8 +9,11 @@ class GameData {
     const keypadHost = window.location.hostname || "dartscorator.local";
     const keypadPort = window.DartScoratorConfig?.keyserverPort || 8080;
     const keypadScheme = window.location.protocol === "https:" ? "wss" : "ws";
-    this.websocketServer = `${keypadScheme}://${keypadHost}:${keypadPort}`;
-    this.websocketServerFallback = `${keypadScheme}://localhost:${keypadPort}`;
+    const keypadProxy = window.DartScoratorConfig?.keyserverProxyPath;
+    this.websocketServer = keypadProxy
+      ? `${keypadScheme}://${window.location.host}${keypadProxy}`
+      : `${keypadScheme}://${keypadHost}:${keypadPort}`;
+    this.websocketServerFallback = keypadProxy ? this.websocketServer : `${keypadScheme}://localhost:${keypadPort}`;
     this.checkinRule = "Straight"; // Initialize checkinRule
     this.checkoutRule = "Straight"; // Initialize checkoutRule
     this.gameType = "501"; // Initialize gameType (501, 301, 701) or Cricket

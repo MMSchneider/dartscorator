@@ -21,6 +21,11 @@ global.window.DartScoratorConfig = { keyserverPort: 8181 };
 const customConnectionConfig = new GameData();
 equal(customConnectionConfig.websocketServer, "ws://dartscorator.local:8181", "the configured keypad port reaches remote scoring browsers");
 equal(customConnectionConfig.websocketServerFallback, "ws://localhost:8181", "the configured keypad port reaches the local kiosk");
+global.window.location = { hostname: "dartscorator.local", host: "dartscorator.local:8443", protocol: "https:" };
+global.window.DartScoratorConfig.keyserverProxyPath = "/keyserver-ws";
+const proxiedConnection = new GameData();
+equal(proxiedConnection.websocketServer, "wss://dartscorator.local:8443/keyserver-ws", "the proxy uses the scoring page origin");
+equal(proxiedConnection.websocketServerFallback, proxiedConnection.websocketServer, "proxy reconnects stay on the page origin");
 delete global.window;
 
 class FakeWebSocket {
