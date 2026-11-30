@@ -1,10 +1,12 @@
-"""V4L2/OpenCV camera discovery, capture, reconnection and simulation."""
+"""OpenCV camera discovery, capture, reconnection and simulation."""
 from __future__ import annotations
 
 import glob
 import os
+import sys
 import threading
 import time
+from hashlib import sha256
 from uuid import uuid4
 from collections import deque
 from functools import lru_cache
@@ -95,6 +97,19 @@ def discover_devices(probes: dict | None = None) -> list[dict]:
         if device["duplicate_identity"] or not device["usb"]["serial"]:
             device["path"] = next((alias for alias in device["aliases"] if "/by-path/" in alias), device["real_path"])
     return found
+
+
+def discover_windows_devices() -> list[dict]:
+    import cv2
+    from cv2_enumerate_cameras import enumerate_cameras
+
+    devices = []
+    for camera in enumerate_cameras(cv2.CAP_DSHOW):
+        if not camera.path:
+            continue
+        path = "windows:" + sha256(camera.path.casefold().encode()).hexdigest()
+        devices.append({"path": path, "real_path": path, "name": camera.name, "capture_index": camera.index})
+    return devices
 
 
 class CameraWorker:
@@ -395,11 +410,13 @@ class CameraWorker:
                 continue
             device = record["real_path"]
             settings = self._settings_provider()
-            capture = cv2.VideoCapture(device, cv2.CAP_V4L2)
+            windows = "capture_index" in record
+            capture = (cv2.VideoCapture(record["capture_index"], cv2.CAP_DSHOW) if windows
+                       else cv2.VideoCapture(device, cv2.CAP_V4L2))
             try:
                 if not capture.isOpened():
                     raise ValueError(f"Cannot open {device}")
-                self._capture(capture, device, settings)
+                self._capture(capture, None if windows else device, settings)
                 reason = "Camera stream stopped. Reconnecting"
             except (ValueError, cv2.error) as exc:
                 reason = str(exc)
@@ -409,7 +426,7 @@ class CameraWorker:
                 self._invalidate("disconnected", reason)
                 self._stop.wait(1.0)
 
-    def _capture(self, capture, device: str, settings: dict) -> None:
+    def _capture(self, capture, device: str | None, settings: dict) -> None:
         import cv2
 
         # Request the pixel format before dimensions and FPS to avoid defaulting
@@ -422,13 +439,14 @@ class CameraWorker:
         reported_format = capture.get(cv2.CAP_PROP_FOURCC)
         fourcc = int(reported_format) if reported_format > 0 else 0
         self._capture_format = "".join(chr((fourcc >> (8 * i)) & 255) for i in range(4)) if fourcc else None
-        if settings.get("exposure") is not None:
+        if device is not None and settings.get("exposure") is not None:
             capture.set(cv2.CAP_PROP_AUTO_EXPOSURE, 1)
             capture.set(cv2.CAP_PROP_EXPOSURE, float(settings["exposure"]))
-        try:
-            set_controls(device, settings.get("controls", {}))
-        except ValueError as exc:
-            log("WARNING", "settings", str(exc), self.camera_id)
+        if device is not None:
+            try:
+                set_controls(device, settings.get("controls", {}))
+            except ValueError as exc:
+                log("WARNING", "settings", str(exc), self.camera_id)
         timestamps: deque[float] = deque()
         failures = 0
         while not self._stop.is_set() and not self._restart.is_set():
@@ -499,7 +517,7 @@ class CameraManager:
             return [{"path": f"simulation:{i}", "name": f"Simulation camera {i}", "real_path": f"simulation:{i}"} for i in range(1, 4)]
         with self._inventory_lock:
             if time.monotonic() - self._inventory_at >= 1.0:
-                self._inventory = discover_devices(self._probes)
+                self._inventory = discover_windows_devices() if sys.platform == "win32" else discover_devices(self._probes)
                 self._inventory_at = time.monotonic()
             return self._inventory
 

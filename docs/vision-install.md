@@ -1,6 +1,6 @@
 # Vision installation
 
-Dart Scorator Vision 3.1 is an experimental camera recognition workspace for up to three V4L2 cameras. The Linux and Raspberry Pi installers include Vision. Enable it in **Settings → Vision** and use **Camera setup** to check the previews. [Calibration and scoring test](vision-calibration.md)
+Dart Scorator Vision 3.1 is an experimental camera recognition workspace for up to three cameras. The Linux and Raspberry Pi installers include Vision for V4L2 devices. The Windows installer offers a native DirectShow mode and a Docker simulation mode. Enable Vision in **Settings → Vision** and use **Camera setup** to check the previews. [Windows camera setup](windows-install.md#set-up-vision-with-real-cameras) · [Calibration and scoring test](vision-calibration.md)
 
 Optional local model inference and its installation steps are described in [Phase 3 AI usage](vision-phase-3-usage.md).
 
@@ -55,6 +55,8 @@ docker compose -f docker-compose.yml -f docker-compose.vision-hardware.yml up -d
 ```
 
 ## Simulation and native development
+
+On Windows, the installer can add three simulated cameras for testing the Vision screens. [Windows simulation setup](windows-install.md#test-vision-with-simulated-cameras)
 
 The development Compose stack enables three simulated cameras by default:
 

@@ -2,7 +2,7 @@
 
 **Your darts night, on the big screen.**
 
-Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and let Dart Scorator keep the scores, suggest finishes and follow the competition. Run a quick match with friends or a tournament across up to four boards, with a live audience view on a TV or projector. Add spoken match commentary or try experimental camera recognition on a supported Linux installation.
+Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and let Dart Scorator keep the scores, suggest finishes and follow the competition. Run a quick match with friends or a tournament across up to four boards, with a live audience view on a TV or projector. Add spoken match commentary or try experimental camera recognition.
 
 [How to play](docs/playing.md) · [Install with Docker](docs/docker-install.md) · [Install on Raspberry Pi](docs/install.md) · [Install on Linux](docs/linux-install.md) · [Install on macOS](docs/macos-install.md) · [Install on Windows](docs/windows-install.md) · [Vision](#camera-recognition-with-vision) · [Commentary](#dynamic-commentary)
 
@@ -72,7 +72,7 @@ Hear remarks about big visits, checkouts, streaks and match events alongside the
 
 ## Camera recognition with Vision
 
-Vision 3.1 is an experimental workspace for up to three supported USB cameras on Linux or Raspberry Pi. It brings together camera setup, board calibration, a live scoring test and diagnostics. Compare each camera's guess against the board, then accept, correct or reject proposed hits in the test. The test leaves your match scores untouched. OpenCV runs locally and optional local AI models can assist calibration and tip detection.
+Vision 3.1 is an experimental workspace for up to three supported cameras. Linux and Raspberry Pi use V4L2 drivers, and the Windows installer offers DirectShow capture or simulated cameras. Vision brings together camera setup, board calibration, a live scoring test and diagnostics. Compare each camera's guess against the board, then accept, correct or reject proposed hits in the test. The test leaves your match scores untouched. OpenCV runs locally and optional local AI models can assist calibration and tip detection.
 
 ![Vision live scoring test with the combined board and camera review controls in simulation](docs/images/vision.png)
 

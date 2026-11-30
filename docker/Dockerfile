@@ -29,8 +29,9 @@ RUN a2enmod headers \
 
 # Serve Vision through the same origin as the settings page. Direct browser
 # requests to :8001 can be blocked when .local resolves to a different IP space.
+ENV DARTS_VISION_ENDPOINT=vision:8001
 RUN a2enmod proxy proxy_http proxy_wstunnel \
-    && printf 'ProxyPass "/vision-api/detection/ws" "ws://vision:8001/api/detection/ws"\nProxyPass "/vision-api/" "http://vision:8001/api/" timeout=300\nProxyPassReverse "/vision-api/" "http://vision:8001/api/"\n' \
+    && printf 'ProxyPass "/vision-api/detection/ws" "ws://${DARTS_VISION_ENDPOINT}/api/detection/ws"\nProxyPass "/vision-api/" "http://${DARTS_VISION_ENDPOINT}/api/" timeout=300\nProxyPassReverse "/vision-api/" "http://${DARTS_VISION_ENDPOINT}/api/"\n' \
       > /etc/apache2/conf-available/dartscorator-vision.conf \
     && a2enconf dartscorator-vision
 

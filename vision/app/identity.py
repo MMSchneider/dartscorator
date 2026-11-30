@@ -16,6 +16,8 @@ def fingerprint(device: dict | None) -> dict:
         return {}
     if device["path"].startswith("simulation:"):
         return {"simulation": device["path"]}
+    if "capture_index" in device:
+        return {"windows": device["path"]}
     usb = device.get("usb") or {}
     return {key: usb.get(key, "") for key in USB_FIELDS} if usb.get("vid") and usb.get("pid") else {}
 
@@ -27,6 +29,8 @@ def physical_key(device: dict) -> str:
 def connection_key(device: dict | None) -> tuple:
     if device is None:
         return ()
+    if "capture_index" in device:
+        return (physical_key(device), device["capture_index"])
     usb = device.get("usb") or {}
     return (physical_key(device), usb.get("bus"), usb.get("address"), device.get("real_path"))
 

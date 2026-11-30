@@ -3,18 +3,45 @@ from pathlib import Path
 import sys
 from collections import deque
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.camera import CameraManager, CameraWorker, _device_candidates, _is_camera_capture_node
+from app.camera import CameraManager, CameraWorker, _device_candidates, _is_camera_capture_node, discover_windows_devices
 from app.config import ConfigStore
 from app.identity import connection_key, fingerprint
 
 
 class CameraDiscoveryTests(unittest.TestCase):
+    def test_windows_camera_identity_survives_directshow_index_changes(self):
+        first = SimpleNamespace(path="USB Camera A", name="USB Camera", index=0)
+        second = SimpleNamespace(path="USB Camera B", name="USB Camera", index=1)
+        enumerate_cameras = Mock(side_effect=[
+            [first, second],
+            [SimpleNamespace(path=second.path, name=second.name, index=0),
+             SimpleNamespace(path=first.path.lower(), name=first.name, index=1)],
+        ])
+        with patch.dict(sys.modules, {"cv2_enumerate_cameras": SimpleNamespace(enumerate_cameras=enumerate_cameras)}):
+            before, _ = discover_windows_devices()
+            _, after = discover_windows_devices()
+        self.assertEqual(fingerprint(before), fingerprint(after))
+        self.assertNotEqual(connection_key(before), connection_key(after))
+
+    @patch("cv2.VideoCapture")
+    def test_windows_camera_opens_directshow_capture(self, open_capture):
+        import cv2
+
+        device = {"path": "windows:camera", "real_path": "windows:camera", "capture_index": 2}
+        worker = CameraWorker(1, dict, lambda: device, False)
+        with patch.object(worker, "_capture", side_effect=lambda *args: worker._stop.set()) as capture:
+            worker._run()
+        open_capture.assert_called_once_with(2, cv2.CAP_DSHOW)
+        capture.assert_called_once_with(open_capture.return_value, None, {})
+        open_capture.return_value.release.assert_called_once()
+
     def test_accepts_physical_camera_names(self):
         self.assertTrue(_is_camera_capture_node("USB Camera: USB Camera"))
         self.assertTrue(_is_camera_capture_node("HD Pro Webcam C920"))
