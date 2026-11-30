@@ -129,6 +129,20 @@
         <!-- General -->
         <div class="tab-pane fade show active" id="pane-general" role="tabpanel">
           <section class="panel">
+            <div class="panel-head"><h2 class="panel-title">App language</h2></div>
+            <div class="settings-row align-items-center">
+              <div>
+                <label class="settings-row-title" for="app-language">Interface language</label>
+                <p class="panel-hint mb-0">This browser remembers your language.</p>
+                <div class="panel-hint" id="app-language-status" role="status"></div>
+              </div>
+              <select id="app-language" class="form-select w-auto">
+                <option value="en" lang="en" translate="no">English</option>
+                <option value="de" lang="de" translate="no">Deutsch</option>
+              </select>
+            </div>
+          </section>
+          <section class="panel">
             <div class="panel-head"><h2 class="panel-title">Display scale</h2></div>
             <div class="settings-row align-items-center">
               <div>
@@ -229,7 +243,7 @@
             <hr />
             <div class="settings-row-title">Device mixer</div>
             <p class="panel-hint" id="mixer-volume-hint">
-              Hardware output level of the Raspberry Pi. This is the same setting as <code>alsamixer</code>
+              Hardware output level of the host device. This is the same setting as <code>alsamixer</code>
               and only affects the device speaker.
             </p>
             <div class="volume-row" id="mixer-volume-row">
@@ -503,6 +517,8 @@
       </span>
     </footer>
 
+    <script src="./js/locales/de.js"></script>
+    <script src="./js/appLanguage.js"></script>
     <script src="./php/runtime_config.php"></script>
     <script src="./js/appVersion.js"></script>
     <script src="./js/infoPopovers.js"></script>

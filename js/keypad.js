@@ -4,6 +4,9 @@
 (function () {
   "use strict";
 
+  const t = (source, values = {}) => window.DartScoratorLanguage?.text(source, values) ??
+    source.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
+
   const channel = window.DartScoratorChannel;
   const KEY_URL = "./php/remote_keys.php" + channel.param("?");
   const LIVE_URL = "./php/live_state.php";
@@ -86,20 +89,20 @@
       button.classList.toggle("off", !allowed);
       button.classList.toggle("choice", button.classList.contains("num") && selectionKeys.includes(fieldKey(key)));
     });
-    document.querySelector(".actions .undo").textContent = selecting ? "Cancel" : "Undo";
+    document.querySelector(".actions .undo").textContent = t(selecting ? "Cancel" : "Undo");
     if (!connect) return;
-    els.score.textContent = connect.prompt;
-    els.roundSum.innerHTML = `<b>${current.score ?? 0}</b>fields`;
+    els.score.textContent = t(connect.prompt || "");
+    els.roundSum.innerHTML = `<b>${current.score ?? 0}</b>${t("fields")}`;
     els.finish.innerHTML = selecting
-      ? `<span>Press ${selectionKeys.join(", ")}</span>`
+      ? `<span>${t("Press {keys}", { keys: selectionKeys.join(", ") })}</span>`
       : connect.mode === "LEG_COMPLETE"
-      ? "<span>Press OK</span>"
-      : `<span>Fields ${current.score ?? 0}</span>`;
+      ? `<span>${t("Press OK")}</span>`
+      : `<span>${t("Fields")} ${current.score ?? 0}</span>`;
   }
 
   function setConnection(state, text) {
     els.conn.dataset.state = state;
-    els.connText.textContent = text;
+    els.connText.textContent = t(text);
   }
 
   // OK is not a generic "finish this turn" key. The scoring page publishes the exact action that R performs.
@@ -108,9 +111,9 @@
     const action = control && control.enabled ? control : { action: "none", label: "OK", enabled: false };
     els.ok.disabled = !action.enabled;
     els.ok.dataset.action = action.action;
-    els.okLabel.textContent = action.label;
-    els.okHint.textContent = action.enabled ? "OK" : "Not needed now";
-    els.ok.setAttribute("aria-label", action.enabled ? action.label : "OK is not needed now");
+    els.okLabel.textContent = t(action.label);
+    els.okHint.textContent = action.enabled ? "OK" : t("Not needed now");
+    els.ok.setAttribute("aria-label", t(action.enabled ? action.label : "OK is not needed now"));
   }
 
   function showNotice(text, kind = "", duration = 6000) {
@@ -137,7 +140,7 @@
       })
       .catch(() => {
         setConnection("offline", "Offline");
-        showNotice("Key not sent - check the connection", "bad", 4000);
+        showNotice(t("Key not sent - check the connection"), "bad", 4000);
       });
   }
 
@@ -359,7 +362,7 @@
   let sheetActions = [];
 
   function showContext() {
-    els.contextText.textContent = pairing ? `Board ${pairing.board}` : channel.isMain ? "Single game" : channel.channel;
+    els.contextText.textContent = pairing ? t("Board {board}", { board: pairing.board }) : channel.isMain ? t("Single game") : channel.channel;
     els.context.dataset.kind = pairing ? "board" : "game";
   }
 
@@ -440,7 +443,7 @@
   async function openSwitcher() {
     sheet.root.hidden = false;
     document.body.classList.add("sheet-open");
-    sheet.body.innerHTML = '<div class="sw-loading"><i class="spin"></i>Looking for games...</div>';
+    sheet.body.innerHTML = `<div class="sw-loading"><i class="spin"></i>${t("Looking for games...")}</div>`;
     sheet.close.focus();
     const run = ++sheetRun;
     try {
@@ -448,7 +451,7 @@
       if (run === sheetRun) renderOptions(options);
     } catch (error) {
       if (run !== sheetRun) return;
-      sheet.body.innerHTML = `<p class="sw-hint">${escapeHtml(error.message)}</p><button type="button" class="sw-retry" id="sw-retry">Try again</button>`;
+      sheet.body.innerHTML = `<p class="sw-hint">${escapeHtml(t(error.message))}</p><button type="button" class="sw-retry" id="sw-retry">${t("Try again")}</button>`;
     }
   }
 
@@ -466,7 +469,7 @@
       if (pairing) await api({ action: "board_leave", id: pairing.t, client_id: device.id, role: "keypad" });
     } catch (error) {
       sheet.body.classList.remove("busy");
-      showNotice("Could not leave the board - check the connection", "bad", 4000);
+      showNotice(t("Could not leave the board - check the connection"), "bad", 4000);
       closeSwitcher();
       return;
     }
@@ -519,10 +522,10 @@
     if (!running) {
       setConnection("waiting", "Waiting for a game");
       els.round.textContent = "";
-      els.player.textContent = "No game running";
+      els.player.textContent = t("No game running");
       els.score.textContent = "";
       els.darts.forEach((dart) => (dart.textContent = ""));
-      els.roundSum.innerHTML = "<b>0</b>round";
+      els.roundSum.innerHTML = `<b>0</b>${t("round")}`;
       els.finish.innerHTML = "";
       els.others.innerHTML = "";
       renderConnect({}, {});
@@ -532,9 +535,9 @@
     setConnection("online", "Connected");
     const game = state.game || {};
     els.round.textContent = [
-      game.sets > 1 || game.set > 1 ? `Set ${game.set}` : "",
-      `Leg ${game.leg ?? 1}`,
-      `Round ${game.round ?? 1}`,
+      game.sets > 1 || game.set > 1 ? `${t("Set")} ${game.set}` : "",
+      `${t("Leg")} ${game.leg ?? 1}`,
+      `${t("Round")} ${game.round ?? 1}`,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -552,7 +555,7 @@
     });
     // Cricket: the score is the points, the round shows the marks of the visit and the numbers that are still open
     const roundLabel = state.around ? "targets" : state.cricket ? "marks" : "round";
-    els.roundSum.innerHTML = `<b>${current.round_sum || 0}</b>${roundLabel}`;
+    els.roundSum.innerHTML = `<b>${current.round_sum || 0}</b>${t(roundLabel)}`;
 
     els.finish.innerHTML = current.finish
       ? current.finish
@@ -586,14 +589,16 @@
         .forEach((event) => {
           seenEvents.add(event.id);
           const known = EVENT_TEXT[event.type];
-          const text = known ? known[0] : event.type === "message" ? event.text : "";
+          const text = known ? t(known[0]) : event.type === "message"
+            ? t(event.message_key || event.text || "", event.message_values)
+            : "";
           if (!text) return;
           const who = event.player && known ? `${event.player}: ` : "";
           showNotice(who + text, known ? known[1] : "");
         });
     }
     if (state.finished && state.winner) {
-      showNotice(`${state.winner} wins the game - press OK for a new game`, "good", 0);
+      showNotice(t("{player} wins the game - press OK for a new game", { player: state.winner }), "good", 0);
     }
   }
 

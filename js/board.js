@@ -7,6 +7,7 @@
   const API = "./php/tournament.php";
   const V = window.TournamentView;
   const esc = V.esc;
+  const t = (source) => esc(window.DartScoratorLanguage?.text(source) ?? source);
   const host = window.DartScoratorHost;
   const device = window.DartScoratorDevice;
   const root = document.getElementById("b-root");
@@ -179,10 +180,10 @@
         <section class="panel"><div class="panel-head"><h2 class="panel-title">Keypad</h2></div>
           <div id="b-keypads" class="b-keypads"></div>
           <div id="b-devices" class="b-devices"></div></section>
-        <section class="panel"><div class="panel-head"><h2 class="panel-title">Display and keypad of the Pi</h2></div>
+        <section class="panel"><div class="panel-head"><h2 class="panel-title">${t("Display and hardware keypad")}</h2></div>
           <div class="b-options">
             <a class="btn btn-outline-primary" target="_blank" rel="noopener" href="display.html?t=${tid}&board=${board}"><i class="fas fa-tower-broadcast me-2"></i>Open the display of board ${board}</a>
-            ${board === 1 ? `<label class="b-switch"><input type="checkbox" id="b-hw" ${hardwareKeypad() ? "checked" : ""} /><span>This device is the Raspberry Pi with the hardware keypad</span></label>` : ""}
+            ${board === 1 ? `<label class="b-switch"><input type="checkbox" id="b-hw" ${hardwareKeypad() ? "checked" : ""} /><span>${t("Use the hardware keypad on this scoring screen")}</span></label>` : ""}
           </div></section>`;
       document.getElementById("b-label").addEventListener("change", (event) => {
         device.setLabel(event.target.value);

@@ -26,6 +26,7 @@ const escapeHtml = (text) =>
   );
 
 function buildPlayerCardInner(player) {
+  const t = (source) => escapeHtml(window.DartScoratorLanguage?.text(source) ?? source);
   const latestCard =
     player.playerCard[player.playerCard.length - 1] ||
     emptyCardState(player.score);
@@ -53,15 +54,15 @@ function buildPlayerCardInner(player) {
         <div class="pc-head">
           <div class="pc-identity">
             <div class="pc-name">${escapeHtml(player.name)}${
-      player.startedLeg ? '<span class="green-dot" title="Started leg"></span>' : ""
+      player.startedLeg ? `<span class="green-dot" title="${t("Started leg")}"></span>` : ""
     }</div>
-            ${gameData.nineDarterOn(player) ? '<span class="pc-nine" role="img" aria-label="Nine-darter possible" title="Nine-darter possible">9 DART</span>' : ""}
+            ${gameData.nineDarterOn(player) ? `<span class="pc-nine" role="img" aria-label="${t("Nine-darter possible")}" title="${t("Nine-darter possible")}">${t("9 DART")}</span>` : ""}
           </div>
           <div class="pc-setleg">
-            <span class="pc-setleg-item">Sets <b>${
+            <span class="pc-setleg-item">${t("Sets")} <b>${
               player.numberOfSetsWon || 0
             }</b></span>
-            <span class="pc-setleg-item">Legs <b>${
+            <span class="pc-setleg-item">${t("Legs")} <b>${
               player.numberOfLegsWon || 0
             }</b></span>
           </div>
@@ -76,15 +77,15 @@ function buildPlayerCardInner(player) {
         </div>
         <div class="pc-stats">
           <div class="pc-stat">
-            <div class="pc-stat-label">Leg Avg</div>
+            <div class="pc-stat-label">${t("Leg Avg")}</div>
             <div class="pc-stat-value">${(player.legAverage || 0).toFixed(1)}</div>
           </div>
           <div class="pc-stat">
-            <div class="pc-stat-label">Darts</div>
+            <div class="pc-stat-label">${t("Darts")}</div>
             <div class="pc-stat-value">${player.legThrows || 0}</div>
           </div>
           <div class="pc-stat">
-            <div class="pc-stat-label">Game Avg</div>
+            <div class="pc-stat-label">${t("Game Avg")}</div>
             <div class="pc-stat-value">${(player.gameAverage || 0).toFixed(1)}</div>
           </div>
           <div class="pc-stat">

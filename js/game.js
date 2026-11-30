@@ -5,6 +5,9 @@ if (typeof GameData === "undefined") {
 }
 
 let gameData;
+const gameText = (source, values = {}) =>
+  window.DartScoratorLanguage?.text(source, values) ??
+  (typeof source === "string" ? source.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match) : source);
 
 // Add global variable to track if status message is showing
 let isStatusMessageShowing = false;
@@ -142,10 +145,12 @@ function updateGameSettings() {
   document.getElementById("gameTypeDisplay").textContent = gameData.gameType;
   document.getElementById(
     "gameFormatDisplay"
-  ).textContent = `${gameData.gameFormat} ${gameData.numSets} sets, ${gameData.numLegs} legs`;
-  document.getElementById("checkinDisplay").textContent = gameData.checkinRule;
+  ).textContent = gameText("{format} {sets} sets, {legs} legs", {
+    format: gameText(gameData.gameFormat), sets: gameData.numSets, legs: gameData.numLegs,
+  });
+  document.getElementById("checkinDisplay").textContent = gameText(gameData.checkinRule);
   document.getElementById("checkoutDisplay").textContent =
-    gameData.checkoutRule;
+    gameText(gameData.checkoutRule);
 
   // Connect Four has no check-in / check-out: the card shows its own settings
   if (gameData.isConnectFour) {
@@ -154,19 +159,19 @@ function updateGameSettings() {
       const element = document.getElementById(id);
       element.textContent = value;
       const caption = element.closest(".settings-group").querySelector(".settings-label");
-      if (caption) caption.textContent = label;
+      if (caption) caption.textContent = gameText(label);
     };
-    const targets = [c.singles && "Singles", c.doubles && "Doubles", c.triples && "Triples"].filter(Boolean).join(" + ");
-    relabel("gameTypeDisplay", "Game Type:", `Connect Four ${c.rows} × ${c.columns}`);
-    const counting = c.multiStrike ? " · D / T strike several" : c.multipliersCountAsSingles && c.singles ? " · D / T count as singles" : "";
+    const targets = [c.singles && "Singles", c.doubles && "Doubles", c.triples && "Triples"].filter(Boolean).map((label) => gameText(label)).join(" + ");
+    relabel("gameTypeDisplay", "Game Type:", `${gameText("Connect Four")} ${c.rows} × ${c.columns}`);
+    const counting = c.multiStrike ? ` · ${gameText("D / T strike several")}` : c.multipliersCountAsSingles && c.singles ? ` · ${gameText("D / T count as singles")}` : "";
     relabel("checkinDisplay", "Targets:", `${targets}${counting}`);
     document.getElementById("checkoutDisplay").closest(".settings-group").style.display = "none";
   } else if (gameData.isCricket || gameData.isAroundWorld) {
     const relabel = (id, label, value) => {
       const element = document.getElementById(id);
-      element.textContent = value;
+      element.textContent = gameText(value);
       const caption = element.closest(".settings-group").querySelector(".settings-label");
-      if (caption) caption.textContent = label;
+      if (caption) caption.textContent = gameText(label);
     };
     if (gameData.isCricket) {
       relabel("gameTypeDisplay", "Game Type:", "Cricket");
@@ -174,7 +179,8 @@ function updateGameSettings() {
       relabel("checkoutDisplay", "Targets:", "20 - 15 + Bull");
     } else {
       if (Number(gameData.numSets) === 1) {
-        document.getElementById("gameFormatDisplay").textContent = `${gameData.gameFormat} ${gameData.numLegs} leg${Number(gameData.numLegs) === 1 ? "" : "s"}`;
+        const leg = Number(gameData.numLegs) === 1 ? "leg" : "legs";
+        document.getElementById("gameFormatDisplay").textContent = `${gameText(gameData.gameFormat)} ${gameData.numLegs} ${gameText(leg)}`;
       }
       relabel("gameTypeDisplay", "Game Type:", "Around the World");
       relabel("checkinDisplay", "Direction:", AroundWorld.directionLabel(gameData.aroundConfig));
@@ -184,8 +190,9 @@ function updateGameSettings() {
 }
 
 // Add status message function
-function showStatus(message) {
-  addLiveEvent("message", message);
+function showStatus(message, key = message, values) {
+  addLiveEvent("message", message, undefined, values ? { message_key: key, message_values: values } : undefined);
+  message = gameText(key, values);
   // Connect Four and Cricket show it in their prompt (the status card is hidden there)
   if (gameData && gameData.isConnectFour && window.ConnectFourView) window.ConnectFourView.note(message);
   if (gameData && gameData.isCricket && window.CricketView) window.CricketView.note(message);
@@ -273,17 +280,17 @@ function startStatsCycle() {
       const stats = [
         `<span class="marquee-stats-group"><span class="marquee-player-name">${
           player.name
-        }</span> Leg Average: ${player.legAverage.toFixed(2)}</span>`,
+        }</span> ${gameText("Leg Average")}: ${player.legAverage.toFixed(2)}</span>`,
         `<span class="marquee-stats-group"><span class="marquee-player-name">${
           player.name
-        }</span> Set Average: ${player.setAverage.toFixed(2)}</span>`,
+        }</span> ${gameText("Set Average")}: ${player.setAverage.toFixed(2)}</span>`,
         `<span class="marquee-stats-group"><span class="marquee-player-name">${
           player.name
-        }</span> Game Average: ${player.gameAverage.toFixed(2)}</span>`,
-        `<span class="marquee-stats-group"><span class="marquee-player-name">${player.name}</span> Highest Score: ${player.highestTotal}</span>`,
-        `<span class="marquee-stats-group"><span class="marquee-player-name">${player.name}</span> Checkouts: ${player.successfulCheckouts}/${player.checkoutOpportunities} (${checkoutQuoteDisplay}%)</span>`,
-        `<span class="marquee-stats-group"><span class="marquee-player-name">${player.name}</span> Legs Won: ${player.numberOfLegsWon}</span>`,
-        `<span class="marquee-stats-group"><span class="marquee-player-name">${player.name}</span> Sets Won: ${player.numberOfSetsWon}</span>`,
+        }</span> ${gameText("Game Average")}: ${player.gameAverage.toFixed(2)}</span>`,
+        `<span class="marquee-stats-group"><span class="marquee-player-name">${player.name}</span> ${gameText("Highest Score")}: ${player.highestTotal}</span>`,
+        `<span class="marquee-stats-group"><span class="marquee-player-name">${player.name}</span> ${gameText("Checkouts")}: ${player.successfulCheckouts}/${player.checkoutOpportunities} (${checkoutQuoteDisplay}%)</span>`,
+        `<span class="marquee-stats-group"><span class="marquee-player-name">${player.name}</span> ${gameText("Legs Won")}: ${player.numberOfLegsWon}</span>`,
+        `<span class="marquee-stats-group"><span class="marquee-player-name">${player.name}</span> ${gameText("Sets Won")}: ${player.numberOfSetsWon}</span>`,
       ];
 
       if (player.numberOf180s > 0) {

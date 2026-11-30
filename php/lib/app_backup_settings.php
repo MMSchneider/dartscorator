@@ -189,7 +189,7 @@ function restoreAppBackupSettings(array $settings, array $references, array &$un
     }
 
     $messages = [];
-    if (isset($notices['display'])) $messages[] = 'The target has no Raspberry Pi kiosk to apply the saved display settings.';
+    if (isset($notices['display'])) $messages[] = 'The target has no managed kiosk to apply the saved display settings.';
     if (isset($notices['vision'])) $messages[] = 'The target has no Vision volume to apply the saved camera settings.';
     if (isset($notices['desktop-autostart'])) $messages[] = 'The target has no desktop autostart setting to apply.';
     if (isset($changed['vision']) || isset($changed['vision-ai'])) $messages[] = 'Restart the Vision service to load the restored camera settings.';

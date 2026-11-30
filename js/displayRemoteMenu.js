@@ -4,6 +4,7 @@
   const key = "dartscorator.displaySource";
   const nativeApp = /DartScorator(?:TV|Tablet)\//.test(navigator.userAgent);
   const params = new URLSearchParams(location.search);
+  const t = (source) => window.DartScoratorLanguage?.text(source) ?? source;
   let dialog = null;
   let request = 0;
 
@@ -51,26 +52,27 @@
     dialog.setAttribute("aria-modal", "true");
     dialog.setAttribute("aria-label", "Choose display");
     dialog.innerHTML = '<section><h2>Choose display</h2><p class="display-menu-status">Loading running tournaments…</p><div class="display-menu-actions"></div><p>Use ↑ ↓ and OK to select. Back closes this menu.</p></section>';
+    window.DartScoratorLanguage?.localizeMarkup(dialog);
     document.body.appendChild(dialog);
-    action("Normal board · Live Display", () => select(null, null)).focus();
-    action("Test TV audio", () => window.DartScoratorDisplayAudio.test());
-    action("Close", close);
+    action(t("Normal board · Live Display"), () => select(null, null)).focus();
+    action(t("Test TV audio"), () => window.DartScoratorDisplayAudio.test());
+    action(t("Close"), close);
     const token = ++request;
     try {
       const tournaments = await running();
       if (!dialog || token !== request) return;
-      dialog.querySelector(".display-menu-status").textContent = tournaments.length
+      dialog.querySelector(".display-menu-status").textContent = t(tournaments.length
         ? "Select a tournament overview or an individual board."
-        : "No tournaments are running. The normal board is available.";
-      tournaments.forEach(t => {
-        action(`${t.name} · All boards`, () => select(t.id, null));
-        for (let board = 1; board <= Math.min(Number(t.boards) || 1, 4); board++) {
-          action(`${t.name} · Board ${board}`, () => select(t.id, board));
+        : "No tournaments are running. The normal board is available.");
+      tournaments.forEach(tournament => {
+        action(`${tournament.name} · ${t("All boards")}`, () => select(tournament.id, null));
+        for (let board = 1; board <= Math.min(Number(tournament.boards) || 1, 4); board++) {
+          action(`${tournament.name} · ${t("Board")} ${board}`, () => select(tournament.id, board));
         }
       });
     } catch (_) {
       if (dialog && token === request) dialog.querySelector(".display-menu-status").textContent =
-        "Could not load tournaments. Check the server connection or close and retry.";
+        t("Could not load tournaments. Check the server connection or close and retry.");
     }
   }
   function ok() {
@@ -96,7 +98,7 @@
   const trigger = document.createElement("button");
   trigger.type = "button";
   trigger.className = "display-menu-trigger";
-  trigger.textContent = "Choose display";
+  trigger.textContent = t("Choose display");
   trigger.onclick = open;
   document.getElementById("topbar").appendChild(trigger);
 

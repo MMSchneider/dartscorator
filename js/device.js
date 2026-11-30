@@ -21,7 +21,6 @@
     if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
     if (/iPhone/i.test(ua)) return "iPhone";
     if (/Android/i.test(ua)) return /Mobile/i.test(ua) ? "Phone" : "Tablet";
-    if (/Raspberry|armv|aarch64|X11; Linux/i.test(ua)) return "Pi";
     return "Computer";
   }
 

@@ -201,7 +201,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     if (selectedPlayers.length === 0) {
       selectedPlayersList.innerHTML = `
         <li class="list-group-item text-center text-muted" id="empty-selected-message">
-          Please select players to start
+          ${window.DartScoratorLanguage?.text("Please select players to start") ?? "Please select players to start"}
         </li>`;
     } else {
       selectedPlayers.forEach((player, index) => {
@@ -468,7 +468,7 @@ document.addEventListener("DOMContentLoaded", async function () {
           : available.length === 0
           ? "All players are in the game."
           : "No player matches your search.";
-      playersList.innerHTML = `<li class="list-group-item text-muted">${message}</li>`;
+      playersList.innerHTML = `<li class="list-group-item text-muted">${escapeHtml(window.DartScoratorLanguage?.text(message) ?? message)}</li>`;
       return;
     }
 

@@ -159,9 +159,9 @@ More than one phone can be connected, but agree who is entering the darts. If tw
 
 ### Use a Dartkeypad
 
-A compatible Dartkeypad provides physical buttons for the same scoring actions. The Raspberry Pi needs the keypad connected and its bridge enabled; the [installation guide](install.md#add-a-hardware-keypad) explains that setup. A normal USB number pad is not automatically the same device.
+A compatible Dartkeypad provides physical buttons for the same scoring actions. Connect the keypad to the host and enable its bridge. A normal USB number pad is not automatically the same device. [Linux keypad setup](install.md#add-a-hardware-keypad) · [Windows keypad setup](windows-install.md#set-up-a-usb-dartkeypad)
 
-In a tournament, the current shared Pi hardware keypad is intended for **Board 1**, on the scoring device marked **This device is the Raspberry Pi with the hardware keypad**. Use board-paired phone or tablet keypads for the other boards. Do not enable the hardware keypad on several scoring screens.
+In a tournament, the shared hardware keypad is intended for **Board 1**, on the scoring device marked **Use the hardware keypad on this scoring screen**. Use board-paired phone or tablet keypads for the other boards. Do not enable the hardware keypad on several scoring screens.
 
 ### Pair with a tournament board
 
@@ -177,14 +177,14 @@ A paired keypad stays with its board as matches change. Use the selector at the 
 
 1. Connect the TV, tablet or projector's browser device to the same network as the app.
 2. Open the app and choose **Live Display**. If a tournament is running, choose **Single game**, the tournament's **All boards**, or one particular **Board**.
-3. For another device, copy the display link or open the same app address followed by `/display.html`. Use the Pi's network address, not `localhost`.
+3. For another device, copy the display link or open the same app address followed by `/display.html`. Use the host's network address, not `localhost`.
 4. Keep the scoring game open on its own device. The audience screen updates as darts are entered.
 
 A projector connected by HDMI can show a browser from the connected computer. A TV needs a browser device, such as a Fire TV Stick, unless it already has a suitable browser.
 
 For tournaments, **All boards** can rotate through live scores, the draw, standings and statistics. Choose the slides and their timing in **Settings → Display**. An individual-board display follows only that board.
 
-For sound on the audience screen, open **Settings → Sounds**, enable **Also play on the display**, choose sounds and set an audible volume. A browser may need a click or tap before allowing audio. Avoid playing the same audio through both a nearby Pi speaker and TV if it creates an echo.
+For sound on the audience screen, open **Settings → Sounds**, enable **Also play on the display**, choose sounds and set an audible volume. A browser may need a click or tap before allowing audio. Avoid playing the same audio through both a nearby host speaker and TV if it creates an echo.
 
 The optional [Fire TV app](../FireTV/README.md) provides a full-screen wrapper. On its remote, **OK** opens the display selector, a long press opens server settings, and **Menu** opens settings directly. Installing that optional app is separate from using the normal browser display.
 
@@ -203,7 +203,7 @@ Player names and remarks about poor throws are opt-in. **General** also lets ind
 
 ## Vision camera setup and scoring tests
 
-Vision is experimental. The Linux and Raspberry Pi installer includes the service for up to three supported USB cameras. Use the normal scoring controls for matches and **Live scoring test** to evaluate camera recognition on its own. Local OpenCV processing works without model downloads. Optional AI models can assist calibration and tip detection. [Camera installation](vision-install.md) · [Optional AI models](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data)
+Vision is experimental. Supported Linux installations include Vision. Windows setup offers Vision as an option. Use the normal scoring controls for matches and **Live scoring test** to evaluate camera recognition on its own. Local OpenCV processing works without model downloads. Optional AI models can assist calibration and tip detection. [Camera installation](vision-install.md) · [Optional AI models](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data)
 
 1. Connect the cameras, light the board evenly and remove all darts. Open **Settings → Vision** and turn on **Vision enabled**. In **Camera setup**, check that each camera sees the whole board in the correct orientation.
 2. Open **Calibration**, select a camera and capture a clear board image. Fit the board automatically or place reference points by hand, mark a visible printed number and check the overlay against the wires. Save after the checks pass. Repeat for each camera and check for **Verified** status.
@@ -302,10 +302,10 @@ Open **Settings** from the start page.
 
 | Area | What you can do |
 | --- | --- |
-| **General** | Check for the newest published version and install it. Preview changes and older versions are under **Other versions and preview changes**. |
+| **General** | Choose English or German under **App language**. The choice is saved in this browser. Check for the newest published version and install it. Preview changes and older versions are under **Other versions and preview changes**. |
 | **Sounds** | Choose a caller pack, event sounds, score announcement mode, output and volume. AI voice needs extra software and models. |
 | **Dynamic Commentary** | Set match remarks, voices, phrases and playback. |
-| **Display** | Choose audience slides. On a configured Pi kiosk, change screen resolution, rotation and mouse pointer behaviour. |
+| **Display** | Choose audience slides. On a managed kiosk, change screen resolution, rotation and mouse pointer behaviour. |
 | **Vision** | Set up cameras, calibrate the board and run experimental scoring tests. |
 | **Mail** | Enter the mail account settings and send a test message. Ask the person who manages your mail account if you do not know them. |
 | **Advanced** | Create, download and restore backups of the database, saved app settings, and custom WAV files. |
@@ -322,7 +322,7 @@ During X01, open **Menu → Sound** to change the app volume or choose which ann
 
 Finish games and download a backup from **Settings → Advanced** before updating.
 
-- **Raspberry Pi or Linux installer:** open **Settings → General → Software update**, select **Check for updates**, then **Install version …**. Changes after the last tagged release are available under **Other versions and preview changes → Try the latest changes (preview)**. Leave the host powered on while it rebuilds and restarts. [Linux and Pi update guide](install.md#updates-and-backups)
+- **Linux installer:** open **Settings → General → Software update**, select **Check for updates**, then **Install version …**. Changes after the last tagged release are available under **Other versions and preview changes → Try the latest changes (preview)**. Leave the host powered on while it rebuilds and restarts. [Linux update guide](install.md#updates-and-backups)
 - **Prebuilt Docker release:** replace the Compose file with the one from the new release and pull the new images. [Docker update guide](docker-install.md#backups-and-updates)
 - **Windows or macOS source installer:** run the installer from the newer source package. [Windows update guide](windows-install.md#update-stop-or-remove) · [macOS update guide](macos-install.md#data-and-updates)
 
@@ -341,7 +341,7 @@ Finish games before restoring. The app creates a safety backup first. Older ZIP 
 | **Start Game** is unavailable | Add at least one player to **Selected Players**, not just to the saved-player list. |
 | The app says it could not save game settings | On a fresh installation, choose **First to** or **Best of** in **Format**, then try **Start Game** again. |
 | The phone says **Waiting for a game** | Open the scoring game and keep it open. Check that the phone is on the correct game or tournament board. |
-| The QR link will not open | Put both devices on the same network. A guest network may prevent devices talking to each other. Use the Pi's network address; `localhost` refers to the device you are holding. |
+| The QR link will not open | Put both devices on the same network. A guest network may prevent devices talking to each other. Use the host's network address; `localhost` refers to the device you are holding. |
 | A press seems missing | Check connection and the score before pressing again; a delayed press can otherwise become a duplicate. |
 | Darts go to the wrong board | Check the board name at the top of the keypad and pair again from the correct board page. |
 | The number keys mean something different | In Connect Four, **SELECT FIELD** means choose a highlighted field number. Finish or cancel that choice before entering the next dart. |
@@ -349,8 +349,8 @@ Finish games before restoring. The app creates a safety backup first. Older ZIP 
 | The TV is waiting or shows the wrong match | Check its display selection and keep the matching scoring page open. A display alone does not run a game. |
 | There is no sound | Check volume, selected event sounds and output in **Settings → Sounds**. Tap the browser once to allow audio. For TV sound, also enable **Also play on the display**. |
 | Score calls play but commentary is quiet | Check that commentary is enabled for the match, generate a voice preview and verify **Playback locations**. With **Use cached clips only**, prepare the phrases for the selected voice first. |
-| Vision cannot start detection | Open **Camera setup**, check the view and verify calibration with a clear board. For physical cameras, use a supported Linux installation. |
+| Vision cannot start detection | Open **Camera setup**, check the view and verify calibration with a clear board. For physical cameras, check the [camera setup for your platform](vision-install.md). |
 | A tournament has no playable match | Check it has been started, your board is free and the preceding matches have finished. |
-| No automatic backup is listed | Leave the production Pi running, then check **Settings → Advanced**. The [installation guide](install.md#check-that-backups-work) includes the service check for the person maintaining the Pi. |
+| No automatic backup is listed | Leave the host running, then check **Settings → Advanced**. The [installation guide](install.md#check-that-backups-work) includes the service check for the person maintaining the host. |
 
 For installation and maintenance, use the [installation guide](install.md). For known interaction issues and planned usability checks, see [UX findings](../ux.md).

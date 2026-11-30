@@ -68,7 +68,7 @@ function buildState(string $target = 'app'): array
     $busy = in_array($state['state'], ['checking', 'updating', 'rebooting'], true);
     if ($busy && is_file($statusFile) && time() - filemtime($statusFile) > BUSY_TIMEOUT_SECONDS) {
         $state['state'] = 'error';
-        $state['message'] = 'The last request got no answer from the Pi';
+        $state['message'] = 'The host did not respond to the last request';
     }
     if ($state['state'] === 'error' && is_file($logFile)) {
         $lines = file($logFile, FILE_IGNORE_NEW_LINES) ?: [];
