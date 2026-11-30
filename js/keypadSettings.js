@@ -1,6 +1,8 @@
 // Settings > Keypad: USB serial detection, port selection and live key test.
 (function () {
   "use strict";
+  const t = (source, values = {}) => window.DartScoratorLanguage?.text(source, values) ??
+    source.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
 
   const bridgeStatus = document.getElementById("keypad-bridge-status");
   if (!bridgeStatus) return;
@@ -42,7 +44,7 @@
     element.replaceChildren();
     const dot = document.createElement("span");
     dot.className = `keypad-status-dot ${state || ""}`.trim();
-    element.append(dot, document.createTextNode(text));
+    element.append(dot, document.createTextNode(t(text)));
   }
 
   function showMessage(text, kind) {
@@ -69,7 +71,7 @@
     if (!ports.length) {
       const option = document.createElement("option");
       option.value = "";
-      option.textContent = "No USB serial devices found";
+      option.textContent = t("No USB serial devices found");
       portSelect.append(option);
       portSelect.disabled = true;
       connectButton.disabled = true;
@@ -79,7 +81,7 @@
     for (const port of ports) {
       const option = document.createElement("option");
       option.value = port.path;
-      option.textContent = `${port.path} — ${port.label || "USB serial device"}`;
+      option.textContent = `${port.path} — ${port.label || t("USB serial device")}`;
       portSelect.append(option);
     }
 
@@ -97,14 +99,15 @@
     renderPorts(data);
 
     if (data.connected) {
-      setIndicator(usbStatus, `Connected on ${data.activePort}`, "connected");
-      portDetails.textContent = `${data.activePort} is open at ${data.baudRate || 115200} baud. The selection is remembered after restarts.`;
+      setIndicator(usbStatus, t("Connected on {port}", { port: data.activePort }), "connected");
+      portDetails.textContent = t("{port} is open at {baud} baud. The selection is remembered after restarts.",
+        { port: data.activePort, baud: data.baudRate || 115200 });
     } else if (data.ports && data.ports.length) {
       setIndicator(usbStatus, "Device found, not connected", "pending");
-      portDetails.textContent = "Choose the keypad's port, then select Use this port.";
+      portDetails.textContent = t("Choose the keypad's port, then select Use this port.");
     } else {
       setIndicator(usbStatus, "No USB serial device found", "");
-      portDetails.textContent = "Plug in the keypad, wait a few seconds, then select Refresh.";
+      portDetails.textContent = t("Plug in the keypad, wait a few seconds, then select Refresh.");
     }
 
     if (data.error) showMessage(data.error, data.connected ? "warning" : "danger");
@@ -114,23 +117,25 @@
     status = null;
     setIndicator(bridgeStatus, "Bridge unavailable", "");
     setIndicator(usbStatus, "Cannot check USB", "");
-    portSelect.replaceChildren(new Option("Keypad bridge is not reachable", ""));
+    portSelect.replaceChildren(new Option(t("Keypad bridge is not reachable"), ""));
     portSelect.disabled = true;
     connectButton.disabled = true;
     const port = window.DartScoratorConfig?.keyserverPort || 8080;
-    const service = window.DartScoratorConfig?.keyserverProxyPath ? "The keypad service" : `The keypad service on port ${port}`;
-    showMessage(`${service} is not running or cannot be reached. Restart the host services, then refresh this page.`, "danger");
+    const message = window.DartScoratorConfig?.keyserverProxyPath
+      ? t("The keypad service is not running or cannot be reached. Restart the host services, then refresh this page.")
+      : t("The keypad service on port {port} is not running or cannot be reached. Restart the host services, then refresh this page.", { port });
+    showMessage(message, "danger");
   }
 
   function showKeypress(value) {
     const raw = String(value).trim().replace(/[\x00-\x1f\x7f-\x9f]/g, "");
     if (!raw) return;
-    const name = keyNames[raw] || "Unknown key";
+    const name = t(keyNames[raw] || "Unknown key");
     testEmpty.classList.add("d-none");
     testCurrent.classList.remove("d-none");
     testKey.textContent = raw;
     testName.textContent = name;
-    testTime.textContent = `Received ${new Date().toLocaleTimeString()}`;
+    testTime.textContent = t("Received {time}", { time: new Date().toLocaleTimeString(window.DartScoratorLanguage?.language) });
 
     const item = document.createElement("span");
     item.className = "keypad-test-history-key";
@@ -179,7 +184,7 @@
   connectButton.addEventListener("click", () => {
     if (!portSelect.value) return;
     connectButton.disabled = true;
-    showMessage(`Connecting to ${portSelect.value}…`, "info");
+    showMessage(t("Connecting to {port}…", { port: portSelect.value }), "info");
     sendControl("select", { port: portSelect.value });
     setTimeout(() => { connectButton.disabled = !status || !(status.ports || []).length; }, 750);
   });

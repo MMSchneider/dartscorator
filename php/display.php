@@ -116,7 +116,7 @@ if ($action === 'get') {
 if ($action === 'save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $state = buildState();
     if (!$state['available']) {
-        fail(409, 'Display control is only available on the Raspberry Pi kiosk (shared folder not found)');
+        fail(409, 'Display control is available on installations with a managed kiosk (shared folder not found)');
     }
     $output = (string) ($_POST['output'] ?? 'auto');
     $mode = (string) ($_POST['mode'] ?? 'auto');

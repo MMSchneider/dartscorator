@@ -6,6 +6,7 @@
   const messageBox = document.getElementById("display-message");
   let state = null;
   let messageTimer = null;
+  const t = (source) => window.DartScoratorLanguage?.text(source) ?? source;
 
   const escapeHtml = (text) =>
     String(text).replace(
@@ -18,7 +19,7 @@
 
   function showMessage(text, type = "success") {
     messageBox.className = `alert alert-${type}`;
-    messageBox.textContent = text;
+    messageBox.textContent = t(text);
     clearTimeout(messageTimer);
     messageTimer = setTimeout(() => messageBox.classList.add("d-none"), 8000);
   }
@@ -49,9 +50,9 @@
     const preferred = output ? output.preferred_mode : "";
     const modes = output ? output.modes : [];
     const label = (mode) =>
-      mode + (mode === preferred ? " (recommended)" : "") + (mode === current ? " (current)" : "");
+      mode + (mode === preferred ? ` (${t("recommended")})` : "") + (mode === current ? ` (${t("current")})` : "");
     return (
-      `<option value="auto" ${selected === "auto" ? "selected" : ""}>Automatic${
+      `<option value="auto" ${selected === "auto" ? "selected" : ""}>${t("Automatic")}${
         preferred ? ` (${preferred})` : ""
       }</option>` +
       modes
@@ -63,13 +64,15 @@
   function render() {
     if (!state.available) {
       root.innerHTML = `<div class="alert alert-secondary mb-0">
-        Display control is only available when the app runs on the Raspberry Pi kiosk.</div>`;
+        Display control is available on installations with a managed kiosk.</div>`;
+      window.DartScoratorLanguage?.localizeMarkup(root);
       return;
     }
     if (!state.detected) {
       root.innerHTML = `<div class="alert alert-warning mb-0">
-        No monitor information yet. It is published when the kiosk browser starts: on the Pi run
+        Monitor information appears when the kiosk browser starts. On the host, run
         <code>sudo systemctl restart dartscorator-kiosk</code> and reload this page.</div>`;
+      window.DartScoratorLanguage?.localizeMarkup(root);
       return;
     }
 
@@ -141,6 +144,7 @@
         <i class="fas fa-rotate me-2"></i>Apply and restart display
       </button>
       <span class="panel-hint ms-3">The screen goes black for about 10-20 seconds.</span>`;
+    window.DartScoratorLanguage?.localizeMarkup(root);
   }
 
   async function load() {
@@ -167,7 +171,7 @@
 
   root.addEventListener("click", async (event) => {
     if (!event.target.closest("#display-apply")) return;
-    if (!confirm("Apply the display settings now? The screen on the Raspberry Pi restarts and goes black for a few seconds.")) {
+    if (!confirm("Apply the display settings now? The kiosk display will restart and may go black briefly.")) {
       return;
     }
     const data = new FormData();

@@ -4,6 +4,7 @@
   "use strict";
 
   const storageKey = "dartscorator-power";
+  const t = (source) => window.DartScoratorLanguage?.text(source) ?? source;
   const fragment = location.hash.slice(1).split("&");
   const parameter = `${storageKey}=`;
   const grant = fragment.find((part) => part.startsWith(parameter))?.slice(parameter.length);
@@ -42,9 +43,10 @@
       <button type="button" class="btn btn-secondary" data-power-action="close">Close browser</button>
       <p>Close this Dart Scorator browser and keep the system running.</p>
       <button type="button" class="btn btn-danger" data-power-action="poweroff" disabled>Shut down system</button>
-      <p data-power-hint>System shutdown is available from the local Linux launcher or Pi kiosk.</p>
+      <p data-power-hint>System shutdown is available from a managed local launcher or kiosk.</p>
       <p class="power-status" role="status"></p>
       <form method="dialog"><button type="submit" class="btn btn-secondary" autofocus>Cancel</button></form>`;
+    window.DartScoratorLanguage?.localizeMarkup(dialog);
     document.body.append(dialog);
 
     const status = dialog.querySelector(".power-status");
@@ -69,7 +71,7 @@
         managed = Boolean(result.managed);
         available = Boolean(result.poweroff);
         shutdown.disabled = !available || busy;
-        if (available) hint.textContent = "Turn off this Pi or Linux computer. Connected displays and keypads will disconnect.";
+        if (available) hint.textContent = t("Turn off this device. Connected displays and keypads will disconnect.");
       } catch (_) {
         managed = false;
         available = false;
@@ -82,7 +84,7 @@
     dialog.addEventListener("click", async (event) => {
       const action = event.target.closest("[data-power-action]")?.dataset.powerAction;
       if (!action || busy) return;
-      if (action === "poweroff" && !window.confirm("Shut down this computer now?")) return;
+      if (action === "poweroff" && !window.confirm(t("Shut down this computer now?"))) return;
       busy = true;
       shutdown.disabled = close.disabled = true;
       status.textContent = "";
@@ -93,13 +95,13 @@
         ]);
         if (action === "close" && !managed) {
           window.close();
-          status.textContent = "If this tab stays open, press Ctrl+W or use the browser’s close button.";
+          status.textContent = t("If this tab stays open, press Ctrl+W or use the browser’s close button.");
         } else {
           await request(action);
-          status.textContent = action === "poweroff" ? "Shutdown requested." : "Browser close requested.";
+          status.textContent = t(action === "poweroff" ? "Shutdown requested." : "Browser close requested.");
         }
       } catch (error) {
-        status.textContent = error.message || "The power action could not be completed.";
+        status.textContent = t(error.message || "The power action could not be completed.");
       } finally {
         busy = false;
         shutdown.disabled = !available;

@@ -72,6 +72,7 @@
     if (!state) return;
     if (!state.available) {
       root.innerHTML = `<p class="panel-hint mb-0">Updates are available on configured Linux installations.</p>`;
+      window.DartScoratorLanguage?.localizeMarkup(root);
       return;
     }
 
@@ -133,6 +134,7 @@
     root.innerHTML = `${status}<div class="update-main-actions"><button type="button" class="btn btn-outline-primary" id="update-check" ${isBusy ? "disabled" : ""}><i class="fas fa-rotate me-2"></i>Check for updates</button>${primary}</div>
       <p class="panel-hint mt-2 mb-0">Only published versions appear above. New code becomes available here after a release.</p>
       <details class="update-advanced mt-3" ${advancedOpen ? "open" : ""}><summary>Other versions and preview changes</summary>${releaseControls}${channelControls}</details>`;
+    window.DartScoratorLanguage?.localizeMarkup(root);
   }
 
   function schedulePoll() {
@@ -149,7 +151,7 @@
       } else if (Date.now() - waitingStarted > NO_ANSWER_MS) {
         waitingSince = null;
         localError =
-          "The Pi did not react to the request. On the Pi check: systemctl status dartscorator-update.path";
+          "The host did not respond. On the host, run systemctl status dartscorator-update.path";
         state = fresh;
       }
     } catch (error) {

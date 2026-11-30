@@ -504,7 +504,7 @@ class GameData {
     if (this.currentPlayer.throws === 3) {
       clearGameAudio();
       const score = this.currentPlayer.roundPoints;
-      if (score === 0) showStatus(`${this.currentPlayer.name}: No score`);
+      if (score === 0) showStatus(`${this.currentPlayer.name}: No score`, "{player}: No score", { player: this.currentPlayer.name });
       else this.checkForCoolMessages();
       announce(score, {
         playerId: this.currentPlayer.id,
@@ -776,15 +776,16 @@ class GameData {
       if (potentialScore === 1) {
         this.handleBust(failedDart);
         showStatus(
-          playerName +
-            " must check out with a double! Can't finish with 1!"
+          playerName + " must check out with a double! Can't finish with 1!",
+          "{player} must check out with a double! Can't finish with 1!",
+          { player: playerName }
         );
         return true;
       }
       // If score would be 0 but not with a double, it's a bust
       if (potentialScore === 0 && this.currentMultiplier !== 2) {
         this.handleBust(failedDart);
-        showStatus(playerName + " must check out with a double!");
+        showStatus(playerName + " must check out with a double!", "{player} must check out with a double!", { player: playerName });
         return true;
       }
     }
@@ -794,7 +795,7 @@ class GameData {
       (potentialScore === 1 && this.checkoutRule !== "Straight")
     ) {
       this.handleBust(failedDart);
-      showStatus(playerName + " busted!");
+      showStatus(playerName + " busted!", "{player} busted!", { player: playerName });
       return true;
     }
     return false;
@@ -1082,7 +1083,7 @@ class GameData {
     DartScoratorResult.render(this.pendingResult);
 
     let message = `${this.currentPlayer.name} won the leg!`;
-    showStatus(message);
+    showStatus(message, "{player} won the leg!", { player: this.currentPlayer.name });
     console.log(message);
     playEventSound("leg_win", this.currentPlayer.name);
 
@@ -1122,7 +1123,7 @@ class GameData {
     DartScoratorResult.render(this.pendingResult);
 
     let message = `${this.currentPlayer.name} won the set!`;
-    showStatus(message);
+    showStatus(message, "{player} won the set!", { player: this.currentPlayer.name });
     console.log(message);
 
     // Reset for new set
@@ -1197,7 +1198,7 @@ class GameData {
     }
     DartScoratorResult.setSave(gameSaved ? "saved" : "retry");
     message = `${this.currentPlayer.name} won the game!`;
-    showStatus(message);
+    showStatus(message, "{player} won the game!", { player: this.currentPlayer.name });
     console.log(message);
 
     // Display final stats

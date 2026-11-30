@@ -42,6 +42,7 @@
     if (!state) return;
     if (!state.available) {
       root.innerHTML = `<p class="panel-hint mb-0">Operating-system updates are available on a configured Linux installation.</p>`;
+      window.DartScoratorLanguage?.localizeMarkup(root);
       return;
     }
     const isBusy = busy();
@@ -71,6 +72,7 @@
     const reboot = state.state === "idle" && state.reboot_required > 0 && !isBusy
       ? `<button type="button" class="btn btn-warning ms-2" id="os-update-reboot"><i class="fas fa-power-off me-2"></i>Reboot system</button>` : "";
     root.innerHTML = `${status}<button type="button" class="btn btn-outline-primary" id="os-update-check" ${isBusy ? "disabled" : ""}><i class="fas fa-rotate me-2"></i>Check OS updates</button>${install}${reboot}`;
+    window.DartScoratorLanguage?.localizeMarkup(root);
   }
 
   function schedulePoll() { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 3000); }
@@ -83,7 +85,7 @@
         state = fresh;
       } else if (Date.now() - waitingStarted > NO_ANSWER_MS) {
         waitingSince = null;
-        localError = "The Pi did not react to the operating-system update request.";
+        localError = "The host did not respond to the operating-system update request.";
         state = fresh;
       }
     } catch (error) {
@@ -106,8 +108,8 @@
 
   root.addEventListener("click", (event) => {
     if (event.target.closest("#os-update-check")) start("check");
-    else if (event.target.closest("#os-update-install") && confirm("Install security updates now? The app may briefly lose access to system services, but the Pi will not reboot automatically.")) start("install");
-    else if (event.target.closest("#os-update-reboot") && confirm("Reboot the Pi now? Finish any current game first.")) start("reboot");
+    else if (event.target.closest("#os-update-install") && confirm("Install security updates now? The app may briefly lose access to system services, and the host will stay powered on.")) start("install");
+    else if (event.target.closest("#os-update-reboot") && confirm("Restart the host now? Finish any current game first.")) start("reboot");
   });
 
   poll();

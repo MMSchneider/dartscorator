@@ -126,7 +126,7 @@
 
   const OUTPUT_OPTIONS = [
     ["auto", "Automatic", "Device speaker, switches to the browser if the device has no working sound card"],
-    ["server", "Device speaker only", "The speaker of the device that runs the app (Raspberry Pi)"],
+    ["server", "Device speaker only", "The speaker of the device that runs the app"],
     ["browser", "Browser only", "Played by the browser on the screen you are looking at"],
     ["both", "Device speaker and browser", "Both at the same time"],
   ];
@@ -148,7 +148,7 @@
     }
     if (document.activeElement !== slider) slider.value = mixer.volume;
     document.getElementById("mixer-volume-value").textContent = `${mixer.volume}%`;
-    hint.innerHTML = `Hardware output level of the Raspberry Pi (<code>card ${mixer.card}: ${escapeHtml(mixer.control)}</code>). This only affects the device speaker.`;
+    hint.innerHTML = `Hardware output level of the host device (<code>card ${mixer.card}: ${escapeHtml(mixer.control)}</code>). This only affects the device speaker.`;
   }
 
   function renderDisplaySound(enabled) {

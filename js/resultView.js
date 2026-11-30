@@ -8,6 +8,7 @@
   "use strict";
 
   const esc = (text) => String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const t = (source) => window.DartScoratorLanguage?.text(source) ?? source;
   const KIND = { leg: "Leg won", set: "Set won", game: "Game won", draw: "Leg drawn" };
   const NEXT = { leg: "Next leg", set: "Next set", game: "New game", draw: "Play again" };
   const fixed = (value, digits = 1) => (Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : "–");
@@ -324,25 +325,25 @@
       <header class="rv-hero">
         <div class="rv-trophy"><i class="fas ${data.type === "game" ? "fa-trophy" : data.type === "set" ? "fa-medal" : data.type === "draw" ? "fa-handshake" : "fa-flag-checkered"}"></i></div>
         <div class="rv-hero-text">
-          <div class="rv-kicker">${esc(data.kicker)}</div>
+          <div class="rv-kicker">${esc(t(data.kicker))}</div>
           <h2 class="rv-winner">${esc(data.winner)}</h2>
           <div class="rv-context">${esc(data.context)}</div>
         </div>
-        <div class="rv-score" aria-label="${esc(data.scoreLabel)}">
+        <div class="rv-score" aria-label="${esc(t(data.scoreLabel))}">
           ${data.score.map((s) => `<div class="rv-pill${s.winner ? " win" : ""}"><span>${esc(s.name)}</span><b>${s.value}</b></div>`).join("")}
-          <div class="rv-score-label">${esc(data.scoreLabel)}</div>
+          <div class="rv-score-label">${esc(t(data.scoreLabel))}</div>
         </div>
       </header>
       <div class="rv-body${data.board ? " has-board" : ""}">
         <div class="rv-highlights${data.board ? " has-board" : ""}">${boardCard(data.board)}${data.highlights
-          .map((h, i) => `<article class="rv-card-h" style="--i:${i}"><div class="rv-h-icon"><i class="fas ${h.icon}"></i></div><div><strong>${esc(h.title)}</strong><span>${esc(h.text)}</span></div></article>`)
+          .map((h, i) => `<article class="rv-card-h" style="--i:${i}"><div class="rv-h-icon"><i class="fas ${h.icon}"></i></div><div><strong>${esc(t(h.title))}</strong><span>${esc(h.text)}</span></div></article>`)
           .join("")}</div>
         <div class="rv-table-wrap"><table class="rv-table"><thead><tr>${tableHead(data)}</tr></thead><tbody>${data.rows.map((r) => tableRow(data, r)).join("")}</tbody></table></div>
       </div>
       <footer class="rv-actions">
         <span class="rv-save" id="rv-save" role="status"></span>
-        ${canUndo ? '<button type="button" class="rv-btn rv-undo" id="rv-undo"><i class="fas fa-rotate-left"></i>Undo</button>' : ""}
-        <button type="button" class="rv-btn rv-ok" id="rv-ok">${data.type === "game" && match ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-check"></i>'}${esc(okLabel)}<small>OK</small></button>
+        ${canUndo ? `<button type="button" class="rv-btn rv-undo" id="rv-undo"><i class="fas fa-rotate-left"></i>${esc(t("Undo"))}</button>` : ""}
+        <button type="button" class="rv-btn rv-ok" id="rv-ok">${data.type === "game" && match ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-check"></i>'}${esc(t(okLabel))}<small>OK</small></button>
       </footer>
     </div>`;
     position();
@@ -374,7 +375,7 @@
     if (!el) return;
     const [kind, text] = SAVE_TEXT[saveState] || ["", ""];
     el.dataset.state = kind;
-    el.textContent = text;
+    el.textContent = t(text);
   }
 
   // OK = the next leg / set / a new game; Undo = back to before the winning dart

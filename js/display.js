@@ -2,6 +2,7 @@
 // php/live_state.php). No input, everything animates itself. Needs no framework.
 (function () {
   "use strict";
+  const t = (source, values) => window.DartScoratorLanguage?.text(source, values) ?? source;
 
   const POLL_URL = "php/live_state.php";
   const channel = window.DartScoratorChannel;
@@ -96,16 +97,16 @@
     const tournament = data.tournament;
     const chips = [
       ...(tournament ? [["", tournament.name], ["", tournament.round_name]] : []),
-      ["", g.type],
-      ["", `${g.format} ${g.sets} set${g.sets > 1 ? "s" : ""} / ${g.legs} leg${g.legs > 1 ? "s" : ""}`],
-      ...(data.around ? [["", g.checkin], ["", g.checkout]] : data.cricket ? [["", g.checkin]] : [["In", g.checkin], ["Out", g.checkout]]),
+      ["", t(g.type)],
+      ["", `${t(g.format)} ${g.sets} ${t(g.sets > 1 ? "sets" : "set")} / ${g.legs} ${t(g.legs > 1 ? "legs" : "leg")}`],
+      ...(data.around ? [["", t(g.checkin)], ["", t(g.checkout)]] : data.cricket ? [["", t(g.checkin)]] : [["In", t(g.checkin)], ["Out", t(g.checkout)]]),
       ["Set", g.set],
       ["Leg", g.leg],
       ["Round", g.round],
     ];
     gameInfo.innerHTML = chips
       .filter(([, value]) => value !== undefined && value !== "")
-      .map(([label, value]) => `<span class="chip">${label ? esc(label) : ""} <b>${esc(value)}</b></span>`)
+      .map(([label, value]) => `<span class="chip">${label ? esc(t(label)) : ""} <b>${esc(value)}</b></span>`)
       .join("");
   }
 
@@ -118,13 +119,13 @@
       el.innerHTML = `
         <div class="dc-head">
           <div class="dc-name"></div>
-          <div class="dc-pips"><span>SETS<b data-f="sets">0</b></span><span>LEGS<b data-f="legs">0</b></span></div>
+          <div class="dc-pips"><span>${esc(t("SETS"))}<b data-f="sets">0</b></span><span>${esc(t("LEGS"))}<b data-f="legs">0</b></span></div>
         </div>
         <div class="dc-score">
           <div class="dc-score-value" data-f="score">0</div>
           <div class="dc-score-details">
             <div class="dc-round" data-f="round">0</div>
-            <span class="dc-nine" role="img" aria-label="Nine-darter possible" title="Nine-darter possible" hidden>9</span>
+            <span class="dc-nine" role="img" aria-label="${esc(t("Nine-darter possible"))}" title="${esc(t("Nine-darter possible"))}" hidden>9</span>
           </div>
         </div>
         <div class="dc-throws">
@@ -132,7 +133,7 @@
           <div class="dc-finish"></div>
         </div>
         <div class="dc-stats">
-          <div class="dc-stat"><div class="dc-stat-label">GAME Ø</div><div class="dc-stat-value" data-f="avg">0.0</div></div>
+          <div class="dc-stat"><div class="dc-stat-label">${esc(t("GAME Ø"))}</div><div class="dc-stat-value" data-f="avg">0.0</div></div>
           <div class="dc-stat"><div class="dc-stat-label">LEG Ø</div><div class="dc-stat-value" data-f="legavg">0.0</div></div>
           <div class="dc-stat"><div class="dc-stat-label">DARTS</div><div class="dc-stat-value" data-f="darts">0</div></div>
           <div class="dc-stat"><div class="dc-stat-label" data-f="colabel">CO</div><div class="dc-stat-value" data-f="co">0/0</div></div>
@@ -288,7 +289,7 @@
     } else if (event.type === "audio_reset") {
       window.DartScoratorDisplayAudio.stop();
     } else if (event.type === "message") {
-      showBanner(event.text);
+      showBanner(event.message_key ? t(event.message_key, event.message_values) : t(event.text));
     } else if (event.type === "bust") {
       stampBust(event.player);
     } else if (OVERLAYS[event.type]) {
@@ -316,7 +317,7 @@
     card.el.classList.add("bust");
     const stamp = document.createElement("div");
     stamp.className = "bust-stamp";
-    stamp.textContent = "BUST";
+    stamp.textContent = t("BUST");
     card.el.appendChild(stamp);
     setTimeout(() => {
       stamp.remove();
@@ -337,9 +338,9 @@
     return `
       <div class="ov-rays" ${spec.cls === "rays" ? "" : 'style="display:none"'}></div>
       <div class="ov-content">
-        <div class="ov-title ${spec.long ? "long" : ""}">${esc(spec.title)}</div>
+        <div class="ov-title ${spec.long ? "long" : ""}">${esc(t(spec.title))}</div>
         ${spec.player ? `<div class="ov-player">${esc(spec.player)}</div>` : ""}
-        ${spec.sub ? `<div class="ov-sub">${esc(spec.sub)}</div>` : ""}
+        ${spec.sub ? `<div class="ov-sub">${esc(t(spec.sub))}</div>` : ""}
         ${spec.html || ""}
       </div>`;
   }
@@ -389,7 +390,7 @@
         title: "WINNER",
         player: data.winner,
         long: true,
-        html: `<table class="winner-table"><tr><th>Player</th><th>Sets</th><th>Legs</th>${around ? "<th>Targets hit</th>" : cricket ? "<th>MPR</th>" : "<th>Avg</th><th>High</th><th>180s</th>"}</tr>${rows}</table>`,
+        html: `<table class="winner-table"><tr><th>${esc(t("Player"))}</th><th>${esc(t("Sets"))}</th><th>${esc(t("Legs"))}</th>${around ? `<th>${esc(t("Targets hit"))}</th>` : cricket ? "<th>MPR</th>" : `<th>${esc(t("Avg"))}</th><th>${esc(t("High"))}</th><th>180s</th>`}</tr>${rows}</table>`,
       });
       confetti(4);
       winnerTimer = setInterval(() => confetti(2), 4500);

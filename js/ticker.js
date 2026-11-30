@@ -9,7 +9,8 @@ function createTicker(track, getState) {
 
   const esc = (text) =>
     String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const label = (text) => `<span class="tk-label">${esc(text)}</span>`;
+  const t = (source) => window.DartScoratorLanguage?.text(source) ?? source;
+  const label = (text) => `<span class="tk-label">${esc(t(text))}</span>`;
   const name = (text) => `<span class="tk-name">${esc(text)}</span>`;
   const best = (players, key) => players.reduce((a, b) => (b[key] > a[key] ? b : a), players[0]);
 
@@ -20,7 +21,7 @@ function createTicker(track, getState) {
     const g = state.game;
     const out = [];
 
-    out.push(`${label("Game")} ${esc(g.type)} ${esc(g.format)} ${g.sets} sets / ${g.legs} legs ${label("in")} ${esc(g.checkin)} ${label("out")} ${esc(g.checkout)}`);
+    out.push(`${label("Game")} ${esc(t(g.type))} ${esc(t(g.format))} ${g.sets} ${esc(t("sets"))} / ${g.legs} ${esc(t("legs"))} ${label("in")} ${esc(t(g.checkin))} ${label("out")} ${esc(t(g.checkout))}`);
 
     P.forEach((p) => {
       out.push(

@@ -676,7 +676,7 @@
     const modelOptions = (taskName) => [["", "None"], ...models.filter((item) => item.installed && item.task === taskName)
       .map((item) => [item.id, `${item.id} · ${item.status}`])];
     openDialog(`<h3>Local AI settings</h3><p>Calibration AI proposes landmarks; dart-tip AI helps locate a new tip. OpenCV still works without a model. Confidence is the minimum model certainty accepted for a prediction.</p>
-      ${calibrationHelp ? `<p>${calibrationHelp} On the Pi or Linux host, run <code>bash scripts/pi/install-vision-ai.sh</code> from the app checkout.</p>` : ""}
+      ${calibrationHelp ? `<p>${calibrationHelp} On a supported Linux host, run <code>bash scripts/pi/install-vision-ai.sh</code> from the app checkout.</p>` : ""}
       <form id="v31-ai-form"><label><input type="checkbox" name="enabled" ${settings.enabled ? "checked" : ""}> Enable local AI</label><label><input type="checkbox" name="comparison" ${settings.comparison ? "checked" : ""}> Compare AI and OpenCV predictions</label>
       ${select("mode", [["opencv", "OpenCV only"], ["hybrid", "Hybrid"], ["ai", "AI first"]], settings.mode, "Recognition mode")}
       ${select("calibration_model", modelOptions("calibration"), settings.calibration_model, "Calibration model")}
