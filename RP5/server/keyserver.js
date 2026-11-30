@@ -9,6 +9,7 @@ const path = require("path");
 const os = require("os");
 
 const PORT = Number(process.env.KEYSERVER_PORT || 8080);
+const HOST = process.env.KEYSERVER_HOST || undefined;
 const BAUD_RATE = Number(process.env.KEYPAD_BAUD_RATE || 115200);
 const DEVICE_ROOT = process.env.KEYPAD_DEVICE_ROOT || "/dev";
 const SETTINGS_FILE = process.env.KEYPAD_SETTINGS_FILE || "/app/data/keypad.json";
@@ -59,10 +60,16 @@ function portLabel(port) {
 }
 
 function isUsbSerialPort(port) {
-  if (os.platform() === "win32") return /^COM\d+$/i.test(port.path);
+  if (os.platform() === "win32") {
+    return /^COM\d+$/i.test(port.path) && (!port.pnpId || isWindowsUsbPort(port));
+  }
   if (/tty(?:USB|ACM)\d+$/.test(port.path)) return true;
   if (/\/(?:cu|tty)\.(?:usbserial|usbmodem)/i.test(port.path)) return true;
   return Boolean(port.vendorId || port.productId);
+}
+
+function isWindowsUsbPort(port) {
+  return Boolean(port.vendorId || port.productId || /^(USB|FTDIBUS)\\/i.test(port.pnpId || ""));
 }
 
 async function scanPorts() {
@@ -86,6 +93,7 @@ async function scanPorts() {
       serialNumber: port.serialNumber || "",
       vendorId: port.vendorId || "",
       productId: port.productId || "",
+      ...(os.platform() === "win32" ? { windowsUsb: isWindowsUsbPort(port) } : {}),
     });
   }
 
@@ -225,8 +233,10 @@ async function maintainConnection() {
     await closeSerialPort();
   }
 
-  if (!selectedPort && availablePorts.length) {
-    selectedPort = availablePorts[0].path;
+  const [firstPort] = availablePorts;
+  const canSelect = firstPort && (os.platform() !== "win32" || (availablePorts.length === 1 && firstPort.windowsUsb));
+  if (!selectedPort && canSelect) {
+    selectedPort = firstPort.path;
     saveSelectedPort(selectedPort);
   }
 
@@ -259,7 +269,7 @@ async function handleControlMessage(ws, message) {
   }
 }
 
-const wss = new WebSocket.Server({ port: PORT }, () => {
+const wss = new WebSocket.Server({ port: PORT, host: HOST }, () => {
   console.log(`Dartkeypad WebSocket bridge is running on port ${PORT}`);
   maintainConnection();
 });

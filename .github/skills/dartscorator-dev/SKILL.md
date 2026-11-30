@@ -61,7 +61,7 @@ their `player_averages`, `game_history` rows and players, empty `active_games` a
 
 ## Git
 
-- Work on `main` by default. Use a feature branch only when the user explicitly asks for one.
+- Use a feature branch for changes headed to `main` and merge through a pull request. Use the `feature/vision-*` prefix for branches intended for the Vision preview channel.
 - Run the normal-game regression check before pushing changes to `main`. The Pi updates from `main`.
 - Never commit `FireTV/` changes that belong to someone else's work; stage files explicitly.
 - Progress of the tournament feature is tracked in `docs/progress.md`, the design in `docs/tournament.md`.

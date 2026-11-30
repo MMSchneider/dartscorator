@@ -32,6 +32,8 @@
 
   function websocketUrl() {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    const proxy = window.DartScoratorConfig?.keyserverProxyPath;
+    if (proxy) return `${scheme}//${location.host}${proxy}`;
     const port = window.DartScoratorConfig?.keyserverPort || 8080;
     return `${scheme}//${location.hostname}:${port}`;
   }
@@ -116,7 +118,8 @@
     portSelect.disabled = true;
     connectButton.disabled = true;
     const port = window.DartScoratorConfig?.keyserverPort || 8080;
-    showMessage(`The keypad service on port ${port} is not running or cannot be reached. Update/restart the host services, then refresh this page.`, "danger");
+    const service = window.DartScoratorConfig?.keyserverProxyPath ? "The keypad service" : `The keypad service on port ${port}`;
+    showMessage(`${service} is not running or cannot be reached. Restart the host services, then refresh this page.`, "danger");
   }
 
   function showKeypress(value) {

@@ -19,5 +19,6 @@ if ($visionPort === false) {
 
 echo 'window.DartScoratorConfig = Object.freeze(';
 echo json_encode(['keyserverPort' => $keyserverPort, 'visionPort' => $visionPort,
+    'keyserverProxyPath' => getenv('KEYSERVER_PROXY_PATH') ?: null,
     'visionProxyPath' => getenv('VISION_PROXY_PATH') ?: null], JSON_UNESCAPED_SLASHES);
 echo ');';

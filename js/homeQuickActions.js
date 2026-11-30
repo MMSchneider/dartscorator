@@ -86,6 +86,8 @@
     const host = window.location.hostname || "dartscorator.local";
     const port = window.DartScoratorConfig?.keyserverPort || 8080;
     const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+    const proxy = window.DartScoratorConfig?.keyserverProxyPath;
+    if (proxy) return [`${scheme}://${window.location.host}${proxy}`];
     return [...new Set([`${scheme}://${host}:${port}`, `${scheme}://localhost:${port}`])];
   }
 
