@@ -37,7 +37,7 @@ Use `-Bump Minor` or `-Bump Major` to select a different increment. You can stil
 
 The script requires a clean `main` branch that contains the latest changes from GitHub. It rejects existing tags, writes and commits `VERSION`, pushes `main` and the annotated tag together, then creates a GitHub draft and starts **Publish Docker release**. The command returns when the build has been queued. Use `-Yes` to skip confirmation, `-Prerelease` to mark a prerelease, or `-Draft` to build both packages and keep the release as a draft.
 
-The workflow checks out the exact tag, smoke-tests the stack, publishes web and database images for `linux/amd64` and `linux/arm64` to GHCR, and attaches both ZIPs with SHA-256 checksums. It then publishes the completed draft unless you used `-Draft`.
+The workflow checks out the exact tag, smoke-tests the stack, and pushes web and database images for `linux/amd64` and `linux/arm64` to GHCR. It verifies an anonymous pull of each image and checks that both platform variants exist before attaching the ZIPs and SHA-256 checksums. It then publishes the completed draft unless you used `-Draft`.
 
 - `dartscorator-docker-<version>.zip` contains the Compose file and Docker installation instructions.
 - `dartscorator-installers-<version>.zip` contains the tagged source, `Install-DartScorator.cmd` for Windows, `install.sh` for macOS, and `bootstrap.sh` for Linux and Raspberry Pi. On a fresh Linux machine, run `bash bootstrap.sh --branch v<version>` to set up a Git checkout at that release and enable app updates.
@@ -48,7 +48,7 @@ If the tag was pushed but draft creation failed, create a draft from that existi
 gh workflow run docker-release.yml --ref v1.3.0 -f tag=v1.3.0 -f publish=yes
 ```
 
-The workflow does not change repository or package visibility. For anonymous installs, make both GHCR packages public and verify a pull without credentials. The [Docker installation guide](docker-install.md) covers both public and private packages.
+The two official GHCR packages, `dartscorator-web` and `dartscorator-db`, must each be public for anonymous installs. The repository and release ZIP have separate visibility. A package administrator controls visibility, and publishing still requires package write access. If the anonymous check fails, review the package visibility and tag, then retry the workflow. [Docker installation guide](docker-install.md)
 
 ## Manual release
 

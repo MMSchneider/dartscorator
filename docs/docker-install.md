@@ -4,16 +4,17 @@ Use Docker with the Compose plugin. On Windows or macOS, use Docker Desktop in L
 
 If your download includes `images.tar`, follow the [offline instructions](#offline-bundle).
 
-1. Download `dartscorator-docker-<version>.zip` from the GitHub Release and extract it into a dedicated folder.
-2. From that folder, start the app:
+1. Download `dartscorator-docker-<version>.zip` from the [GitHub Releases page](https://github.com/MMSchneider/dartscorator/releases) and extract it into a dedicated folder.
+2. From that folder, pull the release images from GitHub Container Registry (GHCR) and start the app.
 
    ```sh
+   docker compose pull
    docker compose up -d --wait
    ```
 
-3. Open `http://127.0.0.1:8088/`. The first run pulls the images, generates database passwords, and initializes the database. The published Compose file pins both application images to the release version.
+3. Open `http://127.0.0.1:8088/`. The first run generates database passwords and initializes the database. The Compose file pins both images to the release version.
 
-If the packages are private, sign in to GHCR with an account that has package access. Run `docker login ghcr.io -u YOUR_GITHUB_USERNAME` and enter a GitHub personal access token (classic) with `read:packages` at the password prompt. Public packages can be pulled anonymously.
+The official install requires no GitHub account or `docker login`. If GHCR reports `denied` or `unauthorized`, report the release version and failing image to the maintainer. GHCR package visibility is managed separately from the public source repository and release ZIP.
 
 ## Offline bundle
 
