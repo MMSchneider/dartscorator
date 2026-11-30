@@ -51,9 +51,12 @@ function buildPlayerCardInner(player) {
   return `
       <div class="pc">
         <div class="pc-head">
-          <div class="pc-name">${escapeHtml(player.name)}${
+          <div class="pc-identity">
+            <div class="pc-name">${escapeHtml(player.name)}${
       player.startedLeg ? '<span class="green-dot" title="Started leg"></span>' : ""
     }</div>
+            ${gameData.nineDarterOn(player) ? '<span class="pc-nine" role="img" aria-label="Nine-darter possible" title="Nine-darter possible">9 DART</span>' : ""}
+          </div>
           <div class="pc-setleg">
             <span class="pc-setleg-item">Sets <b>${
               player.numberOfSetsWon || 0
@@ -65,10 +68,7 @@ function buildPlayerCardInner(player) {
         </div>
         <div class="pc-score">
           <div class="pc-score-value">${latestCard.score ?? 0}</div>
-          <div class="pc-score-details">
-            <div class="pc-round">${latestCard.roundSum || 0}</div>
-            ${gameData.nineDarterOn(player) ? '<span class="pc-nine" role="img" aria-label="Nine-darter possible" title="Nine-darter possible">9</span>' : ""}
-          </div>
+          <div class="pc-round">${latestCard.roundSum || 0}</div>
         </div>
         <div class="pc-throws">
           <div class="throw-boxes">${throwBoxes}</div>

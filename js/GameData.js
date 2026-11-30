@@ -1087,6 +1087,7 @@ class GameData {
     this.resetMultiplier();
 
     this.createSnapshot();
+    updatePlayerCards();
     this.nextPlayerLegSet();
   }
 
@@ -1437,8 +1438,8 @@ class GameData {
   nineDarterOn(player) {
     const darts = player.legThrows;
     return this.initialScore === 501 && this.checkinRule === "Straight" && this.checkoutRule === "Double"
-      && !this.pendingWin && !this.gameFinished && !player.busted && darts >= 6 && darts < 9
-      && this.possibleFinishes(player.score, 9 - darts).length > 0;
+      && !this.pendingWin && !this.gameFinished && !player.busted && darts > 0 && darts < 9
+      && window.DartFinishes.canFinish(player.score, 9 - darts, this.checkoutRule);
   }
 
   resetGame() {

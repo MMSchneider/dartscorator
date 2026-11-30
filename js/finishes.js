@@ -139,6 +139,19 @@
     return 0;
   }
 
+  // Check whether the score can reach a checkout before the remaining dart budget runs out.
+  function canFinish(score, dartsLeft, rule) {
+    rule = normalizeRule(rule);
+    const maxFinishValue = rule === "Straight" ? 60 : 50;
+    const canReach = (remaining, darts) => {
+      if (remaining < lowestLeave(rule) || remaining > (darts - 1) * 60 + maxFinishValue) return false;
+      if (darts <= 3) return route(remaining, darts, rule).length > 0;
+      return isDartAtFinish(remaining, rule) ||
+        DARTS.some(({ value }) => canReach(remaining - value, darts - 1));
+    };
+    return canReach(score, dartsLeft);
+  }
+
   // Does a route finish the score under the rule (used by the tests and for checking tables)
   function isValidRoute(labels, score, rule = "Straight") {
     rule = normalizeRule(rule);
@@ -152,5 +165,5 @@
     return remaining === 0 && isFinishDart(darts[darts.length - 1], rule);
   }
 
-  return { route, isDartAtFinish, isValidRoute, normalizeRule, PREFERRED_DOUBLE_OUT, DARTS };
+  return { route, canFinish, isDartAtFinish, isValidRoute, normalizeRule, PREFERRED_DOUBLE_OUT, DARTS };
 });

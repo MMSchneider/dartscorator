@@ -11,6 +11,9 @@ const context = vm.createContext({
   window: { location: {} },
   document: { addEventListener() {}, getElementById() { return null; } },
   console: { log() {}, warn() {} },
+  DartScoratorResult: { hide() {} },
+  blinkButton() {},
+  blinkingOff() {},
   updatePlayerCards2() {},
   pushLiveState() {},
   addLiveEvent: (...args) => liveEvents.push(args),
@@ -219,11 +222,19 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     gameData.gameInit();
     const perfect = () => gameData.nineDarterOn(gameData.players[0]);
     const badgeStates = [perfect()];
+    gameData.currentMultiplier = 3;
+    gameData.handleThrow(17);
+    badgeStates.push(perfect()); // T17 can open a nine-darter
+    gameData.handleThrow(20);
+    badgeStates.push(perfect()); // A single 20 makes it impossible
+    gameData.undo();
+    badgeStates.push(perfect());
+    gameData.undo();
     for (let dart = 0; dart < 6; dart++) {
       gameData.currentMultiplier = 3;
       gameData.handleThrow(20);
+      badgeStates.push(perfect()); // Including both visits before checkout range
     }
-    badgeStates.push(perfect()); // 141 with three darts left
     const sixDarts = gameData.snapshots[gameData.currentSnapshotIndex];
     gameData.currentMultiplier = 3;
     gameData.handleThrow(20);
@@ -245,7 +256,11 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     badgeStates.push(perfect());
     badgeStates.join(",");
   `, context);
-  assert.equal(perfectLeg, "false,true,true,true,false,true,false,false,false");
+  assert.equal(perfectLeg, [
+    false, true, false, true,
+    true, true, true, true, true, true,
+    true, true, false, true, false, false, false,
+  ].join(","));
 
   for (const script of ["cricket.js", "targetMatch.js", "cricketGame.js"]) {
     if (script === "cricketGame.js") vm.runInContext("const TargetMatch = window.TargetMatch", context);

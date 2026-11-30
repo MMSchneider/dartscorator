@@ -49,7 +49,7 @@ These games work the same way; only the starting score changes. Subtract each vi
 
 ![501 scoreboard showing the active player, remaining scores, recent darts and averages](images/x01-scoring.png)
 
-In straight-in, double-out 501, a **9** beside a player means a nine-dart leg is still possible after their first six darts. It can appear on the scorer, the audience display and the tournament board overview. The player's remaining score and checkout route show what they need next.
+In straight-in, double-out 501, a **9 DART** badge appears on a player's scorer card once they have thrown a dart and can still finish the leg in nine darts. The audience display and tournament board overview show a **9** for the same player. The badge clears as soon as the finish becomes impossible or the leg ends.
 
 ### Finishing a leg
 
