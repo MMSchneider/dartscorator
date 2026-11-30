@@ -1,0 +1,14 @@
+services:
+  web:
+    environment:
+      VISION_PROXY_PATH: /vision-api/
+      DARTS_VISION_ENDPOINT: host.docker.internal:${DARTSCORATOR_WINDOWS_VISION_PORT:?Run the Windows installer first}
+      DARTS_VISION_DATA_DIR: /run/dartscorator-vision
+    volumes:
+      - ./vision-data:/run/dartscorator-vision
+
+  backup:
+    environment:
+      DARTS_VISION_DATA_DIR: /run/dartscorator-vision
+    volumes:
+      - ./vision-data:/run/dartscorator-vision

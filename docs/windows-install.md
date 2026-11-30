@@ -7,7 +7,29 @@
 
 The wizard lets you choose the web port, network access, whether to open the browser, and how much output to show. Run `.\Install-DartScorator.cmd -Yes` in PowerShell to use saved settings or defaults without prompts. Add `-Verbose` to stream Docker output. The full log is saved in `%LOCALAPPDATA%\DartScorator\install.log`.
 
-The Windows package includes tournaments, browser audio, local Piper and Kokoro voices, email configuration and automatic backups. For sound on the PC, select **Browser only** under **Settings → Sounds**. For USB Dartkeypads, Vision cameras or kiosk controls, use the [Linux installer](linux-install.md). [Dynamic Commentary setup](playing.md#dynamic-commentary)
+The Windows package includes tournaments, browser audio, local Piper and Kokoro voices, email configuration and automatic backups. For sound on the PC, select **Browser only** under **Settings → Sounds**. For USB Dartkeypads or kiosk controls, use the [Linux installer](linux-install.md). [Dynamic Commentary setup](playing.md#dynamic-commentary)
+
+## Set up Vision with real cameras
+
+Install 64-bit Python 3.12 with the Windows Python launcher, connect your cameras, and allow desktop apps to access the camera in Windows settings. Choose **Install Vision for Windows cameras** in the wizard or run:
+
+```powershell
+.\Install-DartScorator.cmd -Yes -VisionCameras
+```
+
+Vision uses the Windows DirectShow driver for each camera. Open **Settings → Vision**, enable Vision, then use **Camera setup** to check the previews before calibrating. Camera modes and advanced hardware controls are driver-dependent. This installer uses the camera driver's available capture mode and installs the OpenCV runtime for scoring. [Calibration and scoring test](vision-calibration.md)
+
+The Start menu shortcut also starts the Windows Vision process. Setup keeps native camera profiles in `%LOCALAPPDATA%\DartScorator\vision-data`. Switch modes by rerunning the installer with the other Vision option. Each mode keeps its own profiles.
+
+## Test Vision with simulated cameras
+
+Choose **Install Vision with simulated cameras** in the setup wizard, or rerun the installer from a source package that includes this option:
+
+```powershell
+.\Install-DartScorator.cmd -Yes -VisionSimulation
+```
+
+In the app, open **Settings → Vision**, enable Vision, then open **Camera setup** to see three simulated cameras. Windows setup remembers the option when you reopen or update the app. Simulation generates test images and requires no camera.
 
 ## Connect a phone or second display
 

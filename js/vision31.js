@@ -543,7 +543,10 @@
     openDialog(`<h3>Camera ${id} settings</h3><p class="vision31-muted">Choose a supported capture mode. Rotation and flips affect calibration and scoring together; check the board again after changing them.</p>
       ${livePreview(id, camera.display_zoom, camera.display_pan, `Camera ${id} settings preview`, "v31-settings-preview")}
       <form id="v31-camera-form" data-camera="${id}">
-      ${select("device", [["auto", "Automatic assignment"], ["disabled", "Disabled"], ...(inventory.devices || []).map((item) => [item.path, `${item.usb?.product || "Camera"} · ${item.path}`])], camera.configured_device || "auto", "Physical device")}
+      ${select("device", [["auto", "Automatic assignment"], ["disabled", "Disabled"], ...(inventory.devices || []).map((item) => [
+        item.path,
+        `${item.usb?.product || item.name || "Camera"} · ${Number.isInteger(item.capture_index) ? item.capture_index + 1 : item.path}`,
+      ])], camera.configured_device || "auto", "Physical device")}
       ${select("mode", options.length ? options : [[mode, mode]], mode, "Capture mode")}
       ${select("rotation", [0, 90, 180, 270].map((n) => [n, `${n}°`]), camera.rotation, "Rotate image")}
       <label><input type="checkbox" name="flip_horizontal" ${camera.flip_horizontal ? "checked" : ""}> Flip horizontally</label>

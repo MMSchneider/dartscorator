@@ -25,13 +25,15 @@ class CameraSettingsManager:
         return status, device
 
     def _controls(self, device):
-        return {} if self.cameras.simulation else parse_controls(v4l2(device["real_path"], "--list-ctrls-menus"))
+        if self.cameras.simulation or "capture_index" in device:
+            return {}
+        return parse_controls(v4l2(device["real_path"], "--list-ctrls-menus"))
 
     def capabilities(self, camera_id, path=None):
         with self._lock:
             devices = self.cameras.devices()
             device = self.cameras.find_device(path or self.cameras.workers[camera_id].status()["device"], devices)
-            if not device or self.cameras.simulation:
+            if not device or self.cameras.simulation or "capture_index" in device:
                 return {"modes": [], "controls": {}, "device": device}
             modes = parse_modes(v4l2(device["real_path"], "--list-formats-ext"))
             return {"modes": modes, "controls": self._controls(device), "device": device}
@@ -63,12 +65,14 @@ class CameraSettingsManager:
     def preview(self, camera_id, token, values):
         with self._lock:
             preview = self._session(camera_id, token)
+            if not preview["original"]:
+                if values:
+                    raise ValueError("This camera has no adjustable hardware controls")
+                return {}
             if values:
                 self.cameras.verification.suspend(camera_id, True)
                 preview["changed"].update(name for name in values if name in preview["original"])
                 set_controls(preview["device"], values)
-            if self.cameras.simulation:
-                return {}
             return parse_controls(v4l2(preview["device"], "--list-ctrls-menus"))
 
     def cancel(self, camera_id, token):
@@ -103,7 +107,7 @@ class CameraSettingsManager:
                         raise ValueError(f"This camera is in slot {other_slot}. Release that slot before reassigning it.")
             if not target and requested == "auto":
                 target = self.cameras.find_device(current["device"], devices)
-            if not self.cameras.simulation and target and not target["path"].startswith("simulation:"):
+            if target and not self.cameras.simulation and "capture_index" not in target:
                 mode_keys = ("pixel_format", "width", "height", "fps")
                 if device_changed or any(key in changes and changes[key] != previous[key] for key in mode_keys):
                     modes = parse_modes(v4l2(target["real_path"], "--list-formats-ext"))

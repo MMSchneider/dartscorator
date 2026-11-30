@@ -1,0 +1,25 @@
+services:
+  web:
+    environment:
+      VISION_PROXY_PATH: /vision-api/
+      DARTS_VISION_DATA_DIR: /run/dartscorator-vision
+    volumes:
+      - visiondata:/run/dartscorator-vision
+
+  backup:
+    environment:
+      DARTS_VISION_DATA_DIR: /run/dartscorator-vision
+    volumes:
+      - visiondata:/run/dartscorator-vision
+
+  vision:
+    image: dartscorator-vision:windows
+    restart: unless-stopped
+    environment:
+      VISION_SIMULATION: "true"
+      VISION_BACKUP_GROUP: "33"
+    volumes:
+      - visiondata:/data
+
+volumes:
+  visiondata:

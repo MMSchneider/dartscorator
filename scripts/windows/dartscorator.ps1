@@ -7,6 +7,8 @@ param(
     [int]$Port,
     [switch]$Lan,
     [switch]$LocalOnly,
+    [switch]$VisionSimulation,
+    [switch]$VisionCameras,
     [switch]$NoBrowser,
     [switch]$Yes,
     [switch]$Quiet,
@@ -17,6 +19,13 @@ $ErrorActionPreference = 'Stop'
 $installDir = Join-Path $env:LOCALAPPDATA 'DartScorator'
 $envFile = Join-Path $installDir '.env'
 $composeFile = Join-Path $installDir 'compose.yml'
+$visionComposeFile = Join-Path $installDir 'compose.vision.yml'
+$nativeComposeFile = Join-Path $installDir 'compose.vision-native.yml'
+$visionRuntime = Join-Path $installDir 'vision-runtime'
+$visionEntry = Join-Path $visionRuntime 'main.py'
+$visionPython = Join-Path $visionRuntime '.venv\Scripts\python.exe'
+$visionData = Join-Path $installDir 'vision-data'
+$visionLog = Join-Path $installDir 'vision-error.log'
 $installedScript = Join-Path $installDir 'dartscorator.ps1'
 $shortcutFile = Join-Path ([Environment]::GetFolderPath('Programs')) 'Dart Scorator.lnk'
 $installLog = Join-Path $installDir 'install.log'
@@ -57,8 +66,13 @@ function Invoke-Docker([string[]]$DockerArgs) {
 }
 
 function Invoke-Compose([string[]]$ComposeArgs) {
-    Invoke-Docker (@('compose', '--project-name', 'dartscorator-windows', '--env-file', $envFile,
-        '-f', $composeFile) + $ComposeArgs)
+    $files = @('-f', $composeFile)
+    if (Test-Path -LiteralPath $nativeComposeFile) {
+        $files += @('-f', $nativeComposeFile)
+    } elseif (Test-Path -LiteralPath $visionComposeFile) {
+        $files += @('-f', $visionComposeFile)
+    }
+    Invoke-Docker (@('compose', '--project-name', 'dartscorator-windows', '--env-file', $envFile) + $files + $ComposeArgs)
 }
 
 function Connect-DockerDesktop {
@@ -125,6 +139,20 @@ function Build-Images([string]$Source) {
             '-t', 'dartscorator-web:windows', $context)
         Invoke-Docker @('build', '-f', (Join-Path $context 'docker/db/Dockerfile'),
             '-t', 'dartscorator-db:windows', $context)
+        if ($VisionSimulation) {
+            foreach ($dir in @('vision', 'vision/tools')) {
+                New-Item -ItemType Directory -Path (Join-Path $context $dir) | Out-Null
+            }
+            Copy-Item -LiteralPath (Join-Path $Source 'vision/app') -Destination (Join-Path $context 'vision') -Recurse
+            foreach ($file in @(
+                'vision/Dockerfile', 'vision/main.py', 'vision/requirements-container.txt',
+                'vision/requirements-ai.txt', 'vision/tools/install_throwvision_models.py'
+            )) {
+                Copy-Item -LiteralPath (Join-Path $Source $file) -Destination (Join-Path $context $file)
+            }
+            Invoke-Docker @('build', '-f', (Join-Path $context 'vision/Dockerfile'),
+                '-t', 'dartscorator-vision:windows', $context)
+        }
     } finally {
         $resolvedContext = (Resolve-Path -LiteralPath $context).Path
         if ($resolvedContext -eq $context) {
@@ -133,8 +161,60 @@ function Build-Images([string]$Source) {
     }
 }
 
+function Get-NativeVisionProcesses {
+    Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
+        $_.CommandLine -and $_.CommandLine.Contains('"' + $visionEntry + '"')
+    }
+}
+
+function Stop-NativeVision {
+    Get-NativeVisionProcesses | ForEach-Object {
+        Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+    }
+}
+
+function Install-NativeVision([string]$Source) {
+    New-Item -ItemType Directory -Path $visionRuntime, $visionData -Force | Out-Null
+    Stop-NativeVision
+    if (-not (Test-Path -LiteralPath $visionPython)) {
+        & $pythonLauncher -3.12 -m venv (Join-Path $visionRuntime '.venv')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create the Vision Python environment.' }
+    }
+    & $visionPython -m pip install --only-binary=:all: -r (Join-Path $Source 'vision/requirements-windows.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not install the Windows Vision dependencies.' }
+    Copy-Item -LiteralPath (Join-Path $Source 'vision/main.py'), (Join-Path $Source 'vision/app') -Destination $visionRuntime -Recurse -Force
+}
+
+function Start-NativeVision([int]$VisionPort) {
+    if (-not (Get-NativeVisionProcesses)) {
+        $env:VISION_HOST = '127.0.0.1'
+        $env:VISION_PORT = "$VisionPort"
+        $env:VISION_RELOAD = 'false'
+        $env:VISION_SIMULATION = 'false'
+        $env:VISION_CONFIG = Join-Path $visionData 'config.json'
+        $env:VISION_SNAPSHOT_DIR = Join-Path $visionData 'snapshots'
+        $env:VISION_DATASET_DIR = Join-Path $visionData 'datasets'
+        $env:VISION_MODEL_DIR = Join-Path $visionData 'models'
+        Start-Process -FilePath $visionPython -ArgumentList "-u `"$visionEntry`"" -WorkingDirectory $visionRuntime `
+            -RedirectStandardError $visionLog -RedirectStandardOutput (Join-Path $installDir 'vision-output.log') -WindowStyle Hidden
+    }
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:$VisionPort/api/health" -TimeoutSec 2
+            if ($health.service -eq 'dartscorator-vision' -and -not $health.simulation -and (Get-NativeVisionProcesses)) { return }
+        } catch { }
+        Start-Sleep -Seconds 1
+    }
+    throw "Windows Vision could not start on port $VisionPort. See $visionLog"
+}
+
 try {
     if ($Lan -and $LocalOnly) { throw 'Choose either -Lan or -LocalOnly.' }
+    if ($VisionSimulation -and $VisionCameras) { throw 'Choose either -VisionSimulation or -VisionCameras.' }
+    if ($Action -eq 'Install' -and -not ($VisionSimulation -or $VisionCameras)) {
+        $VisionCameras = Test-Path -LiteralPath $nativeComposeFile
+        $VisionSimulation = -not $VisionCameras -and (Test-Path -LiteralPath $visionComposeFile)
+    }
     $portChosen = $PSBoundParameters.ContainsKey('Port')
     if ($Action -eq 'Install' -and -not $Yes -and -not [Console]::IsInputRedirected) {
         $savedPort = 8088
@@ -160,11 +240,17 @@ try {
             $Lan = Read-SetupChoice 'Allow phone keypads and displays on this network' $savedLan
             $LocalOnly = -not $Lan
         }
+        if (-not ($VisionSimulation -or $VisionCameras)) {
+            $VisionCameras = Read-SetupChoice 'Install Vision for Windows cameras (requires Python 3.12)' $false
+            if (-not $VisionCameras) { $VisionSimulation = Read-SetupChoice 'Install Vision with simulated cameras' $false }
+        }
         if (-not $NoBrowser) { $NoBrowser = -not (Read-SetupChoice 'Open the browser when setup finishes' $true) }
         if (-not $Quiet -and -not $showDetails) { $showDetails = Read-SetupChoice 'Show detailed command output' $false }
         Write-Host "`nReview setup" -ForegroundColor Cyan
         Write-Host "  Web port: $Port"
         Write-Host "  Allow network devices: $Lan"
+        $visionMode = if ($VisionCameras) { 'Windows cameras' } elseif ($VisionSimulation) { 'Simulation' } else { 'Off' }
+        Write-Host "  Vision: $visionMode"
         Write-Host "  Open browser: $(-not $NoBrowser)"
         Write-Host "  Verbose output: $showDetails"
         if (-not (Read-SetupChoice 'Start installation' $true)) {
@@ -191,11 +277,12 @@ try {
     Connect-DockerDesktop
 
     if ($Action -in @('Stop', 'Remove')) {
+        if (Test-Path -LiteralPath $nativeComposeFile) { Stop-NativeVision }
         if ($Action -eq 'Stop') {
             Invoke-Compose @('stop')
         } else {
             Invoke-Compose @('down', '--remove-orphans')
-            foreach ($file in @($shortcutFile, $composeFile, $installedScript, (Join-Path $installDir 'favicon.ico'))) {
+            foreach ($file in @($shortcutFile, $composeFile, $visionComposeFile, $nativeComposeFile, $installedScript, (Join-Path $installDir 'favicon.ico'))) {
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
             }
             Write-Host 'Dart Scorator removed. Docker volumes and database credentials were kept for reinstallation.'
@@ -207,6 +294,12 @@ try {
         $source = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
         if (-not (Test-Path -LiteralPath (Join-Path $source 'docker/Dockerfile'))) {
             throw 'Run Install-DartScorator.cmd from the extracted source folder.'
+        }
+        if ($VisionCameras) {
+            $pythonLauncher = (Get-Command py.exe -ErrorAction SilentlyContinue).Source
+            if (-not $pythonLauncher) { throw 'Install 64-bit Python 3.12 with the Windows Python launcher, then rerun setup.' }
+            & $pythonLauncher -3.12 -c "import struct; assert struct.calcsize('P') == 8"
+            if ($LASTEXITCODE -ne 0) { throw 'Windows Vision requires 64-bit Python 3.12.' }
         }
         if (-not (Test-Path -LiteralPath $envFile)) {
             $existingVolumes = & $docker --context desktop-linux volume ls --format '{{.Name}}'
@@ -221,6 +314,7 @@ try {
         Write-Host '[2/4] Building Docker images. This can take several minutes' -ForegroundColor Cyan
         Invoke-Docker @('compose', 'version')
         Build-Images $source
+        if ($VisionCameras) { Install-NativeVision $source }
     }
 
     $config = @{}
@@ -244,10 +338,26 @@ try {
         if ($Lan -or $LocalOnly) {
             $config.DARTSCORATOR_WINDOWS_BIND = if ($Lan) { '0.0.0.0' } else { '127.0.0.1' }
         }
+        if ($VisionCameras -and -not $config.DARTSCORATOR_WINDOWS_VISION_PORT) {
+            $config.DARTSCORATOR_WINDOWS_VISION_PORT = '18001'
+        }
         $config.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } |
             Set-Content -LiteralPath "$envFile.tmp" -Encoding ascii
         Move-Item -LiteralPath "$envFile.tmp" -Destination $envFile -Force
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../desktop/compose.yml') -Destination $composeFile -Force
+        if ($VisionSimulation) {
+            if (Test-Path -LiteralPath $nativeComposeFile) {
+                Stop-NativeVision
+                Remove-Item -LiteralPath $nativeComposeFile
+            }
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'compose.vision.yml') -Destination $visionComposeFile -Force
+        } elseif ($VisionCameras) {
+            if (Test-Path -LiteralPath $visionComposeFile) {
+                Invoke-Compose @('rm', '--stop', '--force', 'vision')
+                Remove-Item -LiteralPath $visionComposeFile
+            }
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'compose.vision-native.yml') -Destination $nativeComposeFile -Force
+        }
         Copy-Item -LiteralPath $PSCommandPath -Destination $installedScript -Force
         Copy-Item -LiteralPath (Join-Path $source 'favicon.ico') -Destination $installDir -Force
     }
@@ -257,9 +367,18 @@ try {
     } else {
         Write-Host 'Starting Dart Scorator...'
     }
+    $nativeVision = Test-Path -LiteralPath $nativeComposeFile
+    if ($nativeVision) { Start-NativeVision $config.DARTSCORATOR_WINDOWS_VISION_PORT }
     Invoke-Compose @('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '600')
     $url = "http://127.0.0.1:$($config.DARTSCORATOR_WINDOWS_PORT)/"
     Invoke-WebRequest -Uri "${url}php/load_settings.php" -UseBasicParsing -TimeoutSec 10 | Out-Null
+    if ($nativeVision -or (Test-Path -LiteralPath $visionComposeFile)) {
+        $vision = Invoke-RestMethod -Uri "${url}vision-api/health" -TimeoutSec 10
+        if ($vision.service -ne 'dartscorator-vision' -or $vision.simulation -eq $nativeVision) {
+            throw 'The Vision service did not report the configured camera mode.'
+        }
+        Write-Host 'Open Settings > Vision > Camera setup to check the cameras.'
+    }
     if ($Action -eq 'Install') {
         $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutFile)
         $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'

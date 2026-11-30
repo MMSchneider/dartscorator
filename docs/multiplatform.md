@@ -73,7 +73,7 @@ Create a general Bash installer rather than extending the Pi installer indefinit
 
 ### Windows
 
-The [Windows installer](windows-install.md) checks Docker Desktop, builds and starts the Compose stack, stores configuration in the user's profile and adds a Start menu shortcut. A signed MSI and native keypad bridge remain possible extensions.
+The [Windows installer](windows-install.md) checks Docker Desktop, builds and starts the Compose stack, stores configuration in the user's profile and adds a Start menu shortcut. Vision can use native Windows cameras or simulated cameras in Docker. A signed MSI and native keypad bridge remain possible extensions.
 
 ### macOS
 
