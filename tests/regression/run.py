@@ -1,3 +1,19 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """Run the browser and HTTP contracts on a disposable PHP/MariaDB stack."""
 
 import argparse
@@ -162,8 +178,9 @@ def main():
     from integrations import verify_integrations, verify_tournament
     from mariadb_import import verify_mariadb_import
     from node_preview import verify_node_preview, verify_sqlite_preview
-    from node_web import verify_node_web, verify_sqlite_workflows
+    from node_web import verify_imported_history, verify_node_web, verify_sqlite_workflows
     from scoring import verify_scoring
+    from support import php
 
     with legacy_stack(options.ref, options.with_tts, options.node_preview, options.node_web) as stack, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -182,8 +199,11 @@ def main():
                 verify_sqlite_preview(api, stack)
             if options.mariadb_import:
                 verify_mariadb_import(stack, ROOT)
+            history_reference = php(api, "gameHistory") if options.node_web and options.mariadb_import else None
             if options.node_web:
                 verify_sqlite_workflows(browser, origin, api, stack)
+            if history_reference is not None:
+                verify_imported_history(browser, origin, api, stack, history_reference)
         finally:
             browser.close()
     print("DartScorator regression baseline passed.")

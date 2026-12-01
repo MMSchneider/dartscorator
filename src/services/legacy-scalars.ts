@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 export function legacyInt(value: unknown): number | undefined {
   if (value === true) return 1;
   if (typeof value !== "string" && typeof value !== "number") return undefined;
@@ -21,4 +39,10 @@ export function legacyText(value: unknown): string {
   if (value === false || value == null) return "";
   if (typeof value === "object") return "Array";
   return String(value);
+}
+
+export function legacyRound(value: number, scale = 1): number {
+  // PHP rounds decimal halves away from zero. Correct binary error at the decimal boundary.
+  const magnitude = Math.abs(value) * scale;
+  return Math.sign(value) * Math.round(magnitude + magnitude * Number.EPSILON) / scale;
 }

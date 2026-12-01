@@ -1,10 +1,27 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 import json
 import shutil
 import zipfile
 from decimal import Decimal
 from io import BytesIO
-from time import perf_counter
+from time import perf_counter, time
 
+from playwright.sync_api import expect
 from scoring import DEFAULTS, game, verify_x01_resume
 from support import THREE_MISSES, THREE_TRIPLE_TWENTIES, eventually, json_request, php, post
 
@@ -269,3 +286,62 @@ def verify_sqlite_finish(browser, origin, api, stack, players):
     ]
     assert (actual["winner"], actual["averages"]) == (players[0], 2)
     print("  SQLite recorded a real X01 finish once and matched PHP game statistics field for field", flush=True)
+
+
+def verify_imported_history(browser, origin, api, stack, reference):
+    endpoint = "/php/gameHistory.php"
+    # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
+    (stack.path / "php/gameHistory.php").unlink()
+    stack.compose(
+        "exec", "-T", "web", "sh", "-ec",
+        "cat > /etc/apache2/conf-enabled/dartscorator-history-fixture.conf && apache2ctl graceful",
+        input=f'ProxyPass "{endpoint}" "http://127.0.0.1:3000{endpoint}"\n',
+    )
+    eventually(lambda: api.get(endpoint).status, lambda status: status == 200, "SQLite game history route")
+    fresh_history = php(api, "gameHistory")
+    assert len(fresh_history["games"]) == 1
+    assert fresh_history["totals"]["games"] == 1
+    assert fresh_history["games"][0]["players"][0]["won"] is True
+    assert not fresh_history["tournaments"]
+
+    # Replace the preview's disposable rows with the same snapshot used for the PHP response.
+    stack.compose("exec", "-T", "web", "node", "-e", """
+        const { DatabaseSync } = require("node:sqlite");
+        const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { timeout: 5000 });
+        db.prepare("ATTACH DATABASE ? AS fixture").run("file:/var/www/html/private-migration/import.db?mode=ro");
+        db.exec(`
+          BEGIN IMMEDIATE;
+          DELETE FROM game_history;
+          DELETE FROM player_averages;
+          DELETE FROM tournaments;
+          DELETE FROM players;
+          INSERT INTO players SELECT * FROM fixture.players;
+          INSERT INTO game_history SELECT * FROM fixture.game_history;
+          INSERT INTO game_player_stats SELECT * FROM fixture.game_player_stats;
+          INSERT INTO tournaments SELECT * FROM fixture.tournaments;
+          INSERT INTO tournament_players SELECT * FROM fixture.tournament_players;
+          INSERT INTO tournament_matches SELECT * FROM fixture.tournament_matches;
+          COMMIT;
+        `);
+        db.close();
+    """)
+    assert {"301", "cricket", "around"} <= {game["type"] for game in reference["games"]}
+    assert any(game["tournament_id"] for game in reference["games"]) and reference["tournaments"]
+    response = api.get(endpoint)
+    assert response.ok and response.headers["cache-control"] == "no-store"
+    actual = response.json()
+    assert abs(actual.pop("server_time") - time()) < 15
+    assert actual == {key: value for key, value in reference.items() if key != "server_time"}
+
+    page = browser.new_page()
+    try:
+        with page.expect_response(origin + endpoint) as history:
+            page.goto(origin + "/gameStats.html", wait_until="domcontentloaded")
+        assert history.value.ok
+        expect(page.locator("#result-count")).to_have_text(f"{len(actual['games'])} games")
+        expect(page.locator("#standings-panel")).to_be_visible()
+        expect(page.locator("#tournaments-panel")).to_be_visible()
+        expect(page.locator("#history-error")).to_be_hidden()
+    finally:
+        page.close()
+    print("  SQLite game history matched PHP on imported results and rendered the real history page", flush=True)

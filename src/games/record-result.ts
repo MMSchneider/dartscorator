@@ -1,8 +1,26 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { jsonObject } from "../api/request-json.js";
 import { writeTransaction } from "../database/transaction.js";
 import { HttpError } from "../server/http-error.js";
-import { legacyText } from "../services/legacy-scalars.js";
+import { legacyRound as rounded, legacyText } from "../services/legacy-scalars.js";
 
 const statFields = {
   total_game_points: "currentTotalGamePoints",
@@ -53,12 +71,6 @@ function numeric(value: unknown): number | undefined {
       !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()))) return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-function rounded(value: number): number {
-  // Half values round away from zero in PHP. Correct binary error at the decimal boundary.
-  const magnitude = Math.abs(value);
-  return Math.sign(value) * Math.round(magnitude + magnitude * Number.EPSILON);
 }
 
 function numberField(value: unknown): number {
