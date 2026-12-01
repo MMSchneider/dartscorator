@@ -7,6 +7,7 @@ import { installationRoutes } from "../api/installation.js";
 import { kioskDisplayRoutes } from "../api/kiosk-display.js";
 import { liveStateRoutes } from "../api/live-state.js";
 import { metadataRoutes } from "../api/metadata.js";
+import { resultRoutes } from "../api/results.js";
 import { rosterRoutes } from "../api/roster.js";
 import { updateRoutes } from "../api/updates.js";
 import type { CoreConfig } from "../configuration/core-config.js";
@@ -36,6 +37,7 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
     app.use(gameSettingsRoutes(database));
     app.use(checkpointRoutes(database));
     app.use(rosterRoutes(database));
+    app.use(resultRoutes(database));
   }
   app.get("/api/x01/checkout", checkout);
   app.use((_request, _response, next) => {

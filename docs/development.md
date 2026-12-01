@@ -86,7 +86,7 @@ python tests/regression/run.py --node-preview
 python tests/regression/run.py --node-web
 ```
 
-Both Python tests use disposable Compose projects. The standalone preview checks metadata parity and SQLite storage. The bundled web check exercises the migrated HTTP paths and switches on SQLite settings, roster and checkpoints in its fixture after the legacy gameplay run. Use the base Compose file and recreate `web` to switch back to the bundled Node service from the separate container.
+Both Python tests use disposable Compose projects. The standalone preview checks metadata parity and SQLite storage. The bundled web check exercises the migrated HTTP paths and switches on SQLite settings, roster, checkpoints and result recording in its fixture after the legacy gameplay run. Use the base Compose file and recreate `web` to switch back to the bundled Node service from the separate container.
 
 The standalone service creates `dartscorator.db` in the runtime user's home directory under `.dartscorator`. Set `DARTSCORATOR_DB_PATH` to use another local file. The bundled service stores the file in the `core-data` volume and the separate preview uses `node-data`. Use `npm run db -- check` on a standalone build. In the bundled web image run `runuser -u www-data -- node /opt/dartscorator/core/dist/core/src/database/cli.js check`. [SQLite storage, backup and restore](migration/sqlite-storage.md)
 

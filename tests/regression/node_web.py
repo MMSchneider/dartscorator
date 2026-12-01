@@ -1,10 +1,11 @@
 import json
+import shutil
 import zipfile
 from decimal import Decimal
 from io import BytesIO
 
-from scoring import DEFAULTS, verify_x01_resume
-from support import eventually, json_request, php, post
+from scoring import DEFAULTS, game, verify_x01_resume
+from support import THREE_MISSES, THREE_TRIPLE_TWENTIES, eventually, json_request, php, post
 
 
 ROUTES = ("version", "runtime_config", "host_info", "display", "display_slides", "desktop_autostart", "update")
@@ -140,7 +141,7 @@ def verify_sqlite_workflows(browser, origin, api, stack):
         "exec", "-T", "web", "sh", "-ec",
         "cat > /etc/apache2/conf-enabled/dartscorator-sqlite-fixture.conf && apache2ctl graceful",
         input=r'ProxyPassMatch "^/php/(load_settings|save_settings|active_game|check_updates|load_players|'
-              r'selected_players|save_selected_players|reset_selected_players)\.php$" '
+              r'selected_players|save_selected_players|reset_selected_players|finishGame)\.php$" '
               r'"http://127.0.0.1:3000/php/$1.php"' + "\n",
     )
     eventually(lambda: php(api, "load_settings"), lambda value: value == DEFAULTS, "SQLite defaults")
@@ -202,3 +203,49 @@ def verify_sqlite_workflows(browser, origin, api, stack):
     assert stack.sql("SELECT game_key, version FROM active_games ORDER BY game_key") == checkpoints_before
     assert stack.sql("SELECT player_id, position FROM selected_players ORDER BY position") == roster_before
     print("  SQLite settings, roster and checkpoints passed the real scoring and two-device resume paths", flush=True)
+    verify_sqlite_finish(browser, origin, api, stack, players)
+
+
+def verify_sqlite_finish(browser, origin, api, stack, players):
+    endpoint = "/php/finishGame.php"
+    assert post(api, endpoint, {"gameInfo": {}, "players": []}, status=400) == {"error": "Missing game field: gameId"}
+    legacy_count = stack.sql("SELECT COUNT(*) FROM game_history")
+    with game(browser, origin, api, players, "301") as scorer:
+        scorer.keys(THREE_TRIPLE_TWENTIES + THREE_MISSES + "OJOJ")
+        assert scorer.scores == [1, 301]
+        request, response = scorer.capture_finish(lambda: scorer.keys("1"))
+        assert response == {"success": True, "status": "recorded", "players": 2}
+        game_id = scorer.game_id
+
+    assert post(api, endpoint, request) == {"success": True, "status": "duplicate", "players": 0}
+    assert stack.sql("SELECT COUNT(*) FROM game_history") == legacy_count
+    # Replay the captured browser payload against the original PHP handler for field-by-field comparison.
+    php_root = stack.path / "php"
+    shutil.copyfile(php_root / "finishGame.php", php_root / "fixture-finish-reference.php")
+    assert post(api, "/php/fixture-finish-reference.php", request) == response
+    reference = stack.sql(f"""
+        SELECT player_id, total_game_points, checkout_quote, game_average, game_throws, legs_won, sets_won
+        FROM game_player_stats WHERE game_id = '{game_id}' ORDER BY player_id
+    """)
+    actual = json.loads(stack.compose(
+        "exec", "-T", "web", "runuser", "-u", "www-data", "--", "node", "-e", """
+        const { DatabaseSync } = require("node:sqlite");
+        const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { readOnly: true });
+        const id = process.argv[1];
+        const stats = db.prepare(`
+          SELECT player_id, total_game_points, checkout_quote, game_average, game_throws, legs_won, sets_won
+          FROM game_player_stats WHERE game_id = ? ORDER BY player_id
+        `).all(id).map(row => Object.values(row));
+        const winner = db.prepare("SELECT winner_id FROM game_history WHERE game_id = ?").get(id).winner_id;
+        const averages = db.prepare("SELECT COUNT(*) AS count FROM player_averages WHERE game_id = ?").get(id).count;
+        console.log(JSON.stringify({ stats, winner, averages }));
+        db.close();
+        """, game_id, capture_output=True,
+    ).stdout)
+    assert actual["stats"] == [
+        [int(player), int(points), int(Decimal(quote) * 100), int(Decimal(average) * 1_000_000),
+         int(throws), int(legs), int(sets)]
+        for player, points, quote, average, throws, legs, sets in reference
+    ]
+    assert (actual["winner"], actual["averages"]) == (players[0], 2)
+    print("  SQLite recorded a real X01 finish once and matched PHP game statistics field for field", flush=True)
