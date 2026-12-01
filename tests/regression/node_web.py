@@ -422,6 +422,86 @@ def latest_mail(stack):
     return get("message/" + get("messages")["messages"][0]["ID"])
 
 
+def verify_bundled_mail_settings(browser, origin, api, stack):
+    endpoint = "/php/mail_settings.php"
+    legacy = "fixture-mail_settings"
+    handler = stack.path / "php/mail_settings.php"
+    handler.rename(handler.with_name(legacy + ".php"))
+    default = php(api, legacy)
+    assert php(api, "mail_settings") == default
+    assert default["source"] == "default" and not default["saved"]
+    assert php(api, "mail_settings", params={"action": "save"}, status=405) == {"error": "Use POST"}
+
+    secret = "synthetic-mail-password"
+    fields = {"action": "save", "host": "mailpit", "port": "1025", "secure": "none",
+              "username": "fixture-mailer", "password": secret, "from_email": "fixture@example.test",
+              "from_name": "Fixture Mail", "admin_email": "fixture-admin@example.test"}
+    legacy_saved = php(api, legacy, method="POST", form=fields)
+    assert php(api, "mail_settings") == {key: value for key, value in legacy_saved.items() if key != "ok"}
+    assert api.get("/data/mail_settings.json").status == 403
+    for update in ({"host": "bad host"}, {"port": "65536"}, {"secure": "unknown"},
+                   {"username": "name\nline"}, {"from_name": "名" * 34}, {"from_email": "bad"}):
+        invalid = fields | update
+        assert php(api, "mail_settings", method="POST", form=invalid, status=400) == php(
+            api, legacy, method="POST", form=invalid, status=400,
+        )
+
+    with browser.new_context(base_url=origin) as context:
+        page = context.new_page()
+        page.goto("/settings.html")
+        page.locator("#tab-mail").click()
+        expect(page.locator("#mail-username")).to_have_value(fields["username"])
+        expect(page.locator("#mail-password")).to_have_value("")
+        page.locator("#mail-from-name").fill("Node saved sender")
+        with page.expect_response(origin + endpoint) as save:
+            page.locator("#mail-save").click()
+        assert save.value.ok and save.value.json()["settings"]["password_set"]
+        assert secret not in save.value.text()
+        stored = php(api, legacy)
+        assert stored["settings"]["from_name"] == "Node saved sender"
+        assert stored == php(api, "mail_settings")
+        expect(page.locator("#mail-password")).to_have_value("")
+
+        page.locator("#mail-username").fill("")
+        page.locator("#mail-from-name").fill("Unsaved test sender")
+        page.locator("#mail-test-to").fill("mail-tab-recipient@example.test")
+        with page.expect_response(origin + endpoint) as sent:
+            page.locator("#mail-test").click()
+        assert sent.value.ok and sent.value.json() == {"ok": True}
+        expect(page.locator("#mail-test-result")).to_contain_text("Sent. Check the inbox")
+        message = latest_mail(stack)
+        assert message["Subject"] == "Dart Scorator - test e-mail"
+        assert message["From"]["Name"] == "Unsaved test sender"
+        assert [recipient["Address"] for recipient in message["To"]] == ["mail-tab-recipient@example.test"]
+        assert php(api, "mail_settings") == stored
+
+        failed = fields | {"action": "test", "host": "127.0.0.1", "port": "1", "to": "test@example.test"}
+        assert php(api, "mail_settings", method="POST", form=failed, status=502) == {
+            "error": "Could not connect to the SMTP server. Check the host, port and encryption.",
+        }
+        untouched = php(api, "mail_settings")
+        assert untouched == stored
+
+        backup = php(api, "database_backup", method="POST", form={"action": "create"})["backup"]["name"]
+        zipped = api.get("/php/database_backup.php", params={"action": "download", "file": backup})
+        with zipfile.ZipFile(BytesIO(zipped.body())) as bundle:
+            mailed = json.loads(json.loads(bundle.read("app-settings.json"))["mail"])
+            assert mailed["smtp_password"] == secret and mailed["from_name"] == "Node saved sender"
+        changed = php(api, "mail_settings", method="POST", form=fields | {"username": "new-user", "password": ""})
+        assert changed["settings"]["password_set"] is False
+        assert php(api, "database_backup", method="POST", form={"action": "restore_stored", "file": backup})["success"]
+        assert php(api, "mail_settings") == stored
+
+        page.locator("#mail-reset").click()
+        dialog = page.get_by_role("dialog", name="Confirmation")
+        with page.expect_response(origin + endpoint) as reset:
+            dialog.get_by_role("button", name="Reset", exact=True).click()
+        assert reset.value.ok and reset.value.json() == {"ok": True, **default}
+        expect(page.locator("#mail-reset")).to_have_count(0)
+        assert php(api, legacy) == default == php(api, "mail_settings")
+    print("  Bundled Mail settings matched PHP and passed browser save, test, reset and ZIP restore", flush=True)
+
+
 def verify_imported_reports(browser, origin, api, stack, games):
     [connect_four] = stack.sql("SELECT game_id FROM game_history WHERE game_type = 'connect4'")[0]
     cases = [("", 200), ("fixture-missing", 404), (connect_four, 404)]

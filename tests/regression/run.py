@@ -178,7 +178,7 @@ def main():
     from integrations import verify_integrations, verify_tournament
     from mariadb_import import verify_mariadb_import
     from node_preview import verify_node_preview, verify_sqlite_preview
-    from node_web import verify_imported_history, verify_node_web, verify_sqlite_workflows
+    from node_web import verify_bundled_mail_settings, verify_imported_history, verify_node_web, verify_sqlite_workflows
     from scoring import verify_scoring
     from support import php
 
@@ -198,6 +198,7 @@ def main():
             if options.node_preview:
                 verify_sqlite_preview(api, stack)
             if options.node_web:
+                verify_bundled_mail_settings(browser, origin, api, stack)
                 # The finish comparison writes its replay to MariaDB. Import after it so the deletion
                 # comparison starts from the same history on both backends.
                 verify_sqlite_workflows(browser, origin, api, stack)

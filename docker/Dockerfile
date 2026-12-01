@@ -87,7 +87,8 @@ RUN rm -r /var/www/html/src \
     && rm /var/www/html/package.json /var/www/html/package-lock.json /var/www/html/tsconfig.json \
       /var/www/html/php/version.php /var/www/html/php/runtime_config.php /var/www/html/php/host_info.php \
       /var/www/html/php/display.php /var/www/html/php/display_slides.php \
-      /var/www/html/php/desktop_autostart.php /var/www/html/php/update.php /var/www/html/php/live_state.php
+      /var/www/html/php/desktop_autostart.php /var/www/html/php/update.php /var/www/html/php/live_state.php \
+      /var/www/html/php/mail_settings.php
 # Fail the build if packaging excludes the automatic backup entry point again.
 RUN test -r /var/www/html/scripts/database-auto-backup.php \
     && php -l /var/www/html/scripts/database-auto-backup.php \

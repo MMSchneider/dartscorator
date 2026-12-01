@@ -262,6 +262,6 @@ Start over with an empty database (**deletes all data**): `docker compose down -
 | `keyserver` does not start | `docker compose logs keyserver`; rebuild it with `docker compose up -d --build keyserver` |
 | Keypad connected, but nothing in the browser | Open Settings → Keypad, refresh the device list, select the port and use the key test; also check `docker compose logs -f keyserver` |
 | Pi gets slow or containers are killed | Out of memory: increase swap (step 1.5), close other programs, check with `free -m` and `docker stats` |
-| Mail is not sent | Settings → Mail → **Send test e-mail** shows the error of the mail server. Values saved there override `SMTP_*` in `.env`; check `docker compose logs web` |
+| Mail is not sent | Use **Settings → Mail → Send test e-mail** to check the connection, encryption and credentials. Saved values override `SMTP_*` in `.env`. |
 
 Changing values in `.env` needs `docker compose up -d` to take effect.

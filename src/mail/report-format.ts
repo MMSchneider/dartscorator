@@ -39,6 +39,9 @@ export function mailPercent(value: number): string {
 const timeZone = process.env.TZ ? Intl.DateTimeFormat().resolvedOptions().timeZone : "Europe/Berlin";
 const mailDateParts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const mailTime = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const timestampFormat = new Intl.DateTimeFormat("sv-SE", {
+  timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
 const chartDates = [
   new Intl.DateTimeFormat("en-GB", { timeZone, day: "2-digit", month: "short" }),
   new Intl.DateTimeFormat("en-GB", { timeZone, month: "short", year: "numeric" }),
@@ -47,6 +50,10 @@ const chartDates = [
 export function mailDate(timestamp: number, includeTime = false): string {
   const date = timestamp * 1000;
   return mailDateParts.format(date).replace("Sept", "Sep") + (includeTime ? ` at ${mailTime.format(date)}` : "");
+}
+
+export function mailTimestamp(): string {
+  return timestampFormat.format(Date.now());
 }
 
 export function chartDate(timestamp: number, showYear: boolean): string {

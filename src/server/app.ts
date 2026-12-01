@@ -25,6 +25,7 @@ import { historyRoutes } from "../api/history.js";
 import { installationRoutes } from "../api/installation.js";
 import { kioskDisplayRoutes } from "../api/kiosk-display.js";
 import { liveStateRoutes } from "../api/live-state.js";
+import { mailSettingsRoutes } from "../api/mail-settings.js";
 import { metadataRoutes } from "../api/metadata.js";
 import { resultRoutes } from "../api/results.js";
 import { rosterRoutes } from "../api/roster.js";
@@ -51,6 +52,7 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
   app.use(installationRoutes(config));
   app.use(kioskDisplayRoutes(config));
   app.use(liveStateRoutes(config));
+  app.use(mailSettingsRoutes(config.dataDirectory));
   app.use(updateRoutes(config));
   if (database) {
     app.use(gameSettingsRoutes(database));

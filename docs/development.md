@@ -37,7 +37,7 @@ docker compose up -d --no-build
 - Development mail catcher: `http://localhost:8025`.
 - Local MariaDB: `127.0.0.1:3306`, database `darts`, user `dart`. Both passwords are in `.env`.
 
-The project folder is mounted into the web container, so code edits appear without rebuilding. `docker/config.php` and `docker/config_smtp.php` replace the application configuration inside that container. Changing the Dockerfile does need a rebuild.
+The project folder is mounted into the web container, so browser and PHP edits appear without rebuilding. `docker/config.php` and `docker/config_smtp.php` supply the legacy PHP configuration. The Compose environment supplies the same local Mailpit defaults to Node. Rebuild the web image after changing the Dockerfile or TypeScript code.
 
 The seed runs only when the database volume is empty. Replacing a seed file does not replace an existing database. For an intentional data transfer, prefer the application's database backup/restore workflow; do not delete your database volume merely to refresh the code.
 

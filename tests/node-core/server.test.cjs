@@ -18,7 +18,7 @@
 
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
-const { mkdtemp, rm, writeFile } = require("node:fs/promises");
+const { mkdtemp, rm, stat, writeFile } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const test = require("node:test");
@@ -26,6 +26,7 @@ const vm = require("node:vm");
 const { loadConfig } = require("../../dist/core/src/configuration/core-config.js");
 const { createApp } = require("../../dist/core/src/server/app.js");
 const { suggestCheckout } = require("../../dist/core/src/games/x01/checkout.js");
+const { smtpSettings } = require("../../dist/core/src/services/mail-settings.js");
 
 async function serve(t, config = loadConfig({})) {
   const server = createApp(config).listen(0, "127.0.0.1");
@@ -35,6 +36,33 @@ async function serve(t, config = loadConfig({})) {
   }));
   return (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
 }
+
+test("SMTP settings preserve passwords on queued saves and store them in a private file", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "dartscorator-mail-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const settings = smtpSettings(directory, { SMTP_HOST: "default.example.test", SMTP_FROM_EMAIL: "default@example.test" });
+  const fixture = {
+    host: "mail.example.test", port: "587", secure: "tls", username: "fixture-user",
+    password: "fixture-password", from_email: "sender@example.test",
+  };
+  const first = settings.save(new Map(Object.entries(fixture)));
+  const second = settings.save(new Map(Object.entries({ ...fixture, password: "", from_name: "Updated sender" })));
+  assert.equal((await first).settings.password_set, true);
+  assert.equal((await second).settings.password_set, true);
+  assert.equal((await settings.config()).smtp_password, fixture.password);
+  assert.doesNotMatch(JSON.stringify(await settings.state()), /fixture-password/);
+  const request = await serve(t, { ...loadConfig({}), dataDirectory: directory });
+  const response = await request("/php/mail_settings.php");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), await settings.state());
+  if (process.platform !== "win32") {
+    assert.equal((await stat(join(directory, "mail_settings.json"))).mode & 0o777, 0o600);
+  }
+  await assert.rejects(() => settings.save(new Map()), { status: 400 });
+  assert.equal((await settings.reset()).source, "default");
+  assert.equal((await settings.config()).smtp_host, "default.example.test");
+});
 
 test("startup config validates the listener and preserves PHP defaults for browser settings", () => {
   const config = loadConfig({
