@@ -40,6 +40,7 @@ export function mailPercent(value: number): string {
 
 const timeZone = applicationTimeZone();
 const mailDateParts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const mailDayParts = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" });
 const mailTime = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const timestampFormat = new Intl.DateTimeFormat("sv-SE", {
   timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
@@ -56,6 +57,10 @@ export function mailDate(timestamp: number, includeTime = false): string {
 
 export function mailTimestamp(): string {
   return timestampFormat.format(Date.now());
+}
+
+export function mailDay(timestamp: number): string {
+  return mailDayParts.format(timestamp * 1000).replace("Sept", "Sep");
 }
 
 export function chartDate(timestamp: number, showYear: boolean): string {

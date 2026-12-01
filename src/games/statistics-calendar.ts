@@ -22,6 +22,10 @@ import { applicationTimeZone } from "../configuration/core-config.js";
 export const statsPeriods = { all: "All time", "12m": "Last 12 months", "30d": "Last 30 days" } as const;
 export type StatsPeriod = keyof typeof statsPeriods;
 
+export function normalizeStatsPeriod(value: unknown): StatsPeriod {
+  return typeof value === "string" && Object.hasOwn(statsPeriods, value) ? value as StatsPeriod : "all";
+}
+
 const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function monthKey(year: number, month: number): string {

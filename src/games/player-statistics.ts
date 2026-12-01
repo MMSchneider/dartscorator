@@ -26,7 +26,7 @@ import {
   type GamePlayer, type PlayerAggregate, type ScoredGame,
 } from "./game-statistics.js";
 import { headToHead, pairFor, type GamePair } from "./head-to-head.js";
-import { statsCalendar, statsPeriods, type StatsPeriod } from "./statistics-calendar.js";
+import { normalizeStatsPeriod, statsCalendar, statsPeriods } from "./statistics-calendar.js";
 
 const nameOrder = new Intl.Collator("en", { sensitivity: "base" });
 const emptySummary = { games: 0, wins: 0, points: 0, darts: 0 };
@@ -187,7 +187,7 @@ export function playerStatsReader(db: DatabaseSync) {
   const tournamentRecords = tournamentPlayerRecords(db);
 
   return (playersQuery = "", periodQuery = "", now = Date.now()) => {
-    const period = Object.hasOwn(statsPeriods, periodQuery) ? periodQuery as StatsPeriod : "all";
+    const period = normalizeStatsPeriod(periodQuery);
     const calendar = statsCalendar(period, now);
     const requested = [...new Set(playersQuery.split(",").map(legacyIntCast).filter(Boolean))];
     const { games, aggregate, allPlayers, selection, source, shown, tournaments } = readTransaction(db, () => {

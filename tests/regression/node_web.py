@@ -298,14 +298,16 @@ def verify_imported_history(browser, origin, api, stack, reference):
     report_endpoint = "/php/gameReportData.php"
     player_stats_endpoint = "/php/playerStatsData.php"
     # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
-    for route in ("gameHistory", "deleteGame", "gameReportData", "emailGameStats", "playerStatsData"):
+    for route in ("gameHistory", "deleteGame", "gameReportData", "emailGameStats", "playerStatsData",
+                  "emailPlayerStats", "emailOverallStats"):
         legacy = stack.path / "php" / f"{route}.php"
         legacy.rename(legacy.with_name(f"fixture-{route}.php"))
     stack.compose(
         "exec", "-T", "web", "sh", "-ec",
         "cat > /etc/apache2/conf-enabled/dartscorator-history-fixture.conf && apache2ctl graceful",
         input="".join(f'ProxyPass "{path}" "http://127.0.0.1:3000{path}"\n'
-                      for path in (endpoint, delete_endpoint, report_endpoint, player_stats_endpoint)),
+                      for path in (endpoint, delete_endpoint, report_endpoint, player_stats_endpoint,
+                                   "/php/emailPlayerStats.php", "/php/emailOverallStats.php")),
     )
     eventually(lambda: api.get(endpoint).status, lambda status: status == 200, "SQLite game history route")
     fresh_history = php(api, "gameHistory")
@@ -627,6 +629,7 @@ def verify_imported_player_stats(browser, origin, api, stack, games):
     assert any(player["name"] == "Élodie 张 🎯" and player["games"] == 0 for player in idle["all_players"])
 
     page = browser.new_page()
+    player_mail, overall_mail = "/php/emailPlayerStats.php", "/php/emailOverallStats.php"
     try:
         page.goto(origin + "/gameCompletionStats.html?gameId=" + game["id"], wait_until="domcontentloaded")
         with page.expect_response(lambda response: "/php/playerStatsData.php?" in response.url) as first:
@@ -640,16 +643,65 @@ def verify_imported_player_stats(browser, origin, api, stack, games):
         assert filtered.value.ok and filtered.value.json()["period"] == "30d"
         expect(page.locator("#ps-error")).to_be_hidden()
 
-        # This existing caller still uses PHP email on the isolated Mailpit stack.
-        with page.expect_response(origin + "/php/emailPlayerStats.php") as mail:
+        body = {"players": filtered.value.json()["selected"], "period": "30d"}
+        legacy = post(api, "/php/fixture-emailPlayerStats.php", body)
+        reference = latest_mail(stack)
+        with page.expect_response(origin + player_mail) as mail:
             page.locator("#ps-mail").click()
-        assert mail.value.ok and mail.value.json()["recipients"] == len(ids) + 1
-        assert mail.value.request.post_data_json == {"players": filtered.value.json()["selected"], "period": "30d"}
+        assert mail.value.ok and mail.value.json() == legacy
+        assert mail.value.request.post_data_json == body
         expect(page.locator("#ps-mail-status .alert-success")).to_be_visible()
+        compare_statistics_mail(page, latest_mail(stack), reference, {"alpha@example.test", "bravo@example.test"})
 
         page.goto(origin + "/playerStats.html?playerId=941", wait_until="domcontentloaded")
         expect(page.locator("#empty-title")).to_have_text("No games to show")
         expect(page.locator('#player-chips [data-id="941"]')).to_have_attribute("aria-pressed", "true")
+
+        page.goto(origin + "/index.html", wait_until="domcontentloaded")
+        page.locator('[data-bs-target="#playersModal"]').click()
+        page.locator('#playersModal [data-bs-target="#statsMailModal"]').click()
+        expect(page.locator("#stats-mail-count")).to_contain_text("players have an e-mail address")
+        for period, with_players in (("12m", False), ("all", True)):
+            body = {"period": period, "to_players": with_players}
+            legacy = post(api, "/php/fixture-emailOverallStats.php", body)
+            reference = latest_mail(stack)
+            page.locator("#stats-mail-period").select_option(period)
+            if with_players:
+                page.locator("#stats-mail-all").check()
+            with page.expect_response(origin + overall_mail) as mail:
+                page.locator("#stats-mail-send").click()
+            assert mail.value.ok and mail.value.json() == legacy
+            assert mail.value.request.post_data_json == body
+            expect(page.locator("#stats-mail-result .alert-success")).to_be_visible()
+            compare_statistics_mail(page, latest_mail(stack), reference, {
+                "alpha@example.test", "bravo@example.test",
+            } if with_players else set())
+
+        # Idle players still receive player mail. Overall mail only copies players represented in its report.
+        stack.sql("UPDATE players SET email = 'idle@example.test' WHERE id = 941")
+        stack.compose("exec", "-T", "web", "node", "-e", """
+            const { DatabaseSync } = require("node:sqlite");
+            const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { timeout: 5000 });
+            db.prepare("UPDATE players SET email = ? WHERE id = 941").run("idle@example.test");
+            db.close();
+        """)
+        cases = (
+            (player_mail, {}, {"alpha@example.test", "bravo@example.test"}, "Overall statistics"),
+            (player_mail, {"params": {"playerId": ids[0], "period": "unknown"}},
+             {f"{game['players'][0]['name'].split()[-1].lower()}@example.test"}, "Against the others"),
+            (player_mail, {"method": "POST", "params": {"playerId": ids[0]}, "data": {"players": [941], "period": "30d"}},
+             {"idle@example.test"}, "No games yet"),
+            (overall_mail, {"method": "POST", "params": {"period": "30d"},
+                            "form": {"players[0]": 941, "to_players": "on", "period": "all"}},
+             set(), "No games yet"),
+        )
+        for endpoint, options, blind_copies, section in cases:
+            response = json_request(api, endpoint.replace("/php/", "/php/fixture-"), **options)
+            reference = latest_mail(stack)
+            assert json_request(api, endpoint, **options) == response
+            actual = latest_mail(stack)
+            assert section in actual["HTML"]
+            compare_statistics_mail(page, actual, reference, blind_copies)
     finally:
         page.close()
 
@@ -657,5 +709,42 @@ def verify_imported_player_stats(browser, origin, api, stack, games):
     assert php(api, "reset_selected_players") == {"success": True}
     fallback = compare({})
     assert fallback["source"] == "active" and fallback["profiles"]
-    print("  SQLite player profiles matched PHP and rendered player selection, statistics, tournaments and empty states",
+    error = {"error": "No players found"}
+    assert json_request(api, player_mail, status=404) == error
+    assert php(api, "fixture-emailPlayerStats", status=404) == error
+    print("  SQLite player profiles and both statistics email workflows matched PHP on imported results",
           flush=True)
+
+
+def compare_statistics_mail(page, actual, reference, blind_copies):
+    assert actual["ID"] != reference["ID"] and actual["Subject"] == reference["Subject"]
+    assert [entry["Address"] for entry in actual["To"]] == [entry["Address"] for entry in reference["To"]] == [
+        "dev@dartscorator.test",
+    ]
+    assert not actual["Cc"] and not reference["Cc"]
+    actual_copies = {entry["Address"] for entry in actual["Bcc"]}
+    reference_copies = {entry["Address"] for entry in reference["Bcc"]}
+    assert actual_copies == reference_copies == blind_copies, (actual["Subject"], actual_copies, reference_copies, blind_copies)
+    assert_matching_json(actual["Text"].split(), reference["Text"].split(), actual["Subject"])
+    extract = r"""(html) => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const headings = ["No games yet", "At a glance", "Results", "Leaderboard", "Average over time",
+        "Scoring and checkouts", "Records", "Against the others", "Head to head", "Activity", "Recent games"];
+      const sections = [...doc.querySelectorAll("div")].filter(div => headings.includes(div.textContent.trim()));
+      return sections.map(div => {
+        const heading = div.textContent.trim();
+        const table = div.parentElement.querySelector("table");
+        const rows = table && heading !== "At a glance" ? [...table.rows].map(row =>
+          [...row.cells].map(cell => cell.textContent.trim().replace(/\s+/g, " "))) : [];
+        return [heading, rows];
+      });
+    }"""
+    assert_matching_json(page.evaluate(extract, actual["HTML"]), page.evaluate(extract, reference["HTML"]),
+                         f"{actual['Subject']} HTML sections and tables")
+    for message in (actual, reference):
+        if "No games in this period." in message["Text"]:
+            assert not message["Inline"]
+        else:
+            [attachment] = message["Inline"]
+            assert 'src="cid:trend"' in message["HTML"]
+            assert (attachment["ContentType"], attachment["FileName"]) == ("image/png", "trend.png")

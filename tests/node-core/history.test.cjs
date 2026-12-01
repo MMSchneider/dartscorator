@@ -26,7 +26,9 @@ const { historyReader } = require("../../dist/core/src/games/history.js");
 const { playerStatsReader } = require("../../dist/core/src/games/player-statistics.js");
 const { resultRecorder } = require("../../dist/core/src/games/record-result.js");
 const { statsCalendar } = require("../../dist/core/src/games/statistics-calendar.js");
+const { statisticsReportReader } = require("../../dist/core/src/games/statistics-report.js");
 const { gameReportMessage } = require("../../dist/core/src/mail/game-report-message.js");
+const { statisticsReportMessage } = require("../../dist/core/src/mail/statistics-report-message.js");
 
 test("history preserves empty summaries and keeps target games out of the X01 totals", (t) => {
   const db = new DatabaseSync(":memory:");
@@ -263,4 +265,56 @@ test("player profiles keep X01 trends and standings apart from target modes and 
   assert.equal(selected.recent[0].players.length, 3);
   assert.equal(selected.profiles[1].records.best_average.game_id, "x01-11");
   assert.deepEqual(read("22", "all", now).profiles, []);
+});
+
+test("statistics mail bounds chart data and distinguishes report periods from player recipients", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  const ids = [1, 2, 3, 4, 5, 6, 7, 8];
+  const createPlayer = db.prepare("INSERT INTO players (id, name, email) VALUES (?, ?, ?)");
+  for (const id of ids) createPlayer.run(id, `Player <${id}>`, `player${id}@example.test`);
+  const record = resultRecorder(db);
+  const recordGame = (day, players, gameType = "501", darts = 12) => {
+    const time = day + "T12:00:00Z";
+    record({
+      gameId: `${gameType}-${day}`, gameFormat: "First to", gameType, numSets: 1, numLegs: 1,
+      checkinRule: "Straight", checkoutRule: "Double",
+      gameStartDateTime: time, gameEndDateTime: time, gameDuration: 120, winnerId: players[0],
+    }, players.map(id => ({ id, playerStats: {
+      currentGameAverage: 60 + id, currentGameThrows: darts, currentTotalGamePoints: darts * 20,
+    } })));
+  };
+  recordGame("2025-01-01", [1, 8]);
+  recordGame("2026-02-01", [1, 8]);
+  for (let day = 1; day <= 16; day++) recordGame(`2026-03-${String(day).padStart(2, "0")}`, ids.slice(0, 7));
+  recordGame("2026-03-17", [1, 2], "501", 3);
+  recordGame("2026-03-18", [1, 8], "cricket");
+  const read = statisticsReportReader(db);
+  const now = Date.parse("2026-03-20T12:00:00Z");
+  const overall = { mode: "overall", toPlayers: true };
+  const recent = read("30d", [], overall, now);
+  assert.deepEqual([
+    recent.totals.games, read("12m", [], overall, now).totals.games, read("all", [], overall, now).totals.games,
+  ], [17, 18, 19]);
+  assert.deepEqual(recent.chart.map(series => series.name), ids.slice(0, 6).map(id => `Player <${id}>`));
+  for (const { points } of recent.chart) {
+    assert.equal(points.length, 15);
+    assert.equal(points[0].ts, Date.parse("2026-03-02T12:00:00Z") / 1000);
+    assert.equal(points.at(-1).ts, Date.parse("2026-03-16T12:00:00Z") / 1000);
+  }
+  assert.equal(recent.recent.length, 8);
+  assert.equal(recent.monthly.at(-1).games, 17);
+  assert.equal(recent.emails.length, 7);
+  assert.deepEqual(read("30d", [8], overall, now).emails, []);
+  const player = { mode: "player", playerId: 8 };
+  const idle = read("30d", [], player, now);
+  assert.deepEqual(idle.emails, ["player8@example.test"]);
+  const empty = await statisticsReportMessage(idle);
+  assert.match(empty.text, /No games in this period\./);
+  assert.equal(empty.trend, undefined);
+  const message = await statisticsReportMessage(recent);
+  assert.match(message.html, /Player &lt;1&gt;/);
+  assert.match(message.html, /Game average of the last 15 games of each player \(six most active players\)/);
+  assert.equal(message.trend.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
 });

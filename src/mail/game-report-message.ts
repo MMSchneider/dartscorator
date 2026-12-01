@@ -21,52 +21,13 @@ import { reportDecimal, reportDuration, reportOrdinal } from "../games/game-repo
 import { minDartsForBestAverage, ratio } from "../games/game-statistics.js";
 import type { ReportMessage } from "../services/report-smtp.js";
 import { escapeMarkup as h, mailDate, mailNumber, mailPercent, reportPalette } from "./report-format.js";
+import { figures, formBoxes, mailDocument, section, table } from "./report-layout.js";
 import { trendChart } from "./trend-chart.js";
 
-const font = "'Segoe UI',Roboto,'Helvetica Neue',Helvetica,Arial,sans-serif";
 const footer = "Sent automatically by Dart Scorator after the game.";
 const insightIcons: Record<string, string> = {
   trophy: "🏆", up: "📈", down: "📉", star: "⭐", bullseye: "🎯", target: "🏁", versus: "⚔️", fire: "🔥", flag: "🚩", clock: "⏱️",
 };
-
-function document(title: string, kicker: string, heading: string, subtitle: string, preheader: string, body: string, note = footer) {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light only"><title>${h(title)}</title>
-  <style>table{border-collapse:collapse}img{border:0;max-width:100%;height:auto}
-  @media(max-width:660px){.wrap{width:100%!important}.pad{padding-left:16px!important;padding-right:16px!important}.cell{padding:8px 5px!important}.hide-sm{display:none!important}}</style></head>
-  <body style="margin:0;padding:0;background:#eef1f5;color:#1f2733;font-family:${font}">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0">${h(preheader)}</div>
-  <table role="presentation" width="100%"><tr><td align="center" style="padding:24px 12px">
-  <table role="presentation" class="wrap" width="640" style="max-width:640px;background:white">
-  <tr><td class="pad" style="background:#11161d;padding:28px 32px 26px;border-bottom:4px solid #2f7bf5;border-radius:14px 14px 0 0">
-  <div style="font-size:12px;letter-spacing:2px;font-weight:700;color:#7fb2ff;text-transform:uppercase">&#9679; Dart Scorator &middot; ${h(kicker)}</div>
-  <div style="font-size:32px;font-weight:800;color:white;padding-top:10px">${h(heading)}</div>
-  <div style="font-size:15px;color:#aab4c3;padding-top:8px">${h(subtitle)}</div></td></tr>
-  ${body}<tr><td class="pad" style="padding:22px 32px;text-align:center;background:#f5f7fa;color:#6b7685;font-size:12px;border-radius:0 0 14px 14px">${note}</td></tr>
-  </table></td></tr></table></body></html>`;
-}
-
-function section(title: string, body: string, subtitle = "") {
-  return `<tr><td class="pad" style="padding:26px 32px;border-top:1px solid #e6eaf0">
-  <div style="font-size:19px;font-weight:800">${h(title)}</div>
-  ${subtitle ? `<div style="font-size:13px;color:#6b7685;padding-top:3px">${h(subtitle)}</div>` : ""}
-  <div style="padding-top:14px">${body}</div></td></tr>`;
-}
-
-interface Cell { text: string | number; best?: boolean; html?: string }
-type TableCell = string | number | Cell;
-
-function table(columns: string[], rows: TableCell[][], hideOnMobile = -1) {
-  const align = (index: number) => index === 0 ? "left" : "right";
-  const css = (index: number) => index === hideOnMobile ? "cell hide-sm" : "cell";
-  const heading = columns.map((column, i) => `<th class="${css(i)}" scope="col" align="${align(i)}" style="padding:10px 8px;background:#eef1f5;color:#465260">${h(column)}</th>`).join("");
-  const body = rows.map(row => `<tr>${row.map((raw, i) => {
-    const cell = typeof raw === "object" ? raw : { text: raw };
-    const colors = cell.best ? "background:#e8f7f0;color:#17794f;font-weight:700;" : "";
-    return `<td class="${css(i)}" align="${align(i)}" style="padding:10px 8px;border-top:1px solid #e6eaf0;${colors}">${cell.html ?? h(cell.text)}</td>`;
-  }).join("")}</tr>`).join("");
-  return `<table width="100%" style="font-size:14px"><thead><tr>${heading}</tr></thead><tbody>${body}</tbody></table>`;
-}
 
 interface Metric<Player> {
   label: string;
@@ -88,22 +49,6 @@ function comparison<Player extends { name: string }>(players: Player[], metrics:
   return table(["Player", ...players.map(player => player.name)], rows);
 }
 
-function figures(items: [label: string, value: string | number, sub?: string][]) {
-  const rows = [];
-  for (let i = 0; i < items.length; i += 3) {
-    rows.push(`<tr>${items.slice(i, i + 3).map(([label, value, sub]) => `<td width="33%" style="padding:0 8px 8px 0">
-    <div style="padding:12px;background:#f5f7fa;border-radius:8px"><strong style="font-size:24px">${h(value)}</strong>
-    <div style="font-size:12px;color:#6b7685;text-transform:uppercase">${h(label)}</div>
-    ${sub ? `<div style="font-size:12px;color:#6b7685">${h(sub)}</div>` : ""}</div></td>`).join("")}</tr>`);
-  }
-  return `<table role="presentation" width="100%">${rows.join("")}</table>`;
-}
-
-function formBoxes(form: ("W" | "L")[]) {
-  return form.map(result => `<span style="display:inline-block;padding:3px 4px;margin:1px;border-radius:3px;font-weight:700;${result === "W"
-    ? "background:#e8f7f0;color:#17794f" : "background:#fdecee;color:#c5303c"}">${result}</span>`).join("");
-}
-
 function aroundMessage({ report: { game, players } }: Extract<GameMailData, { mode: "around" }>): ReportMessage {
   const winner = players.find(player => player.won);
   const subject = winner ? `${winner.name} wins Around the World` : "Around the World game report";
@@ -113,7 +58,7 @@ function aroundMessage({ report: { game, players } }: Extract<GameMailData, { mo
     { label: "Legs won", value: p => p.legs_won }, { label: "Sets won", value: p => p.sets_won },
   ]);
   const results = players.map(p => `${p.name}: ${p.hits} targets in ${p.darts} darts, ${p.legs_won} legs won, ${p.sets_won} sets won`);
-  return { subject, html: document(subject, "Around the World", subject, subtitle, subtitle, section("Player statistics", stats)),
+  return { subject, html: mailDocument(subject, "Around the World", subject, subtitle, subtitle, section("Player statistics", stats), footer),
     text: `${subject}\n${subtitle}\n\n${results.join("\n")}\n` };
 }
 
@@ -135,7 +80,7 @@ function cricketMessage({ report: { game, players } }: Extract<GameMailData, { m
   ])) + section("Player statistics", comparison(players, metrics), "Target hits count singles, doubles and triples once each. Misses are omitted.");
   const results = players.map(p => `${p.name}${p.won ? " [WINNER]" : ""}: ${mailNumber(p.mpr, 2)} MPR, ${p.marks} marks, ${p.points} points, ${p.darts} darts\n` +
     (p.target_hits_available ? targets.map(target => `${target === 25 ? "Bull" : target}: ${p.target_hits[target]} hits; `).join("") : ""));
-  return { subject, html: document(subject, "Cricket game report", subject, subtitle, subtitle, body),
+  return { subject, html: mailDocument(subject, "Cricket game report", subject, subtitle, subtitle, body, footer),
     text: `${subject}\n${subtitle}\n\n${results.join("\n")}\n` };
 }
 
@@ -208,17 +153,17 @@ async function x01Message({ report, comparisons: players, standings, avgDuration
   ])) + section("Highlights", highlights) + section("Head to head", x01Comparison(players, game.sets), "Best value of each line highlighted") +
     (bars ? section("Average comparison", bars, "Points per three darts") : "") +
     (trend ? section("Average over the last games", '<img src="cid:trend" width="576" alt="Average trend">', "Every dot is one game; the last dot is this game") : "") +
-    section("Standing after this game", table(["Player", "Games", "Wins", "Win %", "Avg", "Best", "Form"], standings.map(p => [
+    section("Standing after this game", table(["Player", "Games", "Wins", "Win %", "Avg", { label: "Best", hide: true }, "Form"], standings.map(p => [
       p.name, p.games, p.wins, mailPercent(p.win_rate), p.darts > 0 ? mailNumber(p.average, 1) : "-",
       p.best_avg > 0 ? mailNumber(p.best_avg, 1) : "-", { text: p.form.join(" "), html: formBoxes(p.form) },
-    ]), 5), "All games of these players up to now; form = last five results, newest on the right") +
+    ])), "All games of these players up to now; form = last five results, newest on the right") +
     section("Game details", table(["Detail", "Value"], [["Game", gameTitle], ["Rules", `Check-in ${game.checkin}, checkout ${game.checkout}`],
       ["Started", mailDate(game.start_ts, true)], ["Finished", mailDate(game.end_ts, true)], ["Duration", `${duration} (${game.legs_total} legs)`]]));
   const results = players.map(p => `${p.rank}. ${p.name}  ${p.won ? "[WINNER]" : ""}  avg ${reportDecimal(p.average, 1)}  highest ${p.highest}  ` +
     `180s ${p.n180}  checkout ${p.co_opps > 0 ? `${p.co_hits}/${p.co_opps}` : "-"}`);
   const text = `${title}\n${subtitle}\n\n${results.join("\n")}\n\nHighlights\n${insights.map(i => `- ${i.text}\n`).join("")}` +
     `\nDuration ${duration}, ${game.legs_total} legs, ${game.darts_total} darts\n`;
-  return { subject, html: document(subject, "Game report", title, subtitle, preheader, body,
+  return { subject, html: mailDocument(subject, "Game report", title, subtitle, preheader, body,
     `${footer}<br>Switch this e-mail off in the Game Settings on the start page.`), text, trend };
 }
 

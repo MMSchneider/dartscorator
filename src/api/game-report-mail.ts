@@ -16,39 +16,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { raw, type Request, type Response } from "express";
+import type { Request, Response } from "express";
 import type { GameMailData } from "../games/game-report.js";
 import { gameReportMessage } from "../mail/game-report-message.js";
 import { HttpError } from "../server/http-error.js";
 import { legacyText } from "../services/legacy-scalars.js";
 import { reportMailer } from "../services/report-smtp.js";
-import { formFields, queryField } from "./request-form.js";
-import { jsonObject } from "./request-json.js";
-
-export const reportMailBody = raw({ type: () => true, limit: "64kb" });
-
-async function requestedGame(request: Request) {
-  let json: Record<string, unknown> = {};
-  if (Buffer.isBuffer(request.body)) {
-    try {
-      json = jsonObject(JSON.parse(request.body.toString("utf8")));
-    } catch {
-      // The legacy handler also allows a query or form when the body is not JSON.
-    }
-  }
-  if (Object.hasOwn(json, "gameId")) return legacyText(json.gameId).trim();
-  const query = queryField(request, "gameId");
-  if (query !== undefined) return query.trim();
-  if (request.is(["application/x-www-form-urlencoded", "multipart/form-data"])) {
-    return (await formFields(request)).get("gameId")?.trim() ?? "";
-  }
-  return "";
-}
+import { reportMailRequest } from "./report-mail-request.js";
 
 export function gameReportMailHandler(loadReport: (id: string) => GameMailData, dataDirectory: string) {
   const send = reportMailer(dataDirectory);
   return async (request: Request, response: Response) => {
-    const gameId = await requestedGame(request);
+    const data = await reportMailRequest(request, ["gameId"]);
+    const gameId = legacyText(data.gameId).trim();
     if (!gameId) throw new HttpError(400, "No game ID provided");
     const report = loadReport(gameId);
     const recipients = await send(() => gameReportMessage(report), report.emails);

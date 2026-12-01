@@ -24,7 +24,11 @@ export const smallFormBody = raw({
 });
 
 export async function formFields(request: Request): Promise<Map<string, string>> {
-  const fields = new Map<string, string>();
+  return new Map(await formEntries(request));
+}
+
+export async function formEntries(request: Request): Promise<[string, string][]> {
+  const fields: [string, string][] = [];
   const type = request.get("content-type");
   if (request.method !== "POST" || !type || !Buffer.isBuffer(request.body)) return fields;
   const form = await new globalThis.Request("http://localhost", {
@@ -33,7 +37,7 @@ export async function formFields(request: Request): Promise<Map<string, string>>
     body: Uint8Array.from(request.body),
   }).formData().catch(() => { throw new HttpError(400, "Invalid form data"); });
   for (const [field, value] of form) {
-    if (typeof value === "string") fields.set(field, value);
+    if (typeof value === "string") fields.push([field, value]);
   }
   return fields;
 }

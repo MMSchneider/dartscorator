@@ -22,12 +22,15 @@ import { resultDeleter } from "../games/delete-result.js";
 import { gameReportReader } from "../games/game-report.js";
 import { historyReader } from "../games/history.js";
 import { playerStatsReader } from "../games/player-statistics.js";
+import { statisticsReportReader } from "../games/statistics-report.js";
 import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
 import { legacyIntCast } from "../services/legacy-scalars.js";
-import { gameReportMailHandler, reportMailBody } from "./game-report-mail.js";
+import { gameReportMailHandler } from "./game-report-mail.js";
+import { reportMailBody } from "./report-mail-request.js";
 import { queryField } from "./request-form.js";
 import { readJsonObject, smallJsonBody } from "./request-json.js";
+import { statisticsReportMailHandler } from "./statistics-report-mail.js";
 
 export function historyRoutes(db: DatabaseSync, dataDirectory: string): Router {
   const router = Router({ caseSensitive: true, strict: true });
@@ -35,6 +38,7 @@ export function historyRoutes(db: DatabaseSync, dataDirectory: string): Router {
   const deleteResult = resultDeleter(db);
   const reports = gameReportReader(db);
   const playerStats = playerStatsReader(db);
+  const statisticsReport = statisticsReportReader(db);
   router.all("/php/gameHistory.php", (_request, response) => {
     response.json(loadHistory());
   });
@@ -46,6 +50,8 @@ export function historyRoutes(db: DatabaseSync, dataDirectory: string): Router {
     response.json(playerStats(queryField(request, "players"), queryField(request, "period")));
   });
   router.all("/php/emailGameStats.php", reportMailBody, gameReportMailHandler(reports.forMail, dataDirectory));
+  router.all("/php/emailPlayerStats.php", reportMailBody, statisticsReportMailHandler(statisticsReport, dataDirectory, "player"));
+  router.all("/php/emailOverallStats.php", reportMailBody, statisticsReportMailHandler(statisticsReport, dataDirectory, "overall"));
   router.post("/php/deleteGame.php", smallJsonBody, (request, response) => {
     const body = readJsonObject(request.body);
     let target: string | number;
