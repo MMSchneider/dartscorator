@@ -24,21 +24,23 @@ import { historyReader } from "../games/history.js";
 import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
 import { legacyIntCast } from "../services/legacy-scalars.js";
+import { gameReportMailHandler, reportMailBody } from "./game-report-mail.js";
 import { queryField } from "./request-form.js";
 import { readJsonObject, smallJsonBody } from "./request-json.js";
 
-export function historyRoutes(db: DatabaseSync): Router {
+export function historyRoutes(db: DatabaseSync, dataDirectory: string): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const loadHistory = historyReader(db);
   const deleteResult = resultDeleter(db);
-  const loadReport = gameReportReader(db);
+  const reports = gameReportReader(db);
   router.all("/php/gameHistory.php", (_request, response) => {
     response.json(loadHistory());
   });
   router.all("/php/gameReportData.php", (request, response) => {
     const gameId = (queryField(request, "gameId") ?? "").replace(/^[\0\t\n\v\r ]+|[\0\t\n\v\r ]+$/g, "");
-    response.json(loadReport(gameId));
+    response.json(reports.read(gameId));
   });
+  router.all("/php/emailGameStats.php", reportMailBody, gameReportMailHandler(reports.forMail, dataDirectory));
   router.post("/php/deleteGame.php", smallJsonBody, (request, response) => {
     const body = readJsonObject(request.body);
     let target: string | number;

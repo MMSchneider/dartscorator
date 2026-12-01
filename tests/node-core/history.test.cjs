@@ -24,6 +24,7 @@ const { resultDeleter } = require("../../dist/core/src/games/delete-result.js");
 const { gameReportReader } = require("../../dist/core/src/games/game-report.js");
 const { historyReader } = require("../../dist/core/src/games/history.js");
 const { resultRecorder } = require("../../dist/core/src/games/record-result.js");
+const { gameReportMessage } = require("../../dist/core/src/mail/game-report-message.js");
 
 test("history preserves empty summaries and keeps target games out of the X01 totals", (t) => {
   const db = new DatabaseSync(":memory:");
@@ -159,7 +160,7 @@ test("reports preserve the Cricket fallback for games recorded before target tot
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   migrateDatabase(db);
-  const report = gameReportReader(db);
+  const report = gameReportReader(db).read;
   assert.throws(() => report(""), { status: 404, message: "No games have been played yet." });
   db.exec("INSERT INTO players (id, name, email) VALUES (19, 'Alpha', 'alpha@example.test')");
   resultRecorder(db)({
@@ -177,7 +178,7 @@ test("reports preserve the Cricket fallback for games recorded before target tot
   assert.deepEqual(nav, { prev: null, next: null, number: 1, total: 1 });
 });
 
-test("X01 reports include results through the game second and bound the trend to 20 results", (t) => {
+test("X01 reports bound the browser trend and render the email chart as a PNG", async (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   migrateDatabase(db);
@@ -194,9 +195,9 @@ test("X01 reports include results through the game second and bound the trend to
     } })));
   }
 
-  const report = gameReportReader(db);
-  const { players: [winner], nav, insights, pairs } = report("game-21");
-  assert.equal(report("").game.id, "game-23");
+  const reports = gameReportReader(db);
+  const { players: [winner], nav, insights, pairs } = reports.read("game-21");
+  assert.equal(reports.read("").game.id, "game-23");
   assert.deepEqual(nav, { prev: "game-20", next: "game-22", number: 21, total: 23 });
   assert.equal(winner.prev.games, 21);
   assert.equal(winner.total.games, 22);
@@ -204,4 +205,11 @@ test("X01 reports include results through the game second and bound the trend to
   assert.deepEqual(winner.series.slice(-2).map(point => point.current), [true, false]);
   assert.deepEqual(pairs, [{ a: 19, b: 20, games: 22, a_wins: 22, b_wins: 0 }]);
   assert.ok(insights.some(({ text }) => text === "New personal best average for Alpha: 33.2 (previous best 30.0)."));
+
+  const messageData = reports.forMail("game-21");
+  assert.equal(messageData.chart[0].points.length, 12);
+  const message = await gameReportMessage(messageData);
+  assert.match(message.html, /src="cid:trend"/);
+  assert.equal(message.trend.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.deepEqual([message.trend.readUInt32BE(16), message.trend.readUInt32BE(20)], [820, 540]);
 });

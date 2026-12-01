@@ -57,7 +57,7 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
     app.use(checkpointRoutes(database));
     app.use(rosterRoutes(database));
     app.use(resultRoutes(database));
-    app.use(historyRoutes(database));
+    app.use(historyRoutes(database, config.dataDirectory));
   }
   app.get("/api/x01/checkout", checkout);
   app.use((_request, _response, next) => {

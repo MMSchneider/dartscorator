@@ -30,7 +30,7 @@ Paths are relative to the application origin unless specified. The PHP files doc
 | [live_state.php](../../php/live_state.php) | JSON POST publishes channel state, up to 200,000 bytes. GET current or long poll `since` for up to about 12 seconds. GET `tournament` aggregates board versions and recent events. | Scorer, display and phone keypad |
 | [remote_keys.php](../../php/remote_keys.php) | Form POST `action=press&key=…`. GET `poll` takes `channel`, `after` and `wait` (0–25s). JSON returns keys and a cursor and omits historical keys on first poll. Board press requires matching `X-Keypad-Token` (403 if rejected). | `keypad.js`, `keyserverConnect.js`, `homeQuickActions.js` |
 | [tournament.php](../../php/tournament.php) | GET and JSON POST action dispatch. See below. | Setup, tournament page, board, scorer and display clients |
-| [emailGameStats.php](../../php/emailGameStats.php) | Report request for `gameId` with mail options. | Scorer, game report and history |
+| [emailGameStats.php](../../php/emailGameStats.php) | Accepts `gameId` from a JSON body, query or form. Sends the report to the configured administrator and player BCC addresses and returns the recipient count. | Scorer, game report and history |
 | [emailOverallStats.php](../../php/emailOverallStats.php) | Overall player/period report request. | `statsMail.js` |
 | [emailPlayerStats.php](../../php/emailPlayerStats.php) | Selected player/period report request. The e-mail endpoints share query/form/JSON request parsing and SMTP delivery. | `playerStatsPage.js` |
 | [mail_settings.php](../../php/mail_settings.php) | GET `get`. Form POST `save`, `test` or `reset`. Returns configuration state while keeping the password write-only. | `mailSettings.js`, settings and reports |

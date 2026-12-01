@@ -179,7 +179,7 @@ def verify_sqlite_workflows(browser, origin, api, stack):
         "exec", "-T", "web", "sh", "-ec",
         "cat > /etc/apache2/conf-enabled/dartscorator-sqlite-fixture.conf && apache2ctl graceful",
         input=r'ProxyPassMatch "^/php/(load_settings|save_settings|active_game|check_updates|load_players|'
-              r'selected_players|save_selected_players|reset_selected_players|finishGame)\.php$" '
+              r'selected_players|save_selected_players|reset_selected_players|finishGame|emailGameStats)\.php$" '
               r'"http://127.0.0.1:3000/php/$1.php"' + "\n",
     )
     eventually(lambda: php(api, "load_settings"), lambda value: value == DEFAULTS, "SQLite defaults")
@@ -248,12 +248,15 @@ def verify_sqlite_finish(browser, origin, api, stack, players):
     endpoint = "/php/finishGame.php"
     assert post(api, endpoint, {"gameInfo": {}, "players": []}, status=400) == {"error": "Missing game field: gameId"}
     legacy_count = stack.sql("SELECT COUNT(*) FROM game_history")
-    with game(browser, origin, api, players, "301") as scorer:
+    with game(browser, origin, api, players, "301", emailSummary=True) as scorer:
         scorer.keys(THREE_TRIPLE_TWENTIES + THREE_MISSES + "OJOJ")
         assert scorer.scores == [1, 301]
-        request, response = scorer.capture_finish(lambda: scorer.keys("1"))
+        with scorer.page.expect_response(origin + "/php/emailGameStats.php") as automatic_mail:
+            request, response = scorer.capture_finish(lambda: scorer.keys("1"))
         assert response == {"success": True, "status": "recorded", "players": 2}
         game_id = scorer.game_id
+        assert automatic_mail.value.ok and automatic_mail.value.json()["recipients"] == 1
+        assert automatic_mail.value.request.post_data_json == {"gameId": game_id}
 
     assert post(api, endpoint, request) == {"success": True, "status": "duplicate", "players": 0}
     assert stack.sql("SELECT COUNT(*) FROM game_history") == legacy_count
@@ -294,7 +297,7 @@ def verify_imported_history(browser, origin, api, stack, reference):
     delete_endpoint = "/php/deleteGame.php"
     report_endpoint = "/php/gameReportData.php"
     # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
-    for route in ("gameHistory", "deleteGame", "gameReportData"):
+    for route in ("gameHistory", "deleteGame", "gameReportData", "emailGameStats"):
         legacy = stack.path / "php" / f"{route}.php"
         legacy.rename(legacy.with_name(f"fixture-{route}.php"))
     stack.compose(
@@ -409,6 +412,16 @@ def assert_matching_json(actual, reference, description):
     ))
 
 
+def latest_mail(stack):
+    def get(path):
+        return json.loads(stack.compose(
+            "exec", "-T", "web", "php", "-r", 'echo file_get_contents("http://mailpit:8025/api/v1/" . $argv[1]);',
+            path, capture_output=True,
+        ).stdout)
+
+    return get("message/" + get("messages")["messages"][0]["ID"])
+
+
 def verify_imported_reports(browser, origin, api, stack, games):
     [connect_four] = stack.sql("SELECT game_id FROM game_history WHERE game_type = 'connect4'")[0]
     cases = [("", 200), ("fixture-missing", 404), (connect_four, 404)]
@@ -420,10 +433,23 @@ def verify_imported_reports(browser, origin, api, stack, games):
         assert response.status == status and response.headers["cache-control"] == "no-store"
         assert_matching_json(response.json(), reference, f"Report for {game_id or 'the latest game'}")
 
+    address = "/php/emailGameStats.php"
+    assert post(api, address, {}, status=400) == {"error": "No game ID provided"}
+    for options, missing in (({"params": {"gameId": "fixture-query"}}, "fixture-query"),
+                             ({"form": {"gameId": "fixture-form"}, "method": "POST"}, "fixture-form"),
+                             ({"params": {"gameId": "fixture-query"}, "data": {"gameId": "fixture-json"},
+                               "method": "POST"}, "fixture-json")):
+        reference = php(api, "fixture-emailGameStats", status=404, **options)
+        assert php(api, "emailGameStats", status=404, **options) == reference == {"error": f"Game not found: {missing}"}
+
     page = browser.new_page()
     try:
         for mode in ("301", "cricket", "around"):
-            game = next(game for game in games if game["type"] == mode and not game["tournament_id"])
+            game = next(game for game in games if game["type"] == mode and not game["tournament_id"]
+                        and (mode != "301" or game["sets"] == 2))
+            request = {"gameId": game["id"]}
+            legacy = post(api, "/php/fixture-emailGameStats.php", request)
+            reference = latest_mail(stack)
             page.goto(origin + "/gameStats.html", wait_until="domcontentloaded")
             row = page.locator(f'#game-list .game[data-id="{game["id"]}"]')
             row.locator(".game-row").click()
@@ -435,14 +461,55 @@ def verify_imported_reports(browser, origin, api, stack, games):
             nav = report.value.json()["nav"]
             expect(page.locator("#nav-pos")).to_have_text(f"Game {nav['number']} of {nav['total']}")
 
+            if mode == "around":
+                page.goto(origin + "/gameStats.html", wait_until="domcontentloaded")
+                row.locator(".game-row").click()
+                send_button, sent_status = row.locator(".send-mail"), row.locator(".send-result")
+            else:
+                send_button, sent_status = page.locator("#gr-mail"), page.locator("#gr-mail-status .alert-success")
+            # The disposable stack routes SMTP to Mailpit and uses synthetic addresses.
+            with page.expect_response(origin + address) as sent:
+                send_button.click()
+            assert sent.value.ok, sent.value.text()
+            assert sent.value.json() == legacy and sent.value.request.post_data_json == request
+            expect(sent_status).to_contain_text("Sent to 3 recipients")
+            actual = latest_mail(stack)
+            assert actual["ID"] != reference["ID"] and actual["Subject"] == reference["Subject"]
+            assert [entry["Address"] for entry in actual["To"]] == ["dev@dartscorator.test"] and not actual["Cc"]
+            assert {entry["Address"] for entry in actual["Bcc"]} == {entry["Address"] for entry in reference["Bcc"]} == {
+                "alpha@example.test", "bravo@example.test",
+            }
+            assert_matching_json(actual["Text"].split(), reference["Text"].split(), f"Plain-text message for {mode}")
+            sections = ("Result", "The game in numbers", "Highlights", "Head to head", "Average comparison",
+                        "Average over the last games", "Standing after this game", "Game details") if mode == "301" else (
+                ("The game in numbers", "Player statistics", "Bull hits") if mode == "cricket" else ("Player statistics", "Targets hit")
+            )
+            for name in sections:
+                assert name in actual["HTML"] and name in reference["HTML"]
             if mode == "301":
-                # The disposable stack routes SMTP to Mailpit and uses synthetic addresses.
-                with page.expect_response(origin + "/php/emailGameStats.php") as sent:
-                    page.locator("#gr-mail").click()
-                assert sent.value.ok and sent.value.json()["recipients"] == 3
-                assert sent.value.request.post_data_json == {"gameId": game["id"]}
-                expect(page.locator("#gr-mail-status .alert-success")).to_contain_text("Sent to 3 recipients")
+                assert 'src="cid:trend"' in actual["HTML"]
+                [attachment] = actual["Inline"]
+                assert attachment["ContentType"] == "image/png" and attachment["FileName"] == "trend.png"
+
+        verify_saved_mail_settings(api, stack, address, request)
     finally:
         page.close()
-    print("  SQLite game reports matched PHP for X01, Cricket and Around the World, and the report page sent a fixture email",
+    print("  SQLite game reports and Mailpit deliveries matched PHP for X01, Cricket and Around the World",
           flush=True)
+
+
+def verify_saved_mail_settings(api, stack, address, request):
+    settings = {"action": "save", "host": "mailpit", "port": "1025", "secure": "none",
+                "from_email": "fixture-sender@example.test", "from_name": "Fixture sender", "admin_email": "alpha@example.test"}
+    try:
+        assert php(api, "mail_settings", method="POST", form=settings)["saved"]
+        assert api.get("/data/mail_settings.json").status == 403
+        assert post(api, address, request)["recipients"] == 2
+        latest = latest_mail(stack)
+        assert latest["From"]["Address"] == settings["from_email"]
+        assert [entry["Address"] for entry in latest["To"]] == [settings["admin_email"]]
+        assert [entry["Address"] for entry in latest["Bcc"]] == ["bravo@example.test"]
+        assert php(api, "mail_settings", method="POST", form=settings | {"host": "127.0.0.1", "port": "1"})["saved"]
+        assert post(api, address, request, status=500) == {"error": "The report email could not be sent. Check the SMTP settings."}
+    finally:
+        assert php(api, "mail_settings", method="POST", form={"action": "reset"})["saved"] is False

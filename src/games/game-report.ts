@@ -78,7 +78,7 @@ function x01Report(game: ScoredGame, games: ScoredGame[]) {
           series = [];
           seriesByPlayer.set(player.id, series);
         }
-        series.push({ ts: other.end_ts, avg: legacyRound(player.average, 100), won: player.won, type: other.type, current });
+        series.push({ ts: other.end_ts, avg: player.average, won: player.won, type: other.type, current });
         if (series.length > reportSeriesGames) series.shift();
       }
     }
@@ -116,13 +116,13 @@ function x01Report(game: ScoredGame, games: ScoredGame[]) {
         average: legacyRound(total.average, 100), best_avg: legacyRound(total.best_avg, 100), highest: total.highest,
         n180: total.n180, form: total.form, streak: total.streak, standing,
       },
-      series: seriesByPlayer.get(player.id) ?? [],
+      series: (seriesByPlayer.get(player.id) ?? []).map(point => ({ ...point, avg: legacyRound(point.avg, 100) })),
     };
   });
   const { is_x01, tournament_id, players: _players, ...info } = game;
   const darts = players.reduce((sum, player) => sum + player.darts, 0);
   const points = players.reduce((sum, player) => sum + player.points, 0);
-  return {
+  const report = {
     game: {
       ...info, legs_total: players.reduce((sum, player) => sum + player.legs_won, 0), darts_total: darts,
       average: legacyRound(ratio(points, darts) * 3, 100), n180: players.reduce((sum, player) => sum + player.n180, 0),
@@ -131,6 +131,7 @@ function x01Report(game: ScoredGame, games: ScoredGame[]) {
     avg_duration: avgDuration > 0 ? legacyRound(avgDuration) : null, similar_games: similar.length,
     players, pairs, insights, nav: navigation(games.map(other => other.id), game.id),
   };
+  return { report, comparisons, standings, avgDuration, seriesByPlayer, totals };
 }
 
 function aroundReport(game: ScoredGame, games: ScoredGame[], details: TargetPlayerDetails[]) {
@@ -177,33 +178,52 @@ function cricketReport(game: ScoredGame, requestId: string, ids: string[], detai
 
 export function gameReportReader(db: DatabaseSync) {
   const loadGames = scoredGamesReader(db);
-  const targetDetails = db.prepare(`
+  const playerDetails = db.prepare(`
     SELECT g.game_id, s.player_id, p.email, c.marks, c.target_hits
     FROM game_history g
     JOIN game_player_stats s ON s.game_id = g.game_id
     JOIN players p ON p.id = s.player_id
     LEFT JOIN cricket_player_stats c ON c.game_id = g.game_id AND c.player_id = s.player_id
-    WHERE g.game_id = ? AND g.game_type COLLATE BINARY IN ('cricket', 'around')
+    WHERE g.game_id = ? AND (? OR g.game_type COLLATE BINARY IN ('cricket', 'around'))
     ORDER BY s.player_id
   `);
   const cricketIds = db.prepare(`
     SELECT game_id FROM game_history WHERE game_type = 'cricket' ORDER BY game_end_datetime, game_id
   `);
-  return (requestedId: string) => {
+  function load(requestedId: string, forMail: boolean) {
     const { games, details, target, ids } = readTransaction(db, () => {
       const games = loadGames();
-      const details = requestedId ? targetDetails.all(requestedId) as unknown as TargetPlayerDetails[] : [];
+      const details = requestedId ? playerDetails.all(requestedId, Number(forMail)) as unknown as TargetPlayerDetails[] : [];
       const target = games.find(game => game.id === details[0]?.game_id);
       const ids = target?.type === "cricket" ? cricketIds.all().map(row => String(row.game_id)) : [];
       return { games, details, target, ids };
     });
-    if (target?.type === "around" && target.id === requestedId) return aroundReport(target, games, details);
-    if (target?.type === "cricket") return cricketReport(target, requestedId, ids, details);
+    if (target?.type === "around" && target.id === requestedId) {
+      const report = aroundReport(target, games, details);
+      return { mode: "around" as const, report, emails: report.players.map(player => player.email) };
+    }
+    if (target?.type === "cricket") {
+      const report = cricketReport(target, requestedId, ids, details);
+      return { mode: "cricket" as const, report, emails: report.players.map(player => player.email) };
+    }
 
     const x01Games = games.filter(game => game.is_x01);
-    if (!x01Games.length) throw new HttpError(404, "No games have been played yet.");
+    if (!forMail && !x01Games.length) throw new HttpError(404, "No games have been played yet.");
     const game = requestedId ? x01Games.find(game => game.id === requestedId) : x01Games.at(-1);
     if (!game) throw new HttpError(404, `Game not found: ${requestedId}`);
-    return x01Report(game, x01Games);
+    const { report, comparisons, standings, avgDuration, seriesByPlayer, totals } = x01Report(game, x01Games);
+    const chart = forMail ? [...totals.values()].flatMap(player => {
+      const points = seriesByPlayer.get(player.id);
+      return points ? [{ name: player.name, points: points.slice(-12) }] : [];
+    }) : [];
+    const addresses = new Map(details.map(player => [player.player_id, player.email]));
+    const emails = comparisons.map(player => addresses.get(player.id) ?? "");
+    return { mode: "x01" as const, report, comparisons, standings, avgDuration, chart, emails };
+  }
+  return {
+    read: (requestedId: string) => load(requestedId, false).report,
+    forMail: (gameId: string) => load(gameId, true),
   };
 }
+
+export type GameMailData = ReturnType<ReturnType<typeof gameReportReader>["forMail"]>;

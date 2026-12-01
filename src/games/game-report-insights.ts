@@ -43,20 +43,20 @@ export interface GamePair {
 
 const milestones = new Set([1, 10, 25, 50, 100, 250, 500, 1000]);
 
-function ordinal(n: number): string {
+export function reportOrdinal(n: number): string {
   const lastTwo = n % 100;
   if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
   return n + (["th", "st", "nd", "rd"][n % 10] ?? "th");
 }
 
-function duration(seconds: number): string {
+export function reportDuration(seconds: number): string {
   const hours = Math.trunc(seconds / 3600);
   const minutes = Math.trunc(seconds % 3600 / 60);
   const remainder = String(seconds % 60).padStart(2, "0");
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${remainder}` : `${minutes}:${remainder}`;
 }
 
-function decimal(value: number, precision: 0 | 1): string {
+export function reportDecimal(value: number, precision: 0 | 1): string {
   // PHP sprintf and toFixed round the stored binary value, but sprintf rounds exact ties to even.
   const magnitude = Math.abs(value);
   const integer = Math.floor(magnitude);
@@ -89,11 +89,11 @@ export function gameReportInsights(game: ScoredGame, players: InsightPlayer[], p
     const diff = player.average - prev.average;
     if (prev.games >= 3 && Math.abs(diff) >= 0.5) {
       const direction = diff > 0 ? "above" : "below";
-      add(diff > 0 ? "up" : "down", `${player.name} averaged ${decimal(player.average, 1)}, ` +
-        `${decimal(Math.abs(diff), 1)} ${direction} the average of ${decimal(prev.average, 1)} over the previous ${prev.games} games.`);
+      add(diff > 0 ? "up" : "down", `${player.name} averaged ${reportDecimal(player.average, 1)}, ` +
+        `${reportDecimal(Math.abs(diff), 1)} ${direction} the average of ${reportDecimal(prev.average, 1)} over the previous ${prev.games} games.`);
     }
     if (player.average > prev.best_avg && prev.best_avg > 0) {
-      add("star", `New personal best average for ${player.name}: ${decimal(player.average, 1)} (previous best ${decimal(prev.best_avg, 1)}).`);
+      add("star", `New personal best average for ${player.name}: ${reportDecimal(player.average, 1)} (previous best ${reportDecimal(prev.best_avg, 1)}).`);
     }
     if (player.highest > prev.highest && prev.highest > 0) {
       add("star", `New highest round for ${player.name}: ${player.highest} (previous best ${prev.highest}).`);
@@ -112,7 +112,7 @@ export function gameReportInsights(game: ScoredGame, players: InsightPlayer[], p
   }
   if (best && best.n180 === 0) add("bullseye", `Highest round of the game: ${best.highest} by ${best.name}.`);
   if (bestCheckout && bestCheckout.co_hits > 0) {
-    add("target", `Best checkout rate: ${bestCheckout.name} with ${decimal(bestCheckout.co_rate, 0)}% ` +
+    add("target", `Best checkout rate: ${bestCheckout.name} with ${reportDecimal(bestCheckout.co_rate, 0)}% ` +
       `(${bestCheckout.co_hits} of ${bestCheckout.co_opps}).`);
   }
 
@@ -124,14 +124,14 @@ export function gameReportInsights(game: ScoredGame, players: InsightPlayer[], p
     if (total.streak.type === "W" && total.streak.length >= 2) {
       add("fire", `${name} has now won ${total.streak.length} games in a row.`);
     }
-    if (milestones.has(total.games)) add("flag", `${name} played the ${ordinal(total.games)} game.`);
+    if (milestones.has(total.games)) add("flag", `${name} played the ${reportOrdinal(total.games)} game.`);
   }
 
   if (similarGames >= 3 && game.duration > 0) {
     const diff = (game.duration - avgDuration) / avgDuration * 100;
     if (Math.abs(diff) >= 10) {
-      add("clock", `The game lasted ${duration(game.duration)}, ${decimal(Math.abs(diff), 0)}% ` +
-        `${diff > 0 ? "longer" : "shorter"} than the average ${game.type} game (${duration(legacyRound(avgDuration))}).`);
+      add("clock", `The game lasted ${reportDuration(game.duration)}, ${reportDecimal(Math.abs(diff), 0)}% ` +
+        `${diff > 0 ? "longer" : "shorter"} than the average ${game.type} game (${reportDuration(legacyRound(avgDuration))}).`);
     }
   }
   return insights;
