@@ -59,6 +59,34 @@ The PHP suite uses its own `darts_test` database. See the test runner and local 
 
 For browser, HTTP and storage regression tests, use the isolated migration harness. It creates and removes its own Docker project and synthetic database. [Run the regression baseline](migration/MIGRATION_STATUS.md#run-the-phase-2-suite)
 
+## TypeScript server preview
+
+The preview service runs on Node.js 24.22.3 LTS. Use the version in `.nvmrc` when running the compiler and tests locally.
+
+```sh
+npm ci
+npm test
+npm start
+```
+
+`npm test` compiles the service and runs its HTTP and domain tests. The standalone preview binds to `127.0.0.1:3000` by default. Set `DARTSCORATOR_CORE_HOST` and `DARTSCORATOR_CORE_PORT` to change the listener. It exposes the following read paths.
+
+| Path | Contract |
+|---|---|
+| `/api/health` | Liveness for the core HTTP service. |
+| `/php/version.php` | JSON version from the root `VERSION` file, with `unknown` for an invalid or unavailable file. |
+| `/php/runtime_config.php` | JavaScript assignment with the public keypad and Vision ports, proxy paths, and desktop platform. Uses the same environment variables as the PHP configuration script. |
+| `/api/x01/checkout?score=161&darts=3&rule=Double` | Checkout suggestions and whether the score can be finished in one dart. The score is an integer from 0 to 701, darts defaults to 3, and the rule defaults to `Straight`. The available rules are `Straight`, `Double`, and `Bulls`. |
+
+To try the preview in the actual browser app, add the development Compose overlay. Apache still serves the frontend, the scoring APIs and the existing integration proxies. The overlay forwards the four paths above to Node on the Compose network.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.node.yml up -d --build web
+python tests/regression/run.py --node-preview
+```
+
+The Python command runs in a separate disposable project and compares Node's metadata responses with the tagged PHP implementation. Use the base Compose file and recreate `web` to switch the browser back to PHP for both metadata routes. [Migration status](migration/MIGRATION_STATUS.md)
+
 ## Dynamic commentary
 
 Enable it in **Settings → Dynamic Commentary**. The Voice tab uses the Piper and Kokoro installations shared with the caller and player names. Choose a language and voice and generate a preview. The Cache tab can prepare phrases for that voice ahead of a game. Comments are off by default, and names, negative remarks, idle remarks and background preparation are independently opt-in. Normal game setup can override commentary settings for one match.

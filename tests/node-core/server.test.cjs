@@ -1,0 +1,124 @@
+const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const { mkdtemp, rm, writeFile } = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+const { loadConfig } = require("../../dist/core/src/configuration/core-config.js");
+const { createApp } = require("../../dist/core/src/server/app.js");
+const { suggestCheckout } = require("../../dist/core/src/games/x01/checkout.js");
+
+async function serve(t, config = loadConfig({})) {
+  const server = createApp(config).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  }));
+  return (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
+}
+
+test("startup config validates the listener and preserves PHP defaults for browser settings", () => {
+  const config = loadConfig({
+    DARTSCORATOR_CORE_HOST: "localhost",
+    DARTSCORATOR_CORE_PORT: "4300",
+    KEYSERVER_PORT: " +8181 ",
+    VISION_PORT: "08001",
+    KEYSERVER_PROXY_PATH: "/keyserver-ws",
+    VISION_PROXY_PATH: "0",
+    DARTSCORATOR_DESKTOP_PLATFORM: "windows",
+  });
+  assert.equal(config.host, "localhost");
+  assert.equal(config.port, 4300);
+  assert.deepEqual(config.browser, {
+    keyserverPort: 8181, visionPort: 8001, keyserverProxyPath: "/keyserver-ws",
+    visionProxyPath: null, desktopPlatform: "windows",
+  });
+  for (const value of ["", "0", "99999", "3000.5", "8080abc"]) {
+    assert.throws(() => loadConfig({ DARTSCORATOR_CORE_PORT: value }), /DARTSCORATOR_CORE_PORT/);
+  }
+});
+
+test("version reads the release file on every request and handles malformed or absent versions", async (t) => {
+  const path = await mkdtemp(join(tmpdir(), "dartscorator-version-"));
+  t.after(() => rm(path, { recursive: true, force: true }));
+  const versionFile = join(path, "VERSION");
+  const request = await serve(t, { ...loadConfig({}), versionFile });
+
+  await writeFile(versionFile, "  2.1.0-beta.1\r\n");
+  const actual = await request("/php/version.php");
+  assert.equal(actual.headers.get("content-type"), "application/json");
+  assert.equal(actual.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await actual.json(), { version: "2.1.0-beta.1" });
+  const head = await request("/php/version.php", { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+
+  await writeFile(versionFile, "invalid version");
+  assert.deepEqual(await (await request("/php/version.php")).json(), { version: "unknown" });
+  await rm(versionFile);
+  assert.deepEqual(await (await request("/php/version.php")).json(), { version: "unknown" });
+});
+
+test("browser config remains a frozen JavaScript assignment with only public fields", async (t) => {
+  const config = loadConfig({
+    KEYSERVER_PORT: "65535",
+    VISION_PROXY_PATH: '/vision-"test"/',
+    DARTSCORATOR_DESKTOP_PLATFORM: "windows",
+    DB_PASSWORD: "fixture-private",
+  });
+  const request = await serve(t, config);
+  const response = await request("/php/runtime_config.php");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "application/javascript; charset=utf-8");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const script = await response.text();
+  assert.doesNotMatch(script, /fixture-private/);
+  const window = {};
+  vm.runInNewContext(script, { window });
+  assert.ok(Object.isFrozen(window.DartScoratorConfig));
+  assert.deepEqual({ ...window.DartScoratorConfig }, config.browser);
+});
+
+test("checkout guidance is usable without HTTP or persistence", () => {
+  assert.deepEqual(suggestCheckout({ score: 161, darts: 3, rule: "Double" }), {
+    route: ["T20", "T17", "Bull"], oneDartFinish: false,
+  });
+  assert.deepEqual(suggestCheckout({ score: 50, darts: 1, rule: "Bulls" }), {
+    route: ["Bull"], oneDartFinish: true,
+  });
+});
+
+test("HTTP checkout validates query parameters and returns the shared X01 guidance", async (t) => {
+  const request = await serve(t);
+  const endpoint = "/api/x01/checkout";
+  assert.deepEqual(await (await request(endpoint + "?score=161&rule=Double")).json(), {
+    route: ["T20", "T17", "Bull"], oneDartFinish: false,
+  });
+  assert.deepEqual(await (await request(endpoint + "?score=4&darts=1&rule=Double")).json(), {
+    route: ["D2"], oneDartFinish: true,
+  });
+  assert.deepEqual(await (await request(endpoint + "?score=701")).json(), {
+    route: [], oneDartFinish: false,
+  });
+  for (const [query, field] of [
+    ["", "score"], ["?score=1.5", "score"], ["?score=702", "score"], ["?score=4&score=5", "score"],
+    ["?score=4&darts=0", "darts"], ["?score=4&darts=4", "darts"], ["?score=4&rule=other", "rule"],
+  ]) {
+    const response = await request(endpoint + query);
+    assert.equal(response.status, 400, query);
+    assert.ok((await response.json()).error.startsWith(field), query);
+  }
+});
+
+test("the service is ready without optional modules and serves only registered APIs", async (t) => {
+  const request = await serve(t);
+  const response = await request("/api/health");
+  assert.equal(response.headers.get("x-powered-by"), null);
+  assert.deepEqual(await response.json(), { status: "ok", service: "dartscorator-core" });
+  for (const path of ["/", "/.env", "/api/HEALTH", "/api/health/", "/php/finishGame.php"]) {
+    const missing = await request(path);
+    assert.equal(missing.status, 404, path);
+    assert.deepEqual(await missing.json(), { error: "Not found" });
+  }
+});

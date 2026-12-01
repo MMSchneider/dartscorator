@@ -1,0 +1,13 @@
+*
+!VERSION
+!package.json
+!package-lock.json
+!tsconfig.json
+!src/
+!src/**
+!js/
+!js/finishes.js
+!js/finishes.d.ts
+!docker/
+!docker/node/
+!docker/node/Dockerfile

@@ -1,0 +1,21 @@
+{
+  "name": "dartscorator-core",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": "24.22.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/core/src/server/main.js",
+    "test": "npm run build && node --test tests/node-core/*.test.cjs"
+  },
+  "dependencies": {
+    "express": "5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
+  }
+}

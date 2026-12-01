@@ -1,0 +1,24 @@
+# Optional development preview of the TypeScript service behind Apache.
+x-browser-config: &browser-config
+  KEYSERVER_PORT: ${KEYSERVER_PORT:-8080}
+  KEYSERVER_PROXY_PATH: ${KEYSERVER_PROXY_PATH:-}
+  VISION_PORT: ${VISION_PORT:-8001}
+  VISION_PROXY_PATH: ${VISION_PROXY_PATH:-}
+  DARTSCORATOR_DESKTOP_PLATFORM: ${DARTSCORATOR_DESKTOP_PLATFORM:-}
+
+services:
+  web:
+    environment: *browser-config
+    volumes:
+      - ./docker/node/compatibility.conf:/etc/apache2/conf-enabled/dartscorator-node.conf:ro
+    depends_on:
+      node-core:
+        condition: service_healthy
+
+  node-core:
+    build:
+      context: .
+      dockerfile: docker/node/Dockerfile
+    environment: *browser-config
+    volumes:
+      - ./VERSION:/app/VERSION:ro

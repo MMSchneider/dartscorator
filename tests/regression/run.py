@@ -16,6 +16,10 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = "dartscorator-migration-baseline-v2.0.1"
+NODE_PREVIEW_FILES = (
+    "docker-compose.node.yml", "docker/node", "src",
+    "package.json", "package-lock.json", "tsconfig.json", "js/finishes.d.ts",
+)
 OVERRIDE = """\
 services:
   web:
@@ -46,7 +50,7 @@ services:
 
 
 class Stack:
-    def __init__(self, path):
+    def __init__(self, path, node_preview):
         project = "dartscorator-regression-" + secrets.token_hex(5)
         override = path / "regression.override.yml"
         override.write_text(OVERRIDE, encoding="utf-8")
@@ -58,12 +62,18 @@ class Stack:
             REGRESSION_IMAGE=project + "-web",
             VISION_AI_RUNTIME="false",
             VISION_RELOAD="false",
+            KEYSERVER_PORT="1",
+            KEYSERVER_PROXY_PATH="",
+            VISION_PROXY_PATH="/vision-api/",
+            DARTSCORATOR_DESKTOP_PLATFORM="",
         )
         self.path = path
         self.prefix = [
             "docker", "compose", "-p", project, "-f", "docker-compose.yml",
-            "-f", override.name,
         ]
+        if node_preview:
+            self.prefix.extend(("-f", "docker-compose.node.yml"))
+        self.prefix.extend(("-f", override.name))
 
     def compose(self, *args, **kwargs):
         return subprocess.run(
@@ -96,7 +106,7 @@ class Stack:
 
 
 @contextmanager
-def legacy_stack(ref, with_tts):
+def legacy_stack(ref, with_tts, node_preview=False):
     revision = subprocess.check_output(
         ["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"], cwd=ROOT, text=True,
     ).strip()
@@ -107,13 +117,24 @@ def legacy_stack(ref, with_tts):
         with tarfile.open(archive) as source:
             source.extractall(path, filter="data")
         archive.unlink()
+        if node_preview:
+            for name in NODE_PREVIEW_FILES:
+                source = ROOT / name
+                target = path / name
+                if source.is_dir():
+                    shutil.copytree(source, target, dirs_exist_ok=True)
+                else:
+                    shutil.copyfile(source, target)
         shutil.copyfile(path / "sql/schema.sql", path / "sql/darts-dump.sql")
         print(f"Testing source {revision}", flush=True)
-        stack = Stack(path)
+        stack = Stack(path, node_preview)
         try:
+            services = ["web", "db", "vision", "mailpit", "keyserver"]
+            if node_preview:
+                services.append("node-core")
             stack.compose(
                 "--profile", "keypad", "up", "-d", "--build", "--wait", "--wait-timeout", "90",
-                "web", "db", "vision", "mailpit", "keyserver",
+                *services,
             )
             if with_tts:
                 stack.compose("run", "--rm", "-T", "--no-deps", "tts-init")
@@ -126,16 +147,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default=BASELINE, help="Local Git revision for the app under test")
     parser.add_argument("--with-tts", action="store_true", help="Install and exercise local speech providers")
+    parser.add_argument("--node-preview", action="store_true", help="Compare the working-tree Node core behind Apache")
     options = parser.parse_args()
     from integrations import verify_integrations, verify_tournament
+    from node_preview import verify_node_preview
     from scoring import verify_scoring
 
-    with legacy_stack(options.ref, options.with_tts) as stack, sync_playwright() as playwright:
+    with legacy_stack(options.ref, options.with_tts, options.node_preview) as stack, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
             # Only pass a URL returned by the disposable Compose project.
             origin = stack.origin
             api = playwright.request.new_context(base_url=origin)
+            if options.node_preview:
+                verify_node_preview(browser, origin, api, stack)
             verify_scoring(browser, origin, api, stack)
             verify_tournament(browser, origin, api, stack)
             verify_integrations(browser, origin, api, stack, options.with_tts)

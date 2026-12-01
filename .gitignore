@@ -1,6 +1,7 @@
 # Runtime logs
 logs/
 dist/docker/
+dist/core/
 
 # Secrets (see php/config_smtp.example.php)
 php/config_smtp.php
