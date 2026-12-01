@@ -58,7 +58,7 @@ async function updateState(request: string, status: string, log: string) {
 export function updateRoutes(config: CoreConfig): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const dir = join(config.appRoot, "data/update");
-  router.all("/php/update.php", smallFormBody, async (request, response) => {
+  router.all(["/api/update", "/php/update.php"], smallFormBody, async (request, response) => {
     const form = await formFields(request);
     const action = form.get("action") ?? queryField(request, "action") ?? "status";
     const target = form.get("target") ?? queryField(request, "target") ?? "app";

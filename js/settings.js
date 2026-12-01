@@ -171,7 +171,7 @@ document.addEventListener("DOMContentLoaded", async function () {
           renderPlayersList(storedPlayers, addToSelectedPlayers);
         } else {
           console.error("Failed to delete player.", result.error);
-          if (result.error) alert(result.error);
+          if (result.error) await window.DartScoratorMessages.notice(result.error);
         }
       } catch (err) {
         console.error("Error deleting player:", err);
@@ -185,14 +185,14 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   function addToSelectedPlayers(index) {
     if (selectedPlayers.length >= 6)
-      return alert("You can only select up to 6 players!");
+      return window.DartScoratorMessages.notice("You can only select up to 6 players!");
     const player = storedPlayers[index];
     if (!selectedPlayers.some((p) => p.id === player.id)) {
       selectedPlayers.push(player);
       renderSelectedPlayersList();
       saveSelectedPlayers(); // Update the database
     } else {
-      alert("Player is already selected!");
+      window.DartScoratorMessages.notice("Player is already selected!");
     }
   }
 
@@ -618,7 +618,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       saved = await save;
     }
     if (!saved && !(await saveSettings())) {
-      window.alert("Could not save the game settings. Please try again.");
+      await window.DartScoratorMessages.notice("Could not save the game settings. Please try again.");
       return;
     }
     window.DartScoratorActiveGame.startNewGame();

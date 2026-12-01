@@ -255,7 +255,7 @@
   // End the game without starting another: the start page returns to Start Game and the display to its waiting screen
   function discard() {
     clear();
-    fetch("./php/live_state.php", {
+    window.DartScoratorApi.request("live-state", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ active: false, players: [] }),

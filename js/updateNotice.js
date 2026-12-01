@@ -4,8 +4,6 @@
 (function () {
   "use strict";
 
-  const script = document.currentScript;
-  const API = new URL("../php/update.php?action=status", script ? script.src : location.href).href;
   const POLL_MS = 5000;
 
   let box = null;
@@ -53,7 +51,7 @@
 
   async function poll() {
     try {
-      const response = await fetch(API, { cache: "no-store" });
+      const response = await window.DartScoratorApi.request("update?action=status", { cache: "no-store" });
       if (!response.ok) throw new Error("status " + response.status);
       const status = await response.json();
       if (status && status.state === "updating") {

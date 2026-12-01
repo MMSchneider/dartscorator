@@ -84,7 +84,7 @@
     dialog.addEventListener("click", async (event) => {
       const action = event.target.closest("[data-power-action]")?.dataset.powerAction;
       if (!action || busy) return;
-      if (action === "poweroff" && !window.confirm(t("Shut down this computer now?"))) return;
+      if (action === "poweroff" && !await window.DartScoratorMessages.confirm("Shut down this computer now?", "Shut down system")) return;
       busy = true;
       shutdown.disabled = close.disabled = true;
       status.textContent = "";

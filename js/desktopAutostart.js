@@ -7,7 +7,7 @@
   let enabled = false;
 
   async function request(options) {
-    const response = await fetch("./php/desktop_autostart.php", { cache: "no-store", ...options });
+    const response = await window.DartScoratorApi.request("desktop-autostart", { cache: "no-store", ...options });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "The setting could not be saved.");
     return result;

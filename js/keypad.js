@@ -9,7 +9,6 @@
 
   const channel = window.DartScoratorChannel;
   const KEY_URL = "./php/remote_keys.php" + channel.param("?");
-  const LIVE_URL = "./php/live_state.php";
   const STALE_SECONDS = 120; // the game page refreshes the state every 30 s
   const app = document.getElementById("app");
   const els = {
@@ -366,14 +365,14 @@
     els.context.dataset.kind = pairing ? "board" : "game";
   }
 
-  async function getJson(url) {
-    const response = await fetch(url, { cache: "no-store" });
+  async function getLiveState() {
+    const response = await window.DartScoratorApi.request("live-state", { cache: "no-store" });
     if (!response.ok) throw new Error(`Server error ${response.status}`);
     return response.json();
   }
 
   async function loadOptions() {
-    const [main, list] = await Promise.all([getJson(LIVE_URL).catch(() => null), api(null, "action=list").catch(() => ({ tournaments: [] }))]);
+    const [main, list] = await Promise.all([getLiveState().catch(() => null), api(null, "action=list").catch(() => ({ tournaments: [] }))]);
     const running = (list.tournaments || []).filter((t) => t.status === "running");
     const tournaments = await Promise.all(
       running.map(async (t) => {
@@ -612,8 +611,8 @@
     let since = null;
     for (;;) {
       try {
-        const response = await fetch(
-          since === null ? LIVE_URL + channel.param("?") : `${LIVE_URL}?since=${since}${channel.param("&")}`,
+        const response = await window.DartScoratorApi.request(
+          since === null ? "live-state" + channel.param("?") : `live-state?since=${since}${channel.param("&")}`,
           { cache: "no-store" }
         );
         if (!response.ok) throw new Error(`HTTP ${response.status}`);

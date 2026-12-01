@@ -10,12 +10,15 @@ import { loadDisplaySlides, saveDisplaySlides } from "../services/display-slides
 import { readHostText } from "../services/host-files.js";
 import { legacyTruthy, readJsonObject, smallJsonBody } from "./request-json.js";
 
+const slideRoutes = ["/api/display-slides", "/php/display_slides.php"];
+const autostartRoutes = ["/api/desktop-autostart", "/php/desktop_autostart.php"];
+
 export function installationRoutes(config: CoreConfig): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const hostFile = join(config.appRoot, "data/display/host.txt");
   const autostartFile = join(config.appRoot, "data/update/desktop-autostart");
 
-  router.all("/php/host_info.php", async (_request, response) => {
+  router.all(["/api/host-info", "/php/host_info.php"], async (_request, response) => {
     const contents = await readHostText(hostFile);
     const info = { hostname: "", ips: [] as string[] };
     for (const line of contents.split(/\r?\n/)) {
@@ -26,7 +29,7 @@ export function installationRoutes(config: CoreConfig): Router {
     response.json(info);
   });
 
-  router.post("/php/display_slides.php", smallJsonBody, async (request, response) => {
+  router.post(slideRoutes, smallJsonBody, async (request, response) => {
     const body = readJsonObject(request.body);
     try {
       response.json(await saveDisplaySlides(config.dataDirectory, legacyTruthy(body.reset) ? {} : body));
@@ -35,12 +38,12 @@ export function installationRoutes(config: CoreConfig): Router {
       throw new HttpError(500, "Cannot store the slide settings (no write permission for the data folder)");
     }
   });
-  router.all("/php/display_slides.php", async (request, response) => {
+  router.all(slideRoutes, async (request, response) => {
     if (request.method !== "GET") throw new HttpError(405, "Use GET or POST");
     response.json(await loadDisplaySlides(config.dataDirectory));
   });
 
-  router.all("/php/desktop_autostart.php", (request, response, next) => {
+  router.all(autostartRoutes, (request, response, next) => {
     if (request.method === "GET" || request.method === "POST") return next();
     response.set("Allow", "GET, POST");
     throw new HttpError(405, "Method not allowed.");
@@ -55,7 +58,7 @@ export function installationRoutes(config: CoreConfig): Router {
     response.json({ available: false, enabled: false });
   });
 
-  router.get("/php/desktop_autostart.php", async (_request, response) => {
+  router.get(autostartRoutes, async (_request, response) => {
     try {
       const file = await open(autostartFile, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       try {
@@ -69,7 +72,7 @@ export function installationRoutes(config: CoreConfig): Router {
       throw new HttpError(500, "Could not read the desktop autostart setting.");
     }
   });
-  router.post("/php/desktop_autostart.php", (request, _response, next) => {
+  router.post(autostartRoutes, (request, _response, next) => {
     if (request.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
       throw new HttpError(415, "Send a JSON setting.");
     }

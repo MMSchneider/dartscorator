@@ -671,7 +671,7 @@
       history.replaceState(null, "", `index.html?edit=${id}#tournament`);
       open(data);
     } catch (error) {
-      alert(error.message);
+      await window.DartScoratorMessages.notice(error.message);
       back();
     }
   }

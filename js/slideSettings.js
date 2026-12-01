@@ -4,7 +4,6 @@
 (function () {
   "use strict";
 
-  const API = "./php/display_slides.php";
   const root = document.getElementById("slide-settings");
   if (!root) return;
 
@@ -81,7 +80,7 @@
   let messageTimer = null;
 
   async function request(body) {
-    const response = await fetch(API, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+    const response = await window.DartScoratorApi.request("display-slides", body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
     const json = await response.json().catch(() => ({}));
     if (!response.ok || json.error) throw new Error(json.error || `Server error ${response.status}`);
     return json;

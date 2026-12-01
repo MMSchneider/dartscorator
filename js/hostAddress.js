@@ -9,7 +9,7 @@
 
   function hostInfo() {
     if (!infoPromise) {
-      infoPromise = fetch("./php/host_info.php", { cache: "no-store" })
+      infoPromise = window.DartScoratorApi.request("host-info", { cache: "no-store" })
         .then((response) => (response.ok ? response.json() : { hostname: "", ips: [] }))
         .catch(() => ({ hostname: "", ips: [] })); // not on the Pi: the address of this page is used
     }

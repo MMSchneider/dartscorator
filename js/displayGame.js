@@ -246,7 +246,7 @@
 
   async function loadConfig() {
     try {
-      const response = await fetch("php/display_slides.php", { cache: "no-store" });
+      const response = await window.DartScoratorApi.request("display-slides", { cache: "no-store" });
       if (!response.ok) return;
       const json = (await response.json()).game;
       if (json && JSON.stringify(json) !== JSON.stringify(config)) {

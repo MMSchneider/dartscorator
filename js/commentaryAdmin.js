@@ -363,8 +363,8 @@
     if (!file || file.size > 900000) throw new Error("Choose a JSON library under 900 KB.");
     await save({ library: rules.validate(JSON.parse((await file.text()).replace(/^\uFEFF/, ""))) });
   }));
-  $("reset").addEventListener("click", () => {
-    if (window.confirm("Replace your commentary library with the supplied rules?")) run(() => save({ restore: true }));
+  $("reset").addEventListener("click", async () => {
+    if (await window.DartScoratorMessages.confirm("Replace your commentary library with the supplied rules?", "Restore defaults")) run(() => save({ restore: true }));
   });
 
   async function showCache() {
@@ -416,8 +416,8 @@
   document.getElementById("cache-tab").addEventListener("shown.bs.tab", refreshCache);
   $("refresh").addEventListener("click", refreshCache);
   for (const [button, scope] of [["clear", "all"], ["clear-voice", "voice"], ["clear-unused", "unused"]]) {
-    $(button).addEventListener("click", () => {
-      if (window.confirm("Delete the selected generated commentary clips?")) run(async () => {
+    $(button).addEventListener("click", async () => {
+      if (await window.DartScoratorMessages.confirm("Delete the selected generated commentary clips?", "Delete")) run(async () => {
         await request("clear", { method: "POST", data: { scope, voice: config.settings.voice } });
         const audio = $("cache-audio");
         audio.removeAttribute("src");

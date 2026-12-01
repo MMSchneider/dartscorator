@@ -386,7 +386,7 @@
 
   async function loadConfig() {
     try {
-      const response = await fetch("php/display_slides.php", { cache: "no-store" });
+      const response = await window.DartScoratorApi.request("display-slides", { cache: "no-store" });
       if (!response.ok) return;
       const json = await response.json();
       if (JSON.stringify(json) !== JSON.stringify(config)) {
@@ -496,7 +496,7 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 25000);
       try {
-        const response = await fetch(`php/live_state.php?tournament=${tid}&since=${version}`, { signal: controller.signal, cache: "no-store" });
+        const response = await window.DartScoratorApi.request(`live-state?tournament=${tid}&since=${version}`, { signal: controller.signal, cache: "no-store" });
         const json = await response.json();
         if (json.version !== version) {
           version = json.version;

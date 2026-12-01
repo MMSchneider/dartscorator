@@ -30,7 +30,7 @@ def select_players(api, players):
 
 
 @contextmanager
-def game(browser, origin, api, players, mode, **settings):
+def game(browser, origin, api, players, mode, *, viewport=None, **settings):
     expected = {
         "gameType": mode, "gameFormat": "First to", "sets": 1, "legs": 1,
         "checkinRule": "Straight", "checkoutRule": "Straight", "emailSummary": False,
@@ -38,7 +38,8 @@ def game(browser, origin, api, players, mode, **settings):
     } | settings
     assert post(api, "/php/save_settings.php", expected) == {"success": True}
     select_players(api, players)
-    context = browser.new_context(base_url=origin)
+    options = {"viewport": viewport} if viewport else {}
+    context = browser.new_context(base_url=origin, **options)
     try:
         page = context.new_page()
         if mode == "connect4":
@@ -99,10 +100,12 @@ def fresh_defaults(browser, origin, api, stack):
     print("  Fresh defaults, historical settings upgrade and legacy HTTP behavior passed", flush=True)
 
 
-def verify_x01_resume(browser, origin, api, players, stack):
+def verify_x01_resume(browser, origin, api, players, stack, frontend=False):
     before = stack.sql("SELECT COUNT(*) FROM game_history")
     # Reverse the roster to exercise the selection of the first player.
-    with game(browser, origin, api, players[::-1], "501", checkinRule="Double", checkoutRule="Double") as scorer:
+    viewport = {"width": 390, "height": 844} if frontend else None
+    with game(browser, origin, api, players[::-1], "501", viewport=viewport,
+              checkinRule="Double", checkoutRule="Double") as scorer:
         assert scorer.scores == [501, 501]
         assert scorer.read("gameData.currentPlayerIndex") == 0
         scorer.keys("J")  # Manual Double In is displayed, and a single still counts.
@@ -132,9 +135,21 @@ def verify_x01_resume(browser, origin, api, players, stack):
             "version": current["version"], "client_id": current["client_id"],
         }
         # Leave the scoring screen before another device takes over the checkpoint.
-        scorer.page.goto("/help.html")
+        if frontend:
+            logo = scorer.page.locator("#titleLogoLink")
+            logo.click()
+            dialog = scorer.page.get_by_role("dialog", name="Confirmation")
+            dialog.get_by_role("button", name="Cancel").click()
+            assert scorer.scores == [366, 501]
+            assert logo.evaluate("(element) => document.activeElement === element")
+            logo.click()
+            dialog.get_by_role("button", name="Return to main screen").click()
+            scorer.page.wait_for_url("**/index.html")
+        else:
+            scorer.page.goto("/help.html")
 
-    with browser.new_context(base_url=origin) as remote:
+    options = {"viewport": {"width": 768, "height": 1024}} if frontend else {}
+    with browser.new_context(base_url=origin, **options) as remote:
         display = remote.new_page()
         display.goto("/display.html")
         display.get_by_text("ZZ Fixture Alpha", exact=False).first.wait_for()
@@ -329,10 +344,10 @@ def verify_other_modes(browser, origin, api, players, stack):
     print("  Cricket variants, Connect Four and Around the World finish paths passed", flush=True)
 
 
-def verify_scoring(browser, origin, api, stack):
+def verify_scoring(browser, origin, api, stack, frontend=False):
     fresh_defaults(browser, origin, api, stack)
     players = [create_player(api, "ZZ Fixture " + name, f"{name.lower()}@example.test") for name in ("Alpha", "Bravo")]
-    verify_x01_resume(browser, origin, api, players, stack)
+    verify_x01_resume(browser, origin, api, players, stack, frontend=frontend)
     verify_x01_results(browser, origin, api, players, stack)
     verify_other_modes(browser, origin, api, players, stack)
     stats = php(api, "playerStatsData", params={"players": ",".join(map(str, players)), "period": "all"})

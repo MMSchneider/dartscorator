@@ -20,6 +20,7 @@ function versionOf(value: unknown): number {
 
 export function liveStateRoutes(config: CoreConfig): Router {
   const router = Router({ caseSensitive: true, strict: true });
+  const routes = ["/api/live-state", "/php/live_state.php"];
   const directory = join(config.appRoot, "data");
   const pendingWrites = new Map<string, Promise<number>>();
   const path = (channel: string) => join(directory, channel === "main" ? "live_state.json" : `live_state-${channel}.json`);
@@ -62,19 +63,19 @@ export function liveStateRoutes(config: CoreConfig): Router {
     return { version, boards };
   }
 
-  router.all("/php/live_state.php", (request, _response, next) => {
+  router.all(routes, (request, _response, next) => {
     const channel = queryField(request, "channel") ?? "main";
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(channel)) throw new HttpError(400, "Invalid channel");
     next();
   });
-  router.post("/php/live_state.php", body, async (request, response) => {
+  router.post(routes, body, async (request, response) => {
     if (!request.body) throw new HttpError(400, "Invalid state");
     const state = readJsonObject(request.body);
     const version = await writeState(path(queryField(request, "channel") ?? "main"), state);
     response.json({ version });
   });
-  router.use("/php/live_state.php", bodyLimit);
-  router.all("/php/live_state.php", async (request, response) => {
+  router.use(routes, bodyLimit);
+  router.all(routes, async (request, response) => {
     const file = path(queryField(request, "channel") ?? "main");
     const tournament = queryField(request, "tournament");
     if (tournament !== undefined && !/^[1-9][0-9]{0,8}$/.test(tournament)) {

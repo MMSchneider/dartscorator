@@ -1,7 +1,6 @@
 // Software update panel of the settings page (General tab): install published versions or preview changes.
 // The backend is php/update.php; the work is done on the Linux host (scripts/pi/update-service.sh).
 (function () {
-  const API = "./php/update.php";
   const NO_ANSWER_MS = 60000;
   const FRESH_MESSAGE_MS = 10 * 60000;
   const root = document.getElementById("update-controls");
@@ -29,7 +28,7 @@
       options.method = "POST";
       options.body = data;
     }
-    const response = await fetch(`${API}${action ? "" : "?action=status"}`, options);
+    const response = await window.DartScoratorApi.request(`update${action ? "" : "?action=status"}`, options);
     const text = await response.text();
     let json;
     try {
@@ -90,7 +89,8 @@
       try {
         const [release, installed] = await Promise.all([
           readJson(`https://api.github.com/repos/${repository}/releases/latest`),
-          readJson("./php/version.php").catch(() => ({})),
+          window.DartScoratorApi.request("version", { signal: AbortSignal.timeout(10000) })
+            .then((response) => response.ok ? response.json() : {}).catch(() => ({})),
         ]);
         const latestVersion = versionOf(release.tag_name);
         const currentVersion = versionOf(`v${installed.version}`);
@@ -247,14 +247,14 @@
   }
 
   async function startRelease(release) {
-    if (!release || !confirm(`Install ${release} now? The app will restart. Keep the Linux system switched on during the update.`)) return;
+    if (!release || !await window.DartScoratorMessages.confirm("Install {release} now? The app will restart. Keep the Linux system switched on during the update.", "Install", { release })) return;
     localError = "";
     try {
       const data = new FormData();
       data.append("target", "app");
       data.append("action", "install-release");
       data.append("release", release);
-      const response = await fetch(API, { method: "POST", body: data });
+      const response = await window.DartScoratorApi.request("update", { method: "POST", body: data });
       const json = await response.json();
       if (!response.ok || json.error) throw new Error(json.error || `Server error ${response.status}`);
       waitingSince = state ? state.time : "";
@@ -266,14 +266,14 @@
 
   async function startChannel() {
     const branch = document.getElementById("channel-select")?.value;
-    if (!branch || !confirm(`Use the latest changes from ${branch}? Preview changes can be unfinished. The app will restart.`)) return;
+    if (!branch || !await window.DartScoratorMessages.confirm("Use the latest changes from {branch}? Preview changes can be unfinished. The app will restart.", "Install", { branch })) return;
     localError = "";
     try {
       const data = new FormData();
       data.append("target", "app");
       data.append("action", "install-branch");
       data.append("branch", branch);
-      const response = await fetch(API, { method: "POST", body: data });
+      const response = await window.DartScoratorApi.request("update", { method: "POST", body: data });
       const json = await response.json();
       if (!response.ok || json.error) throw new Error(json.error || `Server error ${response.status}`);
       waitingSince = state ? state.time : "";
@@ -287,13 +287,13 @@
     if (event.target.matches(".update-advanced")) advancedOpen = event.target.open;
   }, true);
 
-  root.addEventListener("click", (event) => {
+  root.addEventListener("click", async (event) => {
     if (event.target.closest("#update-check")) {
       start("check");
     } else if (event.target.closest("#update-install")) {
       if (
-        confirm(
-          "Install the update now? The app restarts and is not available for a while. Do not switch the Linux system off."
+        await window.DartScoratorMessages.confirm(
+          "Install the update now? The app restarts and is not available for a while. Do not switch the Linux system off.", "Install"
         )
       ) {
         start("install");

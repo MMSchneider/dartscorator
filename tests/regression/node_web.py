@@ -3,6 +3,7 @@ import shutil
 import zipfile
 from decimal import Decimal
 from io import BytesIO
+from time import perf_counter
 
 from scoring import DEFAULTS, game, verify_x01_resume
 from support import THREE_MISSES, THREE_TRIPLE_TWENTIES, eventually, json_request, php, post
@@ -32,6 +33,11 @@ def verify_node_web(browser, origin, api, stack):
         (stack.path / "php" / f"{name}.php").unlink()
     (stack.path / "php/live_state.php").unlink()
     assert get("version")["version"] == (stack.path / "VERSION").read_text().strip()
+    for modern, classic in (
+        ("version", "version"), ("host-info", "host_info"), ("display", "display"),
+        ("display-slides", "display_slides"), ("desktop-autostart", "desktop_autostart"), ("update", "update"),
+    ):
+        assert json_request(api, f"/api/{modern}") == get(classic), modern
     assert get("display")["available"] is False
     assert send("display", form={"action": "save"}, status=409)["error"]
     assert send("desktop_autostart", data={"enabled": True}, status=409)["error"]
@@ -96,7 +102,18 @@ def verify_node_web(browser, origin, api, stack):
         page = context.new_page()
         page.goto("/settings.html")
         page.locator("#tab-display").click()
-        with page.expect_response(lambda response: response.url.endswith("/php/display_slides.php")
+        page.locator("#display-mode").select_option("1920x1080")
+        page.locator("#display-apply").click()
+        confirmation = page.get_by_role("dialog", name="Confirmation")
+        confirmation.get_by_role("button", name="Cancel").click()
+        assert "mode=1280x720" in screen_config.read_text()
+        page.locator("#display-apply").click()
+        with page.expect_response(lambda response: response.url.endswith("/api/display")
+                                  and response.request.method == "POST") as applied:
+            confirmation.get_by_role("button", name="Apply", exact=True).click()
+        assert applied.value.json() == {"ok": True, "changed": True}
+        assert "mode=1920x1080" in screen_config.read_text()
+        with page.expect_response(lambda response: response.url.endswith("/api/display-slides")
                                   and response.request.method == "POST") as saved:
             page.locator('#slide-settings .slide-row[data-key="live"] [data-on]').uncheck()
         assert saved.value.status == 200 and saved.value.json()["game"]["slides"]["live"]["on"] is False
@@ -122,6 +139,9 @@ def verify_node_web(browser, origin, api, stack):
         }""")
     assert versions == [1, 2, 3, 4, 5]
     assert state["version"] >= 1 and isinstance(state["server_time"], int)
+    started = perf_counter()
+    unchanged = json_request(api, "/api/live-state", params={"channel": "concurrency-fixture", "since": 5})
+    assert unchanged["version"] == 5 and perf_counter() - started >= 10
     assert send("database_backup", form={"action": "restore_stored", "file": archive})["success"]
     assert get("display_slides") == expected
     assert send("display_slides", data={"reset": True})["game"]["slides"]["live"]["on"] is True
@@ -198,7 +218,7 @@ def verify_sqlite_workflows(browser, origin, api, stack):
     assert php(api, "load_players") == loaded and php(api, "check_updates")["selected_playersUpdated"] > 0
     assert php(api, "reset_selected_players") == {"success": True}
     assert php(api, "selected_players") == []
-    verify_x01_resume(browser, origin, api, players, stack)
+    verify_x01_resume(browser, origin, api, players, stack, frontend=True)
     assert stack.sql("SELECT * FROM game_settings") == settings_before
     assert stack.sql("SELECT game_key, version FROM active_games ORDER BY game_key") == checkpoints_before
     assert stack.sql("SELECT player_id, position FROM selected_players ORDER BY position") == roster_before

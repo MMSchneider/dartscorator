@@ -4,7 +4,6 @@
   "use strict";
   const t = (source, values) => window.DartScoratorLanguage?.text(source, values) ?? source;
 
-  const POLL_URL = "php/live_state.php";
   const channel = window.DartScoratorChannel;
   // the display of all boards of a tournament is drawn by js/displayTournament.js
   if (channel.allBoards) return;
@@ -43,7 +42,7 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 25000);
       try {
-        const response = await fetch(`${POLL_URL}?since=${version}${channel.param("&")}`, { signal: controller.signal, cache: "no-store" });
+        const response = await window.DartScoratorApi.request(`live-state?since=${version}${channel.param("&")}`, { signal: controller.signal, cache: "no-store" });
         const data = await response.json();
         linkDot.classList.add("ok");
         if (data.version !== version) {

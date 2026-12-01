@@ -240,7 +240,7 @@
     }
 
     if (event.target.closest("#mail-reset")) {
-      if (!confirm("Delete the settings saved here and use the default of this installation again?")) return;
+      if (!await window.DartScoratorMessages.confirm("Delete the settings saved here and use the default of this installation again?", "Reset")) return;
       setBusy(true);
       try {
         state = await request("reset");

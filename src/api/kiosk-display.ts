@@ -67,7 +67,7 @@ export function kioskDisplayRoutes(config: CoreConfig): Router {
   const directory = join(config.appRoot, "data/display");
   const conf = join(directory, "display.conf");
   const info = join(directory, "xrandr.txt");
-  router.all("/php/display.php", smallFormBody, async (request, response) => {
+  router.all(["/api/display", "/php/display.php"], smallFormBody, async (request, response) => {
     const form = await formFields(request);
     const action = form.get("action") ?? queryField(request, "action") ?? "get";
     if (action !== "get" && (action !== "save" || request.method !== "POST")) {

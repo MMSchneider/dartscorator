@@ -2,7 +2,6 @@
 (function () {
   "use strict";
 
-  const API = "./php/update.php";
   const NO_ANSWER_MS = 60000;
   const FRESH_MESSAGE_MS = 10 * 60000;
   const root = document.getElementById("os-update-controls");
@@ -25,7 +24,7 @@
       options.method = "POST";
       options.body = data;
     }
-    const response = await fetch(`${API}${action ? "" : "?target=os&action=status"}`, options);
+    const response = await window.DartScoratorApi.request(`update${action ? "" : "?target=os&action=status"}`, options);
     const text = await response.text();
     let json;
     try { json = JSON.parse(text); } catch (e) {
@@ -106,10 +105,10 @@
     } catch (error) { localError = error.message; render(); }
   }
 
-  root.addEventListener("click", (event) => {
+  root.addEventListener("click", async (event) => {
     if (event.target.closest("#os-update-check")) start("check");
-    else if (event.target.closest("#os-update-install") && confirm("Install security updates now? The app may briefly lose access to system services, and the host will stay powered on.")) start("install");
-    else if (event.target.closest("#os-update-reboot") && confirm("Restart the host now? Finish any current game first.")) start("reboot");
+    else if (event.target.closest("#os-update-install") && await window.DartScoratorMessages.confirm("Install security updates now? The app may briefly lose access to system services, and the host will stay powered on.", "Install")) start("install");
+    else if (event.target.closest("#os-update-reboot") && await window.DartScoratorMessages.confirm("Restart the host now? Finish any current game first.", "Restart")) start("reboot");
   });
 
   poll();

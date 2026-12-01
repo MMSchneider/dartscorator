@@ -5,7 +5,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
-SCRIPT = Path(__file__).resolve().parents[2] / "js" / "updateSettings.js"
+SCRIPTS = Path(__file__).resolve().parents[2] / "js"
 RELEASES = [
     {"tag": "v1.1.0", "date": "2026-11-22", "subject": "First release"},
     {"tag": "v1.2.0", "date": "2026-11-23", "subject": "New features"},
@@ -15,7 +15,6 @@ RELEASES = [
 def check_case(browser, state, expected_button, expected_action):
     page = browser.new_page()
     requests = []
-    page.on("dialog", lambda dialog: dialog.accept())
     page.route("http://app.test/settings.html", lambda route: route.fulfill(body='<div id="update-controls"></div>'))
 
     def api(route):
@@ -25,10 +24,17 @@ def check_case(browser, state, expected_button, expected_action):
         else:
             route.fulfill(status=200, content_type="application/json", body=json.dumps(state))
 
-    page.route("**/php/update.php*", api)
+    page.route("**/api/update*", api)
     page.goto("http://app.test/settings.html")
-    page.add_script_tag(path=str(SCRIPT))
+    for script in ("appApi.js", "appMessages.js", "updateSettings.js"):
+        page.add_script_tag(path=str(SCRIPTS / script))
     page.get_by_role("button", name=expected_button).click()
+    confirmation = page.get_by_role("dialog", name="Confirmation")
+    confirmation.get_by_role("button", name="Cancel").click()
+    assert not requests
+    page.get_by_role("button", name=expected_button).click()
+    with page.expect_response(lambda response: response.request.method == "POST" and "/api/update" in response.url):
+        confirmation.get_by_role("button", name="Install", exact=True).click()
     assert requests and f'\r\n\r\n{expected_action}\r\n' in requests[0], requests
     if expected_action == "install-release":
         assert "v1.2.0" in requests[0], requests
@@ -53,9 +59,10 @@ with sync_playwright() as playwright:
     page = browser.new_page()
     page.route("http://app.test/settings.html", lambda route: route.fulfill(body='<div id="update-controls"></div>'))
     current = dict(base, current_release="v1.2.0", branch="detached")
-    page.route("**/php/update.php*", lambda route: route.fulfill(content_type="application/json", body=json.dumps(current)))
+    page.route("**/api/update*", lambda route: route.fulfill(content_type="application/json", body=json.dumps(current)))
     page.goto("http://app.test/settings.html")
-    page.add_script_tag(path=str(SCRIPT))
+    for script in ("appApi.js", "appMessages.js", "updateSettings.js"):
+        page.add_script_tag(path=str(SCRIPTS / script))
     assert page.get_by_text("You have the newest published version.").count() == 1
     assert page.get_by_role("button", name="Install version 1.2.0").count() == 0
     page.get_by_text("Other versions and preview changes").click()

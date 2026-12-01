@@ -353,7 +353,7 @@
   }
 
   async function remove(file) {
-    if (!confirm(`Delete ${file}?`)) return;
+    if (!await window.DartScoratorMessages.confirm("Delete {file}?", "Delete", { file })) return;
     const data = new FormData();
     data.append("file", file);
     try {

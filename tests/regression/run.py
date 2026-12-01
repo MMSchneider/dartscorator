@@ -22,7 +22,9 @@ NODE_PREVIEW_FILES = (
 )
 NODE_WEB_FILES = (
     ".dockerignore", "docker/Dockerfile", "docker/run-web.sh", "docker/node/web.conf",
-    "docker-compose.yml", "src", "package.json", "package-lock.json", "tsconfig.json", "js/finishes.d.ts",
+    "docker-compose.yml", "src", "package.json", "package-lock.json", "tsconfig.json", "js", "css",
+    "board.html", "commentary.html", "display.html", "game.html", "gameCompletionStats.html",
+    "gameStats.html", "index.html", "keypad.html", "playerStats.html", "settings.html", "tournament.html",
 )
 OVERRIDE = """\
 services:
@@ -173,7 +175,7 @@ def main():
                 verify_node_preview(browser, origin, api, stack)
             if options.node_web:
                 verify_node_web(browser, origin, api, stack)
-            verify_scoring(browser, origin, api, stack)
+            verify_scoring(browser, origin, api, stack, frontend=options.node_web)
             verify_tournament(browser, origin, api, stack)
             verify_integrations(browser, origin, api, stack, options.with_tts)
             if options.node_preview:

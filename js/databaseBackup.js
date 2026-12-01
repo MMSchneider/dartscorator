@@ -44,8 +44,10 @@
   }
 
   function confirmRestore(name) {
-    const items = /\.zip$/i.test(name) ? "database, sound library, and any settings included in the backup" : "database";
-    return confirm(`Restore ${name}? This replaces the current ${items}. A safety backup will be created first.`);
+    const message = /\.zip$/i.test(name)
+      ? "Restore {name}? This replaces the current database, sound library, and any settings included in the backup. A safety backup will be created first."
+      : "Restore {name}? This replaces the current database. A safety backup will be created first.";
+    return window.DartScoratorMessages.confirm(message, "Restore", { name });
   }
 
   function restored(result) {
@@ -93,7 +95,7 @@
   restoreButton.addEventListener("click", async () => {
     const file = fileInput.files[0];
     if (!file) return;
-    if (!confirmRestore(file.name)) return;
+    if (!await confirmRestore(file.name)) return;
     restoreButton.disabled = true;
     try {
       const data = new FormData();
@@ -113,7 +115,7 @@
     const button = event.target.closest("[data-restore-backup]");
     if (!button) return;
     const name = button.dataset.restoreBackup;
-    if (!confirmRestore(name)) return;
+    if (!await confirmRestore(name)) return;
     button.disabled = true;
     try {
       const data = new FormData();

@@ -5,7 +5,7 @@ import { readVersion } from "../services/version.js";
 export function metadataRoutes(config: CoreConfig): Router {
   const router = Router({ caseSensitive: true, strict: true });
 
-  router.all("/php/version.php", async (_request, response) => {
+  router.all(["/api/version", "/php/version.php"], async (_request, response) => {
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify(await readVersion(config.versionFile)));
   });
