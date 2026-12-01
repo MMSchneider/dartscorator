@@ -72,7 +72,8 @@ def verify_mariadb_import(stack, root):
     # Put test data through the real legacy SQL backup and restore path while preserving the original fixture.
     root_sql(stack, """
         USE darts;
-        INSERT INTO players (id, name, email, allTimeAverage) VALUES (941, 'Élodie 张 🎯', '', 33.33);
+        INSERT INTO players (id, name, email, allTimeAverage, allTimeCheckoutQuote, created_at)
+          VALUES (941, 'Élodie 张 🎯', '', 33.33, NULL, '2025-01-15 20:30:00');
         INSERT INTO player_name_audio VALUES (941, 'Élodie 张 🎯', 'test-voice', 'fixture',
           X'5249464600FF');
         INSERT INTO active_games (game_key, state, updated_at)

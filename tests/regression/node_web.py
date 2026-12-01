@@ -175,17 +175,25 @@ def verify_sqlite_workflows(browser, origin, api, stack):
     settings_before = stack.sql("SELECT * FROM game_settings")
     checkpoints_before = stack.sql("SELECT game_key, version FROM active_games ORDER BY game_key")
     roster_before = stack.sql("SELECT player_id, position FROM selected_players ORDER BY position")
+    legacy_directory = stack.path / "php" / "players.php"
+    legacy_directory.rename(legacy_directory.with_name("fixture-players.php"))
     stack.compose(
         "exec", "-T", "web", "sh", "-ec",
         "cat > /etc/apache2/conf-enabled/dartscorator-sqlite-fixture.conf && apache2ctl graceful",
         input=r'ProxyPassMatch "^/php/(load_settings|save_settings|active_game|check_updates|load_players|'
-              r'selected_players|save_selected_players|reset_selected_players|finishGame|emailGameStats)\.php$" '
+              r'selected_players|save_selected_players|reset_selected_players|players|finishGame|emailGameStats)\.php$" '
               r'"http://127.0.0.1:3000/php/$1.php"' + "\n",
     )
     eventually(lambda: php(api, "load_settings"), lambda value: value == DEFAULTS, "SQLite defaults")
     assert php(api, "check_updates") == dict.fromkeys(
         ("playersUpdated", "selected_playersUpdated", "game_settingsUpdated", "active_gameUpdated"), 0,
     )
+    assert php(api, "players") == []
+    directory = "/php/players.php"
+    for method in ("POST", "PUT", "HEAD"):
+        response = api.fetch(directory, method=method)
+        assert response.status == 405 and response.headers["allow"] == "GET"
+        assert response.text() == "" if method == "HEAD" else response.json() == {"error": "Use GET."}
     assert post(api, "/php/save_settings.php", {
         "gameType": "cricket", "cricketConfig": {"variant": "No Score"},
         "connectConfig": {"rows": "6", "multiStrike": True},
@@ -350,6 +358,7 @@ def verify_imported_history(browser, origin, api, stack, reference):
     assert abs(actual.pop("server_time") - time()) < 15
     assert actual == {key: value for key, value in reference.items() if key != "server_time"}
 
+    verify_imported_player_directory(browser, origin, api, stack)
     verify_imported_reports(browser, origin, api, stack, actual["games"])
     verify_imported_player_stats(browser, origin, api, stack, actual["games"])
 
@@ -416,6 +425,61 @@ def assert_matching_json(actual, reference, description):
         json.dumps(actual, indent=2, sort_keys=True).splitlines(),
         fromfile="PHP", tofile="SQLite", lineterm="",
     ))
+
+
+def verify_imported_player_directory(browser, origin, api, stack):
+    endpoint = "/php/players.php"
+    response = api.get(endpoint)
+    assert response.ok and response.headers["cache-control"] == "no-store"
+    assert response.headers["content-type"].startswith("application/json")
+    players = response.json()
+    assert_matching_json(players, php(api, "fixture-players"), "Imported player directory")
+    ids = [row["id"] for row in players]
+    assert ids == sorted(ids)
+    guest_ids = {int(row[0]) for row in stack.sql("SELECT id FROM players WHERE is_guest = 1")}
+    assert guest_ids and guest_ids.isdisjoint(ids)
+    [imported] = [row for row in players if row["id"] == 941]
+    assert imported["name"] == "Élodie 张 🎯" and imported["allTimeAverage"] == "33.33"
+    assert imported["allTimeCheckoutQuote"] is None and imported["updated_at"] is None
+    assert imported["created_at"] == "2025-01-15 20:30:00"
+
+    page = browser.new_page()
+    try:
+        with page.expect_response(origin + endpoint) as loaded:
+            page.goto(origin + "/index.html", wait_until="domcontentloaded")
+            page.locator('[data-bs-target="#playersModal"]').click()
+        assert loaded.value.json() == players
+        page.locator("#players-search").fill("éLO")
+        expect(page.locator("#players-list .player-row-info strong")).to_have_text([imported["name"]])
+        with page.expect_response(origin + endpoint) as loaded:
+            page.locator('#playersModal [data-bs-target="#statsMailModal"]').click()
+        assert loaded.value.json() == players
+        address_count = sum(bool(player["email"].strip()) for player in players)
+        expect(page.locator("#stats-mail-count")).to_have_text(
+            f"{address_count} of {len(players)} players have an e-mail address",
+        )
+
+        page.goto(origin + "/index.html", wait_until="domcontentloaded")
+        page.locator("#tab-tournament").click()
+        page.locator("#tt-new").click()
+        page.locator("#tw-name").fill("Directory fixture")
+        for field in ("#tw-pin", "#tw-pin2"):
+            page.locator(field).fill("1234")
+        with page.expect_response(origin + endpoint) as loaded:
+            page.locator("#tw-next").click()
+        assert loaded.value.json() == players
+        expect(page.locator(".tw-pick-item strong")).to_have_text([row["name"] for row in players])
+        page.locator("#tw-search").fill("张")
+        expect(page.locator(".tw-pick-item strong")).to_have_text([imported["name"]])
+
+        with page.expect_response(origin + endpoint) as loaded:
+            page.goto(origin + "/commentary.html", wait_until="domcontentloaded")
+        assert loaded.value.json() == players
+        expect(page.locator("#commentary-players label")).to_have_text([row["name"] for row in players])
+    finally:
+        page.close()
+    print("  The SQLite player directory matched PHP and served player management, mail, tournaments and commentary",
+          flush=True)
 
 
 def latest_mail(stack):

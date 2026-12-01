@@ -42,7 +42,8 @@ function selectedIds(input: unknown): number[] {
 
 export function rosterRoutes(database: DatabaseSync): Router {
   const router = Router({ caseSensitive: true, strict: true });
-  const select = database.prepare(`
+  const directory = database.prepare("SELECT * FROM players WHERE is_guest = 0 ORDER BY id");
+  const selectRoster = database.prepare(`
     SELECT sp.position, p.* FROM selected_players AS sp
     JOIN players AS p ON p.id = sp.player_id ORDER BY sp.position, sp.id
   `);
@@ -51,11 +52,18 @@ export function rosterRoutes(database: DatabaseSync): Router {
     database.exec("DELETE FROM selected_players; DELETE FROM sqlite_sequence WHERE name = 'selected_players'");
   }
 
+  router.all("/php/players.php", (request, response) => {
+    if (request.method !== "GET") {
+      response.set("Allow", "GET");
+      throw new HttpError(405, "Use GET.");
+    }
+    response.json(directory.all().map(playerForBrowser));
+  });
   router.all("/php/load_players.php", (_request, response) => {
-    response.set("Content-Type", "text/html; charset=UTF-8").end(JSON.stringify(select.all().map(playerForBrowser)));
+    response.set("Content-Type", "text/html; charset=UTF-8").end(JSON.stringify(selectRoster.all().map(playerForBrowser)));
   });
   router.all("/php/selected_players.php", (_request, response) => {
-    const selected = select.all().map(row => {
+    const selected = selectRoster.all().map(row => {
       const projection = playerForBrowser(row);
       delete projection.position;
       delete projection.is_guest;
