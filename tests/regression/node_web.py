@@ -316,7 +316,7 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
     name_audio_endpoint = "/php/player_name_audio.php"
     # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
     for route in ("gameHistory", "deleteGame", "gameReportData", "emailGameStats", "playerStatsData",
-                  "emailPlayerStats", "emailOverallStats", "player_name_audio", "update_player"):
+                  "emailPlayerStats", "emailOverallStats", "player_name_audio", "update_player", "delete_player"):
         legacy = stack.path / "php" / f"{route}.php"
         legacy.rename(legacy.with_name(f"fixture-{route}.php"))
     stack.compose(
@@ -325,7 +325,7 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
         input="".join(f'ProxyPass "{path}" "http://127.0.0.1:3000{path}"\n'
                       for path in (endpoint, delete_endpoint, report_endpoint, player_stats_endpoint,
                                    "/php/emailPlayerStats.php", "/php/emailOverallStats.php", name_audio_endpoint,
-                                   "/php/update_player.php")),
+                                   "/php/update_player.php", "/php/delete_player.php")),
     )
     eventually(lambda: api.get(endpoint).status, lambda status: status == 200, "SQLite game history route")
     fresh_history = php(api, "gameHistory")
@@ -432,6 +432,7 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
     verify_imported_name_audio(browser, origin, api, stack)
     verify_name_audio_writes(browser, origin, api, stack, with_tts)
     verify_profile_writes(browser, origin, api, stack)
+    verify_player_deletion(browser, origin, api, stack)
 
 
 def assert_matching_json(actual, reference, description):
@@ -717,6 +718,17 @@ PY
     print("  SQLite name-audio preview and save preserved session reuse, revisions and the stored WAV", flush=True)
 
 
+def open_player_list(page):
+    """Wait for the list's opening transition before opening another player dialog."""
+    page.evaluate("""
+      document.getElementById("playersModal").addEventListener("shown.bs.modal", (event) => {
+        event.target.dataset.fixtureReady = "true";
+      }, { once: true });
+    """)
+    page.locator('[data-bs-target="#playersModal"]').click()
+    expect(page.locator("#playersModal")).to_have_attribute("data-fixture-ready", "true")
+
+
 def verify_profile_writes(browser, origin, api, stack):
     """Create and edit profiles through the browser and verify recording changes and PHP validation parity."""
     directory = "/php/players.php"
@@ -739,16 +751,6 @@ def verify_profile_writes(browser, origin, api, stack):
 
     def profile(player_id):
         return next(row for row in php(api, "players") if row["id"] == player_id)
-
-    def open_player_list(page):
-        """Wait for the list's opening transition before opening Add or Edit."""
-        page.evaluate("""
-          document.getElementById("playersModal").addEventListener("shown.bs.modal", (event) => {
-            event.target.dataset.fixtureReady = "true";
-          }, { once: true });
-        """)
-        page.locator('[data-bs-target="#playersModal"]').click()
-        expect(page.locator("#playersModal")).to_have_attribute("data-fixture-ready", "true")
 
     page = browser.new_page()
     try:
@@ -809,6 +811,112 @@ def verify_profile_writes(browser, origin, api, stack):
     finally:
         page.close()
     print("  Browser profile creation and editing saved to SQLite and reused name previews", flush=True)
+
+
+def verify_player_deletion(browser, origin, api, stack):
+    """Compare player deletion and the legacy relationship rules on both disposable databases."""
+    endpoint = "/php/delete_player.php"
+    legacy = "/php/fixture-delete_player.php"
+    target = {"id": 941}
+
+    def mirrored_sql(sql):
+        """Apply fixture setup to both the imported SQLite database and its MariaDB reference."""
+        stack.sql(sql)
+        stack.compose("exec", "-T", "web", "node", "-e", """
+            const { readFileSync } = require("node:fs");
+            const { DatabaseSync } = require("node:sqlite");
+            const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { timeout: 5000 });
+            db.exec(readFileSync(0, "utf8"));
+            db.close();
+        """, input=sql)
+
+    def state():
+        """Check exact retained and cascaded rows, including the soft roster and winner links."""
+        query = """
+            SELECT
+              (SELECT COUNT(*) FROM players WHERE id = 941),
+              (SELECT COUNT(*) FROM selected_players WHERE player_id = 941),
+              (SELECT COUNT(*) FROM player_name_audio WHERE player_id = 941),
+              (SELECT COUNT(*) FROM player_averages WHERE player_id = 941),
+              (SELECT COUNT(*) FROM game_player_stats WHERE player_id = 941),
+              (SELECT COUNT(*) FROM cricket_player_stats WHERE player_id = 941),
+              (SELECT COUNT(*) FROM tournament_players WHERE player_id = 941),
+              (SELECT COUNT(*) FROM game_history WHERE game_id = 'fixture-player-deletion' AND winner_id = 941)
+        """
+        actual = json.loads(stack.compose("exec", "-T", "web", "node", "-e", """
+            const { DatabaseSync } = require("node:sqlite");
+            const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { readOnly: true });
+            const rows = db.prepare(process.argv[1]);
+            rows.setReturnArrays(true);
+            console.log(JSON.stringify(rows.get()));
+            db.close();
+        """, query, capture_output=True).stdout)
+        [reference] = stack.sql(query)
+        assert actual == list(map(int, reference))
+        return actual
+
+    mirrored_sql("""
+        DELETE FROM selected_players;
+        INSERT INTO selected_players (game_id, player_id, position) VALUES (1, 941, 0), (1, 942, 1);
+        INSERT INTO tournaments (id, name, format, admin_pin_hash, settings)
+          VALUES (1941, 'ZZ Deletion Fixture Cup', 'single_elim', '', '{}');
+        INSERT INTO tournament_players (tournament_id, player_id, seed) VALUES (1941, 941, 1);
+        INSERT INTO game_history (game_id, game_type, game_format, checkin_rule, checkout_rule,
+                                  num_sets, num_legs, game_start_datetime, game_end_datetime, game_duration, winner_id)
+          VALUES ('fixture-player-deletion', 'cricket', 'Best Of', 'Straight', 'Straight',
+                  1, 1, '2025-01-15 20:30:00', '2025-01-15 20:31:00', 60, 941);
+        INSERT INTO game_player_stats (game_id, player_id, total_game_points, highest_total, checkout_opportunities,
+                                       checkout_quote, successful_checkouts, game_average, game_throws, legs_played,
+                                       sets_played, legs_lost, sets_lost, legs_won, sets_won, game_won, game_lost,
+                                       num_180s, num_140s, num_100plus, num_60plus)
+          VALUES ('fixture-player-deletion', 941, 15, 15, 0, 0, 0, 0, 21, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0);
+        INSERT INTO cricket_player_stats VALUES ('fixture-player-deletion', 941, 21, '{"20":3}');
+        INSERT INTO player_averages (player_id, player_name, game_id, date_time, game_average)
+          SELECT id, name, 'fixture-old-average', '2025-01-14 20:30:00', 33 FROM players WHERE id = 941;
+    """)
+    initial = [1] * 8
+    expected_guard = {"error": 'This player takes part in the tournament "ZZ Deletion Fixture Cup"'}
+    assert state() == initial
+    for status in ("setup", "running"):
+        mirrored_sql(f"UPDATE tournaments SET status = '{status}' WHERE id = 1941;")
+        assert json_request(api, endpoint, params=target) == json_request(api, legacy, params=target) == expected_guard
+        assert state() == initial
+
+    mirrored_sql("UPDATE tournaments SET status = 'finished' WHERE id = 1941;")
+    blocked = api.get(legacy, params=target)
+    assert blocked.status in (200, 500)
+    if blocked.ok:
+        # PHP can emit its displayed mysqli exception after committing the response headers.
+        body = blocked.text().strip()
+        assert "foreign key constraint fails" in body.lower() or body == '{"error":"Failed to delete player."}', body
+    assert json_request(api, endpoint, params=target, status=500) == {"error": "Failed to delete player."}
+    assert state() == initial
+    mirrored_sql("DELETE FROM player_averages WHERE player_id = 941 AND game_id = 'fixture-old-average';")
+    success = {"success": True}
+    assert json_request(api, endpoint, params=target) == json_request(api, legacy, params=target) == success
+    # Only the soft roster reference and historical winner ID remain.
+    assert state() == [0, 1, 0, 0, 0, 0, 0, 1]
+    assert [row["id"] for row in php(api, "selected_players")] == [942]
+    roster = api.get("/php/load_players.php").json()
+    assert [(row["id"], row["position"]) for row in roster] == [(942, 1)]
+    for params in (target, {}, {"id": "missing"}):
+        assert json_request(api, endpoint, params=params) == json_request(api, legacy, params=params) == success
+
+    page = browser.new_page()
+    try:
+        page.goto(origin + "/index.html", wait_until="domcontentloaded")
+        open_player_list(page)
+        row = page.locator("#players-list .list-group-item").filter(has_text="Fixture unrecorded")
+        row.get_by_title("Delete", exact=True).click()
+        with page.expect_response(origin + endpoint + "?id=943") as removed:
+            page.locator("#confirmDeleteButton").click()
+        assert removed.value.ok and removed.value.json() == json_request(api, legacy, params={"id": 943}) == success
+        expect(row).to_have_count(0)
+        assert all(player["id"] != 943 for player in php(api, "players"))
+        assert php(api, "player_name_audio", params={"id": 943}, status=404) == {"error": "Player not found."}
+    finally:
+        page.close()
+    print("  Player deletion matched PHP tournament guards, roster visibility and historical data behavior", flush=True)
 
 
 def latest_mail(stack):

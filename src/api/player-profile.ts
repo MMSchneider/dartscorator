@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Profile creation and editing through the legacy HTTP endpoints in the SQLite preview. */
+/** Profile creation, editing and deletion through the legacy HTTP endpoints in the SQLite preview. */
 
 import { Router, type Request } from "express";
 import type { DatabaseSync } from "node:sqlite";
@@ -25,10 +25,11 @@ import { writeTransaction } from "../database/transaction.js";
 import { hasNameAudio, playerId, type playerNameRecords } from "../games/player-name-record.js";
 import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
-import { legacyText } from "../services/legacy-scalars.js";
+import { legacyIntCast, legacyText } from "../services/legacy-scalars.js";
 import type { playerNamePreviews } from "../services/player-name-previews.js";
 import { pronunciationName, synthesizePlayerName } from "../services/player-name-synthesis.js";
 import { configuredNameVoice, playerNameTtsConfig } from "../services/player-name-tts.js";
+import { queryField } from "./request-form.js";
 import { jsonObject, smallJsonBody } from "./request-json.js";
 
 const audioWarning = "Player saved. Retry name audio from Add / Edit Players.";
@@ -53,7 +54,7 @@ function profileDatabaseWork<T>(work: () => T): T {
   }
 }
 
-/** Register writes for regular profiles using the same recording store and preview session as the audio routes. */
+/** Register profile mutations, sharing recording state with the pronunciation routes. */
 export function playerProfileRoutes(
   database: DatabaseSync,
   records: ReturnType<typeof playerNameRecords>,
@@ -63,6 +64,11 @@ export function playerProfileRoutes(
   const router = Router({ caseSensitive: true, strict: true });
   const insert = database.prepare("INSERT INTO players (name, email) VALUES (?, ?)");
   const update = database.prepare("UPDATE players SET name = ?, email = ? WHERE id = ?");
+  const activeTournament = database.prepare(`
+    SELECT t.name FROM tournament_players tp JOIN tournaments t ON t.id = tp.tournament_id
+    WHERE tp.player_id = ? AND t.status IN ('setup', 'running') LIMIT 1
+  `);
+  const deletePlayer = database.prepare("DELETE FROM players WHERE id = ?");
 
   /** Reuse a matching preview or synthesize a clip. Return a warning if the profile was saved without the new audio. */
   async function savePronunciation(request: Request, preview: unknown, id: bigint, name: string, voice: string, revision: string | null) {
@@ -116,6 +122,24 @@ export function playerProfileRoutes(
   router.all("/php/update_player.php", (_request, response) => {
     response.set("Allow", "POST");
     throw new HttpError(405, "Use POST.");
+  });
+
+  router.all("/php/delete_player.php", (request, response) => {
+    const id = legacyIntCast(queryField(request, "id"));
+    try {
+      const result = writeTransaction(database, () => {
+        // Hold the write lock across the membership check so a concurrent tournament change cannot bypass it.
+        const tournament = activeTournament.get(id);
+        if (tournament) return { error: `This player takes part in the tournament "${tournament.name}"` };
+        // SQLite enforces the legacy history restriction and cascades. Roster reads hide unmatched IDs.
+        deletePlayer.run(id);
+        return { success: true };
+      });
+      response.json(result);
+    } catch (error) {
+      log("error", "player-delete-failed", { error: error instanceof Error ? error.name : "Unknown" });
+      throw new HttpError(500, "Failed to delete player.");
+    }
   });
   return router;
 }

@@ -17,7 +17,7 @@ Paths are relative to the application origin unless specified. The PHP files doc
 | [save_settings.php](../../php/save_settings.php) | JSON POST takes partial game/speech settings, optional email and mode configs. Carries other values forward, replaces the settings row and returns `success`. Invalid parameters return 400. | `settings.js`, `soundSettings.js` |
 | [players.php](../../php/players.php) | GET non-guest rows. JSON POST name/email and optional voice/preview creates a profile, returns ID and possible name audio warning. | Settings, tournament setup, commentary settings, mail UI and release smoke |
 | [update_player.php](../../php/update_player.php) | JSON POST updates player details and optionally changes/regenerates name audio. | `settings.js` |
-| [delete_player.php](../../php/delete_player.php) | GET `id` checks active tournament membership before deletion and returns JSON success/error. | `settings.js` uses legacy mutation by GET |
+| [delete_player.php](../../php/delete_player.php) | The browser supplies `id` as a query parameter. Setup or running tournament membership returns a JSON error with HTTP 200. Average-history references block deletion. The SQLite preview returns HTTP 500 with a JSON error when deletion fails. | `settings.js` uses legacy mutation by GET |
 | [load_players.php](../../php/load_players.php) | GET selected roster joined with complete player rows, ordered by position. | `loadData.js` |
 | [selected_players.php](../../php/selected_players.php) | GET selected roster projection ordered by position. | `settings.js` |
 | [save_selected_players.php](../../php/save_selected_players.php) | JSON POST takes an ordered array of entries with `id`, truncates and inserts the shared roster, and returns success. | `settings.js` |
