@@ -17,7 +17,7 @@
 | Phases | Work and exit evidence |
 |---|---|
 | 1 | Repository audit, tagged source baseline, disposable smoke and existing suites, seven supporting files plus status. Record legacy/unknown integrations and keep them tracked. |
-| 2 | Turn browser/API/DB checks into repeatable tests. Cover every mode, old schemas, compatibility errors, LAN/per-board protocols, hardware and disabled-module fallbacks. Record baseline defects independently. |
+| 2 | Establish repeatable browser/API/DB tests for each mode, representative older schemas, compatibility errors, LAN/per-board and hardware protocols, and disabled-module fallbacks. Record baseline defects and any physical hardware checks that remain open. |
 | 3–5 | TypeScript runtime and API harness, SQLite DDL and transaction design, then a read-only MariaDB import utility. Exercise fresh and older schemas, dry run, exact ID/data/blob import, verified backups, duplicate/invalid input and temporary-file promotion. Never point fixtures at real data. |
 | 6–7 | Start with runtime config and version. Move through settings, selection, profiles, checkpoints, finish/history/reporting, tournament play and administration, and then mail/backup/host adapters. Verify normal browser/installer callers plus API success and failure after each slice. |
 | 8–12 | Verify versioned displays, phone keypad, USB, optional Vision/TTS and any confirmed external remote protocol. Preserve reconnects, capture/calibration data, audio queues, leases and tool-free scoring with modules disabled. |

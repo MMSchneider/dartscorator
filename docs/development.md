@@ -57,6 +57,8 @@ node tests/js/audio_queue_test.js
 
 The PHP suite uses its own `darts_test` database. See the test runner and local database permissions if it cannot create that database.
 
+For browser, HTTP and storage regression tests, use the isolated migration harness. It creates and removes its own Docker project and synthetic database. [Run the regression baseline](migration/MIGRATION_STATUS.md#run-the-phase-2-suite)
+
 ## Dynamic commentary
 
 Enable it in **Settings → Dynamic Commentary**. The Voice tab uses the Piper and Kokoro installations shared with the caller and player names. Choose a language and voice and generate a preview. The Cache tab can prepare phrases for that voice ahead of a game. Comments are off by default, and names, negative remarks, idle remarks and background preparation are independently opt-in. Normal game setup can override commentary settings for one match.

@@ -50,3 +50,5 @@ vision/.venv/
 vision/data/
 vision/**/__pycache__/
 vision/**/*.py[cod]
+
+tests/regression/__pycache__/
