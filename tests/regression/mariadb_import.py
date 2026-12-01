@@ -19,8 +19,10 @@ import os
 import secrets
 import sqlite3
 import subprocess
+import wave
 from contextlib import closing
 from decimal import Decimal
+from io import BytesIO
 
 
 def root_sql(stack, script):
@@ -70,14 +72,21 @@ def verify_mariadb_import(stack, root):
         return report
 
     # Put test data through the real legacy SQL backup and restore path while preserving the original fixture.
-    root_sql(stack, """
+    recording = BytesIO()
+    with wave.open(recording, "wb") as wav:
+        wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\0\xff\0\x01" * 400)
+    name_wav = recording.getvalue()
+    root_sql(stack, f"""
         USE darts;
         INSERT INTO players (id, name, email, allTimeAverage, allTimeCheckoutQuote, created_at)
           VALUES (941, 'Élodie 张 🎯', '', 33.33, NULL, '2025-01-15 20:30:00');
-        INSERT INTO player_name_audio VALUES (941, 'Élodie 张 🎯', 'test-voice', 'fixture',
-          X'5249464600FF');
+        INSERT INTO players (id, name, email) VALUES (942, 'Fixture renamed', ''), (943, 'Fixture unrecorded', '');
+        INSERT INTO player_name_audio VALUES
+          (941, 'Élodie 张 🎯', 'af_heart', 'fixture', X'{name_wav.hex()}'),
+          (942, 'Previous name', 'test-voice', 'old', X'{name_wav.hex()}');
         INSERT INTO active_games (game_key, state, updated_at)
-          VALUES ('import-fixture', '{"throws":[20,60],"legs":1,"sets":2}', '2025-01-15 20:30:00');
+          VALUES ('import-fixture', '{{"throws":[20,60],"legs":1,"sets":2}}', '2025-01-15 20:30:00');
     """)
     original = legacy_dump(stack)
     root_sql(stack, "CREATE DATABASE migration_clone; USE migration_clone;\n" + original)
@@ -131,9 +140,7 @@ def verify_mariadb_import(stack, root):
             assert db.execute("SELECT id, name, email, allTimeAverage FROM players WHERE id = 941").fetchone() == (
                 941, "Élodie 张 🎯", "", 3333,
             )
-            assert db.execute("SELECT wav FROM player_name_audio WHERE player_id = 941").fetchone()[0] == (
-                b"RIFF\x00\xff"
-            )
+            assert db.execute("SELECT wav FROM player_name_audio WHERE player_id = 941").fetchone()[0] == name_wav
             state, updated = db.execute(
                 "SELECT state, updated_at FROM active_games WHERE game_key = 'import-fixture'",
             ).fetchone()

@@ -1,0 +1,52 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// Keep voice IDs and labels aligned with php/lib/player_name_tts.php during the migration.
+const nameVoices = {
+  piper: { label: "Piper", voices: {
+    "en_US-ryan-high": "Ryan · English (US)",
+    "de_DE-thorsten-high": "Thorsten · German",
+  } },
+  kokoro: { label: "Kokoro", voices: {
+    af_heart: "Heart · English (US)",
+    am_michael: "Michael · English (US)",
+    bf_emma: "Emma · English (UK)",
+    bm_george: "George · English (UK)",
+  } },
+} satisfies Record<string, { label: string; voices: Record<string, string> }>;
+
+export async function playerNameTtsConfig(dataDirectory: string) {
+  const settings: { _name_tts_engine?: unknown } | null = await readFile(join(dataDirectory, "sound_settings.json"), "utf8")
+    .then(text => JSON.parse(text), () => null)
+    .catch(() => null);
+  const engine = settings?._name_tts_engine === "kokoro" ? "kokoro" : "piper";
+  return { engine, ...nameVoices[engine] };
+}
+
+export function savedVoiceLabels(voice: string | null) {
+  for (const profile of Object.values(nameVoices)) {
+    const voices: Record<string, string> = profile.voices;
+    if (voice !== null && Object.hasOwn(voices, voice)) {
+      return { saved_voice_label: voices[voice], saved_engine_label: profile.label };
+    }
+  }
+  return { saved_voice_label: null, saved_engine_label: null };
+}

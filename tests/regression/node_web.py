@@ -305,9 +305,10 @@ def verify_imported_history(browser, origin, api, stack, reference):
     delete_endpoint = "/php/deleteGame.php"
     report_endpoint = "/php/gameReportData.php"
     player_stats_endpoint = "/php/playerStatsData.php"
+    name_audio_endpoint = "/php/player_name_audio.php"
     # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
     for route in ("gameHistory", "deleteGame", "gameReportData", "emailGameStats", "playerStatsData",
-                  "emailPlayerStats", "emailOverallStats"):
+                  "emailPlayerStats", "emailOverallStats", "player_name_audio"):
         legacy = stack.path / "php" / f"{route}.php"
         legacy.rename(legacy.with_name(f"fixture-{route}.php"))
     stack.compose(
@@ -315,7 +316,7 @@ def verify_imported_history(browser, origin, api, stack, reference):
         "cat > /etc/apache2/conf-enabled/dartscorator-history-fixture.conf && apache2ctl graceful",
         input="".join(f'ProxyPass "{path}" "http://127.0.0.1:3000{path}"\n'
                       for path in (endpoint, delete_endpoint, report_endpoint, player_stats_endpoint,
-                                   "/php/emailPlayerStats.php", "/php/emailOverallStats.php")),
+                                   "/php/emailPlayerStats.php", "/php/emailOverallStats.php", name_audio_endpoint)),
     )
     eventually(lambda: api.get(endpoint).status, lambda status: status == 200, "SQLite game history route")
     fresh_history = php(api, "gameHistory")
@@ -336,8 +337,10 @@ def verify_imported_history(browser, origin, api, stack, reference):
           DELETE FROM player_averages;
           DELETE FROM tournaments;
           DELETE FROM selected_players;
+          DELETE FROM player_name_audio;
           DELETE FROM players;
           INSERT INTO players SELECT * FROM fixture.players;
+          INSERT INTO player_name_audio SELECT * FROM fixture.player_name_audio;
           INSERT INTO selected_players SELECT * FROM fixture.selected_players;
           INSERT INTO player_averages SELECT * FROM fixture.player_averages;
           INSERT INTO game_history SELECT * FROM fixture.game_history;
@@ -417,6 +420,7 @@ def verify_imported_history(browser, origin, api, stack, reference):
     assert sqlite_careers == [[None if value == "NULL" else int(Decimal(value)) for value in row]
                               for row in legacy_careers]
     print("  Imported SQLite history matched PHP before and after browser deletion of a game and a tournament", flush=True)
+    verify_imported_name_audio(browser, origin, api, stack)
 
 
 def assert_matching_json(actual, reference, description):
@@ -480,6 +484,78 @@ def verify_imported_player_directory(browser, origin, api, stack):
         page.close()
     print("  The SQLite player directory matched PHP and served player management, mail, tournaments and commentary",
           flush=True)
+
+
+def verify_imported_name_audio(browser, origin, api, stack):
+    endpoint = "/php/player_name_audio.php"
+    legacy = "fixture-player_name_audio"
+    [guest] = stack.sql("SELECT id FROM players WHERE is_guest = 1 ORDER BY id LIMIT 1")[0]
+    for params, status, message in (
+        ({}, 400, "Invalid player."),
+        ({"id": "0941"}, 400, "Invalid player."),
+        ({"id[]": "941"}, 400, "Invalid player."),
+        ({"id": "9223372036854775808"}, 400, "Invalid player."),
+        ({"id": "9223372036854775807"}, 404, "Player not found."),
+        ({"id": guest, "wav": 1}, 404, "Player not found."),
+        ({"id": 942, "wav": 1}, 404, "Name audio is not available."),
+        ({"id": 943, "wav": 1}, 404, "Name audio is not available."),
+    ):
+        expected = {"error": message}
+        assert php(api, legacy, status=status, params=params) == expected
+        assert json_request(api, endpoint, status=status, params=params) == expected
+        assert api.head(endpoint, params=params).status == status
+    post_preview = api.post(endpoint, data={"action": "preview", "name": "Fixture"})
+    assert post_preview.status == 405 and post_preview.headers["allow"] == "GET, HEAD"
+
+    for engine in ("piper", "kokoro"):
+        php(api, "sounds", method="POST", form={"action": "name_tts_engine", "engine": engine})
+        config = {"config": 1, "id": "invalid"}
+        tts = json_request(api, endpoint, params=config)
+        assert tts == php(api, legacy, params=config) and tts["tts"]["engine"] == engine
+        for player, available in ((941, True), (942, False), (943, False)):
+            params = {"id": player}
+            actual = json_request(api, endpoint, params=params)
+            assert_matching_json(actual, php(api, legacy, params=params), f"Name audio metadata for {player}")
+            assert actual["has_audio"] is available
+        assert actual["voice"] == next(iter(tts["tts"]["voices"])) and actual["revision"] is None
+
+    params = {"id": "+941", "wav": ""}
+    reference = api.get(f"/php/{legacy}.php", params=params)
+    wav = api.get(endpoint, params=params)
+    assert wav.ok and reference.ok and wav.body() == reference.body() and wav.body().startswith(b"RIFF")
+    assert wav.headers["content-length"] == str(len(wav.body()))
+    for response in (wav, api.head(endpoint, params=params)):
+        assert response.ok and response.headers["cache-control"] == "no-store"
+        assert response.headers["content-type"] == "audio/wav"
+        assert response.headers["content-disposition"] == 'inline; filename="player-941-fixture.wav"'
+    assert api.head(endpoint, params=params).body() == b""
+
+    page = browser.new_page()
+    try:
+        page.goto(origin + "/index.html", wait_until="domcontentloaded")
+        page.locator('[data-bs-target="#playersModal"]').click()
+        row = page.locator("#players-list .list-group-item").filter(has_text="Élodie 张 🎯")
+        with page.expect_response(origin + endpoint + "?id=941") as loaded:
+            row.get_by_title("Edit", exact=True).click()
+        assert loaded.value.json()["has_audio"]
+        pronunciation = page.locator("#edit-player-pronunciation")
+        expect(pronunciation.locator("[data-saved]")).to_contain_text("Saved recording · Kokoro · Heart")
+        expect(pronunciation.locator("select")).to_have_value("af_heart")
+        expect(pronunciation.locator("[data-save]")).to_have_text("Update name audio")
+    finally:
+        page.close()
+
+    php(api, "sounds", method="POST", form={"action": "output", "output": "browser"})
+    php(api, "sounds", method="POST", form={"action": "x01_sound", "score_mode": "Hybrid", "player_names": "1"})
+    with game(browser, origin, api, [941], "501") as scorer:
+        with scorer.page.expect_response(
+            lambda response: response.url == origin + endpoint + "?id=941&wav=1" and response.request.method == "GET",
+        ) as playback:
+            scorer.page.locator("#status-card").click()
+            scorer.keys(THREE_TRIPLE_TWENTIES)
+        assert scorer.scores == [321]
+        assert playback.value.ok and playback.value.body() == wav.body()
+    print("  Imported name audio matched PHP and worked in player management and browser scoring", flush=True)
 
 
 def latest_mail(stack):
