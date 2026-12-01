@@ -1,4 +1,5 @@
 # Dart Scorator
+[![License: GPLv3](docs/images/license-gplv3.svg)](LICENSE)
 
 **Your darts night, on the big screen.**
 
@@ -109,6 +110,10 @@ Vision 3.1 is an experimental workspace for up to three supported cameras. Linux
 
 ## License
 
-Dart Scorator is free software, licensed under the [GNU General Public License v3.0 or later](LICENSE).
+Created by Mike Schneider / [dubmajor.de](https://dubmajor.de).
 
-Created by Mike Schneider / dubmajor.de.
+Copyright © 2026 Mike Schneider
+
+Dart Scorator is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [GNU General Public License](LICENSE) for more details.
