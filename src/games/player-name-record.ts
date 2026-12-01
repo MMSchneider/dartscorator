@@ -16,20 +16,28 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** SQLite storage for player-name recordings shared by profile edits and pronunciation routes. */
+
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { writeTransaction } from "../database/transaction.js";
 import { HttpError } from "../server/http-error.js";
 
+/** A regular profile joined to its optional pronunciation record. */
 export interface NameAudioRow {
   name: string;
+  /** The profile name at the time the clip was recorded. */
   recorded_name: string | null;
   voice: string | null;
+  /** Opaque write token. Null indicates there is no pronunciation record yet. */
   revision: string | null;
+  /** SQLite's 0 or 1 indicating whether the row holds a WAV blob. */
   has_wav: number;
+  /** Included only on clip reads. Null also covers recordings for a previous name. */
   wav?: Uint8Array | null;
 }
 
+/** Parse a legacy player ID within SQLite's signed 64-bit range, or raise HTTP 400. */
 export function playerId(value: unknown): bigint {
   const text = value === true ? "1" : typeof value === "number" || typeof value === "string" ? String(value).trim() : "";
   if (!/^\+?[1-9]\d{0,18}$/.test(text)) throw new HttpError(400, "Invalid player.");
@@ -38,10 +46,12 @@ export function playerId(value: unknown): bigint {
   return id;
 }
 
+/** A saved clip is playable only while its recorded name still matches the profile name. */
 export function hasNameAudio(record: NameAudioRow): boolean {
   return record.recorded_name === record.name && Boolean(record.has_wav);
 }
 
+/** Prepare name-audio reads and writes for regular profiles on one database connection. */
 export function playerNameRecords(database: DatabaseSync) {
   const fields = "p.name, a.recorded_name, a.voice, a.revision, a.wav IS NOT NULL AS has_wav";
   const source = `FROM players AS p LEFT JOIN player_name_audio AS a ON a.player_id = p.id
@@ -54,9 +64,14 @@ export function playerNameRecords(database: DatabaseSync) {
       voice = excluded.voice, revision = excluded.revision, wav = excluded.wav
   `);
 
+  /** Fetch metadata by default so availability checks can skip transferring the WAV blob. */
   const get = (id: bigint, withWav = false) => (withWav ? audio : metadata).get(id) as NameAudioRow | undefined;
   return {
     get,
+    /**
+     * Save against the expected name and revision under a write lock.
+     * Return undefined if the player or revision changed during synthesis. A null WAV stores the voice choice alone.
+     */
     save(id: bigint, name: string, voice: string, expectedRevision: string | null, wav: Buffer | null) {
       return writeTransaction(database, () => {
         const current = get(id);

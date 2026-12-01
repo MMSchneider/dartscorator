@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Legacy HTTP reads for the player directory and the shared game roster, plus roster replacement and reset. */
+
 import { Router } from "express";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { writeTransaction } from "../database/transaction.js";
@@ -23,6 +25,7 @@ import { HttpError } from "../server/http-error.js";
 import { legacyInt } from "../services/legacy-scalars.js";
 import { jsonObject, readJson, smallJsonBody } from "./request-json.js";
 
+/** Convert SQLite hundredths to the decimal strings returned by MariaDB and preserve null statistics. */
 function playerForBrowser(player: Record<string, SQLOutputValue>): Record<string, SQLOutputValue> {
   return {
     ...player,
@@ -31,6 +34,7 @@ function playerForBrowser(player: Record<string, SQLOutputValue>): Record<string
   };
 }
 
+/** Read player IDs in request order and reject a malformed roster before entering the write transaction. */
 function selectedIds(input: unknown): number[] {
   if (!Array.isArray(input)) throw new HttpError(400, "Invalid selected players");
   return input.map((entry) => {
@@ -40,6 +44,7 @@ function selectedIds(input: unknown): number[] {
   });
 }
 
+/** Register the legacy directory and roster contracts backed by the preview database. */
 export function rosterRoutes(database: DatabaseSync): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const directory = database.prepare("SELECT * FROM players WHERE is_guest = 0 ORDER BY id");
@@ -48,6 +53,7 @@ export function rosterRoutes(database: DatabaseSync): Router {
     JOIN players AS p ON p.id = sp.player_id ORDER BY sp.position, sp.id
   `);
   const insert = database.prepare("INSERT INTO selected_players (game_id, player_id, position) VALUES (1, ?, ?)");
+  /** Reset the legacy roster's sequence along with its rows, inside the caller's transaction. */
   function reset(): void {
     database.exec("DELETE FROM selected_players; DELETE FROM sqlite_sequence WHERE name = 'selected_players'");
   }
@@ -60,6 +66,7 @@ export function rosterRoutes(database: DatabaseSync): Router {
     response.json(directory.all().map(playerForBrowser));
   });
   router.all("/php/load_players.php", (_request, response) => {
+    // This older URL serves JSON with a text/html content type.
     response.set("Content-Type", "text/html; charset=UTF-8").end(JSON.stringify(selectRoster.all().map(playerForBrowser)));
   });
   router.all("/php/selected_players.php", (_request, response) => {

@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Generate and validate local player-name WAVs using Piper or Kokoro, with optional SoX trimming. */
+
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, mkdtemp, open, rm } from "node:fs/promises";
@@ -26,12 +28,14 @@ import { nameVoiceProvider, type NameTtsConfig } from "./player-name-tts.js";
 
 const maxWavBytes = 1024 * 1024;
 
+/** Trim using the legacy whitespace rules and reject names outside the supported character and length limits. */
 export function pronunciationName(value: unknown): string {
   const name = typeof value === "string" ? value.replace(/^[\0\t\n\v\r ]+|[\0\t\n\v\r ]+$/g, "") : "";
   if (!/^[^\p{C}]{1,255}$/u.test(name)) throw new HttpError(400, "Enter a player name of up to 255 characters.");
   return name;
 }
 
+/** Send UTF-8 input to a local command without a shell. The timeout is in milliseconds. */
 function run(file: string, args: string[], input: string, timeout: number): Promise<boolean> {
   return new Promise(resolve => {
     const child = spawn(file, args, { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
@@ -43,6 +47,7 @@ function run(file: string, args: string[], input: string, timeout: number): Prom
   });
 }
 
+/** Accept a complete RIFF/WAVE file containing nonempty mono 16-bit PCM at 8 to 48 kHz. */
 function validWav(wav: Buffer): boolean {
   if (wav.length < 44 || wav.length > maxWavBytes || wav.toString("latin1", 0, 4) !== "RIFF" ||
       wav.toString("latin1", 8, 12) !== "WAVE" || wav.readUInt32LE(4) + 8 !== wav.length) return false;
@@ -58,11 +63,13 @@ function validWav(wav: Buffer): boolean {
         rate >= 8000 && rate <= 48000 && wav.readUInt16LE(start + 12) === 2 && wav.readUInt16LE(start + 14) === 16;
     }
     if (chunk === "data") return pcm && size >= 2 && size % 2 === 0;
+    // RIFF aligns each chunk to an even byte offset and adds a pad byte when needed.
     pos = start + size + size % 2;
   }
   return false;
 }
 
+/** Read a bounded WAV after the provider exits. Missing, unreadable and invalid files all yield undefined. */
 async function readWav(file: string): Promise<Buffer | undefined> {
   try {
     await using handle = await open(file, "r");
@@ -74,6 +81,7 @@ async function readWav(file: string): Promise<Buffer | undefined> {
   }
 }
 
+/** Resolve the provider executable and assets from the host configuration before starting synthesis. */
 async function synthesisCommand(appRoot: string, engine: NameTtsConfig["engine"], voice: string, output: string) {
   let file: string;
   let assets: string[];
@@ -100,6 +108,7 @@ async function synthesisCommand(appRoot: string, engine: NameTtsConfig["engine"]
   return { file, args };
 }
 
+/** Return the validated name and its WAV bytes. Temporary files are cleaned up on success or failure. */
 export async function synthesizePlayerName(appRoot: string, voice: string, value: unknown) {
   const name = pronunciationName(value);
   const provider = nameVoiceProvider(voice);
@@ -114,6 +123,7 @@ export async function synthesizePlayerName(appRoot: string, voice: string, value
     const generated = await run(file, args, name + "\n", 45_000);
     const wav = generated ? await readWav(output) : undefined;
     if (!wav) throw new HttpError(503, provider.label + " could not generate audio. Try again.");
+    // Scan from each end to preserve pauses within the name. Keep the original WAV if trimming fails.
     const trimmedOk = await run("sox", ["-t", "wav", output, "-t", "wav", trimmed,
       "silence", "1", "0.015", "0.35%", "reverse", "silence", "1", "0.015", "0.35%", "reverse", "pad", "0.01", "0.01"], "", 5000);
     return { name, wav: (trimmedOk ? await readWav(trimmed) : undefined) ?? wav };

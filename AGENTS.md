@@ -17,4 +17,11 @@
 - Dart Scorator is licensed under GPL-3.0-or-later (see `LICENSE`). Every new first-party source file (PHP, JS/CJS/TS, CSS, HTML, Python, shell, PowerShell, batch/cmd, SQL, YAML/Compose, Dockerfile, conf/service/timer, Gradle, Java, XML) must start with the license notice defined in `scripts/add-license-headers.py`, after any shebang, `<?php`, `<!DOCTYPE>`, `<?xml?>`, `@charset` or Dockerfile `# syntax` line.
 - Run `python scripts/add-license-headers.py` after adding files and `python scripts/add-license-headers.py --check` to verify. Do not add headers to vendored or third-party code (`vendor/`, `js/lib/`, the Gradle wrapper), generated files, data, docs, or formats without comments such as JSON.
 
+## Source documentation
+
+- Document the purpose of every new first-party source file near the top, after the license header where applicable. When editing an existing source file, add a missing purpose comment and fill documentation gaps in the code you touch. Use nearby project documentation for formats that cannot contain comments.
+- Document exported functions, classes and data structures, plus internal helpers whose contracts are hard to infer. Use the language's usual documentation style. Explain relevant inputs and outputs, units, invariants, side effects, errors and compatibility behavior.
+- Explain why the implementation makes a choice when that reason matters to future edits. Prefer a short comment near the relevant code and avoid restating what the code already says.
+- Before handing off, check every new or modified source file for missing, stale or misleading documentation. Update comments and docstrings alongside the behavior they describe.
+
 For local setup and verification, see [development documentation](docs/development.md) and the [DartScorator development skill](.github/skills/dartscorator-dev/SKILL.md).

@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Resolve the player-name voice catalog and validate voice choices for previews and profile edits. */
+
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HttpError } from "../server/http-error.js";
@@ -34,6 +36,7 @@ const nameVoices = {
   } },
 } satisfies Record<string, { label: string; voices: Record<string, string> }>;
 
+/** Read the selected engine from sound settings, defaulting to Piper when no supported engine is configured. */
 export async function playerNameTtsConfig(dataDirectory: string) {
   const settings: { _name_tts_engine?: unknown } | null = await readFile(join(dataDirectory, "sound_settings.json"), "utf8")
     .then(text => JSON.parse(text), () => null)
@@ -42,6 +45,7 @@ export async function playerNameTtsConfig(dataDirectory: string) {
   return { engine, ...nameVoices[engine] };
 }
 
+/** Find the provider and display labels for a saved voice, even after the active engine changes. */
 export function nameVoiceProvider(voice: string | null) {
   for (const engine of ["piper", "kokoro"] as const) {
     const profile = nameVoices[engine];
@@ -53,13 +57,16 @@ export function nameVoiceProvider(voice: string | null) {
   return undefined;
 }
 
+/** Return the legacy metadata labels. Missing or unknown voices have null labels. */
 export function savedVoiceLabels(voice: string | null) {
   const provider = nameVoiceProvider(voice);
   return { saved_voice_label: provider?.voiceLabel ?? null, saved_engine_label: provider?.label ?? null };
 }
 
+/** The active engine and the ordered voice choices returned to the browser. */
 export type NameTtsConfig = Awaited<ReturnType<typeof playerNameTtsConfig>>;
 
+/** Use the active engine's first voice by default. Reject a supplied voice outside that engine's catalog. */
 export function configuredNameVoice(tts: NameTtsConfig, voice: unknown): string {
   if (voice == null) return Object.keys(tts.voices)[0];
   if (typeof voice !== "string" || !Object.hasOwn(tts.voices, voice)) {

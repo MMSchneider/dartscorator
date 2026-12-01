@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Profile creation and editing through the legacy HTTP endpoints in the SQLite preview. */
+
 import { Router, type Request } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import type { CoreConfig } from "../configuration/core-config.js";
@@ -31,6 +33,7 @@ import { jsonObject, smallJsonBody } from "./request-json.js";
 
 const audioWarning = "Player saved. Retry name audio from Add / Edit Players.";
 
+/** Preserve the legacy field-level errors when the request body cannot be decoded. */
 function profileBody(request: Request) {
   try {
     return jsonObject(JSON.parse(typeof request.body === "string" ? request.body : ""));
@@ -39,6 +42,7 @@ function profileBody(request: Request) {
   }
 }
 
+/** Map SQLite failures to the legacy profile error and log the error type on the server. */
 function profileDatabaseWork<T>(work: () => T): T {
   try {
     return work();
@@ -49,6 +53,7 @@ function profileDatabaseWork<T>(work: () => T): T {
   }
 }
 
+/** Register writes for regular profiles using the same recording store and preview session as the audio routes. */
 export function playerProfileRoutes(
   database: DatabaseSync,
   records: ReturnType<typeof playerNameRecords>,
@@ -59,6 +64,7 @@ export function playerProfileRoutes(
   const insert = database.prepare("INSERT INTO players (name, email) VALUES (?, ?)");
   const update = database.prepare("UPDATE players SET name = ?, email = ? WHERE id = ?");
 
+  /** Reuse a matching preview or synthesize a clip. Return a warning if the profile was saved without the new audio. */
   async function savePronunciation(request: Request, preview: unknown, id: bigint, name: string, voice: string, revision: string | null) {
     try {
       const wav = previews.get(request, preview, name, voice) ?? (await synthesizePlayerName(appRoot, voice, name)).wav;
@@ -78,6 +84,7 @@ export function playerProfileRoutes(
     const id = profileDatabaseWork(() => BigInt(insert.run(name, legacyText(body.email)).lastInsertRowid));
     const warning = await savePronunciation(request, body.preview, id, name, voice, null);
     if (warning) {
+      // Remember the selected voice for a later retry, provided a recording has not appeared in the meantime.
       try {
         records.save(id, name, voice, null, null);
       } catch (error) {
@@ -93,6 +100,7 @@ export function playerProfileRoutes(
     const name = pronunciationName(body.name);
     const tts = await playerNameTtsConfig(dataDirectory);
     const voice = body.voice == null ? null : configuredNameVoice(tts, body.voice);
+    // Capture the previous recording in the profile transaction. Speech generation runs after the write lock is released.
     const before = profileDatabaseWork(() => writeTransaction(database, () => {
       const record = records.get(id);
       if (!record) throw new HttpError(404, "Player not found.");

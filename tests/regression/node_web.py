@@ -14,6 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+"""Verify the bundled Node service and compare SQLite preview workflows with PHP in disposable Docker stacks."""
+
 import base64
 import json
 import shutil
@@ -32,6 +34,7 @@ ROUTES = ("version", "runtime_config", "host_info", "display", "display_slides",
 
 
 def verify_node_web(browser, origin, api, stack):
+    """Exercise the routes already served by Node through the packaged web stack."""
     def legacy(name):
         return json.loads(stack.compose(
             "exec", "-T", "web", "php", "-r",
@@ -171,6 +174,7 @@ def verify_node_web(browser, origin, api, stack):
 
 
 def verify_sqlite_workflows(browser, origin, api, stack):
+    """Route core gameplay to SQLite and exercise settings, roster replacement, and checkpoint recovery."""
     # These routes share state with workflows that still use MariaDB in a normal deployment.
     # Switch them together only in this disposable project after the full legacy gameplay run.
     settings_before = stack.sql("SELECT * FROM game_settings")
@@ -255,6 +259,7 @@ def verify_sqlite_workflows(browser, origin, api, stack):
 
 
 def verify_sqlite_finish(browser, origin, api, stack, players):
+    """Record a real browser finish in SQLite and compare the replay against PHP."""
     endpoint = "/php/finishGame.php"
     assert post(api, endpoint, {"gameInfo": {}, "players": []}, status=400) == {"error": "Missing game field: gameId"}
     legacy_count = stack.sql("SELECT COUNT(*) FROM game_history")
@@ -303,6 +308,7 @@ def verify_sqlite_finish(browser, origin, api, stack, players):
 
 
 def verify_imported_history(browser, origin, api, stack, reference, with_tts):
+    """Switch the fixture to imported data and compare historical reads and writes with MariaDB."""
     endpoint = "/php/gameHistory.php"
     delete_endpoint = "/php/deleteGame.php"
     report_endpoint = "/php/gameReportData.php"
@@ -429,6 +435,7 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
 
 
 def assert_matching_json(actual, reference, description):
+    """Compare decoded payloads and show a readable PHP-to-SQLite diff on failure."""
     assert actual == reference, description + "\n" + "\n".join(unified_diff(
         json.dumps(reference, indent=2, sort_keys=True).splitlines(),
         json.dumps(actual, indent=2, sort_keys=True).splitlines(),
@@ -437,6 +444,7 @@ def assert_matching_json(actual, reference, description):
 
 
 def verify_imported_player_directory(browser, origin, api, stack):
+    """Compare directory rows and exercise the browser screens that load regular profiles."""
     endpoint = "/php/players.php"
     response = api.get(endpoint)
     assert response.ok and response.headers["cache-control"] == "no-store"
@@ -492,6 +500,7 @@ def verify_imported_player_directory(browser, origin, api, stack):
 
 
 def verify_imported_name_audio(browser, origin, api, stack):
+    """Compare pronunciation metadata and WAVs with PHP, including playback in browser scoring."""
     endpoint = "/php/player_name_audio.php"
     legacy = "fixture-player_name_audio"
     [guest] = stack.sql("SELECT id FROM players WHERE is_guest = 1 ORDER BY id LIMIT 1")[0]
@@ -564,6 +573,7 @@ def verify_imported_name_audio(browser, origin, api, stack):
 
 
 def verify_name_audio_writes(browser, origin, api, stack, with_tts):
+    """Check preview reuse, session isolation, synthesis failures, and recording revision conflicts."""
     endpoint = "/php/player_name_audio.php"
     legacy = "/php/fixture-player_name_audio.php"
     voice = "en_US-ryan-high"
@@ -708,6 +718,7 @@ PY
 
 
 def verify_profile_writes(browser, origin, api, stack):
+    """Create and edit profiles through the browser and verify recording changes and PHP validation parity."""
     directory = "/php/players.php"
     update = "/php/update_player.php"
     audio = "/php/player_name_audio.php"
@@ -730,6 +741,7 @@ def verify_profile_writes(browser, origin, api, stack):
         return next(row for row in php(api, "players") if row["id"] == player_id)
 
     def open_player_list(page):
+        """Wait for the list's opening transition before opening Add or Edit."""
         page.evaluate("""
           document.getElementById("playersModal").addEventListener("shown.bs.modal", (event) => {
             event.target.dataset.fixtureReady = "true";
@@ -800,6 +812,7 @@ def verify_profile_writes(browser, origin, api, stack):
 
 
 def latest_mail(stack):
+    """Read the newest message from the fixture's Mailpit inbox."""
     def get(path):
         return json.loads(stack.compose(
             "exec", "-T", "web", "php", "-r", 'echo file_get_contents("http://mailpit:8025/api/v1/" . $argv[1]);',
@@ -810,6 +823,7 @@ def latest_mail(stack):
 
 
 def verify_bundled_mail_settings(browser, origin, api, stack):
+    """Check bundled SMTP settings through the browser and the legacy backup format."""
     endpoint = "/php/mail_settings.php"
     legacy = "fixture-mail_settings"
     handler = stack.path / "php/mail_settings.php"
@@ -890,6 +904,7 @@ def verify_bundled_mail_settings(browser, origin, api, stack):
 
 
 def verify_imported_reports(browser, origin, api, stack, games):
+    """Compare historical game reports and their email messages on both backends."""
     [connect_four] = stack.sql("SELECT game_id FROM game_history WHERE game_type = 'connect4'")[0]
     cases = [("", 200), ("fixture-missing", 404), (connect_four, 404)]
     cases.extend((game["id"], 200) for game in games)
@@ -966,6 +981,7 @@ def verify_imported_reports(browser, origin, api, stack, games):
 
 
 def verify_saved_mail_settings(api, stack, address, request):
+    """Check that saved settings control delivery and that a transport failure returns the public error."""
     settings = {"action": "save", "host": "mailpit", "port": "1025", "secure": "none",
                 "from_email": "fixture-sender@example.test", "from_name": "Fixture sender", "admin_email": "alpha@example.test"}
     try:
@@ -983,6 +999,7 @@ def verify_saved_mail_settings(api, stack, address, request):
 
 
 def verify_imported_player_stats(browser, origin, api, stack, games):
+    """Check player-statistics filters, browser views, email delivery, and empty states on imported data."""
     game = next(game for game in games if game["type"] == "301" and not game["tournament_id"])
     ids = [player["id"] for player in game["players"]]
     selected = ",".join(map(str, ids))
@@ -1098,6 +1115,7 @@ def verify_imported_player_stats(browser, origin, api, stack, games):
 
 
 def compare_statistics_mail(page, actual, reference, blind_copies):
+    """Compare statistics mail content, recipients, and embedded charts across the two backends."""
     assert actual["ID"] != reference["ID"] and actual["Subject"] == reference["Subject"]
     assert [entry["Address"] for entry in actual["To"]] == [entry["Address"] for entry in reference["To"]] == [
         "dev@dartscorator.test",

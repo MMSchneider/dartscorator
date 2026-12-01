@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Assemble the Node HTTP service, attach optional SQLite routes, and map errors to public responses. */
+
 import express, { type ErrorRequestHandler } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { checkpointRoutes } from "../api/checkpoints.js";
@@ -38,6 +40,7 @@ import { playerNamePreviews } from "../services/player-name-previews.js";
 import { HttpError } from "./http-error.js";
 import { log } from "./logger.js";
 
+/** Create the Express app. Passing a SQLite connection enables the database-backed preview workflows. */
 export function createApp(config: CoreConfig, database?: DatabaseSync): express.Express {
   const app = express();
   app.disable("x-powered-by");
@@ -59,6 +62,7 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
   app.use(mailSettingsRoutes(config.dataDirectory));
   app.use(updateRoutes(config));
   if (database) {
+    // Share preview tokens across the pronunciation dialog and the profile form that saves its recording.
     const nameRecords = playerNameRecords(database);
     const namePreviews = playerNamePreviews();
     app.use(gameSettingsRoutes(database));
@@ -74,6 +78,7 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
     next(new HttpError(404, "Not found"));
   });
 
+  /** Return stable API errors and keep unexpected diagnostic details out of the response. */
   const handleError: ErrorRequestHandler = (error, _request, response, next) => {
     if (response.headersSent) {
       next(error);
