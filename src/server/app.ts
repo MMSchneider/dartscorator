@@ -59,7 +59,7 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
     app.use(gameSettingsRoutes(database));
     app.use(checkpointRoutes(database));
     app.use(rosterRoutes(database));
-    app.use(playerNameAudioRoutes(database, config.dataDirectory));
+    app.use(playerNameAudioRoutes(database, config));
     app.use(resultRoutes(database));
     app.use(historyRoutes(database, config.dataDirectory));
   }

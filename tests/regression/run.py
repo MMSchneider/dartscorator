@@ -205,7 +205,7 @@ def main():
             if options.mariadb_import:
                 verify_mariadb_import(stack, ROOT)
             if options.node_web and options.mariadb_import:
-                verify_imported_history(browser, origin, api, stack, php(api, "gameHistory"))
+                verify_imported_history(browser, origin, api, stack, php(api, "gameHistory"), options.with_tts)
         finally:
             browser.close()
     print("DartScorator regression baseline passed.")

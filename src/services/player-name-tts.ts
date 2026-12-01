@@ -18,6 +18,7 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { HttpError } from "../server/http-error.js";
 
 // Keep voice IDs and labels aligned with php/lib/player_name_tts.php during the migration.
 const nameVoices = {
@@ -49,4 +50,14 @@ export function savedVoiceLabels(voice: string | null) {
     }
   }
   return { saved_voice_label: null, saved_engine_label: null };
+}
+
+export type NameTtsConfig = Awaited<ReturnType<typeof playerNameTtsConfig>>;
+
+export function configuredNameVoice(tts: NameTtsConfig, voice: unknown): string {
+  if (voice == null) return Object.keys(tts.voices)[0];
+  if (typeof voice !== "string" || !Object.hasOwn(tts.voices, voice)) {
+    throw new HttpError(400, `Choose a voice for ${tts.label}. Reopen the player form if the engine changed.`);
+  }
+  return voice;
 }

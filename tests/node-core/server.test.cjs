@@ -27,6 +27,7 @@ const { loadConfig } = require("../../dist/core/src/configuration/core-config.js
 const { createApp } = require("../../dist/core/src/server/app.js");
 const { suggestCheckout } = require("../../dist/core/src/games/x01/checkout.js");
 const { smtpSettings } = require("../../dist/core/src/services/mail-settings.js");
+const { playerNamePreviews } = require("../../dist/core/src/services/player-name-previews.js");
 
 async function serve(t, config = loadConfig({})) {
   const server = createApp(config).listen(0, "127.0.0.1");
@@ -36,6 +37,31 @@ async function serve(t, config = loadConfig({})) {
   }));
   return (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
 }
+
+test("name preview tokens expire and only match their session, name and voice", (t) => {
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  const previews = playerNamePreviews();
+  const request = { headers: {} };
+  const wav = Buffer.from("fixture");
+  const voice = "en_US-ryan-high";
+  const response = {
+    cookie(name, value, options) {
+      request.headers.cookie = name + "=" + value;
+      assert.deepEqual(options, { httpOnly: true, sameSite: "strict", secure: undefined });
+    },
+  };
+  const remember = () => previews.remember(request, response, "Fixture", voice, wav);
+  const [first, second, , , latest] = Array.from({ length: 5 }, remember);
+  assert.equal(previews.get(request, first, "Fixture", voice), undefined);
+  assert.equal(previews.get(request, second, "Fixture", voice), wav);
+  assert.equal(previews.get({ headers: {} }, latest, "Fixture", voice), undefined);
+  assert.equal(previews.get(request, latest, "Renamed", voice), undefined);
+  assert.equal(previews.get(request, latest, "Fixture", "af_heart"), undefined);
+  assert.equal(previews.get(request, latest, "Fixture", voice), wav);
+  now += 15 * 60 * 1000 + 1;
+  assert.equal(previews.get(request, latest, "Fixture", voice), undefined);
+});
 
 test("SMTP settings preserve passwords on queued saves and store them in a private file", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "dartscorator-mail-"));

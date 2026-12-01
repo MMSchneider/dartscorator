@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import base64
 import json
 import shutil
 import zipfile
@@ -300,7 +301,7 @@ def verify_sqlite_finish(browser, origin, api, stack, players):
     print("  SQLite recorded a real X01 finish once and matched PHP game statistics field for field", flush=True)
 
 
-def verify_imported_history(browser, origin, api, stack, reference):
+def verify_imported_history(browser, origin, api, stack, reference, with_tts):
     endpoint = "/php/gameHistory.php"
     delete_endpoint = "/php/deleteGame.php"
     report_endpoint = "/php/gameReportData.php"
@@ -421,6 +422,7 @@ def verify_imported_history(browser, origin, api, stack, reference):
                               for row in legacy_careers]
     print("  Imported SQLite history matched PHP before and after browser deletion of a game and a tournament", flush=True)
     verify_imported_name_audio(browser, origin, api, stack)
+    verify_name_audio_writes(browser, origin, api, stack, with_tts)
 
 
 def assert_matching_json(actual, reference, description):
@@ -504,8 +506,8 @@ def verify_imported_name_audio(browser, origin, api, stack):
         assert php(api, legacy, status=status, params=params) == expected
         assert json_request(api, endpoint, status=status, params=params) == expected
         assert api.head(endpoint, params=params).status == status
-    post_preview = api.post(endpoint, data={"action": "preview", "name": "Fixture"})
-    assert post_preview.status == 405 and post_preview.headers["allow"] == "GET, HEAD"
+    unsupported = api.put(endpoint)
+    assert unsupported.status == 405 and unsupported.headers["allow"] == "GET, HEAD, POST"
 
     for engine in ("piper", "kokoro"):
         php(api, "sounds", method="POST", form={"action": "name_tts_engine", "engine": engine})
@@ -556,6 +558,134 @@ def verify_imported_name_audio(browser, origin, api, stack):
         assert scorer.scores == [321]
         assert playback.value.ok and playback.value.body() == wav.body()
     print("  Imported name audio matched PHP and worked in player management and browser scoring", flush=True)
+
+
+def verify_name_audio_writes(browser, origin, api, stack, with_tts):
+    endpoint = "/php/player_name_audio.php"
+    legacy = "/php/fixture-player_name_audio.php"
+    voice = "en_US-ryan-high"
+    conflict = {"error": "The player or pronunciation changed. Reopen the form and try again."}
+    php(api, "sounds", method="POST", form={"action": "name_tts_engine", "engine": "piper"})
+    assert post(api, endpoint, "{", status=400) == {"error": "Invalid request."}
+    for data, status in (
+        ({"action": "unknown"}, 400),
+        ({"action": "preview", "name": "Fixture", "voice": "af_heart"}, 400),
+        ({"action": "preview", "name": "Fixture\nname"}, 400),
+        ({"action": "save", "name": "Wrong name", "id": 941, "revision": "fixture"}, 409),
+        ({"action": "save", "name": "Missing", "id": 999999}, 404),
+    ):
+        assert post(api, endpoint, data, status=status) == post(api, legacy, data, status=status)
+    if not with_tts:
+        body = {"action": "preview", "name": "Fixture", "voice": voice}
+        assert post(api, endpoint, body, status=503) == post(api, legacy, body, status=503)
+        # Supply a real WAV through the Piper CLI boundary even in the regression without speech models.
+        stack.compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "sh", "tts-init",
+                      "-ec", r"tr -d '\r' | sh -s", input=r"""
+            set -eu
+            root=/opt/dartscorator/tts
+            mkdir -p "$root/models"
+            touch "$root/models/en_US-ryan-high.onnx" "$root/models/en_US-ryan-high.onnx.json"
+            cat > "$root/piper" <<'PY'
+#!/usr/bin/env python3
+import secrets
+import sys
+import time
+import wave
+from pathlib import Path
+
+name = sys.stdin.buffer.read().strip()
+assert name
+if name == b"Fixture renamed":
+    Path("/tmp/fixture-name-generating").touch()
+    resume = Path("/tmp/fixture-name-resume")
+    for _ in range(400):
+        if resume.exists():
+            break
+        time.sleep(0.05)
+with wave.open(sys.argv[sys.argv.index("-f") + 1], "wb") as wav:
+    wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+    tone = b"\xa0\x0f\x60\xf0" * 200
+    wav.writeframes(tone + secrets.token_bytes(32) + tone)
+PY
+            chmod 755 "$root/piper"
+        """)
+
+    page = browser.new_page()
+    try:
+        page.goto(origin + "/index.html", wait_until="domcontentloaded")
+        page.locator('[data-bs-target="#playersModal"]').click()
+        row = page.locator("#players-list .list-group-item").filter(has_text="Fixture unrecorded")
+        row.get_by_title("Edit", exact=True).click()
+        pronunciation = page.locator("#edit-player-pronunciation")
+        expect(pronunciation.locator("[data-saved]")).to_have_text("Name audio not generated")
+        with page.expect_response(origin + endpoint) as generated:
+            pronunciation.locator("[data-preview]").click()
+        assert generated.value.ok, generated.value.text()
+        preview = generated.value.json()
+        cookie = generated.value.header_value("set-cookie").lower()
+        assert "httponly" in cookie and "samesite=strict" in cookie
+        preview_bytes = base64.b64decode(preview["audio"])
+        assert preview_bytes[:4] == b"RIFF"
+        with page.expect_response(origin + endpoint) as saved:
+            pronunciation.locator("[data-save]").click()
+        assert saved.value.ok, saved.value.text()
+        saved_record = saved.value.json()
+        assert saved_record["has_audio"] and saved_record["revision"] and saved_record["voice"] == voice
+        expect(pronunciation.locator("[data-saved]")).to_contain_text("Saved recording · Piper · Ryan")
+        params = {"id": 943, "wav": 1}
+        assert api.get(endpoint, params=params).body() == preview_bytes
+        assert api.get(legacy, params=params).status == 404
+
+        payload = saved.value.request.post_data_json | {"revision": saved_record["revision"]}
+        # Two requests with the same revision race. Exactly one can write a new recording.
+        results = page.evaluate("""
+          async ({ endpoint, payload }) => Promise.all([0, 1].map(async () => {
+            const response = await fetch(endpoint, { method: "POST",
+              headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+            return { status: response.status, body: await response.json() };
+          }))
+        """, {"endpoint": endpoint, "payload": payload})
+        assert sorted(result["status"] for result in results) == [200, 409]
+        assert next(result["body"] for result in results if result["status"] == 409) == conflict
+        assert post(api, endpoint, payload, status=409) == conflict
+        assert api.get(endpoint, params=params).body() == preview_bytes
+
+        current = json_request(api, endpoint, params={"id": 943})
+        # This API client has no cookie from the browser preview. A valid save synthesizes a new WAV.
+        refreshed = post(api, endpoint, payload | {"revision": current["revision"]})
+        assert refreshed["revision"] != current["revision"] and refreshed["has_audio"]
+        if not with_tts:
+            assert api.get(endpoint, params=params).body() != preview_bytes
+            page.evaluate("""
+              (endpoint) => {
+                window.pendingNameSave = fetch(endpoint, { method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ action: "save", id: 942, name: "Fixture renamed", revision: "old" })
+                }).then(async response => ({ status: response.status, body: await response.json() }));
+              }
+            """, endpoint)
+            eventually(lambda: stack.compose(
+                "exec", "-T", "web", "sh", "-c", "test ! -f /tmp/fixture-name-generating || echo ready",
+                capture_output=True,
+            ).stdout.strip(), lambda value: value == "ready", "name generation started")
+            stack.compose("exec", "-T", "web", "node", "-e", """
+                const { DatabaseSync } = require("node:sqlite");
+                const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { timeout: 5000 });
+                db.prepare("UPDATE players SET name = ? WHERE id = 942").run("Renamed during synthesis");
+                db.close();
+            """)
+            stack.compose("exec", "-T", "web", "touch", "/tmp/fixture-name-resume")
+            assert page.evaluate("window.pendingNameSave") == {"status": 409, "body": conflict}
+            current = json_request(api, endpoint, params={"id": 942})
+            assert current["name"] == "Renamed during synthesis" and current["revision"] == "old"
+    finally:
+        page.close()
+
+    if with_tts:
+        php(api, "sounds", method="POST", form={"action": "name_tts_engine", "engine": "kokoro"})
+        generated = post(api, endpoint, {"action": "preview", "name": "Fixture name", "voice": "af_heart"})
+        assert base64.b64decode(generated["audio"]).startswith(b"RIFF")
+    print("  SQLite name-audio preview and save preserved session reuse, revisions and the stored WAV", flush=True)
 
 
 def latest_mail(stack):
