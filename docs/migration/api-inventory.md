@@ -1,0 +1,100 @@
+# API inventory
+
+Paths are relative to the application origin unless specified. The file names link to the current contract and error paths. A read or write label describes its use by tracked callers. Routes without a method guard can accept additional methods and need contract fixtures before changes. Ordinary calls use the trusted LAN model described in the [architecture inventory](current-architecture.md#access-controls-and-server-responsibilities).
+
+## PHP routes used by checked-in callers
+
+| Route under `/php/` | Current request and response | Caller or boundary |
+|---|---|---|
+| [active_game.php](../../php/active_game.php) | GET `key` defaults to main and returns `exists`, version, game/client IDs, timestamp and state. JSON POST supports `save` and `delete`. Save takes `client_id`, `state`, `base_version` and optional `force`. Returns 409 for conflict/gone and 413 for a snapshot over 1,500,000 encoded bytes. | `activeGameSync.js` |
+| [check_updates.php](../../php/check_updates.php) | GET synchronization timestamps for players, roster, settings and active game, with zero defaults. | `settings.js` |
+| [deleteGame.php](../../php/deleteGame.php) | JSON POST `gameId` or `tournamentId`. Deletes a game or tournament and recalculates affected stats. | `gameHistory.js` |
+| [finishGame.php](../../php/finishGame.php) | JSON POST `{gameInfo,players}` returns `{success,status,players}` with status `recorded` or `duplicate`. Rejects missing fields with 400 and removes tournament linkage from this path. | `gameFinish.js` persisted retry queue |
+| [gameHistory.php](../../php/gameHistory.php) | GET grouped game/tournament history, players and summary counts. | `gameHistory.js` |
+| [gameReportData.php](../../php/gameReportData.php) | GET takes optional `gameId` or finds the latest game. Returns game, players and navigation as JSON, with a Cricket-specific shape. | `gameReportPage.js` |
+| [playerStatsData.php](../../php/playerStatsData.php) | GET takes `period` and optional comma-separated `players` and returns period, roster, statistics and chart data. | `playerStatsPage.js` |
+| [load_settings.php](../../php/load_settings.php) | GET game and speech settings plus mode configs. The empty DB response uses camelCase for legacy game keys. Persisted rows use snake_case. | `loadData.js`, `settings.js`, `soundSettings.js`, installers and health checks |
+| [save_settings.php](../../php/save_settings.php) | JSON POST takes partial game/speech settings, optional email and mode configs. Carries other values forward, replaces the settings row and returns `success`. Invalid parameters return 400. | `settings.js`, `soundSettings.js` |
+| [players.php](../../php/players.php) | GET non-guest rows. JSON POST name/email and optional voice/preview creates a profile, returns ID and possible name audio warning. | Settings, tournament setup, commentary settings, mail UI and release smoke |
+| [update_player.php](../../php/update_player.php) | JSON POST updates player details and optionally changes/regenerates name audio. | `settings.js` |
+| [delete_player.php](../../php/delete_player.php) | GET `id` checks active tournament membership before deletion and returns JSON success/error. | `settings.js` uses legacy mutation by GET |
+| [load_players.php](../../php/load_players.php) | GET selected roster joined with complete player rows, ordered by position. | `loadData.js` |
+| [selected_players.php](../../php/selected_players.php) | GET selected roster projection ordered by position. | `settings.js` |
+| [save_selected_players.php](../../php/save_selected_players.php) | JSON POST takes an ordered array of entries with `id`, truncates and inserts the shared roster, and returns success. | `settings.js` |
+| [reset_selected_players.php](../../php/reset_selected_players.php) | GET truncates the roster and returns success/error. | `settings.js` uses legacy mutation by GET |
+| [player_name_audio.php](../../php/player_name_audio.php) | GET config or metadata by `id`. GET/HEAD `id&wav=1` serves WAV. JSON POST `preview` returns a token and base64 WAV. The `save` action checks name and revision. | Settings and game, PHP session for previews |
+| [display.php](../../php/display.php) | GET `action=get` reports managed kiosk status, modes and settings. Form POST `save` takes output, mode, rotation and pointer and returns 409 where unavailable. | `displaySettings.js` and kiosk shared files |
+| [display_records.php](../../php/display_records.php) | GET `players` or `names` filters for display records. | `displayGame.js` |
+| [display_slides.php](../../php/display_slides.php) | GET profiles and metadata. JSON POST persists normalized profiles. | `slideSettings.js`, `displayGame.js`, `displayTournament.js` |
+| [host_info.php](../../php/host_info.php) | GET LAN host info and optional kiosk status. | `hostAddress.js` for accessible URLs and QR |
+| [live_state.php](../../php/live_state.php) | JSON POST publishes channel state, up to 200,000 bytes. GET current or long poll `since` for up to about 12 seconds. GET `tournament` aggregates board versions and recent events. | Scorer, display and phone keypad |
+| [remote_keys.php](../../php/remote_keys.php) | Form POST `action=press&key=…`. GET `poll` takes `channel`, `after` and `wait` (0–25s). JSON returns keys and a cursor and omits historical keys on first poll. Board press requires matching `X-Keypad-Token` (403 if rejected). | `keypad.js`, `keyserverConnect.js`, `homeQuickActions.js` |
+| [tournament.php](../../php/tournament.php) | GET and JSON POST action dispatch. See below. | Setup, tournament page, board, scorer and display clients |
+| [emailGameStats.php](../../php/emailGameStats.php) | Report request for `gameId` with mail options. | Scorer, game report and history |
+| [emailOverallStats.php](../../php/emailOverallStats.php) | Overall player/period report request. | `statsMail.js` |
+| [emailPlayerStats.php](../../php/emailPlayerStats.php) | Selected player/period report request. The e-mail endpoints share query/form/JSON request parsing and SMTP delivery. | `playerStatsPage.js` |
+| [mail_settings.php](../../php/mail_settings.php) | GET `get`. Form POST `save`, `test` or `reset`. Returns configuration state while keeping the password write-only. | `mailSettings.js`, settings and reports |
+| [sounds.php](../../php/sounds.php) | GET/default `list`. POST form actions `caller`, `announce_player_names`, `name_tts_engine`, `score_tts_voice`, `output`, `volume`, `x01_sound`, `mixer_volume`, `display_sound`, `select`, multipart `upload`, and `delete`. | `soundSettings.js`, scorer and event playback |
+| [audio/announceScoreAI.php](../../php/audio/announceScoreAI.php) | Form POST `score` or `benchmark` returns the clip URL, engine/voice and generation time. GET/HEAD with `clip` serves WAV metadata or bytes. Clips expire after 15 minutes. | Scorer and sound settings |
+| [audio/announceScoreWAV.php](../../php/audio/announceScoreWAV.php) | Form POST playback with file, optional volume/playback ID, or `stop`. Checks allowed audio paths. | Browser requests optional ALSA/SoX speaker playback |
+| [database_backup.php](../../php/database_backup.php) | GET `list` or `download&file=…`. Form POST `create`, `restore_stored`, or multipart `restore` with `backup`. `automatic` is CLI-only. | `databaseBackup.js`, backup service |
+| [desktop_autostart.php](../../php/desktop_autostart.php) | GET availability/enabled. JSON POST boolean `enabled` returns 409 when marker unavailable, 415 for incorrect content type. | Linux desktop launcher and settings |
+| [power.php](../../php/power.php) | JSON POST `status`, `close` or `poweroff` requires loopback Host, matching Origin and `X-DartScorator-Power` capability. | `powerMenu.js`, launcher/kiosk host watcher |
+| [update.php](../../php/update.php) | GET `status` for app or OS. Form POST supports `check`, `install`, OS `reboot`, app `install-release` and app `install-branch`. Checks host availability, state and action. | App and OS update settings, update notice, systemd watchers |
+| [runtime_config.php](../../php/runtime_config.php) | GET JavaScript assigning browser runtime ports, proxy paths and desktop platform. | Home, game and settings script tags |
+| [version.php](../../php/version.php) | GET `{version}` read from `VERSION`, with `unknown` fallback. | App and update UI |
+
+### Tournament actions
+
+| Access | Actions and response dependencies |
+|---|---|
+| Read | `list`, `get` by `id` with optional `since` and `{unchanged,version}`, `match` with `match_id`, `stats`, `hall`, `boards`. |
+| Setup | POST `preview`, `create` (PIN on creation, returns token), `unlock` (PIN, expiry and rate limiting). |
+| Admin | POST `update`, `start`, `set_result`, `email_result`, `abort`, `delete`, `reset_match`, `assign_board`, `board_remove`, and forced `claim`. Requires tournament-scoped `X-Admin-Token` (401 when missing or invalid). |
+| Play and pairing | POST `claim`, `heartbeat`, `release`, and `finish_match` use tournament/match and device IDs. `board_join`, `board_ping` and `board_leave` coordinate role/board presence. `board_join` issues keypad token under current pairing policy, with an optional admin override. Lease and workflow conflicts return conflict data. |
+
+## PHP routes without a tracked application caller
+
+| Route under `/php/` | Current behavior and validation needed |
+|---|---|
+| [generatePlayerAverageChart.php](../../php/generatePlayerAverageChart.php), [generateStaticChart.php](../../php/generateStaticChart.php) | Legacy standalone PNG charts with `players` query, MariaDB and GD. Check old reports, bookmarks and direct clients. |
+| [getAllGames.php](../../php/getAllGames.php), [getGameCompletion.php](../../php/getGameCompletion.php) | Legacy game list and completion JSON. Completion takes optional `gameId` and falls back to latest. Current browser uses `gameHistory.php` and `gameReportData.php`. |
+| [getPlayerAverageHistory.php](../../php/getPlayerAverageHistory.php), [player_stats.php](../../php/player_stats.php) | Legacy chart series (`players`) and single-profile stats (`id`). Check prior client versions and schema-dependent behavior. |
+| [load_selected_players.php](../../php/load_selected_players.php) | Older selected-player projection. References `average`, `legs_played` and `legs_against`, which the tracked fresh schema lacks. |
+
+## PHP file census
+
+The tracked tree has 173 PHP files. The preceding route tables cover 44 under `php/`, including two under `php/audio/`. The rest of the 78 in `php/` are helpers or configuration shipped under the document root. This classification describes intended use. The web server's access rules must independently control published paths.
+
+| Location | Files or groups |
+|---|---|
+| `php/` include/config | `config.php`, `config_smtp.example.php`, `cricket_report.php`, `game_settings_schema.php`, `log.php`, `mail_charts.php`, `mail_config.php`, `mail_layout.php`, `mail_reports.php`, `mail_send.php`, `sendMailWithPHPMailer.php`, `stats_lib.php`, `stats_profiles.php`. The PHPMailer wrapper is a legacy helper with no tracked caller. |
+| `php/lib/` | `active_game_store.php`, `alsa_mixer.php`, `app_backup_settings.php`, `cricket_stats.php`, `db.php`, `display_slides.php`, `game_delete.php`, `game_finish.php`, `player_name_audio.php`, `player_name_tts.php`, `score_tts_clip.php`, `sound_backup.php`, `sound_library.php`, `speaker_playback.php`, `tournament_engine.php`, `tournament_mail.php`, `tournament_play.php`, `tournament_repo.php`, `tournament_schema.php`, `tournament_stats.php`, `tournament_swiss.php`. |
+| `docker/` | `config.php`, `config.prod.php`, `config_smtp.php`, `config_smtp.prod.php`. Mounted into dev or copied over app config in production. |
+| `scripts/` | `commentary-tts.php` (worker adapter), `database-auto-backup.php` (hourly loop entry), `restore-mixer-volume.php` (production bootstrap). |
+| `tests/php/` | `run.php`, `around_world_test.php`, `connect_four_test.php`, `cricket_test.php`, `display_slides_test.php`, `engine_test.php`, `engine_formats_test.php`, `engine_swiss_test.php`, `game_delete_test.php`, `tournament_test.php`, `tournament_formats_test.php`, `tournament_play_test.php`, `tournament_stats_test.php`. |
+| `vendor/` | 75 tracked PHP files in Composer bootstrap/metadata and PHPMailer source, translation and OAuth helper trees. Enumerate the exact baseline with `git ls-tree -r --name-only dartscorator-migration-baseline-v2.0.1 vendor` and filter for `.php`. |
+
+## Commentary and hardware service contracts
+
+| Route or protocol | Current behavior |
+|---|---|
+| `/commentary-api/revision`, `/config` | GET configuration/library/voices or revision. PUT `/config` with current revision, settings and optional library/restoration request. 409 on stale revision. |
+| `/commentary-api/cached`, `/jobs`, `/jobs/{id}` | POST cache lookup and generation (202), GET job status. Returns a generated audio URL when ready. |
+| `/commentary-api/status`, `/queue`, `/coverage`, `/clear` | GET queue/cache status, POST pause/resume/cancel/retry, voice phrase coverage and cache cleanup. Worker uses JSON requests up to 1 MiB and checks Origin on writes when supplied. |
+| `/commentary-api/audio/{hash}.wav` | GET/HEAD streamed WAV with cache headers and 404 for absent audio. [Worker](../../commentary/server.js) · [Client](../../js/commentaryApi.js) |
+| `ws://<host>:8080` or `/keyserver-ws` | Optional USB bridge status/data/control on a configurable port. The direct bridge uses WS over TCP. The Windows native helper binds locally behind Apache. [Serial and LAN phone protocols](current-architecture.md#real-time-flows) |
+
+## Vision routes
+
+The paths below are relative to Vision's internal `/api` prefix. Browser callers normally use the Apache `/vision-api` prefix. The FastAPI declarations are the definitive request/response definitions. Health and enable controls remain available while detection/camera features are disabled. The WebSocket transport, frame streaming and cutoff/timeout behavior require separate proxy fixtures. [Vision API](../../vision/app/api.py) · [Settings client](../../js/vision31.js) · [Scoring client](../../js/visionBoard.js)
+
+| Area | Methods and paths |
+|---|---|
+| Status and geometry | GET/PUT `/vision`. GET `/health`, `/system`, `/geometry`, `/devices`. POST `/board/score`. |
+| Camera controls | GET `/cameras`. PUT `/cameras/{camera_id}` to update a camera. On that camera path, GET `/capabilities`, `/reference`. POST/PUT `/settings/preview`. POST `/settings/cancel`, `/reconnect`, `/identity/confirm`, `/orientation/proposal`, `/optimize`, `/score`, `/snapshot`. |
+| Camera calibration | GET/PUT `/cameras/{camera_id}/calibration`. On that path, GET `/placement`. POST `/reset`, `/auto`, `/ai`, `/capture`, `/reference-field`, `/quality`, `/compare`, `/refine`, `/views`. |
+| Camera calibration session | Under `/cameras/{camera_id}/calibration/sessions/{frame_id}`, GET `/stage/{stage}`, `/quality/{stage}`, `/quality-report` and POST `/ai-landmarks`. |
+| Shared calibration | GET `/calibration/landmarks`, `/calibration/sessions`, `/calibration/sessions/{frame_id}/photo`, `/calibration/sessions/{frame_id}/bundle`. POST `/calibration/sessions/{frame_id}/compare-algorithms`, `/calibration/sessions/compare`, `/calibration/sessions/compare-calibrations`, `/calibration/placed-darts/refine`. |
+| AI and detection | GET/PUT `/ai`. GET `/detection`, `/detection/events`, `/detection/sessions`. PUT `/detection/settings`. POST `/detection/start`, `/detection/stop`, `/detection/reset`, `/detection/test/miss`, `/detection/tune`, `/detection/events/{event_id}`, `/detection/events/{event_id}/save`. WebSocket `/detection/ws`. |
+| Images, streams and diagnostics | GET `/diagnostics`, `/diagnostics/logs`, `/cameras/{camera_id}/diagnostics/{stage}`, `/detection/events/{event_id}/diagnostics/{filename}`, `/detection/debug/{camera_id}/stream`, `/snapshots/{filename}`, `/cameras/{camera_id}/stream`, `/cameras/{camera_id}/frame`, `/cameras/{camera_id}/rectified-stream`. |

@@ -1,0 +1,30 @@
+# Migration plan
+
+[Status](MIGRATION_STATUS.md) · [Tracking matrix](migration-tracking-matrix.md) · [Architecture](current-architecture.md) · [Features](feature-inventory.md) · [API](api-inventory.md) · [Database](database-inventory.md) · [Dependencies](dependency-inventory.md)
+
+## Decisions for implementation
+
+- Keep `main` as the working production version throughout the transition. Use `feature/nodejs-sqlite-migration` and compare against tag `dartscorator-migration-baseline-v2.0.1`. Record per-workflow contracts, results and unresolved evidence in the matrix with each migration commit.
+- Establish the old application as the executable reference before porting it. Use tagged source, an empty schema, synthetic data and throw sequences, independent browser contexts, and a distinct Compose project. Capture deterministic API/data/error fixtures. Normalize volatile times, IDs and token values where comparisons require it and assert their shape separately.
+- Build a modular TypeScript backend with a thin HTTP layer and typed repositories. Use Node.js **24.22.3 LTS** as the initial exact candidate for Phase 3 and pin the supported patched version when the runtime harness is added. Node 24 has official target builds and aligns with the Node major embedded in current stable Electron. Node 26 is also LTS and remains a candidate if supported-platform or API validation favors it. The bridge's Node 20/22 installations are separate from the core runtime decision. [Node release schedule](https://nodejs.org/en/about/previous-releases) · [24.22.3 release](https://nodejs.org/en/blog/release/v24.22.3) · [Supported platforms](https://github.com/nodejs/node/blob/v24.x/BUILDING.md#platform-list) · [Electron releases](https://releases.electronjs.org/)
+- Use built-in `node:sqlite` behind a small database boundary if the Phase 3/4 spike passes. Node 24 documents it as a release candidate. Validate prepared SQL, backup/restore, BLOBs, exact numeric representation, locking, timeouts and event-loop impact. Check Windows x64, macOS x64/ARM64, Linux x64 and Raspberry Pi ARM64. Confirm an external-process launcher path so Electron can remain optional. [Node SQLite API](https://raw.githubusercontent.com/nodejs/node/v24.x/doc/api/sqlite.md)
+- Keep the recognizable browser UI and one public origin. Begin with compatible `.php` route paths and one workflow at a time. A shadow backend can compare read responses against fixtures. A live write workflow needs a single writer and a complete rollback route. Keep the existing web server until static behavior, path privacy, limits, proxy upgrades and installer volume/port mappings have parity.
+- Extract scoring into a deterministic backend engine behind existing client interactions. Keep idempotent finish, checkpoint/version semantics, user-visible result acknowledgment and board ordering in the baseline. Add stale-write, event ordering, deduplication and recovery cases before switching the source of truth.
+- Keep Vision and hardware bridge independent. Reuse the commentary worker and TTS voice assets where practical. Define optional-provider and launcher interfaces, and exercise the core with the modules absent and external networking disabled.
+
+## Phase gates
+
+| Phases | Work and exit evidence |
+|---|---|
+| 1 | Repository audit, tagged source baseline, disposable smoke and existing suites, seven supporting files plus status. Record legacy/unknown integrations and keep them tracked. |
+| 2 | Turn browser/API/DB checks into repeatable tests. Cover every mode, old schemas, compatibility errors, LAN/per-board protocols, hardware and disabled-module fallbacks. Record baseline defects independently. |
+| 3–5 | TypeScript runtime and API harness, SQLite DDL and transaction design, then a read-only MariaDB import utility. Exercise fresh and older schemas, dry run, exact ID/data/blob import, verified backups, duplicate/invalid input and temporary-file promotion. Never point fixtures at real data. |
+| 6–7 | Start with runtime config and version. Move through settings, selection, profiles, checkpoints, finish/history/reporting, tournament play and administration, and then mail/backup/host adapters. Verify normal browser/installer callers plus API success and failure after each slice. |
+| 8–12 | Verify versioned displays, phone keypad, USB, optional Vision/TTS and any confirmed external remote protocol. Preserve reconnects, capture/calibration data, audio queues, leases and tool-free scoring with modules disabled. |
+| 13–18 | Verify configuration and persistent data, service lifecycle, first start, backup/restore, security and diagnostics. Preserve typed or file-based host boundaries and redact secrets in logs and exported reports. |
+| 19–22 | Cross-platform lifecycle and packaging readiness, optional Docker, performance/concurrency, and CI across supported architectures. Verify fresh install, upgrade, interruption and source/target restore on each affected deployment. |
+| 23 | Retire PHP, Apache, MariaDB/MySQL and superseded scripts after parity, user-data migration and deployment verification. Keep legacy import tooling isolated and versioned. |
+
+## Known compatibility questions
+
+The tracking matrix covers open questions about old PHP consumers, source schema variants, hardware and host behavior, and unconfirmed remote-play and discovery contracts. Before removing a legacy path, record the caller search, released-client/installation evidence, result from the corresponding fixtures, and the replacement or compatibility decision.
