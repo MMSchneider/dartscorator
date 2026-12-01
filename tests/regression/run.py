@@ -51,7 +51,7 @@ services:
 
 class Stack:
     def __init__(self, path, node_preview):
-        project = "dartscorator-regression-" + secrets.token_hex(5)
+        project = self.project = "dartscorator-regression-" + secrets.token_hex(5)
         override = path / "regression.override.yml"
         override.write_text(OVERRIDE, encoding="utf-8")
         # Compose resolves shell values before the local .env file.
@@ -148,8 +148,10 @@ def main():
     parser.add_argument("--ref", default=BASELINE, help="Local Git revision for the app under test")
     parser.add_argument("--with-tts", action="store_true", help="Install and exercise local speech providers")
     parser.add_argument("--node-preview", action="store_true", help="Compare the working-tree Node core behind Apache")
+    parser.add_argument("--mariadb-import", action="store_true", help="Run the migration CLI on scored games and historical SQL")
     options = parser.parse_args()
     from integrations import verify_integrations, verify_tournament
+    from mariadb_import import verify_mariadb_import
     from node_preview import verify_node_preview, verify_sqlite_preview
     from scoring import verify_scoring
 
@@ -166,6 +168,8 @@ def main():
             verify_integrations(browser, origin, api, stack, options.with_tts)
             if options.node_preview:
                 verify_sqlite_preview(api, stack)
+            if options.mariadb_import:
+                verify_mariadb_import(stack, ROOT)
         finally:
             browser.close()
     print("DartScorator regression baseline passed.")

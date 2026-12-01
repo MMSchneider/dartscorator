@@ -1,6 +1,6 @@
 # SQLite storage
 
-The Node service uses the built-in `node:sqlite` module in the pinned Node.js runtime. It opens and migrates its database before listening for requests. The same-origin preview uses a private Docker volume and can start with an empty SQLite database. PHP gameplay and its MariaDB database continue to supply the comparison baseline. The MariaDB importer and writable Node endpoints follow in Phases 5 and 6. [Database inventory](database-inventory.md) · [Migration plan](migration-plan.md) · [Node SQLite API](https://raw.githubusercontent.com/nodejs/node/v24.22.3/doc/api/sqlite.md)
+The Node service uses the built-in `node:sqlite` module in the pinned Node.js runtime. It opens and migrates its database before listening for requests. The same-origin preview uses a private Docker volume and can start with an empty SQLite database or a verified import. PHP gameplay and its MariaDB database continue to supply the comparison baseline. [Database inventory](database-inventory.md) · [Database migration guide](database-migration-guide.md) · [Node SQLite API](https://raw.githubusercontent.com/nodejs/node/v24.22.3/doc/api/sqlite.md)
 
 ## Database location and upgrades
 

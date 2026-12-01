@@ -1,0 +1,14 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!src/
+!src/**
+!js/
+!js/finishes.js
+!js/finishes.d.ts
+!tools/
+!tools/mariadb-import/
+!tools/mariadb-import/*.cjs
+!tools/mariadb-import/package.json
+!tools/mariadb-import/package-lock.json

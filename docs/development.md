@@ -89,6 +89,8 @@ The Python command runs in a separate disposable project. It compares Node's met
 
 The Node service creates `dartscorator.db` in the runtime user's home directory under `.dartscorator`. Set `DARTSCORATOR_DB_PATH` to use another local file. The Compose preview stores it in the private `node-data` volume. Use `npm run db -- check` to check the file. In Docker, run the command in the `node-core` container using the same Compose files. [SQLite storage, backup and restore](migration/sqlite-storage.md)
 
+To exercise the one-time database migration CLI against the browser fixtures, pass `--mariadb-import` to `tests/regression/run.py`. The harness uses a disposable MariaDB instance, builds the separate importer image, and checks the live and restored backup layouts. [Database migration guide](migration/database-migration-guide.md)
+
 ## Dynamic commentary
 
 Enable it in **Settings → Dynamic Commentary**. The Voice tab uses the Piper and Kokoro installations shared with the caller and player names. Choose a language and voice and generate a preview. The Cache tab can prepare phrases for that voice ahead of a game. Comments are off by default, and names, negative remarks, idle remarks and background preparation are independently opt-in. Normal game setup can override commentary settings for one match.
