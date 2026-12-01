@@ -69,11 +69,11 @@ npm test
 npm start
 ```
 
-`npm test` compiles the service and runs its HTTP and domain tests. The standalone preview binds to `127.0.0.1:3000` by default. Set `DARTSCORATOR_CORE_HOST` and `DARTSCORATOR_CORE_PORT` to change the listener. It exposes the following read paths.
+`npm test` compiles the service and runs its HTTP, domain and SQLite tests. The standalone preview binds to `127.0.0.1:3000` by default. Set `DARTSCORATOR_CORE_HOST` and `DARTSCORATOR_CORE_PORT` to change the listener. It exposes the following read paths.
 
 | Path | Contract |
 |---|---|
-| `/api/health` | Liveness for the core HTTP service. |
+| `/api/health` | Liveness for the core HTTP service after the SQLite database opens and migrates. |
 | `/php/version.php` | JSON version from the root `VERSION` file, with `unknown` for an invalid or unavailable file. |
 | `/php/runtime_config.php` | JavaScript assignment with the public keypad and Vision ports, proxy paths, and desktop platform. Uses the same environment variables as the PHP configuration script. |
 | `/api/x01/checkout?score=161&darts=3&rule=Double` | Checkout suggestions and whether the score can be finished in one dart. The score is an integer from 0 to 701, darts defaults to 3, and the rule defaults to `Straight`. The available rules are `Straight`, `Double`, and `Bulls`. |
@@ -85,7 +85,9 @@ docker compose -f docker-compose.yml -f docker-compose.node.yml up -d --build we
 python tests/regression/run.py --node-preview
 ```
 
-The Python command runs in a separate disposable project and compares Node's metadata responses with the tagged PHP implementation. Use the base Compose file and recreate `web` to switch the browser back to PHP for both metadata routes. [Migration status](migration/MIGRATION_STATUS.md)
+The Python command runs in a separate disposable project. It compares Node's metadata responses with the tagged PHP implementation and checks the SQLite schema and sample stats against the MariaDB fixture. Use the base Compose file and recreate `web` to switch the browser back to PHP for both metadata routes. [Migration status](migration/MIGRATION_STATUS.md)
+
+The Node service creates `dartscorator.db` in the runtime user's home directory under `.dartscorator`. Set `DARTSCORATOR_DB_PATH` to use another local file. The Compose preview stores it in the private `node-data` volume. Use `npm run db -- check` to check the file. In Docker, run the command in the `node-core` container using the same Compose files. [SQLite storage, backup and restore](migration/sqlite-storage.md)
 
 ## Dynamic commentary
 

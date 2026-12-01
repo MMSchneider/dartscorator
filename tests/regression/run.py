@@ -150,7 +150,7 @@ def main():
     parser.add_argument("--node-preview", action="store_true", help="Compare the working-tree Node core behind Apache")
     options = parser.parse_args()
     from integrations import verify_integrations, verify_tournament
-    from node_preview import verify_node_preview
+    from node_preview import verify_node_preview, verify_sqlite_preview
     from scoring import verify_scoring
 
     with legacy_stack(options.ref, options.with_tts, options.node_preview) as stack, sync_playwright() as playwright:
@@ -164,6 +164,8 @@ def main():
             verify_scoring(browser, origin, api, stack)
             verify_tournament(browser, origin, api, stack)
             verify_integrations(browser, origin, api, stack, options.with_tts)
+            if options.node_preview:
+                verify_sqlite_preview(api, stack)
         finally:
             browser.close()
     print("DartScorator regression baseline passed.")

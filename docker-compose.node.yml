@@ -22,3 +22,7 @@ services:
     environment: *browser-config
     volumes:
       - ./VERSION:/app/VERSION:ro
+      - node-data:/var/lib/dartscorator
+
+volumes:
+  node-data:

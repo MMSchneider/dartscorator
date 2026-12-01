@@ -1,16 +1,16 @@
 # Migration status
 
-## Phase 3 complete
+## Phase 4 complete
 
-The TypeScript service runs independently on pinned Node.js 24.22.3 LTS. The optional development overlay serves version, browser configuration, health and checkout guidance through the existing Apache origin. The regression harness uses the tagged DartScorator 2.0.1 reference for the remaining browser, HTTP, WebSocket and database entry points. [Migration plan](migration-plan.md) · [Tracking matrix](migration-tracking-matrix.md)
+The TypeScript service runs independently on pinned Node.js 24.22.3 LTS and initializes a private SQLite database. The optional development overlay serves version, browser configuration, health and checkout guidance through the existing Apache origin. The regression harness uses the tagged DartScorator 2.0.1 reference for the remaining browser, HTTP, WebSocket and database entry points. [Migration plan](migration-plan.md) · [Tracking matrix](migration-tracking-matrix.md) · [SQLite storage](sqlite-storage.md)
 
 | Item | Status |
 |---|---|
 | Development branch | `feature/nodejs-sqlite-migration` |
 | Legacy baseline | `dartscorator-migration-baseline-v2.0.1` at `bbdc3a761ba96e5154a634b69211f79e88e4b06d` |
-| Architecture decisions | Pin Node 24.22.3 LTS, split Express request handling from configuration and domain logic, and use an opt-in same-origin preview. Prepare the SQLite persistence boundary in Phase 4. |
-| Completed | Phase 1 inventory, Phase 2 executable regression baseline and Phase 3 TypeScript core with preview parity for public metadata. |
-| Pending | Phases 4–23, persistent event ownership, hardware and native installer validation, and write-workflow comparison against the migrated backend. |
+| Architecture decisions | Pin Node 24.22.3 LTS and keep the preview opt-in and same-origin. Use built-in `node:sqlite`, transactional schema migrations, WAL with full synchronization, and fixed-point decimal statistics. |
+| Completed | Phase 1 inventory, Phase 2 regression baseline, Phase 3 TypeScript core, and Phase 4 SQLite schema, transactions and local maintenance commands. |
+| Pending | Phases 5–23, beginning with the read-only MariaDB importer. Writable Node routes, production backup scheduling and native installer verification follow. |
 | Known migration regressions | None observed. The existing defects below are explicitly checked on the PHP reference. |
 
 ### Phase 3 service boundaries
@@ -34,7 +34,7 @@ python tests/regression/run.py --node-preview
 
 By default the harness archives the tagged source and starts a fresh Compose project. The Docker web and test bridge ports are allocated on loopback. MariaDB, Vision and Mailpit stay on the private test network. Each run uses synthetic profiles, ZIP/SQL archives, role tokens and database credentials. The harness cleans up the project and fixture volumes when it exits. The legacy frontend still loads its configured CDN assets, so run with network access. The optional speech run also downloads local Piper and Kokoro models.
 
-Use `--ref <local-git-revision>` to test a committed legacy layout. The `--node-preview` option builds the current TypeScript source over that reference and compares the new metadata paths, then runs the full regression scenarios through the same origin. Adapt the storage checks when writable workflows move to SQLite. Treat generated identifiers, times and opaque tokens as dynamic and assert stable field values, types and relationships. [Harness](../../tests/regression/run.py) · [Scoring expectations](../../tests/regression/scoring.py) · [Integration expectations](../../tests/regression/integrations.py)
+Use `--ref <local-git-revision>` to test a committed legacy layout. The `--node-preview` option builds the current TypeScript source over that reference and compares the new metadata paths, then runs the full regression scenarios through the same origin. It compares all table and column names with the legacy database and checks a completed game's fixture statistics through SQLite backup and restore. Treat generated identifiers, times and opaque tokens as dynamic and assert stable field values, types and relationships. [Harness](../../tests/regression/run.py) · [Scoring expectations](../../tests/regression/scoring.py) · [Integration expectations](../../tests/regression/integrations.py)
 
 ### Coverage
 
@@ -52,6 +52,9 @@ Baseline verified on December 1, 2026 using Docker Desktop on Windows x64, with 
 
 | Check | Result and coverage |
 |---|---|
+| Phase 4 Node suite | All 14 tests passed on native Windows x64 and Linux x64 containers using Node 24.22.3. Tested fresh storage, upgrade and rollback, concurrent reads and writes, exact statistics, Unicode and audio bytes, online backup including WAL data, and refusal of corrupt snapshots and occupied destinations. |
+| Phase 4 Compose regression | The same-origin preview and the full PHP baseline suite passed. All 13 tables and 155 columns matched MariaDB. The two 301 report rows retained the game and player IDs, exact decimal statistics and throw counts through container replacement and CLI backup/restore. Apache returned 404 for the database filename. |
+| Phase 4 SQLite timing | A synthetic fixture of 20,000 checkpoint rows exercised an unindexed scan, a contended write and online backup. The measurement supports running integrity checks and snapshots in a separate process. [Fixture results](sqlite-storage.md#durability-and-concurrency) |
 | Phase 3 Node suite | Six tests passed on native Windows x64 and Linux x64 containers using Node 24.22.3. Verified listener settings, version fallback, compatibility response types, absence of private config fields, checkout validation and unregistered paths. The original checkout suite passed 2,327 checks on the pinned runtime. |
 | Same-origin Node preview | Compared version and runtime configuration payloads and media types with the PHP reference. Verified browser startup, checkout success and failure, and the complete existing browser and integration regression run with the overlay active. |
 | Standalone and legacy deployments | Verified offline startup, configured health port, non-root execution and graceful SIGTERM in the Node image. The unchanged PHP production image built successfully, and the default PHP browser regression suite passed. |
@@ -66,7 +69,6 @@ Baseline verified on December 1, 2026 using Docker Desktop on Windows x64, with 
 | Inventory consistency | Checked the local links and table layout of all eight documents. Cross-checked the 173 tracked PHP files, 44 listed PHP routes and all 155 live columns across the 13 tables. |
 | Real browser scoring | Started 501 with two fixture players. T20 moved the first score from 501 to 441, undo restored 501, redo restored 441, and a single 20 through the LAN relay moved it to 421. A second browser context showed the player on the live display and the resume card. Stale checkpoint write returned 409, and an invalid keypad character returned 400. |
 | Phase 1 backup smoke | Created and downloaded a fixture ZIP via PHP and checked the archive integrity and SQL/app/sound settings entries. Restoring it after changing the game type to 701 returned the saved 501 settings and created a safety backup. |
-| Node SQLite capability | A Linux x64 container with Node 24.22.3 and SQLite 3.54.1 opened an in-memory strict table and round-tripped a prepared insert and select in Phase 1. File-backed persistence, migrations and transactions are Phase 4 work. |
 
 The repository also has a packaged release smoke script for secret separation, restart persistence and scheduled backup. Regression sources include manual workflows in the development skill, gameplay instructions, Vision notes and platform guides. Their supported target environments still need live validation. [Development skill](../../.github/skills/dartscorator-dev/SKILL.md) · [Gameplay](../playing.md) · [Vision](../vision.md) · [Pi Docker](../raspberry-pi-docker.md) · [Fire TV](../../FireTV/README.md)
 
@@ -109,4 +111,4 @@ For browser verification, create and select two fictional profiles, select **Fir
 - The legacy scorer displays Double In as a manual rule. A single still counts on the first visit. The baseline preserves this observed rule behavior.
 - The tracked sources describe the default LAN trust model. General account registration, favorites, WebRTC/internet match signalling and separate UDP discovery lack a matching implementation. Confirm released/out-of-tree clients or prior firmware before marking those migration requirements inapplicable.
 - Native Windows camera/serial, Pi hardware and kiosk controls, ALSA playback, installer upgrades, target-network Avahi and Fire TV still need platform verification. The backup CLI is covered directly. Production scheduling and physical Vision recognition still need target environments.
-- In Phase 4, implement the SQLite connection, schema and migration boundaries. Verify durable transactions, competing writes and data parity with synthetic reference fixtures before routing write workflows to Node.
+- Phase 5 needs representative source schema variants, explicit timezone conversion, validation of source data outside SQLite constraints, and parity checks before promoting an imported file. Check Unicode search and sorting when its callers migrate. Verify SQLite storage on macOS and Raspberry Pi and measure four-board write throughput in later phases.

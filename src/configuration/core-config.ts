@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 
 export interface BrowserConfig {
   keyserverPort: number;
@@ -12,6 +13,7 @@ export interface CoreConfig {
   host: string;
   port: number;
   versionFile: string;
+  databaseFile: string;
   browser: BrowserConfig;
 }
 
@@ -26,6 +28,10 @@ function legacyValue(value: string | undefined): string | null {
   return value && value !== "0" ? value : null;
 }
 
+export function databasePath(env: NodeJS.ProcessEnv = process.env): string {
+  return resolve(env.DARTSCORATOR_DB_PATH || join(homedir(), ".dartscorator", "dartscorator.db"));
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
   const port = parsePort(env.DARTSCORATOR_CORE_PORT ?? "3000");
   if (port === undefined) {
@@ -37,6 +43,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     port,
     // The compiled entry points live in dist/core/src.
     versionFile: resolve(__dirname, "../../../../VERSION"),
+    databaseFile: databasePath(env),
     browser: {
       keyserverPort: parsePort(env.KEYSERVER_PORT) ?? 8080,
       visionPort: parsePort(env.VISION_PORT) ?? 8001,
