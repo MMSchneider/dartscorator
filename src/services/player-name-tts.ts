@@ -42,14 +42,20 @@ export async function playerNameTtsConfig(dataDirectory: string) {
   return { engine, ...nameVoices[engine] };
 }
 
-export function savedVoiceLabels(voice: string | null) {
-  for (const profile of Object.values(nameVoices)) {
+export function nameVoiceProvider(voice: string | null) {
+  for (const engine of ["piper", "kokoro"] as const) {
+    const profile = nameVoices[engine];
     const voices: Record<string, string> = profile.voices;
     if (voice !== null && Object.hasOwn(voices, voice)) {
-      return { saved_voice_label: voices[voice], saved_engine_label: profile.label };
+      return { engine, label: profile.label, voiceLabel: voices[voice] };
     }
   }
-  return { saved_voice_label: null, saved_engine_label: null };
+  return undefined;
+}
+
+export function savedVoiceLabels(voice: string | null) {
+  const provider = nameVoiceProvider(voice);
+  return { saved_voice_label: provider?.voiceLabel ?? null, saved_engine_label: provider?.label ?? null };
 }
 
 export type NameTtsConfig = Awaited<ReturnType<typeof playerNameTtsConfig>>;

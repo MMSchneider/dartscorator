@@ -54,8 +54,8 @@ export function rosterRoutes(database: DatabaseSync): Router {
 
   router.all("/php/players.php", (request, response) => {
     if (request.method !== "GET") {
-      response.set("Allow", "GET");
-      throw new HttpError(405, "Use GET.");
+      response.set("Allow", "GET, POST");
+      throw new HttpError(405, "Use GET or POST.");
     }
     response.json(directory.all().map(playerForBrowser));
   });

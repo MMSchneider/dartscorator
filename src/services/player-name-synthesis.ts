@@ -22,11 +22,11 @@ import { access, mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HttpError } from "../server/http-error.js";
-import type { NameTtsConfig } from "./player-name-tts.js";
+import { nameVoiceProvider, type NameTtsConfig } from "./player-name-tts.js";
 
 const maxWavBytes = 1024 * 1024;
 
-function pronunciationName(value: unknown): string {
+export function pronunciationName(value: unknown): string {
   const name = typeof value === "string" ? value.replace(/^[\0\t\n\v\r ]+|[\0\t\n\v\r ]+$/g, "") : "";
   if (!/^[^\p{C}]{1,255}$/u.test(name)) throw new HttpError(400, "Enter a player name of up to 255 characters.");
   return name;
@@ -100,18 +100,20 @@ async function synthesisCommand(appRoot: string, engine: NameTtsConfig["engine"]
   return { file, args };
 }
 
-export async function synthesizePlayerName(appRoot: string, tts: NameTtsConfig, voice: string, value: unknown) {
+export async function synthesizePlayerName(appRoot: string, voice: string, value: unknown) {
   const name = pronunciationName(value);
+  const provider = nameVoiceProvider(voice);
+  if (!provider) throw new HttpError(400, "Unknown name voice.");
   const directory = await mkdtemp(join(tmpdir(), "dartscorator-name-")).catch(() => {
     throw new HttpError(503, "Could not prepare name audio. Try again.");
   });
   try {
     const output = join(directory, "name.wav");
     const trimmed = join(directory, "trimmed.wav");
-    const { file, args } = await synthesisCommand(appRoot, tts.engine, voice, output);
+    const { file, args } = await synthesisCommand(appRoot, provider.engine, voice, output);
     const generated = await run(file, args, name + "\n", 45_000);
     const wav = generated ? await readWav(output) : undefined;
-    if (!wav) throw new HttpError(503, tts.label + " could not generate audio. Try again.");
+    if (!wav) throw new HttpError(503, provider.label + " could not generate audio. Try again.");
     const trimmedOk = await run("sox", ["-t", "wav", output, "-t", "wav", trimmed,
       "silence", "1", "0.015", "0.35%", "reverse", "silence", "1", "0.015", "0.35%", "reverse", "pad", "0.01", "0.01"], "", 5000);
     return { name, wav: (trimmedOk ? await readWav(trimmed) : undefined) ?? wav };

@@ -28,10 +28,13 @@ import { liveStateRoutes } from "../api/live-state.js";
 import { mailSettingsRoutes } from "../api/mail-settings.js";
 import { metadataRoutes } from "../api/metadata.js";
 import { playerNameAudioRoutes } from "../api/player-name-audio.js";
+import { playerProfileRoutes } from "../api/player-profile.js";
 import { resultRoutes } from "../api/results.js";
 import { rosterRoutes } from "../api/roster.js";
 import { updateRoutes } from "../api/updates.js";
 import type { CoreConfig } from "../configuration/core-config.js";
+import { playerNameRecords } from "../games/player-name-record.js";
+import { playerNamePreviews } from "../services/player-name-previews.js";
 import { HttpError } from "./http-error.js";
 import { log } from "./logger.js";
 
@@ -56,10 +59,13 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
   app.use(mailSettingsRoutes(config.dataDirectory));
   app.use(updateRoutes(config));
   if (database) {
+    const nameRecords = playerNameRecords(database);
+    const namePreviews = playerNamePreviews();
     app.use(gameSettingsRoutes(database));
     app.use(checkpointRoutes(database));
+    app.use(playerProfileRoutes(database, nameRecords, namePreviews, config));
     app.use(rosterRoutes(database));
-    app.use(playerNameAudioRoutes(database, config));
+    app.use(playerNameAudioRoutes(nameRecords, namePreviews, config));
     app.use(resultRoutes(database));
     app.use(historyRoutes(database, config.dataDirectory));
   }

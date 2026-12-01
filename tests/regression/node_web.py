@@ -191,10 +191,11 @@ def verify_sqlite_workflows(browser, origin, api, stack):
     )
     assert php(api, "players") == []
     directory = "/php/players.php"
-    for method in ("POST", "PUT", "HEAD"):
+    for method in ("PUT", "HEAD"):
         response = api.fetch(directory, method=method)
-        assert response.status == 405 and response.headers["allow"] == "GET"
-        assert response.text() == "" if method == "HEAD" else response.json() == {"error": "Use GET."}
+        assert response.status == 405 and response.headers["allow"] == "GET, POST"
+        assert response.text() == "" if method == "HEAD" else response.json() == {"error": "Use GET or POST."}
+    assert post(api, directory, "{", status=400) == {"error": "Enter a player name of up to 255 characters."}
     assert post(api, "/php/save_settings.php", {
         "gameType": "cricket", "cricketConfig": {"variant": "No Score"},
         "connectConfig": {"rows": "6", "multiStrike": True},
@@ -309,7 +310,7 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
     name_audio_endpoint = "/php/player_name_audio.php"
     # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
     for route in ("gameHistory", "deleteGame", "gameReportData", "emailGameStats", "playerStatsData",
-                  "emailPlayerStats", "emailOverallStats", "player_name_audio"):
+                  "emailPlayerStats", "emailOverallStats", "player_name_audio", "update_player"):
         legacy = stack.path / "php" / f"{route}.php"
         legacy.rename(legacy.with_name(f"fixture-{route}.php"))
     stack.compose(
@@ -317,7 +318,8 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
         "cat > /etc/apache2/conf-enabled/dartscorator-history-fixture.conf && apache2ctl graceful",
         input="".join(f'ProxyPass "{path}" "http://127.0.0.1:3000{path}"\n'
                       for path in (endpoint, delete_endpoint, report_endpoint, player_stats_endpoint,
-                                   "/php/emailPlayerStats.php", "/php/emailOverallStats.php", name_audio_endpoint)),
+                                   "/php/emailPlayerStats.php", "/php/emailOverallStats.php", name_audio_endpoint,
+                                   "/php/update_player.php")),
     )
     eventually(lambda: api.get(endpoint).status, lambda status: status == 200, "SQLite game history route")
     fresh_history = php(api, "gameHistory")
@@ -423,6 +425,7 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
     print("  Imported SQLite history matched PHP before and after browser deletion of a game and a tournament", flush=True)
     verify_imported_name_audio(browser, origin, api, stack)
     verify_name_audio_writes(browser, origin, api, stack, with_tts)
+    verify_profile_writes(browser, origin, api, stack)
 
 
 def assert_matching_json(actual, reference, description):
@@ -578,13 +581,29 @@ def verify_name_audio_writes(browser, origin, api, stack, with_tts):
     if not with_tts:
         body = {"action": "preview", "name": "Fixture", "voice": voice}
         assert post(api, endpoint, body, status=503) == post(api, legacy, body, status=503)
+        request = {"name": "ZZ Fixture without synthesis", "email": "without-audio@example.test", "voice": voice}
+        fallback = post(api, "/php/players.php", request)
+        legacy_fallback = post(api, "/php/fixture-players.php", request)
+        warning = "Player saved. Retry name audio from Add / Edit Players."
+        assert fallback["success"] and fallback["name_audio_warning"] == legacy_fallback["name_audio_warning"] == warning
+        profile_id = fallback["id"]
+        record = json_request(api, endpoint, params={"id": profile_id})
+        assert record["voice"] == voice and record["revision"] and not record["has_audio"]
+        assert post(api, "/php/update_player.php", request | {
+            "id": profile_id, "name": "ZZ Renamed without synthesis",
+        }) == {"success": True, "name_audio_warning": warning}
+        [player] = [row for row in php(api, "players") if row["id"] == profile_id]
+        assert player["name"] == "ZZ Renamed without synthesis" and player["email"] == request["email"]
+        assert not json_request(api, endpoint, params={"id": profile_id})["has_audio"]
         # Supply a real WAV through the Piper CLI boundary even in the regression without speech models.
         stack.compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "sh", "tts-init",
                       "-ec", r"tr -d '\r' | sh -s", input=r"""
             set -eu
             root=/opt/dartscorator/tts
             mkdir -p "$root/models"
-            touch "$root/models/en_US-ryan-high.onnx" "$root/models/en_US-ryan-high.onnx.json"
+            for voice in en_US-ryan-high de_DE-thorsten-high; do
+              touch "$root/models/$voice.onnx" "$root/models/$voice.onnx.json"
+            done
             cat > "$root/piper" <<'PY'
 #!/usr/bin/env python3
 import secrets
@@ -686,6 +705,98 @@ PY
         generated = post(api, endpoint, {"action": "preview", "name": "Fixture name", "voice": "af_heart"})
         assert base64.b64decode(generated["audio"]).startswith(b"RIFF")
     print("  SQLite name-audio preview and save preserved session reuse, revisions and the stored WAV", flush=True)
+
+
+def verify_profile_writes(browser, origin, api, stack):
+    directory = "/php/players.php"
+    update = "/php/update_player.php"
+    audio = "/php/player_name_audio.php"
+    php(api, "sounds", method="POST", form={"action": "name_tts_engine", "engine": "piper"})
+    assert json_request(api, update, status=405) == {"error": "Use POST."}
+    guest = int(stack.sql("SELECT id FROM players WHERE is_guest = 1 ORDER BY id LIMIT 1")[0][0])
+    for endpoint, body, status in (
+        (directory, {"name": "\u0001"}, 400),
+        (directory, {"name": "Fixture", "voice": "af_heart"}, 400),
+        (directory, {"name": "Fixture", "email": "x" * 256}, 500),
+        (update, {"id": "0941", "name": "Fixture"}, 400),
+        (update, {"id": -1, "name": "Fixture"}, 400),
+        (update, {"id": guest, "name": "Guest"}, 404),
+        (update, {"id": 999999, "name": "Missing"}, 404),
+    ):
+        legacy = endpoint.replace("/php/", "/php/fixture-")
+        assert post(api, endpoint, body, status=status) == post(api, legacy, body, status=status)
+
+    def profile(player_id):
+        return next(row for row in php(api, "players") if row["id"] == player_id)
+
+    def open_player_list(page):
+        page.evaluate("""
+          document.getElementById("playersModal").addEventListener("shown.bs.modal", (event) => {
+            event.target.dataset.fixtureReady = "true";
+          }, { once: true });
+        """)
+        page.locator('[data-bs-target="#playersModal"]').click()
+        expect(page.locator("#playersModal")).to_have_attribute("data-fixture-ready", "true")
+
+    page = browser.new_page()
+    try:
+        page.goto(origin + "/index.html", wait_until="domcontentloaded")
+        open_player_list(page)
+        page.locator("#players-add-button").click()
+        name = "ZZ Fixture Profile"
+        email = "profile@example.test"
+        page.locator("#player-name-input").fill(name)
+        page.locator("#player-email-input").fill(email)
+        with page.expect_response(origin + audio) as preview:
+            page.locator("#new-player-pronunciation [data-preview]").click()
+        assert preview.value.ok, preview.value.text()
+        with page.expect_response(lambda response: response.url == origin + directory and response.request.method == "POST") as created:
+            page.locator("#save-player-button").click()
+        assert created.value.ok, created.value.text()
+        result = created.value.json()
+        assert result["success"] and result["name_audio_warning"] is None
+        player_id = result["id"]
+        params = {"id": player_id}
+        created_profile = profile(player_id)
+        assert (created_profile["name"], created_profile["email"], created_profile["updated_at"]) == (name, email, None)
+        first_record = json_request(api, audio, params=params)
+        assert first_record["has_audio"]
+        assert api.get(audio, params=params | {"wav": 1}).body() == base64.b64decode(preview.value.json()["audio"])
+        assert all(row["name"] != name for row in php(api, "fixture-players"))
+
+        renamed = "ZZ Renamed Profile"
+        page.reload(wait_until="domcontentloaded")
+        open_player_list(page)
+        row = page.locator("#players-list .list-group-item").filter(has_text=name)
+        row.get_by_title("Edit", exact=True).click()
+        page.locator("#edit-player-name").fill(renamed)
+        with page.expect_response(origin + audio) as preview:
+            page.locator("#edit-player-pronunciation [data-preview]").click()
+        assert preview.value.ok, preview.value.text()
+        with page.expect_response(origin + update) as changed:
+            page.locator("#update-player-button").click()
+        assert changed.value.ok and changed.value.json() == {"success": True, "name_audio_warning": None}
+        assert int(changed.value.request.post_data_json["id"]) == player_id
+        assert profile(player_id)["name"] == renamed and profile(player_id)["updated_at"]
+        renamed_record = json_request(api, audio, params=params)
+        assert renamed_record["revision"] != first_record["revision"] and renamed_record["has_audio"]
+        assert api.get(audio, params=params | {"wav": 1}).body() == base64.b64decode(preview.value.json()["audio"])
+
+        edited_email = "edited-profile@example.test"
+        assert post(api, update, params | {"name": renamed, "email": edited_email}) == {
+            "success": True, "name_audio_warning": None,
+        }
+        assert profile(player_id)["email"] == edited_email
+        assert json_request(api, audio, params=params) == renamed_record
+        assert post(api, update, params | {
+            "name": renamed, "email": edited_email, "voice": "de_DE-thorsten-high", "update_voice": True,
+        }) == {"success": True, "name_audio_warning": None}
+        new_voice = json_request(api, audio, params=params)
+        assert new_voice["voice"] == "de_DE-thorsten-high" and new_voice["has_audio"]
+        assert new_voice["revision"] != renamed_record["revision"]
+    finally:
+        page.close()
+    print("  Browser profile creation and editing saved to SQLite and reused name previews", flush=True)
 
 
 def latest_mail(stack):
