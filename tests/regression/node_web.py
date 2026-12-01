@@ -292,14 +292,16 @@ def verify_sqlite_finish(browser, origin, api, stack, players):
 def verify_imported_history(browser, origin, api, stack, reference):
     endpoint = "/php/gameHistory.php"
     delete_endpoint = "/php/deleteGame.php"
+    report_endpoint = "/php/gameReportData.php"
     # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
-    for route in ("gameHistory", "deleteGame"):
+    for route in ("gameHistory", "deleteGame", "gameReportData"):
         legacy = stack.path / "php" / f"{route}.php"
         legacy.rename(legacy.with_name(f"fixture-{route}.php"))
     stack.compose(
         "exec", "-T", "web", "sh", "-ec",
         "cat > /etc/apache2/conf-enabled/dartscorator-history-fixture.conf && apache2ctl graceful",
-        input="".join(f'ProxyPass "{path}" "http://127.0.0.1:3000{path}"\n' for path in (endpoint, delete_endpoint)),
+        input="".join(f'ProxyPass "{path}" "http://127.0.0.1:3000{path}"\n'
+                      for path in (endpoint, delete_endpoint, report_endpoint)),
     )
     eventually(lambda: api.get(endpoint).status, lambda status: status == 200, "SQLite game history route")
     fresh_history = php(api, "gameHistory")
@@ -307,6 +309,7 @@ def verify_imported_history(browser, origin, api, stack, reference):
     assert fresh_history["totals"]["games"] == 1
     assert fresh_history["games"][0]["players"][0]["won"] is True
     assert not fresh_history["tournaments"]
+    assert php(api, "gameReportData")["game"]["id"] == fresh_history["games"][0]["id"]
 
     # Replace the preview's disposable rows with the same snapshot used for the PHP response.
     stack.compose("exec", "-T", "web", "node", "-e", """
@@ -338,6 +341,8 @@ def verify_imported_history(browser, origin, api, stack, reference):
     actual = response.json()
     assert abs(actual.pop("server_time") - time()) < 15
     assert actual == {key: value for key, value in reference.items() if key != "server_time"}
+
+    verify_imported_reports(browser, origin, api, stack, actual["games"])
 
     assert json_request(api, delete_endpoint, status=405) == {"error": "Use POST"}
     assert post(api, delete_endpoint, "{", status=400) == {"error": "Invalid JSON"}
@@ -371,11 +376,9 @@ def verify_imported_history(browser, origin, api, stack, reference):
             updated = php(api, "gameHistory")
             legacy = php(api, "fixture-gameHistory")
             del updated["server_time"], legacy["server_time"]
-            assert updated == legacy, f"History after deleting {game['type']} {game['id']}:\n" + "\n".join(unified_diff(
-                json.dumps(legacy, indent=2, sort_keys=True).splitlines(),
-                json.dumps(updated, indent=2, sort_keys=True).splitlines(),
-                fromfile="PHP", tofile="SQLite", lineterm="",
-            ))
+            assert_matching_json(updated, legacy, f"History after deleting {game['type']} {game['id']}")
+            options = {"status": 404, "params": {"gameId": game["id"]}}
+            assert php(api, "gameReportData", **options) == php(api, "fixture-gameReportData", **options)
     finally:
         page.close()
 
@@ -396,3 +399,50 @@ def verify_imported_history(browser, origin, api, stack, reference):
     assert sqlite_careers == [[None if value == "NULL" else int(Decimal(value)) for value in row]
                               for row in legacy_careers]
     print("  Imported SQLite history matched PHP before and after browser deletion of a game and a tournament", flush=True)
+
+
+def assert_matching_json(actual, reference, description):
+    assert actual == reference, description + "\n" + "\n".join(unified_diff(
+        json.dumps(reference, indent=2, sort_keys=True).splitlines(),
+        json.dumps(actual, indent=2, sort_keys=True).splitlines(),
+        fromfile="PHP", tofile="SQLite", lineterm="",
+    ))
+
+
+def verify_imported_reports(browser, origin, api, stack, games):
+    [connect_four] = stack.sql("SELECT game_id FROM game_history WHERE game_type = 'connect4'")[0]
+    cases = [("", 200), ("fixture-missing", 404), (connect_four, 404)]
+    cases.extend((game["id"], 200) for game in games)
+    for game_id, status in cases:
+        params = {"gameId": game_id} if game_id else {}
+        reference = php(api, "fixture-gameReportData", status=status, params=params)
+        response = api.get("/php/gameReportData.php", params=params)
+        assert response.status == status and response.headers["cache-control"] == "no-store"
+        assert_matching_json(response.json(), reference, f"Report for {game_id or 'the latest game'}")
+
+    page = browser.new_page()
+    try:
+        for mode in ("301", "cricket", "around"):
+            game = next(game for game in games if game["type"] == mode and not game["tournament_id"])
+            page.goto(origin + "/gameStats.html", wait_until="domcontentloaded")
+            row = page.locator(f'#game-list .game[data-id="{game["id"]}"]')
+            row.locator(".game-row").click()
+            with page.expect_response(lambda response: "/php/gameReportData.php?" in response.url) as report:
+                row.locator('a[href^="gameCompletionStats.html"]').click()
+            assert report.value.ok and report.value.json()["game"]["id"] == game["id"]
+            expect(page.locator("#content")).to_be_visible()
+            expect(page.locator("#gr-error")).to_be_hidden()
+            nav = report.value.json()["nav"]
+            expect(page.locator("#nav-pos")).to_have_text(f"Game {nav['number']} of {nav['total']}")
+
+            if mode == "301":
+                # The disposable stack routes SMTP to Mailpit and uses synthetic addresses.
+                with page.expect_response(origin + "/php/emailGameStats.php") as sent:
+                    page.locator("#gr-mail").click()
+                assert sent.value.ok and sent.value.json()["recipients"] == 3
+                assert sent.value.request.post_data_json == {"gameId": game["id"]}
+                expect(page.locator("#gr-mail-status .alert-success")).to_contain_text("Sent to 3 recipients")
+    finally:
+        page.close()
+    print("  SQLite game reports matched PHP for X01, Cricket and Around the World, and the report page sent a fixture email",
+          flush=True)

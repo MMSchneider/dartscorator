@@ -24,6 +24,14 @@ export function legacyInt(value: unknown): number | undefined {
   return /^[+-]?(?:0|[1-9]\d*)$/.test(text) && Number.isSafeInteger(integer) ? integer : undefined;
 }
 
+export function legacyIntCast(value: unknown): number {
+  // PHP accepts the leading numeric portion of a string when casting to int.
+  if (typeof value === "string") value = Number(value.trimStart().match(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i)?.[0]);
+  if (typeof value === "number") return Number.isFinite(value) ? Math.trunc(value) : 0;
+  if (value && typeof value === "object") return Number(Object.keys(value).length !== 0);
+  return Number(value === true);
+}
+
 export function legacyBool(value: unknown): boolean | undefined {
   if (value === null || value === false) return false;
   if (value === true) return true;

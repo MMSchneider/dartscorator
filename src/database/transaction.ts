@@ -18,16 +18,24 @@
 
 import type { DatabaseSync } from "node:sqlite";
 
-export function writeTransaction<T>(db: DatabaseSync, work: () => T): T {
-  // Acquire the write lock before reading any state used to make a write decision.
-  db.exec("BEGIN IMMEDIATE");
+function transaction<T>(db: DatabaseSync, begin: "BEGIN" | "BEGIN IMMEDIATE", work: () => T): T {
+  db.exec(begin);
   try {
     const result = work();
-    if (result instanceof Promise) throw new TypeError("SQLite write transactions must be synchronous");
+    if (result instanceof Promise) throw new TypeError("SQLite transactions must be synchronous");
     db.exec("COMMIT");
     return result;
   } catch (error) {
     if (db.isTransaction) db.exec("ROLLBACK");
     throw error;
   }
+}
+
+export function readTransaction<T>(db: DatabaseSync, work: () => T): T {
+  return transaction(db, "BEGIN", work);
+}
+
+export function writeTransaction<T>(db: DatabaseSync, work: () => T): T {
+  // Acquire the write lock before reading any state used to make a write decision.
+  return transaction(db, "BEGIN IMMEDIATE", work);
 }

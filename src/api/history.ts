@@ -19,30 +19,31 @@
 import { Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { resultDeleter } from "../games/delete-result.js";
+import { gameReportReader } from "../games/game-report.js";
 import { historyReader } from "../games/history.js";
 import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
-import { legacyTruthy, readJsonObject, smallJsonBody } from "./request-json.js";
-
-function tournamentId(value: unknown): number {
-  // PHP casts JSON values to an integer, including a leading numeric portion of a string.
-  if (typeof value === "string") value = Number(value.trimStart().match(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i)?.[0]);
-  if (typeof value === "number") return Number.isFinite(value) ? Math.trunc(value) : 0;
-  return Number(legacyTruthy(value));
-}
+import { legacyIntCast } from "../services/legacy-scalars.js";
+import { queryField } from "./request-form.js";
+import { readJsonObject, smallJsonBody } from "./request-json.js";
 
 export function historyRoutes(db: DatabaseSync): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const loadHistory = historyReader(db);
   const deleteResult = resultDeleter(db);
+  const loadReport = gameReportReader(db);
   router.all("/php/gameHistory.php", (_request, response) => {
     response.json(loadHistory());
+  });
+  router.all("/php/gameReportData.php", (request, response) => {
+    const gameId = (queryField(request, "gameId") ?? "").replace(/^[\0\t\n\v\r ]+|[\0\t\n\v\r ]+$/g, "");
+    response.json(loadReport(gameId));
   });
   router.post("/php/deleteGame.php", smallJsonBody, (request, response) => {
     const body = readJsonObject(request.body);
     let target: string | number;
     if (body.tournament_id != null) {
-      target = tournamentId(body.tournament_id);
+      target = legacyIntCast(body.tournament_id);
     } else if (typeof body.game_id === "string" && body.game_id !== "") {
       target = body.game_id;
     } else {

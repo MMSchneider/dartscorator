@@ -21,6 +21,7 @@ const { DatabaseSync } = require("node:sqlite");
 const test = require("node:test");
 const { migrateDatabase } = require("../../dist/core/src/database/schema.js");
 const { resultDeleter } = require("../../dist/core/src/games/delete-result.js");
+const { gameReportReader } = require("../../dist/core/src/games/game-report.js");
 const { historyReader } = require("../../dist/core/src/games/history.js");
 const { resultRecorder } = require("../../dist/core/src/games/record-result.js");
 
@@ -152,4 +153,55 @@ test("tournament deletion removes all linked games and rolls back together with 
   assert.deepEqual(Object.values(db.prepare(`
     SELECT allTimeGamesPlayed, allTimeAverage, allTimeHighestTotal FROM players WHERE id = 19
   `).get()), [0, 0, 0]);
+});
+
+test("reports preserve the Cricket fallback for games recorded before target totals", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  const report = gameReportReader(db);
+  assert.throws(() => report(""), { status: 404, message: "No games have been played yet." });
+  db.exec("INSERT INTO players (id, name, email) VALUES (19, 'Alpha', 'alpha@example.test')");
+  resultRecorder(db)({
+    gameId: "cricket-fixture", gameType: "cricket", gameFormat: "First to", checkinRule: "-", checkoutRule: "Standard",
+    numSets: 1, numLegs: 1, winnerId: 19,
+  }, [{ id: 19, playerStats: { currentGameAverage: 3.5, currentGameThrows: 3 }, cricketMarks: 4 }]);
+  db.exec("DELETE FROM cricket_player_stats");
+
+  assert.throws(() => report(""), { status: 404, message: "No games have been played yet." });
+  const { players: [player], nav } = report("cricket-fixture");
+  assert.equal(player.mpr, 3.5);
+  assert.equal(player.marks, 4);
+  assert.equal(player.target_hits_available, false);
+  assert.deepEqual(player.target_hits, { 15: 0, 16: 0, 17: 0, 18: 0, 19: 0, 20: 0, 25: 0 });
+  assert.deepEqual(nav, { prev: null, next: null, number: 1, total: 1 });
+});
+
+test("X01 reports include results through the game second and bound the trend to 20 results", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  db.exec("INSERT INTO players (id, name, email) VALUES (19, 'Alpha', ''), (20, 'Bravo', '')");
+  const record = resultRecorder(db);
+  for (let i = 1; i <= 23; i++) {
+    const time = `2026-01-01T10:00:${i === 22 ? 21 : String(i).padStart(2, "0")}Z`;
+    record({
+      gameId: `game-${String(i).padStart(2, "0")}`, gameType: "501",
+      gameFormat: "First to", checkinRule: "Straight", checkoutRule: "Double", numSets: 1, numLegs: 1, winnerId: 19,
+      gameStartDateTime: time, gameEndDateTime: time, gameDuration: 60,
+    }, [19, 20].map(id => ({ id, playerStats: {
+      currentGameAverage: i === 21 ? 33.25 : 30, currentGameThrows: 9, currentTotalGamePoints: 90,
+    } })));
+  }
+
+  const report = gameReportReader(db);
+  const { players: [winner], nav, insights, pairs } = report("game-21");
+  assert.equal(report("").game.id, "game-23");
+  assert.deepEqual(nav, { prev: "game-20", next: "game-22", number: 21, total: 23 });
+  assert.equal(winner.prev.games, 21);
+  assert.equal(winner.total.games, 22);
+  assert.equal(winner.series.length, 20);
+  assert.deepEqual(winner.series.slice(-2).map(point => point.current), [true, false]);
+  assert.deepEqual(pairs, [{ a: 19, b: 20, games: 22, a_wins: 22, b_wins: 0 }]);
+  assert.ok(insights.some(({ text }) => text === "New personal best average for Alpha: 33.2 (previous best 30.0)."));
 });
