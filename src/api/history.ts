@@ -18,13 +18,44 @@
 
 import { Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
+import { resultDeleter } from "../games/delete-result.js";
 import { historyReader } from "../games/history.js";
+import { HttpError } from "../server/http-error.js";
+import { log } from "../server/logger.js";
+import { legacyTruthy, readJsonObject, smallJsonBody } from "./request-json.js";
+
+function tournamentId(value: unknown): number {
+  // PHP casts JSON values to an integer, including a leading numeric portion of a string.
+  if (typeof value === "string") value = Number(value.trimStart().match(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i)?.[0]);
+  if (typeof value === "number") return Number.isFinite(value) ? Math.trunc(value) : 0;
+  return Number(legacyTruthy(value));
+}
 
 export function historyRoutes(db: DatabaseSync): Router {
-  const router = Router();
+  const router = Router({ caseSensitive: true, strict: true });
   const loadHistory = historyReader(db);
+  const deleteResult = resultDeleter(db);
   router.all("/php/gameHistory.php", (_request, response) => {
     response.json(loadHistory());
   });
+  router.post("/php/deleteGame.php", smallJsonBody, (request, response) => {
+    const body = readJsonObject(request.body);
+    let target: string | number;
+    if (body.tournament_id != null) {
+      target = tournamentId(body.tournament_id);
+    } else if (typeof body.game_id === "string" && body.game_id !== "") {
+      target = body.game_id;
+    } else {
+      throw new HttpError(400, "game_id or tournament_id is required");
+    }
+    try {
+      response.json({ success: true, ...deleteResult(target) });
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      log("error", "game-result-delete-failed", { error: error instanceof Error ? error.name : "Unknown" });
+      throw new HttpError(500, "The game could not be deleted");
+    }
+  });
+  router.all("/php/deleteGame.php", () => { throw new HttpError(405, "Use POST"); });
   return router;
 }

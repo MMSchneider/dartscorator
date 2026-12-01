@@ -18,6 +18,7 @@ import json
 import shutil
 import zipfile
 from decimal import Decimal
+from difflib import unified_diff
 from io import BytesIO
 from time import perf_counter, time
 
@@ -290,12 +291,15 @@ def verify_sqlite_finish(browser, origin, api, stack, players):
 
 def verify_imported_history(browser, origin, api, stack, reference):
     endpoint = "/php/gameHistory.php"
+    delete_endpoint = "/php/deleteGame.php"
     # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
-    (stack.path / "php/gameHistory.php").unlink()
+    for route in ("gameHistory", "deleteGame"):
+        legacy = stack.path / "php" / f"{route}.php"
+        legacy.rename(legacy.with_name(f"fixture-{route}.php"))
     stack.compose(
         "exec", "-T", "web", "sh", "-ec",
         "cat > /etc/apache2/conf-enabled/dartscorator-history-fixture.conf && apache2ctl graceful",
-        input=f'ProxyPass "{endpoint}" "http://127.0.0.1:3000{endpoint}"\n',
+        input="".join(f'ProxyPass "{path}" "http://127.0.0.1:3000{path}"\n' for path in (endpoint, delete_endpoint)),
     )
     eventually(lambda: api.get(endpoint).status, lambda status: status == 200, "SQLite game history route")
     fresh_history = php(api, "gameHistory")
@@ -316,8 +320,10 @@ def verify_imported_history(browser, origin, api, stack, reference):
           DELETE FROM tournaments;
           DELETE FROM players;
           INSERT INTO players SELECT * FROM fixture.players;
+          INSERT INTO player_averages SELECT * FROM fixture.player_averages;
           INSERT INTO game_history SELECT * FROM fixture.game_history;
           INSERT INTO game_player_stats SELECT * FROM fixture.game_player_stats;
+          INSERT INTO cricket_player_stats SELECT * FROM fixture.cricket_player_stats;
           INSERT INTO tournaments SELECT * FROM fixture.tournaments;
           INSERT INTO tournament_players SELECT * FROM fixture.tournament_players;
           INSERT INTO tournament_matches SELECT * FROM fixture.tournament_matches;
@@ -333,6 +339,12 @@ def verify_imported_history(browser, origin, api, stack, reference):
     assert abs(actual.pop("server_time") - time()) < 15
     assert actual == {key: value for key, value in reference.items() if key != "server_time"}
 
+    assert json_request(api, delete_endpoint, status=405) == {"error": "Use POST"}
+    assert post(api, delete_endpoint, "{", status=400) == {"error": "Invalid JSON"}
+    assert post(api, delete_endpoint, {}, status=400) == {"error": "game_id or tournament_id is required"}
+    assert post(api, delete_endpoint, {"game_id": "fixture-missing"}, status=404) == {"error": "Game not found"}
+    assert post(api, delete_endpoint, {"tournament_id": 0}, status=404) == {"error": "Tournament not found"}
+
     page = browser.new_page()
     try:
         with page.expect_response(origin + endpoint) as history:
@@ -342,6 +354,45 @@ def verify_imported_history(browser, origin, api, stack, reference):
         expect(page.locator("#standings-panel")).to_be_visible()
         expect(page.locator("#tournaments-panel")).to_be_visible()
         expect(page.locator("#history-error")).to_be_hidden()
+
+        for game in (next(game for game in actual["games"] if game["type"] == "301" and not game["tournament_id"]),
+                     next(game for game in actual["games"] if game["tournament_id"])):
+            row = page.locator(f'#game-list .game[data-id="{game["id"]}"]')
+            row.locator(".game-row").click()
+            row.locator(".delete-game").click()
+            expect(page.locator("#delete-title")).to_have_text(
+                "Delete tournament?" if game["tournament_id"] else "Delete game?",
+            )
+            with page.expect_response(origin + delete_endpoint) as deletion:
+                page.locator("#delete-confirm").click()
+            assert deletion.value.ok
+            assert deletion.value.json() == post(api, "/php/fixture-deleteGame.php", {"game_id": game["id"]})
+            expect(row).to_have_count(0)
+            updated = php(api, "gameHistory")
+            legacy = php(api, "fixture-gameHistory")
+            del updated["server_time"], legacy["server_time"]
+            assert updated == legacy, f"History after deleting {game['type']} {game['id']}:\n" + "\n".join(unified_diff(
+                json.dumps(legacy, indent=2, sort_keys=True).splitlines(),
+                json.dumps(updated, indent=2, sort_keys=True).splitlines(),
+                fromfile="PHP", tofile="SQLite", lineterm="",
+            ))
     finally:
         page.close()
-    print("  SQLite game history matched PHP on imported results and rendered the real history page", flush=True)
+
+    career_select = """
+        SELECT id, allTimeGamesPlayed, allTimeTotalGamePoints, allTimeHighestTotal, allTimeThrows,
+               allTimeAverage{scale}, allTimeCheckoutQuote{scale}
+        FROM players ORDER BY id
+    """
+    legacy_careers = stack.sql(career_select.format(scale=" * 100"))
+    sqlite_careers = json.loads(stack.compose(
+        "exec", "-T", "web", "runuser", "-u", "www-data", "--", "node", "-e", """
+        const { DatabaseSync } = require("node:sqlite");
+        const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { readOnly: true });
+        console.log(JSON.stringify(db.prepare(process.argv[1]).all().map(row => Object.values(row))));
+        db.close();
+        """, career_select.format(scale=""), capture_output=True,
+    ).stdout)
+    assert sqlite_careers == [[None if value == "NULL" else int(Decimal(value)) for value in row]
+                              for row in legacy_careers]
+    print("  Imported SQLite history matched PHP before and after browser deletion of a game and a tournament", flush=True)

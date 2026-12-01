@@ -21,6 +21,7 @@ import { jsonObject } from "../api/request-json.js";
 import { writeTransaction } from "../database/transaction.js";
 import { HttpError } from "../server/http-error.js";
 import { legacyRound as rounded, legacyText } from "../services/legacy-scalars.js";
+import { careerCounters, gameAverageScale, nonCareerGameTypes } from "./career-statistics.js";
 
 const statFields = {
   total_game_points: "currentTotalGamePoints",
@@ -43,26 +44,7 @@ const statFields = {
   num_100plus: "currentNumberOf100plus",
   num_60plus: "currentNumberOf60plus",
 } as const;
-const careerCounters = {
-  allTimeTotalGamePoints: "total_game_points",
-  allTimeCheckoutOpportunities: "checkout_opportunities",
-  allTimeSuccessfulCheckouts: "successful_checkouts",
-  allTimeThrows: "game_throws",
-  allTimeLegsPlayed: "legs_played",
-  allTimeSetsPlayed: "sets_played",
-  allTimeLegsLost: "legs_lost",
-  allTimeSetsLost: "sets_lost",
-  allTimeGamesLost: "game_lost",
-  allTimeLegsWon: "legs_won",
-  allTimeSetsWon: "sets_won",
-  allTimeGamesWon: "game_won",
-  allTime180s: "num_180s",
-  allTime140s: "num_140s",
-  allTime100plus: "num_100plus",
-  allTime60plus: "num_60plus",
-} as const;
-const decimalScales: Readonly<Record<string, number>> = { checkout_quote: 100, game_average: 1000000 };
-const nonX01 = new Set(["connect4", "cricket", "around"]);
+const decimalScales: Readonly<Record<string, number>> = { checkout_quote: 100, game_average: gameAverageScale };
 const requiredGameFields = ["gameId", "gameType", "gameFormat", "checkinRule", "checkoutRule", "numSets", "numLegs", "winnerId"];
 type GameStats = Record<keyof typeof statFields, number>;
 
@@ -170,7 +152,7 @@ export function resultRecorder(db: DatabaseSync) {
         if (gameType === "cricket") {
           cricket.run(id, playerId, Math.max(0, rounded(numberField(row.cricketMarks))), JSON.stringify(targets(row.cricketTargetHits)));
         }
-        if (!nonX01.has(gameType)) {
+        if (!nonCareerGameTypes.includes(gameType)) {
           career.run(...careers(current, values, fields), playerId);
           average.run(playerId, legacyText(row.name ?? current.name), id, utcText(end),
             Math.fround(numberField(fields.currentGameAverage)));

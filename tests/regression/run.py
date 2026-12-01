@@ -197,13 +197,14 @@ def main():
             verify_integrations(browser, origin, api, stack, options.with_tts)
             if options.node_preview:
                 verify_sqlite_preview(api, stack)
+            if options.node_web:
+                # The finish comparison writes its replay to MariaDB. Import after it so the deletion
+                # comparison starts from the same history on both backends.
+                verify_sqlite_workflows(browser, origin, api, stack)
             if options.mariadb_import:
                 verify_mariadb_import(stack, ROOT)
-            history_reference = php(api, "gameHistory") if options.node_web and options.mariadb_import else None
-            if options.node_web:
-                verify_sqlite_workflows(browser, origin, api, stack)
-            if history_reference is not None:
-                verify_imported_history(browser, origin, api, stack, history_reference)
+            if options.node_web and options.mariadb_import:
+                verify_imported_history(browser, origin, api, stack, php(api, "gameHistory"))
         finally:
             browser.close()
     print("DartScorator regression baseline passed.")

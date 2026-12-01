@@ -8,7 +8,7 @@ Paths are relative to the application origin unless specified. The PHP files doc
 |---|---|---|
 | [active_game.php](../../php/active_game.php) | GET `key` defaults to main and returns `exists`, version, game/client IDs, timestamp and state. JSON POST supports `save` and `delete`. Save takes `client_id`, `state`, `base_version` and optional `force`. Returns 409 for conflict/gone and 413 for a snapshot over 1,500,000 encoded bytes. | `activeGameSync.js` |
 | [check_updates.php](../../php/check_updates.php) | GET synchronization timestamps for players, roster, settings and active game, with zero defaults. | `settings.js` |
-| [deleteGame.php](../../php/deleteGame.php) | JSON POST `gameId` or `tournamentId`. Deletes a game or tournament and recalculates affected stats. | `gameHistory.js` |
+| [deleteGame.php](../../php/deleteGame.php) | JSON POST `game_id` or `tournament_id`. Deletes a game or tournament and recalculates affected stats. | `gameHistory.js` |
 | [finishGame.php](../../php/finishGame.php) | JSON POST `{gameInfo,players}` returns `{success,status,players}` with status `recorded` or `duplicate`. Rejects missing fields with 400 and removes tournament linkage from this path. | `gameFinish.js` persisted retry queue |
 | [gameHistory.php](../../php/gameHistory.php) | GET grouped game/tournament history, players and summary counts. | `gameHistory.js` |
 | [gameReportData.php](../../php/gameReportData.php) | GET takes optional `gameId` or finds the latest game. Returns game, players and navigation as JSON, with a Cricket-specific shape. | `gameReportPage.js` |

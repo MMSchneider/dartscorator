@@ -20,6 +20,7 @@ const assert = require("node:assert/strict");
 const { DatabaseSync } = require("node:sqlite");
 const test = require("node:test");
 const { migrateDatabase } = require("../../dist/core/src/database/schema.js");
+const { resultDeleter } = require("../../dist/core/src/games/delete-result.js");
 const { historyReader } = require("../../dist/core/src/games/history.js");
 const { resultRecorder } = require("../../dist/core/src/games/record-result.js");
 
@@ -64,4 +65,91 @@ test("history preserves empty summaries and keeps target games out of the X01 to
     games: 1, players: 2, seconds: 61, darts: 15, average: 66, n180: 1, highest: 180, first_ts: end, last_ts: end,
   });
   assert.deepEqual(records, { best_average: { name: "Bravo", value: 60.1 }, highest_round: { name: "Alpha", value: 180 } });
+});
+
+test("deleting a result reverses career totals and preserves imported history gaps", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  const record = resultRecorder(db);
+  const remove = resultDeleter(db);
+  db.exec(`
+    INSERT INTO players (id, name, email) VALUES (19, 'Alpha', '');
+    INSERT INTO players (id, name, email, allTimeGamesPlayed, allTimeAverage, allTimeHighestTotal)
+      VALUES (20, 'Bravo', '', 3, 3225, 120);
+  `);
+  const game = {
+    gameType: "501", gameFormat: "First to", checkinRule: "Straight", checkoutRule: "Double",
+    numSets: 1, numLegs: 1, winnerId: 19,
+  };
+  const players = [19, 20].map(id => ({ id, playerStats: {
+    currentGameAverage: 60.25, currentGameThrows: 15, currentTotalGamePoints: 301,
+    currentHighestTotal: 180, currentCheckoutOpportunities: 3, currentSuccessfulCheckouts: 1,
+    currentNumberOf180s: 1,
+  } }));
+  record({ ...game, gameId: "previous" }, [{ id: 19, playerStats: {
+    currentGameAverage: 33.25, currentHighestTotal: 80, currentCheckoutOpportunities: 4, currentSuccessfulCheckouts: 1,
+  } }]);
+  const previous = db.prepare("SELECT * FROM players WHERE id = 19").get();
+  record({ ...game, gameId: "current" }, players);
+  record({ ...game, gameId: "target", gameType: "cricket" }, players);
+  assert.deepEqual(remove("CURRENT"), { games: 1, tournament_id: null });
+  assert.deepEqual(db.prepare("SELECT * FROM players WHERE id = 19").get(), previous);
+  assert.deepEqual(Object.values(db.prepare(`
+    SELECT allTimeGamesPlayed, allTimeAverage, allTimeHighestTotal FROM players WHERE id = 20
+  `).get()), [3, 3225, 0]);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_averages WHERE game_id = 'current'").get().n, 0);
+  assert.throws(() => remove("current"), { status: 404, message: "Game not found" });
+
+  remove("target");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM cricket_player_stats").get().n, 0);
+  assert.deepEqual(db.prepare("SELECT * FROM players WHERE id = 19").get(), previous);
+});
+
+test("tournament deletion removes all linked games and rolls back together with checkpoint cleanup", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  const record = resultRecorder(db);
+  const remove = resultDeleter(db);
+  db.exec(`
+    INSERT INTO players (id, name, email) VALUES (19, 'Alpha', '');
+    INSERT INTO tournaments (id, name, format, admin_pin_hash, settings)
+      VALUES (6, 'Fixture', 'knockout', '', '{}'), (7, 'Empty fixture', 'knockout', '', '{}');
+    INSERT INTO tournament_players (tournament_id, player_id, seed) VALUES (6, 19, 1);
+    INSERT INTO tournament_matches (id, tournament_id, stage, round, slot, settings, game_id)
+      VALUES (1, 6, 'K', 1, 1, '{}', 'linked'), (2, 6, 'K', 1, 2, '{}', 'missing');
+    INSERT INTO tournament_board_clients (tournament_id, board_no, role, client_id, last_seen)
+      VALUES (6, 1, 'scorer', 'fixture', CURRENT_TIMESTAMP);
+    INSERT INTO active_games (game_key, state) VALUES ('t6-m1', '{}'), ('t61-m1', '{}'), ('normal', '{}');
+  `);
+  const game = {
+    gameType: "501", gameFormat: "First to", checkinRule: "Straight", checkoutRule: "Double",
+    numSets: 1, numLegs: 1, winnerId: 19,
+  };
+  const players = [{ id: 19, playerStats: { currentGameAverage: 55, currentHighestTotal: 85 } }];
+  record({ ...game, gameId: "tournament" }, players, { id: 6, matchId: 1 });
+  record({ ...game, gameId: "linked" }, players);
+  record({ ...game, gameId: "orphan" }, players, { id: 5, matchId: 2 });
+
+  db.exec("CREATE TRIGGER reject_delete BEFORE DELETE ON tournaments BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+  assert.throws(() => remove("tournament"), /fixture failure/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM player_averages").get().n, 3);
+  assert.equal(db.prepare("SELECT allTimeGamesPlayed AS n FROM players WHERE id = 19").get().n, 3);
+  assert.ok(db.prepare("SELECT 1 FROM active_games WHERE game_key = 't6-m1'").get());
+  db.exec("DROP TRIGGER reject_delete");
+
+  assert.deepEqual(remove("tournament"), { games: 2, tournament_id: 6 });
+  assert.deepEqual(remove("orphan"), { games: 1, tournament_id: null });
+  assert.deepEqual(remove(7), { games: 0, tournament_id: 7 });
+  assert.throws(() => remove(6), { status: 404, message: "Tournament not found" });
+  for (const table of ["tournaments", "tournament_players", "tournament_matches", "tournament_board_clients",
+    "game_history", "game_player_stats", "player_averages"]) {
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
+  }
+  assert.deepEqual(db.prepare("SELECT game_key FROM active_games ORDER BY game_key").all().map(row => row.game_key),
+    ["normal", "t61-m1"]);
+  assert.deepEqual(Object.values(db.prepare(`
+    SELECT allTimeGamesPlayed, allTimeAverage, allTimeHighestTotal FROM players WHERE id = 19
+  `).get()), [0, 0, 0]);
 });

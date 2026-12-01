@@ -18,9 +18,9 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { legacyRound } from "../services/legacy-scalars.js";
+import { gameAverageScale } from "./career-statistics.js";
 
 const MIN_DARTS_FOR_BEST_AVERAGE = 9;
-const AVERAGE_SCALE = 1_000_000;
 
 interface GamePlayer {
   id: number;
@@ -110,7 +110,7 @@ function summarizeHistory(rows: HistoryRow[]) {
     }
 
     const won = game.winner_id === player_id;
-    const gameAverage = scaledAverage / AVERAGE_SCALE;
+    const gameAverage = scaledAverage / gameAverageScale;
     entry.players.push({
       id: player_id, name, won, average: legacyRound(gameAverage, 100), points, darts, highest,
       n180, n140, n100, n60, co_opps, co_hits, legs_won, legs_lost, sets_won, sets_lost,
