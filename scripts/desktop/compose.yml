@@ -11,6 +11,7 @@ services:
       - tts:/opt/dartscorator/tts:ro
       - logs:/var/www/html/logs
       - appdata:/var/www/html/data
+      - core-data:/var/lib/dartscorator-core
       - sounds:/var/www/html/audio/events
     depends_on:
       tts-init:
@@ -64,3 +65,4 @@ volumes:
   logs:
   appdata:
   sounds:
+  core-data:

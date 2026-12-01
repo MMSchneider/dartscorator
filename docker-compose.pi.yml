@@ -31,6 +31,7 @@ services:
       - tts:/opt/dartscorator/tts:ro
       - logs:/var/www/html/logs
       - appdata:/var/www/html/data
+      - core-data:/var/lib/dartscorator-core
       # Display settings shared with the kiosk on the Pi host, see scripts/pi/setup-kiosk.sh
       - /var/lib/dartscorator/display:/var/www/html/data/display
       - /var/lib/dartscorator/vision:/run/dartscorator-vision
@@ -146,3 +147,4 @@ volumes:
   logs:
   appdata:
   sounds:
+  core-data:

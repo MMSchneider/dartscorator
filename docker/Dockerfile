@@ -1,7 +1,16 @@
+FROM node:24.22.3-slim AS core
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY tsconfig.json ./
+COPY src/ src/
+COPY js/finishes.js js/finishes.d.ts js/
+RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+
 FROM php:8.2-apache AS base
 
 RUN apt-get -o Acquire::Retries=3 update --error-on=any \
-    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends alsa-utils mariadb-client sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev libzip-dev fonts-dejavu-core python3-venv nodejs \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends alsa-utils mariadb-client sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev libzip-dev fonts-dejavu-core python3-venv \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" gd mysqli pdo_mysql zip \
     && rm -rf /var/lib/apt/lists/*
@@ -38,6 +47,13 @@ RUN a2enmod proxy proxy_http proxy_wstunnel \
 RUN printf 'ProxyPass "/commentary-api/" "http://127.0.0.1:8096/" timeout=12\nProxyPassReverse "/commentary-api/" "http://127.0.0.1:8096/"\n<Directory /var/www/html/commentary>\n  Require all denied\n</Directory>\n<Directory /var/www/html/data/commentary>\n  Require all denied\n</Directory>\n<Directory /var/www/html/data>\n  <FilesMatch "^commentary_settings\\.json">\n    Require all denied\n  </FilesMatch>\n</Directory>\n' \
       > /etc/apache2/conf-available/dartscorator-commentary.conf \
     && a2enconf dartscorator-commentary
+COPY --from=core /usr/local/bin/node /usr/local/bin/node
+COPY --from=core /app/dist/core/ /opt/dartscorator/core/dist/core/
+COPY --from=core /app/node_modules/ /opt/dartscorator/core/node_modules/
+COPY docker/node/web.conf /etc/apache2/conf-available/dartscorator-node.conf
+ENV DARTSCORATOR_APP_ROOT=/var/www/html DARTSCORATOR_DB_PATH=/var/lib/dartscorator-core/dartscorator.db
+RUN install -d -o www-data -g www-data -m 0700 /var/lib/dartscorator-core \
+    && a2enconf dartscorator-node
 COPY --chmod=0755 docker/run-web.sh /usr/local/bin/dartscorator-web
 CMD ["/usr/local/bin/dartscorator-web"]
 
@@ -51,6 +67,11 @@ FROM base AS prod
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && sed -i 's/^;date.timezone =.*/date.timezone = Europe\/Berlin/' "$PHP_INI_DIR/php.ini"
 COPY --chown=www-data:www-data . /var/www/html/
+RUN rm -r /var/www/html/src \
+    && rm /var/www/html/package.json /var/www/html/package-lock.json /var/www/html/tsconfig.json \
+      /var/www/html/php/version.php /var/www/html/php/runtime_config.php /var/www/html/php/host_info.php \
+      /var/www/html/php/display.php /var/www/html/php/display_slides.php \
+      /var/www/html/php/desktop_autostart.php /var/www/html/php/update.php /var/www/html/php/live_state.php
 # Fail the build if packaging excludes the automatic backup entry point again.
 RUN test -r /var/www/html/scripts/database-auto-backup.php \
     && php -l /var/www/html/scripts/database-auto-backup.php \

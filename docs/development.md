@@ -59,9 +59,9 @@ The PHP suite uses its own `darts_test` database. See the test runner and local 
 
 For browser, HTTP and storage regression tests, use the isolated migration harness. It creates and removes its own Docker project and synthetic database. [Run the regression baseline](migration/MIGRATION_STATUS.md#run-the-phase-2-suite)
 
-## TypeScript server preview
+## TypeScript service
 
-The preview service runs on Node.js 24.22.3 LTS. Use the version in `.nvmrc` when running the compiler and tests locally.
+The core service runs on Node.js 24.22.3 LTS. Use the version in `.nvmrc` when running the compiler and tests locally.
 
 ```sh
 npm ci
@@ -69,7 +69,7 @@ npm test
 npm start
 ```
 
-`npm test` compiles the service and runs its HTTP, domain and SQLite tests. The standalone preview binds to `127.0.0.1:3000` by default. Set `DARTSCORATOR_CORE_HOST` and `DARTSCORATOR_CORE_PORT` to change the listener. It exposes the following read paths.
+`npm test` compiles the service and runs its HTTP, domain and SQLite tests. The standalone service binds to `127.0.0.1:3000` by default. Set `DARTSCORATOR_CORE_HOST` and `DARTSCORATOR_CORE_PORT` to change the listener. It exposes these metadata and checkout paths.
 
 | Path | Contract |
 |---|---|
@@ -78,16 +78,17 @@ npm start
 | `/php/runtime_config.php` | JavaScript assignment with the public keypad and Vision ports, proxy paths, and desktop platform. Uses the same environment variables as the PHP configuration script. |
 | `/api/x01/checkout?score=161&darts=3&rule=Double` | Checkout suggestions and whether the score can be finished in one dart. The score is an integer from 0 to 701, darts defaults to 3, and the rule defaults to `Straight`. The available rules are `Straight`, `Double`, and `Bulls`. |
 
-To try the preview in the actual browser app, add the development Compose overlay. Apache still serves the frontend, the scoring APIs and the existing integration proxies. The overlay forwards the four paths above to Node on the Compose network.
+The normal web image bundles the core and uses Apache as the public origin. The browser uses its existing URLs for version, runtime configuration, host information, update controls, desktop autostart, display settings, slide settings and live display state. The development overlay can still run the metadata and checkout routes in a separate Node container for compatibility testing. [Phase 6 route status](migration/MIGRATION_STATUS.md#phase-6-in-progress)
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.node.yml up -d --build web
 python tests/regression/run.py --node-preview
+python tests/regression/run.py --node-web
 ```
 
-The Python command runs in a separate disposable project. It compares Node's metadata responses with the tagged PHP implementation and checks the SQLite schema and sample stats against the MariaDB fixture. Use the base Compose file and recreate `web` to switch the browser back to PHP for both metadata routes. [Migration status](migration/MIGRATION_STATUS.md)
+Both Python tests use disposable Compose projects. The standalone preview checks metadata parity and SQLite storage. The bundled web check exercises the migrated HTTP paths and switches on SQLite settings, roster and checkpoints in its fixture after the legacy gameplay run. Use the base Compose file and recreate `web` to switch back to the bundled Node service from the separate container.
 
-The Node service creates `dartscorator.db` in the runtime user's home directory under `.dartscorator`. Set `DARTSCORATOR_DB_PATH` to use another local file. The Compose preview stores it in the private `node-data` volume. Use `npm run db -- check` to check the file. In Docker, run the command in the `node-core` container using the same Compose files. [SQLite storage, backup and restore](migration/sqlite-storage.md)
+The standalone service creates `dartscorator.db` in the runtime user's home directory under `.dartscorator`. Set `DARTSCORATOR_DB_PATH` to use another local file. The bundled service stores the file in the `core-data` volume and the separate preview uses `node-data`. Use `npm run db -- check` on a standalone build. In the bundled web image run `runuser -u www-data -- node /opt/dartscorator/core/dist/core/src/database/cli.js check`. [SQLite storage, backup and restore](migration/sqlite-storage.md)
 
 To exercise the one-time database migration CLI against the browser fixtures, pass `--mariadb-import` to `tests/regression/run.py`. The harness uses a disposable MariaDB instance, builds the separate importer image, and checks the live and restored backup layouts. [Database migration guide](migration/database-migration-guide.md)
 

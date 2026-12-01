@@ -122,10 +122,10 @@ function Build-Images([string]$Source) {
     $context = Join-Path $tempParent ('DartScorator-build-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $context | Out-Null
     try {
-        foreach ($dir in @('audio', 'commentary', 'css', 'images', 'js', 'public', 'vendor')) {
+        foreach ($dir in @('audio', 'commentary', 'css', 'images', 'js', 'public', 'src', 'vendor')) {
             Copy-Item -LiteralPath (Join-Path $Source $dir) -Destination $context -Recurse
         }
-        foreach ($dir in @('data', 'docker', 'docker/db', 'docs', 'php', 'scripts', 'sql')) {
+        foreach ($dir in @('data', 'docker', 'docker/db', 'docker/node', 'docs', 'php', 'scripts', 'sql')) {
             New-Item -ItemType Directory -Path (Join-Path $context $dir) | Out-Null
         }
         Get-ChildItem -LiteralPath (Join-Path $Source 'php') |
@@ -137,6 +137,7 @@ function Build-Images([string]$Source) {
             'docker/install-tts.sh', 'docker/install-piper.sh', 'docker/install-kokoro.sh',
             'docker/db/Dockerfile', 'scripts/database-auto-backup.php', 'scripts/restore-mixer-volume.php',
             'scripts/synthesize-kokoro.py', 'scripts/commentary-tts.php', 'docker/run-web.sh', 'dartscorator_commentary_rules.json',
+            'docker/node/web.conf', 'package.json', 'package-lock.json', 'tsconfig.json',
             'sql/schema.sql', '.dockerignore', 'favicon.ico', 'settings.js', 'VERSION'
         )) {
             Copy-Item -LiteralPath (Join-Path $Source $file) -Destination (Join-Path $context $file)

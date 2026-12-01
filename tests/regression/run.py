@@ -20,6 +20,10 @@ NODE_PREVIEW_FILES = (
     "docker-compose.node.yml", "docker/node", "src",
     "package.json", "package-lock.json", "tsconfig.json", "js/finishes.d.ts",
 )
+NODE_WEB_FILES = (
+    ".dockerignore", "docker/Dockerfile", "docker/run-web.sh", "docker/node/web.conf",
+    "docker-compose.yml", "src", "package.json", "package-lock.json", "tsconfig.json", "js/finishes.d.ts",
+)
 OVERRIDE = """\
 services:
   web:
@@ -106,7 +110,7 @@ class Stack:
 
 
 @contextmanager
-def legacy_stack(ref, with_tts, node_preview=False):
+def legacy_stack(ref, with_tts, node_preview=False, node_web=False):
     revision = subprocess.check_output(
         ["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"], cwd=ROOT, text=True,
     ).strip()
@@ -117,10 +121,11 @@ def legacy_stack(ref, with_tts, node_preview=False):
         with tarfile.open(archive) as source:
             source.extractall(path, filter="data")
         archive.unlink()
-        if node_preview:
-            for name in NODE_PREVIEW_FILES:
+        if node_preview or node_web:
+            for name in NODE_WEB_FILES if node_web else NODE_PREVIEW_FILES:
                 source = ROOT / name
                 target = path / name
+                target.parent.mkdir(parents=True, exist_ok=True)
                 if source.is_dir():
                     shutil.copytree(source, target, dirs_exist_ok=True)
                 else:
@@ -147,22 +152,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default=BASELINE, help="Local Git revision for the app under test")
     parser.add_argument("--with-tts", action="store_true", help="Install and exercise local speech providers")
-    parser.add_argument("--node-preview", action="store_true", help="Compare the working-tree Node core behind Apache")
+    deployment = parser.add_mutually_exclusive_group()
+    deployment.add_argument("--node-preview", action="store_true", help="Compare the standalone Node core behind Apache")
+    deployment.add_argument("--node-web", action="store_true", help="Compare the Node core bundled into the web image")
     parser.add_argument("--mariadb-import", action="store_true", help="Run the migration CLI on scored games and historical SQL")
     options = parser.parse_args()
     from integrations import verify_integrations, verify_tournament
     from mariadb_import import verify_mariadb_import
     from node_preview import verify_node_preview, verify_sqlite_preview
+    from node_web import verify_node_web, verify_sqlite_workflows
     from scoring import verify_scoring
 
-    with legacy_stack(options.ref, options.with_tts, options.node_preview) as stack, sync_playwright() as playwright:
+    with legacy_stack(options.ref, options.with_tts, options.node_preview, options.node_web) as stack, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
             # Only pass a URL returned by the disposable Compose project.
             origin = stack.origin
             api = playwright.request.new_context(base_url=origin)
-            if options.node_preview:
+            if options.node_preview or options.node_web:
                 verify_node_preview(browser, origin, api, stack)
+            if options.node_web:
+                verify_node_web(browser, origin, api, stack)
             verify_scoring(browser, origin, api, stack)
             verify_tournament(browser, origin, api, stack)
             verify_integrations(browser, origin, api, stack, options.with_tts)
@@ -170,6 +180,8 @@ def main():
                 verify_sqlite_preview(api, stack)
             if options.mariadb_import:
                 verify_mariadb_import(stack, ROOT)
+            if options.node_web:
+                verify_sqlite_workflows(browser, origin, api, stack)
         finally:
             browser.close()
     print("DartScorator regression baseline passed.")

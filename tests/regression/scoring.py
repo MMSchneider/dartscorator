@@ -100,6 +100,7 @@ def fresh_defaults(browser, origin, api, stack):
 
 
 def verify_x01_resume(browser, origin, api, players, stack):
+    before = stack.sql("SELECT COUNT(*) FROM game_history")
     # Reverse the roster to exercise the selection of the first player.
     with game(browser, origin, api, players[::-1], "501", checkinRule="Double", checkoutRule="Double") as scorer:
         assert scorer.scores == [501, 501]
@@ -158,7 +159,7 @@ def verify_x01_resume(browser, origin, api, players, stack):
         eventually(lambda: php(api, "active_game"), lambda answer: answer == {"exists": False}, "discarded game")
         live = eventually(lambda: php(api, "live_state"), lambda answer: answer.get("active") is False, "inactive display")
         assert live["players"] == []
-        assert stack.sql("SELECT COUNT(*) FROM game_history") == [("0",)]
+        assert stack.sql("SELECT COUNT(*) FROM game_history") == before
         assert post(api, "/php/active_game.php", {
             "action": "save", "client_id": "fixture-stale-device", "base_version": current["version"],
             "state": current["state"],

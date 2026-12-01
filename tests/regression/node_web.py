@@ -1,0 +1,204 @@
+import json
+import zipfile
+from decimal import Decimal
+from io import BytesIO
+
+from scoring import DEFAULTS, verify_x01_resume
+from support import eventually, json_request, php, post
+
+
+ROUTES = ("version", "runtime_config", "host_info", "display", "display_slides", "desktop_autostart", "update")
+
+
+def verify_node_web(browser, origin, api, stack):
+    def legacy(name):
+        return json.loads(stack.compose(
+            "exec", "-T", "web", "php", "-r",
+            '$_SERVER["REQUEST_METHOD"] = "GET"; require $argv[1];',
+            f"php/{name}.php", capture_output=True,
+        ).stdout)
+
+    def get(name, **options):
+        return json_request(api, f"/php/{name}.php", **options)
+
+    def send(name, **options):
+        return get(name, method="POST", **options)
+
+    data = stack.path / "data"
+    for name in ROUTES[2:]:
+        assert get(name) == legacy(name), name
+    for name in ROUTES:
+        (stack.path / "php" / f"{name}.php").unlink()
+    (stack.path / "php/live_state.php").unlink()
+    assert get("version")["version"] == (stack.path / "VERSION").read_text().strip()
+    assert get("display")["available"] is False
+    assert send("display", form={"action": "save"}, status=409)["error"]
+    assert send("desktop_autostart", data={"enabled": True}, status=409)["error"]
+    assert send("update", form={"action": "check"}, status=409)["error"]
+
+    display = data / "display"
+    display.mkdir()
+    (display / "host.txt").write_text("hostname=fixture-pi\nip=192.0.2.31\nip=999.0.0.1\n", encoding="utf-8")
+    assert get("host_info") == {"hostname": "fixture-pi", "ips": ["192.0.2.31"]}
+    (display / "xrandr.txt").write_text(
+        "HDMI-1 connected primary 1920x1080+0+0 left (normal left inverted right)\n"
+        "   1920x1080 60.00*+\n   1280x720 60.00\nHDMI-2 disconnected\n", encoding="utf-8",
+    )
+    screen_config = display / "display.conf"
+    screen_config.write_text("output=auto\nmode=auto\nrotation=normal\n", encoding="utf-8")
+    screen_config.chmod(0o666)
+    screen_id = screen_config.stat().st_ino
+    state = get("display")
+    assert state["available"] and state["detected"]
+    assert state["outputs"] == [{
+        "name": "HDMI-1", "connected": True, "rotation": "left", "modes": ["1920x1080", "1280x720"],
+        "current_mode": "1920x1080", "preferred_mode": "1920x1080",
+    }]
+    assert send("display", form={"action": "save", "mode": "1000x1000"}, status=400)["error"]
+    change = {"action": "save", "output": "HDMI-1", "mode": "1280x720", "rotation": "right", "pointer": "idle"}
+    assert send("display", multipart=change) == {"ok": True, "changed": True}
+    assert send("display", form=change) == {"ok": True, "changed": False}
+    assert screen_config.stat().st_ino == screen_id
+    assert screen_config.read_text() == "output=HDMI-1\nmode=1280x720\nrotation=right\npointer=idle\n"
+
+    update = data / "update"
+    update.mkdir()
+    autostart = update / "desktop-autostart"
+    autostart.write_text("0", encoding="utf-8")
+    autostart.chmod(0o666)
+    assert get("desktop_autostart") == {"available": True, "enabled": False}
+    assert send("desktop_autostart", data="{}", status=415)["error"] == "Send a JSON setting."
+    assert send("desktop_autostart", data={"enabled": "1"}, status=400)["error"]
+    assert send("desktop_autostart", data={"enabled": True}) == {"available": True, "enabled": True}
+    assert autostart.read_bytes() == b"1"
+    assert api.put("/php/desktop_autostart.php").headers["allow"] == "GET, POST"
+    marker = update / "request"
+    marker.touch()
+    marker.chmod(0o666)
+    status = update / "status.txt"
+    status.write_text(
+        "state=idle\nbehind=2\nrelease=v2.0.2|2026-12-01|Release|subject\nchannel=main|Main\n",
+        encoding="utf-8",
+    )
+    status_json = get("update")
+    assert status_json["available"] and status_json["behind"] == 2
+    assert status_json["releases"] == [{"tag": "v2.0.2", "date": "2026-12-01", "subject": "Release|subject"}]
+    assert send("update", multipart={"action": "install-release", "release": "../bad"}, status=400)["error"]
+    assert send("update", multipart={"action": "install-release", "release": "v2.0.2"}) == {"ok": True}
+    assert marker.read_bytes() == b"install-release:v2.0.2\n"
+    status.write_text("state=checking\n", encoding="utf-8")
+    assert send("update", form={"action": "check"}, status=409)["error"] == "Another check or update is still running"
+
+    assert api.head("/php/display_slides.php").status == 405
+    assert send("display_slides", data="{", status=400) == {"error": "Invalid JSON"}
+    with browser.new_context(base_url=origin) as context:
+        page = context.new_page()
+        page.goto("/settings.html")
+        page.locator("#tab-display").click()
+        with page.expect_response(lambda response: response.url.endswith("/php/display_slides.php")
+                                  and response.request.method == "POST") as saved:
+            page.locator('#slide-settings .slide-row[data-key="live"] [data-on]').uncheck()
+        assert saved.value.status == 200 and saved.value.json()["game"]["slides"]["live"]["on"] is False
+    expected = get("display_slides")
+    archive = send("database_backup", form={"action": "create"})["backup"]["name"]
+    backup = api.get("/php/database_backup.php", params={"action": "download", "file": archive})
+    with zipfile.ZipFile(BytesIO(backup.body())) as bundle:
+        settings = json.loads(bundle.read("app-settings.json"))
+        assert json.loads(settings["slides"]) == expected
+        assert settings["desktop-autostart"] == "1"
+    assert send("display_slides", data={"reset": True})["game"]["slides"]["live"]["on"] is True
+    assert get("live_state", params={"channel": "invalid.channel"}, status=400) == {"error": "Invalid channel"}
+    assert send("live_state", data={"text": "a" * 200001}, status=400) == {"error": "Invalid state"}
+    with browser.new_context(base_url=origin) as context:
+        page = context.new_page()
+        page.goto("/help.html")
+        versions, state = page.evaluate("""async () => {
+          const end = "/php/live_state.php?channel=concurrency-fixture";
+          const poll = fetch(end + "&since=0").then(response => response.json());
+          const writes = await Promise.all(Array.from({ length: 5 }, (_, i) =>
+            fetch(end, { method: "POST", body: JSON.stringify({ fixture: i }) }).then(response => response.json())));
+          return [writes.map(value => value.version).sort(), await poll];
+        }""")
+    assert versions == [1, 2, 3, 4, 5]
+    assert state["version"] >= 1 and isinstance(state["server_time"], int)
+    assert send("database_backup", form={"action": "restore_stored", "file": archive})["success"]
+    assert get("display_slides") == expected
+    assert send("display_slides", data={"reset": True})["game"]["slides"]["live"]["on"] is True
+    for path in ("/src/api/metadata.ts", "/dist/core/src/server/main.js", "/package.json", "/tsconfig.json"):
+        assert api.get(path).status == 403
+    print("  Bundled Node routes work without PHP handlers, preserve the kiosk files and round-trip slide settings via ZIP",
+          flush=True)
+
+
+def verify_sqlite_workflows(browser, origin, api, stack):
+    # These routes share state with workflows that still use MariaDB in a normal deployment.
+    # Switch them together only in this disposable project after the full legacy gameplay run.
+    settings_before = stack.sql("SELECT * FROM game_settings")
+    checkpoints_before = stack.sql("SELECT game_key, version FROM active_games ORDER BY game_key")
+    roster_before = stack.sql("SELECT player_id, position FROM selected_players ORDER BY position")
+    stack.compose(
+        "exec", "-T", "web", "sh", "-ec",
+        "cat > /etc/apache2/conf-enabled/dartscorator-sqlite-fixture.conf && apache2ctl graceful",
+        input=r'ProxyPassMatch "^/php/(load_settings|save_settings|active_game|check_updates|load_players|'
+              r'selected_players|save_selected_players|reset_selected_players)\.php$" '
+              r'"http://127.0.0.1:3000/php/$1.php"' + "\n",
+    )
+    eventually(lambda: php(api, "load_settings"), lambda value: value == DEFAULTS, "SQLite defaults")
+    assert php(api, "check_updates") == dict.fromkeys(
+        ("playersUpdated", "selected_playersUpdated", "game_settingsUpdated", "active_gameUpdated"), 0,
+    )
+    assert post(api, "/php/save_settings.php", {
+        "gameType": "cricket", "cricketConfig": {"variant": "No Score"},
+        "connectConfig": {"rows": "6", "multiStrike": True},
+        "aroundConfig": {"direction": "descending", "bull": False}, "emailSummary": "on",
+    }) == {"success": True}
+    assert post(api, "/php/save_settings.php", {"speechType": "WAV"}) == {"success": True}
+    row = php(api, "load_settings")
+    assert row["cricket_config"] == {"variant": "noscore"}
+    assert row["connect_config"]["rows"] == 6 and row["connect_config"]["multipliersCountAsSingles"]
+    assert row["around_config"] == {"direction": "descending", "bull": False, "announcements": "off"}
+    assert row["email_summary"] == 1
+    assert post(api, "/php/save_settings.php", {"aroundConfig": {"bull": "true"}}, status=400) == {
+        "error": "Invalid Around the World settings",
+    }
+    assert php(api, "load_settings") == row and php(api, "check_updates")["game_settingsUpdated"] > 0
+    for query in ("key=invalid.key", "key=more%20than%20one"):
+        assert json_request(api, "/php/active_game.php?" + query, status=400) == {"error": "Invalid key"}
+    assert post(api, "/php/active_game.php", {
+        "action": "save", "client_id": "fixture-long-state", "state": {"large": "🎯" * 130000},
+    }, status=413) == {"error": "The game state is too large"}
+    fixtures = [
+        (int(player_id), name, int(Decimal(average) * 100))
+        for player_id, name, average in stack.sql(
+            "SELECT id, name, allTimeAverage FROM players "
+            "WHERE name IN ('ZZ Fixture Alpha', 'ZZ Fixture Bravo') ORDER BY id",
+        )
+    ]
+    players = [player_id for player_id, _name, _average in fixtures]
+    assert len(players) == 2, players
+    stack.compose(
+        "exec", "-T", "web", "runuser", "-u", "www-data", "--", "node", "-e", """
+        const { readFileSync } = require("node:fs");
+        const { openDatabase } = require("/opt/dartscorator/core/dist/core/src/database/database.js");
+        const db = openDatabase(process.env.DARTSCORATOR_DB_PATH);
+        const insert = db.prepare("INSERT INTO players (id, name, email, allTimeAverage) VALUES (?, ?, '', ?)");
+        for (const player of JSON.parse(readFileSync(0, "utf8"))) insert.run(...player);
+        db.close();
+        """,
+        input=json.dumps(fixtures),
+    )
+    assert post(api, "/php/save_selected_players.php", [{"id": players[1]}, {"id": players[0]}]) == {"success": True}
+    loaded = php(api, "load_players")
+    assert [(row["id"], row["position"]) for row in loaded] == [(players[1], 0), (players[0], 1)]
+    assert loaded[0]["allTimeAverage"] == f"{Decimal(fixtures[1][2]) / 100:.2f}"
+    assert post(api, "/php/save_selected_players.php", [{"id": players[0]}, {}], status=400) == {
+        "error": "Invalid selected players",
+    }
+    assert php(api, "load_players") == loaded and php(api, "check_updates")["selected_playersUpdated"] > 0
+    assert php(api, "reset_selected_players") == {"success": True}
+    assert php(api, "selected_players") == []
+    verify_x01_resume(browser, origin, api, players, stack)
+    assert stack.sql("SELECT * FROM game_settings") == settings_before
+    assert stack.sql("SELECT game_key, version FROM active_games ORDER BY game_key") == checkpoints_before
+    assert stack.sql("SELECT player_id, position FROM selected_players ORDER BY position") == roster_before
+    print("  SQLite settings, roster and checkpoints passed the real scoring and two-device resume paths", flush=True)

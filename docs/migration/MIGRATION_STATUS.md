@@ -1,8 +1,8 @@
 # Migration status
 
-## Phase 5 complete
+## Phase 6 in progress
 
-The TypeScript service runs independently on pinned Node.js 24.22.3 LTS and initializes a private SQLite database. A separate CLI imports existing source data through a checksummed snapshot, validates it and promotes it to a new file. The optional development overlay serves version, browser configuration, health and checkout guidance through the existing Apache origin. PHP gameplay continues to provide the reference for the writable route migrations. [Migration plan](migration-plan.md) · [Tracking matrix](migration-tracking-matrix.md) · [Database migration guide](database-migration-guide.md)
+The Docker web image bundles the TypeScript service and forwards migrated routes to it on loopback. The standalone service also provides SQLite settings, roster, checkpoints and update timestamps for testing. A separate CLI imports existing source data through a checksummed snapshot. [Migration plan](migration-plan.md) · [Tracking matrix](migration-tracking-matrix.md) · [Database migration guide](database-migration-guide.md)
 
 | Item | Status |
 |---|---|
@@ -10,15 +10,27 @@ The TypeScript service runs independently on pinned Node.js 24.22.3 LTS and init
 | Legacy baseline | `dartscorator-migration-baseline-v2.0.1` at `bbdc3a761ba96e5154a634b69211f79e88e4b06d` |
 | Architecture decisions | Pin Node 24.22.3 LTS and keep the preview opt-in and same-origin. Use built-in `node:sqlite` and fixed-point decimal statistics. Isolate the importer and its MariaDB connector from the runtime, and replay SQL dumps through a disposable source engine. |
 | Completed | Phase 1 inventory, Phase 2 regression baseline, Phase 3 TypeScript core, Phase 4 SQLite storage and maintenance, and Phase 5 read-only legacy database import. |
-| Pending | Phases 6–23, beginning with Node route cutovers. Production scheduling, native installers, and end-to-end migration during deployment upgrades remain later work. |
+| Pending | Remaining Phase 6 route cutovers and Phases 7–23. Keep the MariaDB readers, writers and backups together in the installed app until the SQLite cutover can preserve the full workflow. |
 | Known migration regressions | None observed. The existing defects below are explicitly checked on the PHP reference. |
 
-### Phase 3 service boundaries
+### Phase 6 route status
+
+| Scope | Paths |
+|---|---|
+| Node in the web image | `/php/version.php`, `/php/runtime_config.php`, `/php/host_info.php`, `/php/desktop_autostart.php`, `/php/display.php`, `/php/display_slides.php`, `/php/update.php`, `/php/live_state.php`, `/api/health` and `/api/x01/checkout`. |
+| SQLite through the standalone service and isolated regression fixture | `/php/load_settings.php`, `/php/save_settings.php`, `/php/load_players.php`, `/php/selected_players.php`, `/php/save_selected_players.php`, `/php/reset_selected_players.php`, `/php/active_game.php` and `/php/check_updates.php`. |
+| PHP in the current deployment | Database-backed scoring and deletion, profiles and name audio, tournaments, phone keypad relay and pairing, reports and mail, audio/output management, backups, power controls, and older direct URLs. The installed browser continues to use the PHP settings, roster, checkpoint and update-poll endpoints while their related workflows move. |
+
+The packaged image omits the superseded PHP handlers for the bundled routes. The classic Pi copy-based deployment still reads its handlers from the checkout. The PHP backup code continues to read the same slide JSON and autostart setting, and the kiosk host continues to read the same in-place request files. The live display uses the original versioned snapshot filenames and channel parameters. Node serializes writes to each channel and publishes each snapshot atomically.
+
+The Node implementations use `Cache-Control: no-store`. The small JSON and form settings routes cap request bodies at 64 KiB. Checkpoint requests have a 2 MiB raw body limit and retain the encoded-state limit of 1,500,000 bytes. Roster replacement accepts an ordered JSON array and returns 400 for malformed entries before changing the roster. Invalid methods on roster save return 405. Game settings ties use the highest ID, and a failed replacement rolls back. Unexpected database failures return a generic error. The browser receives the same decimal strings and nullable fields for roster statistics.
+
+### Service boundaries
 
 - `src/server/` creates the Express application and owns error responses, structured logs and the listener lifecycle. The standalone listener uses loopback by default. The image can run without the PHP, MariaDB, Vision, speech and keypad services.
 - `src/configuration/` validates listener settings and selects the public values used by the existing browser pages. `src/api/` validates checkout requests and exposes the configured metadata. `src/services/` reads the release version, with the legacy `unknown` fallback.
 - `src/games/x01/` provides a typed pure checkout function shared through the existing browser rules in `js/finishes.js`. It can run independently of HTTP and storage. Checkout guidance is read-only. Move event validation and persistent state together when the scoring workflow migrates, with a single writer for each game. Use the existing tournament and keypad access contracts when migrating protected routes.
-- The default development and production stacks continue to use their PHP metadata handlers. Preview opt-in keeps the existing URLs and confines Node to the Docker network behind Apache. Retire the PHP handlers when the Node service is packaged and verified on the existing deployment layouts. [Preview commands](../development.md#typescript-server-preview) · [Comparison fixture](../../tests/regression/node_preview.py)
+- The default development and production stacks use the loopback Node core for the bundled routes. The optional Compose overlay still exercises a separate metadata and checkout backend on the private network. [Development commands](../development.md#typescript-service) · [Comparison fixture](../../tests/regression/node_preview.py)
 
 ### Run the Phase 2 suite
 
@@ -31,6 +43,7 @@ python tests/regression/run.py
 python tests/regression/run.py --with-tts
 python tests/regression/run.py --node-preview
 python tests/regression/run.py --node-preview --mariadb-import
+python tests/regression/run.py --node-web --mariadb-import
 ```
 
 By default the harness archives the tagged source and starts a fresh Compose project. The Docker web and test bridge ports are allocated on loopback. MariaDB, Vision and Mailpit stay on the private test network. Each run uses synthetic profiles, ZIP/SQL archives, role tokens and database credentials. The harness cleans up the project and fixture volumes when it exits. The legacy frontend still loads its configured CDN assets, so run with network access. The optional speech run also downloads local Piper and Kokoro models.
@@ -53,6 +66,9 @@ Baseline verified on December 1, 2026 using Docker Desktop on Windows x64, with 
 
 | Check | Result and coverage |
 |---|---|
+| Phase 6 bundled web regression | `--node-web --mariadb-import` passed. Checked version and browser startup against PHP, exercised the host file endpoints without the PHP handlers and restored Node-written slide settings from a ZIP. Verified parallel live-state writes and long polling, real displays, the two-board tournament, same-origin Vision and keypad, the database importer, and isolated SQLite settings, roster, checkpoint and two-device resume flows. |
+| Phase 6 packaged lifecycle | Docker Desktop passed a fresh install, upgrade from the tagged PHP image and rollback on the same published port. Verified existing player rows, slide preferences and live-state versions through image replacement. The Windows installer's staged image build and the Pi and Windows Compose configuration checks passed with fixture settings. |
+| Phase 6 core and worker | All 14 Node tests passed on native Windows and Linux x64 containers. The standalone `--node-preview` browser and SQLite regression and the Node 24 commentary worker fixture also passed. |
 | Phase 5 database import | The combined Compose browser and import suite passed with MariaDB 10.11.19. Tested the live 13-table fixture with a SELECT-only user, SQLite preview, SQL dump restore, intermediate replay and dry-run, and three-table and six-table historical layouts. Compared exact stats, leg and set values, history and tournament IDs, a Unicode name, WAV bytes, checkpoint throws and timestamps, and a bcrypt PIN verified through the PHP password verifier. A subsequent dump of the original fixture matched the first. [Import fixture](../../tests/regression/mariadb_import.py) |
 | Phase 5 MySQL live smoke | A MySQL 8.4.13 server in a separate disposable Docker network used a SELECT-only account with the default authentication plugin. Imported a nine-table unbootstrapped source and checked the preserved player ID, Unicode name, exact stored average and database integrity. |
 | Phase 5 import error tests | Four groups passed on native Windows x64 and Linux x64 containers. Covered known layout defaults, preserved identity and next ID, separate timestamp clocks, DST handling, duplicate keys, orphaned foreign keys, invalid JSON and PIN hash format, damaged or truncated exports, invalid encoding, unknown columns, and failure on an occupied destination. |
@@ -115,4 +131,4 @@ For browser verification, create and select two fictional profiles, select **Fir
 - The legacy scorer displays Double In as a manual rule. A single still counts on the first visit. The baseline preserves this observed rule behavior.
 - The tracked sources describe the default LAN trust model. General account registration, favorites, WebRTC/internet match signalling and separate UDP discovery lack a matching implementation. Confirm released/out-of-tree clients or prior firmware before marking those migration requirements inapplicable.
 - Native Windows camera/serial, Pi hardware and kiosk controls, ALSA playback, installer upgrades, target-network Avahi and Fire TV still need platform verification. The backup CLI is covered directly. Production scheduling and physical Vision recognition still need target environments.
-- Phase 6 should compare writable Node workflows using imported fixtures and verify Unicode search, sorting and PIN compatibility when those callers migrate. Verify SQLite storage and the native importer on macOS and Raspberry Pi, and measure four-board write throughput during rollout testing.
+- The SQLite cutover needs joint validation of profiles, reports, mail selection, checkpoint cleanup, tournament state and automatic backups. Verify Unicode search and sorting against source data and exercise imported PINs in the real migrated tournament workflow. Native macOS and Raspberry Pi verification and four-board throughput remain open.

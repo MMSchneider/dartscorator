@@ -17,6 +17,7 @@ services:
       - ./docker/config.php:/var/www/html/php/config.php:ro
       - ./docker/config_smtp.php:/var/www/html/php/config_smtp.php:ro
       - visiondata:/run/dartscorator-vision
+      - core-data:/var/lib/dartscorator-core
     depends_on:
       tts-init:
         condition: service_completed_successfully
@@ -97,3 +98,4 @@ volumes:
   tts:
   dbdata:
   visiondata:
+  core-data:

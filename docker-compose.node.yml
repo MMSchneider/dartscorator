@@ -10,7 +10,7 @@ services:
   web:
     environment: *browser-config
     volumes:
-      - ./docker/node/compatibility.conf:/etc/apache2/conf-enabled/dartscorator-node.conf:ro
+      - ./docker/node/compatibility.conf:/etc/apache2/conf-enabled/000-dartscorator-preview.conf:ro
     depends_on:
       node-core:
         condition: service_healthy

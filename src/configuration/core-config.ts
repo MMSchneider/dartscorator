@@ -13,6 +13,8 @@ export interface CoreConfig {
   host: string;
   port: number;
   versionFile: string;
+  appRoot: string;
+  dataDirectory: string;
   databaseFile: string;
   browser: BrowserConfig;
 }
@@ -38,11 +40,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     throw new Error("DARTSCORATOR_CORE_PORT must be an integer from 1 to 65535");
   }
 
+  const appRoot = resolve(env.DARTSCORATOR_APP_ROOT || resolve(__dirname, "../../../.."));
   return {
     host: env.DARTSCORATOR_CORE_HOST || "127.0.0.1",
     port,
-    // The compiled entry points live in dist/core/src.
-    versionFile: resolve(__dirname, "../../../../VERSION"),
+    appRoot,
+    versionFile: join(appRoot, "VERSION"),
+    dataDirectory: resolve(env.DARTS_DATA_DIR || join(appRoot, "data")),
     databaseFile: databasePath(env),
     browser: {
       keyserverPort: parsePort(env.KEYSERVER_PORT) ?? 8080,

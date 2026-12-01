@@ -1,0 +1,96 @@
+import { constants } from "node:fs";
+import { access, lstat, open } from "node:fs/promises";
+import { isIPv4 } from "node:net";
+import { join } from "node:path";
+import { Router } from "express";
+import type { CoreConfig } from "../configuration/core-config.js";
+import { HttpError } from "../server/http-error.js";
+import { log } from "../server/logger.js";
+import { loadDisplaySlides, saveDisplaySlides } from "../services/display-slides.js";
+import { readHostText } from "../services/host-files.js";
+import { legacyTruthy, readJsonObject, smallJsonBody } from "./request-json.js";
+
+export function installationRoutes(config: CoreConfig): Router {
+  const router = Router({ caseSensitive: true, strict: true });
+  const hostFile = join(config.appRoot, "data/display/host.txt");
+  const autostartFile = join(config.appRoot, "data/update/desktop-autostart");
+
+  router.all("/php/host_info.php", async (_request, response) => {
+    const contents = await readHostText(hostFile);
+    const info = { hostname: "", ips: [] as string[] };
+    for (const line of contents.split(/\r?\n/)) {
+      const hostname = /^hostname=([A-Za-z0-9-]{1,63})$/.exec(line)?.[1];
+      if (hostname) info.hostname = hostname;
+      if (line.startsWith("ip=") && isIPv4(line.slice(3))) info.ips.push(line.slice(3));
+    }
+    response.json(info);
+  });
+
+  router.post("/php/display_slides.php", smallJsonBody, async (request, response) => {
+    const body = readJsonObject(request.body);
+    try {
+      response.json(await saveDisplaySlides(config.dataDirectory, legacyTruthy(body.reset) ? {} : body));
+    } catch (error) {
+      log("error", "display-slides-write-failed", { error: error instanceof Error ? error.name : "Unknown" });
+      throw new HttpError(500, "Cannot store the slide settings (no write permission for the data folder)");
+    }
+  });
+  router.all("/php/display_slides.php", async (request, response) => {
+    if (request.method !== "GET") throw new HttpError(405, "Use GET or POST");
+    response.json(await loadDisplaySlides(config.dataDirectory));
+  });
+
+  router.all("/php/desktop_autostart.php", (request, response, next) => {
+    if (request.method === "GET" || request.method === "POST") return next();
+    response.set("Allow", "GET, POST");
+    throw new HttpError(405, "Method not allowed.");
+  }, async (request, response, next) => {
+    const available = await lstat(autostartFile).then(async (stat) => {
+      if (!stat.isFile()) return false;
+      await access(autostartFile, constants.W_OK);
+      return true;
+    }).catch(() => false);
+    if (available) return next();
+    if (request.method === "POST") throw new HttpError(409, "Desktop autostart is unavailable on this installation.");
+    response.json({ available: false, enabled: false });
+  });
+
+  router.get("/php/desktop_autostart.php", async (_request, response) => {
+    try {
+      const file = await open(autostartFile, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      try {
+        const byte = Buffer.alloc(1);
+        const { bytesRead } = await file.read(byte, 0, byte.length, 0);
+        response.json({ available: true, enabled: bytesRead === 1 && byte[0] === 49 });
+      } finally {
+        await file.close();
+      }
+    } catch {
+      throw new HttpError(500, "Could not read the desktop autostart setting.");
+    }
+  });
+  router.post("/php/desktop_autostart.php", (request, _response, next) => {
+    if (request.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
+      throw new HttpError(415, "Send a JSON setting.");
+    }
+    next();
+  }, smallJsonBody, async (request, response) => {
+    const message = "Choose whether desktop autostart is enabled.";
+    const { enabled } = readJsonObject(request.body, message);
+    if (typeof enabled !== "boolean") throw new HttpError(400, message);
+    const file = await open(autostartFile, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0)).catch(() => {
+      throw new HttpError(500, "Could not open the desktop autostart setting.");
+    });
+    try {
+      const { bytesWritten } = await file.write(enabled ? "1" : "0", 0);
+      if (bytesWritten !== 1) throw new Error("Incomplete write");
+      await file.sync();
+    } catch {
+      throw new HttpError(500, "Could not save the desktop autostart setting.");
+    } finally {
+      await file.close();
+    }
+    response.json({ available: true, enabled });
+  });
+  return router;
+}

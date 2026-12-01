@@ -38,7 +38,7 @@
   let stats = null; // answer of php/tournament.php?action=stats
   let statsVersion = null;
   let statsRequest = null;
-  // the same defaults as php/lib/display_slides.php, used until the settings are loaded
+  // the same defaults as the slide settings endpoint, used until the settings are loaded
   let config = {
     order: ["live", "bracket", "table", "highlights", "stats"],
     slides: { live: { on: true, seconds: 40 }, bracket: { on: true, seconds: 12 }, table: { on: true, seconds: 8 }, highlights: { on: true, seconds: 10 }, stats: { on: true, seconds: 12 }, final: { on: true, seconds: 15 } },

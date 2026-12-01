@@ -7,7 +7,7 @@ import { log } from "./logger.js";
 function main(): void {
   const config = loadConfig();
   const database = openDatabase(config.databaseFile);
-  const server = createServer(createApp(config));
+  const server = createServer(createApp(config, database));
   server.once("error", (error: NodeJS.ErrnoException) => {
     if (database.isOpen) database.close();
     log("error", "listen-failed", { code: error.code ?? error.name });

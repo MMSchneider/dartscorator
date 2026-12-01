@@ -46,6 +46,7 @@ services:
       - tts:/opt/dartscorator/tts:ro
       - logs:/var/www/html/logs
       - appdata:/var/www/html/data
+      - core-data:/var/lib/dartscorator-core
       - sounds:/var/www/html/audio/events
       - app-secret:/run/dart-db:ro
     depends_on:
@@ -86,3 +87,4 @@ volumes:
   sounds:
   app-secret:
   root-secret:
+  core-data:

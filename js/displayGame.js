@@ -18,7 +18,7 @@
   const RECORDS_URL = "php/display_records.php";
   const RECORDS_MAX_AGE = 45000;
 
-  // the same defaults as php/lib/display_slides.php, used until the settings are loaded
+  // the same defaults as the slide settings endpoint, used until the settings are loaded
   let config = {
     order: ["live", "highlights", "stats", "versus", "records"],
     slides: { live: { on: true, seconds: 60 }, highlights: { on: true, seconds: 10 }, stats: { on: true, seconds: 12 }, versus: { on: true, seconds: 10 }, records: { on: true, seconds: 10 } },
