@@ -59,6 +59,11 @@ Tests against the dev database must restore it: back up `selected_players` / `ga
 their `player_averages`, `game_history` rows and players, empty `active_games` and reset `data/live_state.json`
 (`{"active":false,"players":[]}`).
 
+## License headers
+
+Every new first-party source file needs the GPL-3.0-or-later header. After creating files run
+`python scripts/add-license-headers.py`; verify with `python scripts/add-license-headers.py --check` (exit code 1 lists missing headers).
+
 ## Git
 
 - Use a feature branch for changes headed to `main` and merge through a pull request. Use the `feature/vision-*` prefix for branches intended for the Vision preview channel.

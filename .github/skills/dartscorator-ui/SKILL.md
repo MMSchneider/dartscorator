@@ -26,6 +26,11 @@ Check every change at several sizes before calling it done.
 - Accessibility: `aria-label` on icon-only buttons, visible focus, `prefers-reduced-motion` respected for animations, sufficient
   contrast on the dark background.
 
+## License headers
+
+New HTML, CSS and JS files must carry the GPL-3.0-or-later header (HTML: the SPDX comment after `<!DOCTYPE html>`; CSS/JS: the block
+comment at the top). Run `python scripts/add-license-headers.py` after creating files. Never edit headers inside `js/lib/` (third party).
+
 ## Pitfalls that already happened
 
 - **Fire TV WebView** shows a visible frame for `mix-blend-mode`/`mask` on animated elements: use real transparent PNGs

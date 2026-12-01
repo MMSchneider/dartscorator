@@ -12,4 +12,9 @@
 - Prefer a single public origin throughout the transition. Consider replacing Apache in a dedicated infrastructure change once the remaining PHP routes and Apache duties have a migration path.
 - Before switching the web server, account for static assets and cache behavior, access restrictions for private files and data, request and upload limits, and the same-origin Vision HTTP and WebSocket proxy. Check the desktop and Raspberry Pi Compose and release setups. Keep persistent data and the published port compatible across the upgrade.
 
+## License headers
+
+- Dart Scorator is licensed under GPL-3.0-or-later (see `LICENSE`). Every new first-party source file (PHP, JS/CJS/TS, CSS, HTML, Python, shell, PowerShell, batch/cmd, SQL, YAML/Compose, Dockerfile, conf/service/timer, Gradle, Java, XML) must start with the license notice defined in `scripts/add-license-headers.py`, after any shebang, `<?php`, `<!DOCTYPE>`, `<?xml?>`, `@charset` or Dockerfile `# syntax` line.
+- Run `python scripts/add-license-headers.py` after adding files and `python scripts/add-license-headers.py --check` to verify. Do not add headers to vendored or third-party code (`vendor/`, `js/lib/`, the Gradle wrapper), generated files, data, docs, or formats without comments such as JSON.
+
 For local setup and verification, see [development documentation](docs/development.md) and the [DartScorator development skill](.github/skills/dartscorator-dev/SKILL.md).

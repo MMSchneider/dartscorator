@@ -107,4 +107,8 @@ Vision 3.1 is an experimental workspace for up to three supported cameras. Linux
 | Investigate a more technical Pi problem | [Pi installation reference](docs/raspberry-pi-install.md) and [Docker reference](docs/raspberry-pi-docker.md) |
 | Understand or improve usability | [UX findings and observation log](ux.md) |
 
+## License
+
+Dart Scorator is free software, licensed under the [GNU General Public License v3.0 or later](LICENSE).
+
 Created by Mike Schneider / dubmajor.de.
