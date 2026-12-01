@@ -20,11 +20,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { readTransaction } from "../database/transaction.js";
 import { HttpError } from "../server/http-error.js";
 import { legacyIntCast, legacyRound } from "../services/legacy-scalars.js";
-import { gameReportInsights, type GamePair } from "./game-report-insights.js";
+import { gameReportInsights } from "./game-report-insights.js";
 import {
   addPlayerResult, leaderboard, minDartsForBestAverage, playerTotals, ratio, resultOrder, scoredGamesReader,
-  type GamePlayer, type PlayerAggregate, type ScoredGame,
+  type PlayerAggregate, type ScoredGame,
 } from "./game-statistics.js";
+import { headToHead, pairFor } from "./head-to-head.js";
 
 const reportSeriesGames = 20;
 const cricketTargets = [20, 19, 18, 17, 16, 15, 25];
@@ -40,24 +41,6 @@ interface TargetPlayerDetails {
 function navigation(ids: string[], gameId: string) {
   const position = Math.max(0, ids.indexOf(gameId));
   return { prev: ids[position - 1] ?? null, next: ids[position + 1] ?? null, number: position + 1, total: ids.length };
-}
-
-function headToHead(players: GamePlayer[], games: ScoredGame[]) {
-  const pairs: GamePair[] = [];
-  for (const [index, a] of players.entries()) {
-    for (const b of players.slice(index + 1)) {
-      const pair = { a: a.id, b: b.id, games: 0, a_wins: 0, b_wins: 0 };
-      for (const game of games) {
-        if (game.players.some(player => player.id === a.id) && game.players.some(player => player.id === b.id)) {
-          pair.games++;
-          pair.a_wins += Number(game.winner_id === a.id);
-          pair.b_wins += Number(game.winner_id === b.id);
-        }
-      }
-      pairs.push(pair);
-    }
-  }
-  return pairs;
 }
 
 function x01Report(game: ScoredGame, games: ScoredGame[]) {
@@ -94,7 +77,8 @@ function x01Report(game: ScoredGame, games: ScoredGame[]) {
       previous: prior && playerTotals(prior), ...order.get(player.id)!,
     };
   });
-  const pairs = headToHead(podium, through);
+  const matchups = headToHead(through, (a, b) => participants.has(a) && participants.has(b));
+  const pairs = podium.flatMap((a, index) => podium.slice(index + 1).map(b => pairFor(matchups, a.id, b.id)));
   const similar = through.filter(other => other.id !== game.id && other.type === game.type && other.duration > 0);
   const avgDuration = ratio(similar.reduce((seconds, other) => seconds + other.duration, 0), similar.length);
   const insights = gameReportInsights(game, comparisons, pairs, avgDuration, similar.length);

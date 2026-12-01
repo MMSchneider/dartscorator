@@ -17,6 +17,7 @@
  */
 
 import { minDartsForBestAverage, type GamePlayer, type ScoredGame } from "./game-statistics.js";
+import type { GamePair } from "./head-to-head.js";
 import { legacyRound } from "../services/legacy-scalars.js";
 
 interface InsightTotals {
@@ -31,14 +32,6 @@ interface InsightPlayer extends GamePlayer {
   co_rate: number;
   previous?: InsightTotals;
   total: InsightTotals;
-}
-
-export interface GamePair {
-  a: number;
-  b: number;
-  games: number;
-  a_wins: number;
-  b_wins: number;
 }
 
 const milestones = new Set([1, 10, 25, 50, 100, 250, 500, 1000]);

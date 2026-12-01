@@ -23,7 +23,9 @@ const { migrateDatabase } = require("../../dist/core/src/database/schema.js");
 const { resultDeleter } = require("../../dist/core/src/games/delete-result.js");
 const { gameReportReader } = require("../../dist/core/src/games/game-report.js");
 const { historyReader } = require("../../dist/core/src/games/history.js");
+const { playerStatsReader } = require("../../dist/core/src/games/player-statistics.js");
 const { resultRecorder } = require("../../dist/core/src/games/record-result.js");
+const { statsCalendar } = require("../../dist/core/src/games/statistics-calendar.js");
 const { gameReportMessage } = require("../../dist/core/src/mail/game-report-message.js");
 
 test("history preserves empty summaries and keeps target games out of the X01 totals", (t) => {
@@ -212,4 +214,53 @@ test("X01 reports bound the browser trend and render the email chart as a PNG", 
   assert.match(message.html, /src="cid:trend"/);
   assert.equal(message.trend.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
   assert.deepEqual([message.trend.readUInt32BE(16), message.trend.readUInt32BE(20)], [820, 540]);
+});
+
+test("player statistics use local calendar days through DST and preserve leap-day overflow", () => {
+  const zone = "Europe/Berlin";
+  const sinceMarch = statsCalendar("30d", Date.parse("2026-04-04T22:30:00Z"), zone);
+  assert.equal(sinceMarch.since, Date.parse("2026-03-05T23:30:00Z") / 1000);
+  assert.deepEqual(sinceMarch.months.at(-1), { key: "2026-04", label: "Apr", year: "2026" });
+  assert.equal(sinceMarch.monthOf(Date.parse("2026-03-31T22:00:00Z") / 1000), "2026-04");
+  const leap = statsCalendar("12m", Date.parse("2024-02-29T11:00:00Z"), zone);
+  assert.equal(leap.since, Date.parse("2023-03-01T11:00:00Z") / 1000);
+});
+
+test("player profiles keep X01 trends and standings apart from target modes and undecided pairs", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  db.exec(`
+    INSERT INTO players (id, name, email) VALUES (19, 'Álpha', ''), (20, 'alpha', ''), (21, 'Zulu', ''), (22, 'Idle', '');
+    INSERT INTO selected_players (game_id, player_id, position) VALUES (1, 20, 0), (1, 19, 1);
+  `);
+  const record = resultRecorder(db);
+  const game = { gameFormat: "First to", checkinRule: "Straight", checkoutRule: "Double", numSets: 1, numLegs: 1 };
+  for (let day = 1; day <= 11; day++) {
+    const time = `2026-03-${String(day).padStart(2, "0")}T10:00:00Z`;
+    record({ ...game, gameId: `x01-${day}`, gameType: "501", winnerId: day === 11 ? 21 : 19,
+      gameStartDateTime: time, gameEndDateTime: time, gameDuration: 120,
+    }, (day === 11 ? [19, 20, 21] : [19, 20]).map(id => ({ id, playerStats: {
+      currentGameAverage: day * 3, currentGameThrows: 9, currentTotalGamePoints: day * 9,
+    } })));
+  }
+  record({ ...game, gameId: "cricket-game", gameType: "cricket", winnerId: 22 }, [
+    { id: 22, playerStats: { currentGameThrows: 10 } },
+  ]);
+  const read = playerStatsReader(db);
+  const now = Date.parse("2026-03-20T12:00:00Z");
+  const selected = read("", "all", now);
+  assert.deepEqual(selected.selected, [20, 19]);
+  assert.equal(selected.source, "selected");
+  assert.deepEqual(selected.all_players.map(player => [player.id, player.games]), [[19, 11], [20, 11], [22, 0], [21, 1]]);
+  const [alpha] = read("19,19,999", "30d", now).profiles;
+  assert.equal(alpha.trend, 15);
+  assert.deepEqual(alpha.form, [...Array(9).fill("W"), "L"]);
+  assert.equal(alpha.best_streak, 10);
+  assert.deepEqual(alpha.opponents[0], { id: 20, name: "alpha", games: 11, wins: 10, losses: 0, decided: 10, win_rate: 100 });
+  assert.deepEqual(selected.pairs, [{ a: 19, b: 20, games: 11, a_wins: 10, b_wins: 0 }]);
+  assert.equal(selected.activity.at(-1).games, 11);
+  assert.equal(selected.recent[0].players.length, 3);
+  assert.equal(selected.profiles[1].records.best_average.game_id, "x01-11");
+  assert.deepEqual(read("22", "all", now).profiles, []);
 });

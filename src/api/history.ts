@@ -21,6 +21,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { resultDeleter } from "../games/delete-result.js";
 import { gameReportReader } from "../games/game-report.js";
 import { historyReader } from "../games/history.js";
+import { playerStatsReader } from "../games/player-statistics.js";
 import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
 import { legacyIntCast } from "../services/legacy-scalars.js";
@@ -33,12 +34,16 @@ export function historyRoutes(db: DatabaseSync, dataDirectory: string): Router {
   const loadHistory = historyReader(db);
   const deleteResult = resultDeleter(db);
   const reports = gameReportReader(db);
+  const playerStats = playerStatsReader(db);
   router.all("/php/gameHistory.php", (_request, response) => {
     response.json(loadHistory());
   });
   router.all("/php/gameReportData.php", (request, response) => {
     const gameId = (queryField(request, "gameId") ?? "").replace(/^[\0\t\n\v\r ]+|[\0\t\n\v\r ]+$/g, "");
     response.json(reports.read(gameId));
+  });
+  router.all("/php/playerStatsData.php", (request, response) => {
+    response.json(playerStats(queryField(request, "players"), queryField(request, "period")));
   });
   router.all("/php/emailGameStats.php", reportMailBody, gameReportMailHandler(reports.forMail, dataDirectory));
   router.post("/php/deleteGame.php", smallJsonBody, (request, response) => {

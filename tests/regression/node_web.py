@@ -296,15 +296,16 @@ def verify_imported_history(browser, origin, api, stack, reference):
     endpoint = "/php/gameHistory.php"
     delete_endpoint = "/php/deleteGame.php"
     report_endpoint = "/php/gameReportData.php"
+    player_stats_endpoint = "/php/playerStatsData.php"
     # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
-    for route in ("gameHistory", "deleteGame", "gameReportData", "emailGameStats"):
+    for route in ("gameHistory", "deleteGame", "gameReportData", "emailGameStats", "playerStatsData"):
         legacy = stack.path / "php" / f"{route}.php"
         legacy.rename(legacy.with_name(f"fixture-{route}.php"))
     stack.compose(
         "exec", "-T", "web", "sh", "-ec",
         "cat > /etc/apache2/conf-enabled/dartscorator-history-fixture.conf && apache2ctl graceful",
         input="".join(f'ProxyPass "{path}" "http://127.0.0.1:3000{path}"\n'
-                      for path in (endpoint, delete_endpoint, report_endpoint)),
+                      for path in (endpoint, delete_endpoint, report_endpoint, player_stats_endpoint)),
     )
     eventually(lambda: api.get(endpoint).status, lambda status: status == 200, "SQLite game history route")
     fresh_history = php(api, "gameHistory")
@@ -324,8 +325,10 @@ def verify_imported_history(browser, origin, api, stack, reference):
           DELETE FROM game_history;
           DELETE FROM player_averages;
           DELETE FROM tournaments;
+          DELETE FROM selected_players;
           DELETE FROM players;
           INSERT INTO players SELECT * FROM fixture.players;
+          INSERT INTO selected_players SELECT * FROM fixture.selected_players;
           INSERT INTO player_averages SELECT * FROM fixture.player_averages;
           INSERT INTO game_history SELECT * FROM fixture.game_history;
           INSERT INTO game_player_stats SELECT * FROM fixture.game_player_stats;
@@ -346,6 +349,7 @@ def verify_imported_history(browser, origin, api, stack, reference):
     assert actual == {key: value for key, value in reference.items() if key != "server_time"}
 
     verify_imported_reports(browser, origin, api, stack, actual["games"])
+    verify_imported_player_stats(browser, origin, api, stack, actual["games"])
 
     assert json_request(api, delete_endpoint, status=405) == {"error": "Use POST"}
     assert post(api, delete_endpoint, "{", status=400) == {"error": "Invalid JSON"}
@@ -593,3 +597,65 @@ def verify_saved_mail_settings(api, stack, address, request):
         assert post(api, address, request, status=500) == {"error": "The report email could not be sent. Check the SMTP settings."}
     finally:
         assert php(api, "mail_settings", method="POST", form={"action": "reset"})["saved"] is False
+
+
+def verify_imported_player_stats(browser, origin, api, stack, games):
+    game = next(game for game in games if game["type"] == "301" and not game["tournament_id"])
+    ids = [player["id"] for player in game["players"]]
+    selected = ",".join(map(str, ids))
+
+    def compare(params):
+        reference = php(api, "fixture-playerStatsData", params=params)
+        response = api.get("/php/playerStatsData.php", params=params)
+        assert response.ok and response.headers["cache-control"] == "no-store"
+        actual = response.json()
+        assert abs(actual.pop("server_time") - reference.pop("server_time")) < 15
+        assert_matching_json(actual, reference, f"Player statistics for {params}")
+        return actual
+
+    assert compare({})["source"] == "selected"
+    for period in ("all", "12m", "30d"):
+        compared = compare({"players": selected, "period": period})
+        assert compared["source"] == "url" and compared["selected"] == ids
+        if period == "all":
+            assert compared["pairs"] and any(record["played"] for record in compared["tournaments"].values())
+    assert compare({"players": selected + f",{ids[0]},missing", "period": "unknown"})["selected"] == ids
+    assert compare({"players": "missing,0"})["source"] == "selected"
+    assert compare({"players": "999999"})["selected"] == []
+    idle = compare({"players": "941"})
+    assert idle["selected"] == [941] and idle["profiles"] == [] and idle["tournaments"] == {}
+    assert any(player["name"] == "Élodie 张 🎯" and player["games"] == 0 for player in idle["all_players"])
+
+    page = browser.new_page()
+    try:
+        page.goto(origin + "/gameCompletionStats.html?gameId=" + game["id"], wait_until="domcontentloaded")
+        with page.expect_response(lambda response: "/php/playerStatsData.php?" in response.url) as first:
+            page.get_by_role("link", name="Compare these players in detail").click()
+        assert first.value.ok and set(first.value.json()["selected"]) == set(ids)
+        expect(page.locator("#heroes .hero")).to_have_count(len(ids))
+        expect(page.locator("#recent .recent-row").first).to_be_visible()
+        expect(page.locator("#tournaments-panel")).to_be_visible()
+        with page.expect_response(lambda response: "/php/playerStatsData.php?" in response.url) as filtered:
+            page.locator("#period").select_option("30d")
+        assert filtered.value.ok and filtered.value.json()["period"] == "30d"
+        expect(page.locator("#ps-error")).to_be_hidden()
+
+        # This existing caller still uses PHP email on the isolated Mailpit stack.
+        with page.expect_response(origin + "/php/emailPlayerStats.php") as mail:
+            page.locator("#ps-mail").click()
+        assert mail.value.ok and mail.value.json()["recipients"] == len(ids) + 1
+        assert mail.value.request.post_data_json == {"players": filtered.value.json()["selected"], "period": "30d"}
+        expect(page.locator("#ps-mail-status .alert-success")).to_be_visible()
+
+        page.goto(origin + "/playerStats.html?playerId=941", wait_until="domcontentloaded")
+        expect(page.locator("#empty-title")).to_have_text("No games to show")
+        expect(page.locator('#player-chips [data-id="941"]')).to_have_attribute("aria-pressed", "true")
+    finally:
+        page.close()
+
+    stack.sql("DELETE FROM selected_players")
+    assert php(api, "reset_selected_players") == {"success": True}
+    fallback = compare({})
+    assert fallback["source"] == "active" and fallback["profiles"]
+    print("  SQLite player profiles matched PHP and rendered player selection, statistics, tournaments and empty states",
+          flush=True)

@@ -122,35 +122,44 @@ export interface PlayerAggregate {
   points: number;
   best_avg: number;
   n180: number;
+  n140: number;
+  n100: number;
+  n60: number;
   highest: number;
   co_opps: number;
   co_hits: number;
+  legs_won: number;
+  legs_lost: number;
+  sets_won: number;
+  sets_lost: number;
   form: Outcome[];
   streak: { type: Outcome; length: number };
+  best_streak: number;
 }
 
-export function addPlayerResult(aggregates: Map<number, PlayerAggregate>, result: GamePlayer): void {
+export function addPlayerResult(aggregates: Map<number, PlayerAggregate>, result: GamePlayer, formLimit = 5): void {
   const outcome = result.won ? "W" : "L";
   let player = aggregates.get(result.id);
   if (!player) {
     player = {
       id: result.id, name: result.name, games: 0, wins: 0, darts: 0, points: 0,
-      best_avg: 0, n180: 0, highest: 0, co_opps: 0, co_hits: 0, form: [], streak: { type: outcome, length: 0 },
+      best_avg: 0, n180: 0, n140: 0, n100: 0, n60: 0, highest: 0, co_opps: 0, co_hits: 0,
+      legs_won: 0, legs_lost: 0, sets_won: 0, sets_lost: 0, form: [], streak: { type: outcome, length: 0 }, best_streak: 0,
     };
     aggregates.set(result.id, player);
   }
   player.games++;
   player.wins += Number(result.won);
-  player.darts += result.darts;
-  player.points += result.points;
-  player.n180 += result.n180;
-  player.co_opps += result.co_opps;
-  player.co_hits += result.co_hits;
+  for (const field of ["darts", "points", "n180", "n140", "n100", "n60", "co_opps", "co_hits",
+    "legs_won", "legs_lost", "sets_won", "sets_lost"] as const) {
+    player[field] += result[field];
+  }
   player.highest = Math.max(player.highest, result.highest);
   if (result.darts >= minDartsForBestAverage) player.best_avg = Math.max(player.best_avg, result.average);
   player.form.push(outcome);
-  if (player.form.length > 5) player.form.shift();
+  if (player.form.length > formLimit) player.form.shift();
   player.streak = { type: outcome, length: outcome === player.streak.type ? player.streak.length + 1 : 1 };
+  if (result.won) player.best_streak = Math.max(player.best_streak, player.streak.length);
 }
 
 export function playerTotals(player: PlayerAggregate) {

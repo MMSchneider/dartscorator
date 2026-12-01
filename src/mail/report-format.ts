@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { applicationTimeZone } from "../configuration/core-config.js";
+
 export const reportPalette = ["#4c9aff", "#34c98b", "#f5a623", "#a78bfa", "#ff5d6c", "#2dbed2"];
 
 const htmlEntities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" };
@@ -36,7 +38,7 @@ export function mailPercent(value: number): string {
   return mailNumber(value, value >= 10 || value === 0 ? 0 : 1) + "%";
 }
 
-const timeZone = process.env.TZ ? Intl.DateTimeFormat().resolvedOptions().timeZone : "Europe/Berlin";
+const timeZone = applicationTimeZone();
 const mailDateParts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const mailTime = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const timestampFormat = new Intl.DateTimeFormat("sv-SE", {

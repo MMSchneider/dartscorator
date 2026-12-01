@@ -52,6 +52,10 @@ export function databasePath(env: NodeJS.ProcessEnv = process.env): string {
   return resolve(env.DARTSCORATOR_DB_PATH || join(homedir(), ".dartscorator", "dartscorator.db"));
 }
 
+export function applicationTimeZone(): string {
+  return process.env.TZ ? Intl.DateTimeFormat().resolvedOptions().timeZone : "Europe/Berlin";
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
   const port = parsePort(env.DARTSCORATOR_CORE_PORT ?? "3000");
   if (port === undefined) {
