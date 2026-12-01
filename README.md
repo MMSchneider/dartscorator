@@ -1,4 +1,5 @@
 # Dart Scorator
+[![License: GPL v3](https://shields.io)](https://gnu.org)
 
 **Your darts night, on the big screen.**
 
