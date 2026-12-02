@@ -1,68 +1,45 @@
 ---
 name: dartscorator-dev
-description: Run, test and verify the Dart Scorator app locally (Docker dev stack with PHP + MariaDB, PHP tests, browser checks, cleaning up test data). Use before and after backend or database changes.
+description: Develop and verify Dart Scorator backend and database changes with Node.js, TypeScript, SQLite, and disposable Docker browser regressions. Use for migration work and local checks of existing callers.
 ---
 
 # Dart Scorator development workflow
 
-## Dev stack
+## Migration target
+
+- Implement new backend work in Node.js and TypeScript under `src/`. Use SQLite and the existing versioned migration system for new persistent data. Keep the web backend independent of the keypad bridge in `RP5/server/`.
+- The target runtime serves the app through Node.js and stores its data in SQLite. Retire PHP, Apache, and MariaDB/MySQL from the installed app. Limit the old stack to existing workflows during the transition and to isolated compatibility, import, and regression tooling. A legacy `.php` URL can remain as a Node compatibility route.
+- Migrate one workflow at a time. Check browser, integration, scheduled-job, and installer callers. Preserve their contracts and keep readers, writers, and backups on the same database when enabling SQLite in the installed app. Verify fresh installs and upgrades on the affected targets. See the [migration status](../../../docs/migration/MIGRATION_STATUS.md) and [repository guidance](../../../AGENTS.md).
+
+## Local verification
+
+Use the Node.js version in [`.nvmrc`](../../../.nvmrc) locally or in a matching Node Docker image. Run `npm ci` to install dependencies and `npm test` to compile and run the core suites. Run browser-independent JavaScript checks with Node, for example `node tests/js/finishes_test.js`. For manual core checks, set `DARTSCORATOR_DB_PATH` to a disposable SQLite file, run `npm start` after compiling, and check `GET /api/health`.
+
+The [development guide](../../../docs/development.md) has the current Compose setup and PHP baseline commands. Rebuild the web image after changing TypeScript or the Dockerfile. Use the Docker regression harness to exercise the real browser and integration entry points on an isolated stack.
 
 ```powershell
-$env:WEB_PORT = "8081"                       # port 80 may be taken
-docker compose up -d --build web db          # PHP 8.2 + Apache, MariaDB 10.11 (seeded from sql/darts-dump.sql)
-curl.exe -s http://127.0.0.1:8081/php/check_updates.php
+python tests/regression/run.py --node-web
+python tests/regression/run.py --node-web --mariadb-import
 ```
 
-- The project folder is bind-mounted, so PHP/JS/CSS edits are live. `docker/config.php` points PHP to the `db` container
-  (database `darts`, user/password `dart`).
-- No PHP or Node on the host: run PHP inside the container, for example `docker compose exec -T web php -l php/xyz.php`.
-- DB shell: `docker compose exec -T db mariadb -udart -pdart darts -e "SELECT ..."` (root password `root`).
-
-## PHP tests
-
-```powershell
-docker compose exec -T web php tests/php/run.php
-```
-
-`tests/php/run.php` creates its own database `darts_test` from `sql/schema.sql`, runs the tests and drops it again; the normal data is
-never touched. Add new tests there (plain `test('name', function () {...})` with `check()` / `checkEquals()`), and keep every new
-table in `sql/schema.sql` **and** create it lazily in PHP (`ensure...` pattern, see `php/lib/active_game_store.php`) so existing
-databases upgrade without a manual migration.
-
-## JavaScript tests
-
-Pure logic without the browser (`js/finishes.js`) is tested with node; the host has none, so use a container:
-
-```powershell
-docker run --rm -v "${PWD}:/app" -w /app node:20-alpine node tests/js/finishes_test.js
-```
-
-Test data hygiene for browser checks that play games: a finished game is recorded for real (game history and the all-time statistics
-of the players). Play with `ZZ ...` players or stop before the end of the game.
+Use the second command when verifying imported data or comparing an SQLite workflow with its MariaDB reference.
 
 ## Browser checks (end to end)
 
-- Open pages with the integrated browser on `http://127.0.0.1:8081/...`. Drive the game without the hardware keypad by calling
+- Open pages on the Compose project's published origin. Drive the game without the hardware keypad by calling
   `processKeypadData('<char>')` in the page (`O` = triple, `N` = double, `J` = 20, `A` = 11, `K` = 25, `M` = 0).
-- Two devices: the browser tool cannot create a second context. Simulate a second device by opening a plain file of the same origin
-  (for example `/docs/tournament.md`), clearing `localStorage`, and loading the page again (navigate away from a game page first, its
-  `pagehide` handler would write the old game back).
-- Pages that were opened with `page.route(...)` mocks keep them: call `page.unrouteAll()` before testing against the real backend.
-- After every JS edit made by a script (PowerShell string replacement) load all pages and look for `pageerror` / console errors: a lost comma
-  or backtick does not show in the PHP tests (this once broke the live state for a whole phase). Test the real flow, not hand-made data
-  (play a match through `game.html`, do not post a live state by hand). Do not run a browser step and a database reset in the same
-  parallel tool call.
+- Use separate Playwright contexts to simulate two devices. If using a single browser context, leave the game page before clearing local storage so its `pagehide` handler saves the old checkpoint first.
+- Remove any request mocks before checking the real backend. Load the affected pages, check for browser errors, and exercise the real flow through the normal controls. Run database resets separately from browser actions.
 
 ## Test data hygiene
 
-Tests against the dev database must restore it: back up `selected_players` / `game_settings` first, use players named `ZZ ...`, then delete
-their `player_averages`, `game_history` rows and players, empty `active_games` and reset `data/live_state.json`
-(`{"active":false,"players":[]}`).
+Use the disposable harness or an isolated local database for scoring and deletion checks. Finished games update history and career statistics. When a check needs a shared development database, use fixture players named `ZZ ...` and save the settings and roster before the run. Remove only the test data you created and restore the saved settings and roster.
 
-## License headers
+## Source documentation and license headers
 
-Every new first-party source file needs the GPL-3.0-or-later header. After creating files run
-`python scripts/add-license-headers.py`; verify with `python scripts/add-license-headers.py --check` (exit code 1 lists missing headers).
+- Put a purpose comment near the top of every new first-party source file, after the GPL-3.0-or-later header. Add missing purpose comments when editing existing files. Use nearby documentation for formats that cannot contain comments.
+- Document named functions, methods, classes, and data structures using the language's usual documentation style. Explain their purpose, inputs and outputs, and any relevant units, invariants, side effects, errors, or compatibility behavior. Explain why complex logic or non-obvious choices work the way they do close to the code.
+- Review every changed source file for missing, stale, or misleading comments. Run `python scripts/add-license-headers.py` after adding source files and `python scripts/add-license-headers.py --check` before handoff.
 
 ## Git
 
