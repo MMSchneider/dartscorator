@@ -17,7 +17,7 @@
  */
 
 // Sounds tab: select a caller pack and assign event sounds from the pack or shared library.
-// The backend is php/sounds.php; the game plays the selection through playEventSound() in js/game.js.
+// Both installation modes use the same sound settings URL and event playback in js/game.js.
 (function () {
   const API = "./php/sounds.php";
   const container = document.getElementById("sound-events");

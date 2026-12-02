@@ -16,15 +16,20 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Validate DartScorator's SQLite file header and apply pending migrations atomically. */
+
 import type { DatabaseSync } from "node:sqlite";
 import { initialSchema } from "./migrations/001-initial.js";
 import { accessIndexes } from "./migrations/002-access-indexes.js";
+import { tournamentTokenKey } from "./migrations/003-tournament-token-key.js";
+import { remoteKeysSchema } from "./migrations/004-remote-keys.js";
 import { writeTransaction } from "./transaction.js";
 
 export const APPLICATION_ID = 0x44415254; // DART
-const migrations = [initialSchema, accessIndexes];
+const migrations = [initialSchema, accessIndexes, tournamentTokenKey, remoteKeysSchema];
 export const SCHEMA_VERSION = migrations.length;
 
+/** Identify an empty or supported database and reject a foreign or newer file before modifying it. */
 export function schemaVersion(db: DatabaseSync): number {
   const header = db.prepare(`
       SELECT (SELECT application_id FROM pragma_application_id) AS application_id,
@@ -45,6 +50,7 @@ export function schemaVersion(db: DatabaseSync): number {
   return version;
 }
 
+/** Apply all pending migrations in version order under one SQLite write lock. */
 export function migrateDatabase(db: DatabaseSync): void {
   if (schemaVersion(db) === SCHEMA_VERSION) return;
 

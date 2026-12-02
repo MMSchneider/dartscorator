@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Drive the Backup tab for both the legacy installation and the SQLite cutover. */
 (function () {
   const API = "./php/database_backup.php";
   const message = document.getElementById("database-backup-message");
@@ -23,6 +24,7 @@
   const createButton = document.getElementById("database-backup-create");
   const restoreButton = document.getElementById("database-backup-restore");
   const fileInput = document.getElementById("database-backup-file");
+  const hint = document.getElementById("database-backup-hint");
   let available = false;
 
   function showMessage(text, type = "success") {
@@ -34,21 +36,22 @@
     return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
 
+  /** Render legacy downloads alongside archives the current database can restore. */
   function render(backups) {
     list.innerHTML = backups.length
       ? backups.map((backup) => `
           <div class="settings-row py-2">
             <div>
-              <div class="settings-row-title">${backup.safety ? "Safety backup" : backup.automatic ? "Automatic backup" : "App backup"}</div>
+              <div class="settings-row-title">${backup.restorable === false ? "Legacy backup" : backup.safety ? "Safety backup" : backup.automatic ? "Automatic backup" : "App backup"}</div>
               <div class="panel-hint mb-0">${new Date(backup.created).toLocaleString()} · ${formatSize(backup.size)}</div>
             </div>
             <div class="d-flex gap-2">
               <a class="btn btn-outline-primary" href="${API}?action=download&file=${encodeURIComponent(backup.name)}">
                 <i class="fas fa-download me-2"></i>Download
               </a>
-              <button type="button" class="btn btn-outline-danger" data-restore-backup="${backup.name}">
+              ${backup.restorable === false ? "" : `<button type="button" class="btn btn-outline-danger" data-restore-backup="${backup.name}">
                 <i class="fas fa-rotate-left me-2"></i>Restore
-              </button>
+              </button>`}
             </div>
           </div>`).join("")
       : '<div class="panel-hint">No backups have been created yet.</div>';
@@ -75,11 +78,16 @@
     showMessage(`Backup restored. Safety backup: ${result.safety_backup}. Reload the app on open devices. ${notices}`.trim());
   }
 
+  /** Load the list and offer the upload formats supported by the active database. */
   async function load() {
     try {
       const response = await fetch(`${API}?action=list`);
       const result = await response.json();
       if (!response.ok || result.error) throw new Error(result.error || `Server error ${response.status}`);
+      if (result.engine === "sqlite") {
+        fileInput.accept = ".zip,.db,.sqlite,.sqlite3,application/zip";
+        if (hint) hint.textContent = "ZIP backups restore the database, sound library, and included settings. A SQLite file restores the database. Convert older SQL backups with the migration tool. Finish any running game first.";
+      }
       available = Boolean(result.available);
       createButton.disabled = !available;
       restoreButton.disabled = !available || fileInput.files.length === 0;

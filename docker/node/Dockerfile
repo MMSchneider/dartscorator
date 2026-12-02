@@ -31,7 +31,8 @@ COPY --from=build /app/package.json /app/package-lock.json ./
 COPY --from=build /app/node_modules/ node_modules/
 COPY --from=build /app/dist/core/ dist/core/
 COPY VERSION ./
-RUN install -d -o node -g node -m 0700 /var/lib/dartscorator
+RUN install -d -o node -g node -m 0700 /var/lib/dartscorator \
+    && install -d -o node -g node -m 0755 /app/data /app/audio/events
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=5s --timeout=2s --start-period=5s CMD ["node", "-e", "fetch('http://127.0.0.1:' + Number(process.env.DARTSCORATOR_CORE_PORT || 3000) + '/api/health').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]

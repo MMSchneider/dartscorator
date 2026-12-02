@@ -46,6 +46,7 @@ docker/**
 !docker/run-web.sh
 !docker/node/
 !docker/node/web.conf
+!docker/node/sqlite-web.conf
 !docker/config.prod.php
 !docker/config_smtp.prod.php
 !docker/seed-sounds.sh

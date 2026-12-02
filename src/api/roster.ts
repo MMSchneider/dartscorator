@@ -19,20 +19,12 @@
 /** Legacy HTTP reads for the player directory and the shared game roster, plus roster replacement and reset. */
 
 import { Router } from "express";
-import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { writeTransaction } from "../database/transaction.js";
+import { playerForBrowser } from "../games/player-row.js";
 import { HttpError } from "../server/http-error.js";
 import { legacyInt } from "../services/legacy-scalars.js";
 import { jsonObject, readJson, smallJsonBody } from "./request-json.js";
-
-/** Convert SQLite hundredths to the decimal strings returned by MariaDB and preserve null statistics. */
-function playerForBrowser(player: Record<string, SQLOutputValue>): Record<string, SQLOutputValue> {
-  return {
-    ...player,
-    allTimeCheckoutQuote: player.allTimeCheckoutQuote == null ? null : (Number(player.allTimeCheckoutQuote) / 100).toFixed(2),
-    allTimeAverage: player.allTimeAverage == null ? null : (Number(player.allTimeAverage) / 100).toFixed(2),
-  };
-}
 
 /** Read player IDs in request order and reject a malformed roster before entering the write transaction. */
 function selectedIds(input: unknown): number[] {

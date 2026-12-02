@@ -18,9 +18,9 @@
 
 /** Resolve the player-name voice catalog and validate voice choices for previews and profile edits. */
 
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { jsonObject } from "../api/request-json.js";
 import { HttpError } from "../server/http-error.js";
+import { readSoundSettings } from "./sound-library.js";
 
 // Keep voice IDs and labels aligned with php/lib/player_name_tts.php during the migration.
 const nameVoices = {
@@ -36,13 +36,24 @@ const nameVoices = {
   } },
 } satisfies Record<string, { label: string; voices: Record<string, string> }>;
 
+/** The engine choices shown in sound settings, in their original display order. */
+export const ttsEngines = { piper: nameVoices.piper.label, kokoro: nameVoices.kokoro.label };
+
 /** Read the selected engine from sound settings, defaulting to Piper when no supported engine is configured. */
 export async function playerNameTtsConfig(dataDirectory: string) {
-  const settings: { _name_tts_engine?: unknown } | null = await readFile(join(dataDirectory, "sound_settings.json"), "utf8")
-    .then(text => JSON.parse(text), () => null)
-    .catch(() => null);
-  const engine = settings?._name_tts_engine === "kokoro" ? "kokoro" : "piper";
+  return localTtsConfig(await readSoundSettings(dataDirectory));
+}
+
+/** Select the active provider and its ordered voice catalog from a sound settings snapshot. */
+export function localTtsConfig(settings: Record<string, unknown>) {
+  const engine = settings._name_tts_engine === "kokoro" ? "kokoro" : "piper";
   return { engine, ...nameVoices[engine] };
+}
+
+/** Return the saved score voice for the active engine, or null when the browser should use the default. */
+export function configuredScoreVoice(settings: Record<string, unknown>, tts = localTtsConfig(settings)): string | null {
+  const voice = jsonObject(settings._score_tts_voices)[tts.engine];
+  return typeof voice === "string" && Object.hasOwn(tts.voices, voice) ? voice : null;
 }
 
 /** Find the provider and display labels for a saved voice, even after the active engine changes. */

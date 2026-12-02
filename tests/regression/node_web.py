@@ -26,8 +26,9 @@ from io import BytesIO
 from time import perf_counter, time
 
 from playwright.sync_api import expect
+from integrations import verify_tournament
 from scoring import DEFAULTS, game, verify_x01_resume
-from support import THREE_MISSES, THREE_TRIPLE_TWENTIES, eventually, json_request, php, post
+from support import Scorer, THREE_MISSES, THREE_TRIPLE_TWENTIES, eventually, json_request, php, post
 
 
 ROUTES = ("version", "runtime_config", "host_info", "display", "display_slides", "desktop_autostart", "update")
@@ -314,6 +315,11 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
     report_endpoint = "/php/gameReportData.php"
     player_stats_endpoint = "/php/playerStatsData.php"
     name_audio_endpoint = "/php/player_name_audio.php"
+    tournament_reference = php(api, "tournament", params={"action": "list"})
+    detail_reference = {
+        row["id"]: php(api, "tournament", params={"action": "get", "id": row["id"]})
+        for row in tournament_reference["tournaments"]
+    }
     # Route only the disposable stack to SQLite. Removing the fixture's PHP handler proves the proxy is in use.
     for route in ("gameHistory", "deleteGame", "gameReportData", "emailGameStats", "playerStatsData",
                   "emailPlayerStats", "emailOverallStats", "player_name_audio", "update_player", "delete_player"):
@@ -334,6 +340,18 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
     assert fresh_history["games"][0]["players"][0]["won"] is True
     assert not fresh_history["tournaments"]
     assert php(api, "gameReportData")["game"]["id"] == fresh_history["games"][0]["id"]
+
+    # Keep a PHP reference for comparisons after routing tournament reads to SQLite in this fixture.
+    shutil.copyfile(stack.path / "php/tournament.php", stack.path / "php/fixture-tournament.php")
+    stack.compose(
+        "exec", "-T", "web", "sh", "-ec",
+        "cat > /etc/apache2/conf-enabled/dartscorator-tournament-fixture.conf && apache2ctl graceful",
+        input=r"""SetEnvIfExpr "%{REQUEST_URI} == '/php/tournament.php' && %{REQUEST_METHOD} != 'GET'" no-proxy=1
+ProxyPassMatch "^(/php/tournament\.php)$" "http://127.0.0.1:3000$1"
+""",
+    )
+    tournament_url = "/php/tournament.php?action=list"
+    eventually(lambda: api.get(tournament_url).json(), lambda data: data == {"tournaments": []}, "Empty SQLite tournament list")
 
     # Replace the preview's disposable rows with the same snapshot used for the PHP response.
     stack.compose("exec", "-T", "web", "node", "-e", """
@@ -358,6 +376,7 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
           INSERT INTO tournaments SELECT * FROM fixture.tournaments;
           INSERT INTO tournament_players SELECT * FROM fixture.tournament_players;
           INSERT INTO tournament_matches SELECT * FROM fixture.tournament_matches;
+          INSERT INTO tournament_board_clients SELECT * FROM fixture.tournament_board_clients;
           COMMIT;
         `);
         db.close();
@@ -370,6 +389,10 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
     assert abs(actual.pop("server_time") - time()) < 15
     assert actual == {key: value for key, value in reference.items() if key != "server_time"}
 
+    verify_imported_tournament_list(browser, origin, api, tournament_reference, actual["tournaments"])
+    verify_imported_tournament_reports(browser, origin, api, detail_reference)
+    verify_imported_tournament_match_and_boards(browser, origin, api, detail_reference)
+    verify_imported_tournament_detail(browser, origin, api, stack, detail_reference)
     verify_imported_player_directory(browser, origin, api, stack)
     verify_imported_reports(browser, origin, api, stack, actual["games"])
     verify_imported_player_stats(browser, origin, api, stack, actual["games"])
@@ -433,6 +456,491 @@ def verify_imported_history(browser, origin, api, stack, reference, with_tts):
     verify_name_audio_writes(browser, origin, api, stack, with_tts)
     verify_profile_writes(browser, origin, api, stack)
     verify_player_deletion(browser, origin, api, stack)
+    verify_tournament_setup(browser, origin, api, stack)
+    tid, token = verify_tournament(browser, origin, api, stack, query=lambda sql: sqlite_fixture_query(stack, sql))
+    verify_tournament_mail(browser, origin, api, stack, tid, token)
+
+
+def sqlite_fixture_query(stack, query):
+    """Query the disposable web volume with the same string-row shape as the MariaDB fixture."""
+    result = stack.compose(
+        "exec", "-T", "web", "runuser", "-u", "www-data", "--", "node", "-e", """
+        const { DatabaseSync } = require("node:sqlite");
+        const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { readOnly: true, timeout: 5000 });
+        console.log(JSON.stringify(db.prepare(process.argv[1]).all().map(row => Object.values(row))));
+        db.close();
+        """, query, capture_output=True,
+    )
+    return [tuple("NULL" if field is None else str(field) for field in row) for row in json.loads(result.stdout)]
+
+
+def normalize_created_draw(detail):
+    """Compare two saved draws by seed and match order, independent of database-generated IDs and time."""
+    tournament = detail["tournament"]
+    for field in ("id", "created_at", "started_at", "finished_at"):
+        del tournament[field]
+    del detail["token"]
+    seeds = {row["id"]: row["seed"] for row in detail["players"]}
+    matches = {row["id"]: index for index, row in enumerate(detail["matches"], 1)}
+    for row in detail["players"]:
+        row["id"] = seeds[row["id"]]
+    if tournament["winner_id"] is not None:
+        tournament["winner_id"] = seeds[tournament["winner_id"]]
+    for row in detail["matches"]:
+        row["id"] = matches[row["id"]]
+        for field in ("p1_id", "p2_id", "winner_id"):
+            if row[field] is not None:
+                row[field] = seeds[row[field]]
+        for field in ("p1_from", "p2_from"):
+            if row[field] is not None:
+                row[field] = matches[row[field]]
+    for row in detail.get("standings", []):
+        row["player_id"] = seeds[row["player_id"]]
+    for group in detail.get("groups", []):
+        group["player_ids"] = [seeds[player] for player in group["player_ids"]]
+        for row in group["standings"]:
+            row["player_id"] = seeds[row["player_id"]]
+    return detail
+
+
+def compare_tournament_play(api, endpoint, reference, setup):
+    """Replay the same manual results on both backends and compare every advancement and final rank."""
+    create = {"action": "create", "pin": "02468", **setup}
+    draws = [post(api, url, create) for url in (endpoint, reference)]
+    # Keep one copy with live IDs to drive the next request.
+    for stage in ("create", "start", "result"):
+        if stage == "start":
+            draws = [post(api, url, {"action": "start", "id": draw["tournament"]["id"]},
+                          headers={"X-Admin-Token": draw["token"]})
+                     for url, draw in zip((endpoint, reference), draws, strict=True)]
+        if stage != "result":
+            actual, expected = (normalize_created_draw(json.loads(json.dumps(draw))) for draw in draws)
+            assert_matching_json(actual, expected, f'{stage} {setup["format"]}')
+            continue
+        while draws[0]["tournament"]["status"] == "running":
+            i = next(i for i, match in enumerate(draws[0]["matches"]) if match["status"] == "ready")
+            updated = []
+            for url, draw in zip((endpoint, reference), draws, strict=True):
+                match = draw["matches"][i]
+                # The losers-bracket finalist wins the first final to exercise a played reset.
+                away = match["stage"] == "F" and match["round"] == 1
+                updated.append(post(api, url, {
+                    "action": "set_result", "id": draw["tournament"]["id"], "match_id": match["id"],
+                    "winner_id": match["p2_id" if away else "p1_id"], "p1_legs": 0 if away else 1, "p2_legs": 1 if away else 0,
+                }, headers={"X-Admin-Token": draw["token"]}))
+            draws = updated
+            actual, expected = (normalize_created_draw(json.loads(json.dumps(draw))) for draw in draws)
+            assert_matching_json(actual, expected, f'Played {setup["format"]} match {i + 1}')
+        assert draws[0]["tournament"]["status"] == "finished"
+
+
+def verify_tournament_setup(browser, origin, api, stack):
+    """Compare the setup and advancement of each format, then exercise the draft editor in Chromium."""
+    endpoint = "/php/tournament.php"
+    reference = "/php/fixture-tournament.php"
+    # Earlier pairing and scoring checks need PHP mutations. Route wizard POSTs to SQLite now.
+    stack.compose(
+        "exec", "-T", "web", "sh", "-ec",
+        "cat > /etc/apache2/conf-enabled/dartscorator-tournament-fixture.conf && apache2ctl graceful",
+        input=r'ProxyPassMatch "^(/php/(?:tournament|remote_keys)\.php)$" "http://127.0.0.1:3000$1"' + "\n",
+    )
+    eventually(lambda: api.post(endpoint, data={"action": "start"}).headers.get("cache-control"),
+               lambda cache: cache == "no-store", "SQLite tournament POST route")
+    # Give both backends the same roster entry after the preceding tests rename and delete players.
+    player_id = 930001
+    stack.sql(f"INSERT INTO players (id, name, email, allTimeAverage) VALUES ({player_id}, 'Setup fixture player', '', 33.33)")
+    stack.compose(
+        "exec", "-T", "web", "runuser", "-u", "www-data", "--", "node", "-e", """
+        const { DatabaseSync } = require("node:sqlite");
+        const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { timeout: 5000 });
+        db.prepare("INSERT INTO players (id, name, email, allTimeAverage) VALUES (?, 'Setup fixture player', '', 3333)")
+          .run(Number(process.argv[1]));
+        db.close();
+        """, str(player_id),
+    )
+    participants = [{"id": player_id}, *[{"guest": f"Fixture guest {i}", "email": ""} for i in range(1, 32)]]
+    formats = (
+        ("single_elim", 7, {"third_place": True}, ("1", "3")),
+        ("round_robin", 5, {"double_round": True}, ("2",)),
+        ("double_elim", 9, {"grand_final_reset": True}, ("L2", "F1")),
+        ("groups_ko", 13, {"groups": 3, "advance": 2, "third_place": True}, ("G", "W2")),
+        ("swiss", 7, {"swiss_rounds": 4}, ("S2", "S4")),
+    )
+    for format_name, count, options, rounds in formats:
+        setup = {
+            "name": f"Fixture setup {format_name}", "format": format_name, "boards": 2,
+            "keypad_pairing": "chooser", "seeding": "average", "points_win": 3,
+            "players": participants[:count], **options,
+            "match_settings": {
+                "default": {"gameType": 301, "numSets": 3, "checkoutRule": "Straight"},
+                "rounds": {key: {"gameFormat": "Best of", "numLegs": 5} for key in rounds},
+            },
+        }
+        request = {"action": "preview", **setup}
+        assert_matching_json(post(api, endpoint, request), post(api, reference, request), f"Preview {format_name}")
+        compare_tournament_play(api, endpoint, reference, setup)
+
+    basic = {"action": "preview", "name": "Fixture setup rejection", "format": "single_elim", "players": participants[:2]}
+    for request, status in (
+        ("{", 400),
+        ({**basic, "action": "create", "pin": "short"}, 400),
+        ({**basic, "players": [{"id": 987654}, participants[1]]}, 404),
+        ({**basic, "players": [participants[0]] * 2}, 400),
+        ({**basic, "players": [{"guest": " GÜEST "}, {"guest": "güest"}]}, 400),
+        ({**basic, "format": "groups_ko"}, 400),
+        ({**basic, "format": "swiss", "players": participants[:4], "swiss_rounds": 4}, 400),
+        ({**basic, "match_settings": {"default": {"gameFormat": "Best of", "numLegs": 4}}}, 400),
+        ({**basic, "match_settings": {"rounds": {"unknown": {}}}}, 400),
+    ):
+        assert post(api, endpoint, request, status=status) == post(api, reference, request, status=status)
+
+    name = "Fixture browser cup"
+    guest = "Fixture browser guest"
+    page = browser.new_page()
+    try:
+        page.goto(origin + "/index.html", wait_until="domcontentloaded")
+        page.locator("#tab-tournament").click()
+        page.locator("#tt-new").click()
+        page.locator("#tw-name").fill(name)
+        for field in ("#tw-pin", "#tw-pin2"):
+            page.locator(field).fill("02468")
+        page.locator("#tw-next").click()
+        page.locator(f'.tw-pick-item[data-toggle="p{player_id}"]').click()
+        page.locator("#tw-guest").fill(guest)
+        page.locator("[data-add-guest]").click()
+        for _ in range(2):
+            with page.expect_response(lambda response: response.url == origin + endpoint and response.request.method == "POST") as preview:
+                page.locator("#tw-next").click()
+            assert preview.value.ok and any(row["name"] == guest for row in preview.value.json()["players"])
+        expect(page.locator("#tw-preview")).to_contain_text(guest)
+        with page.expect_response(lambda response: response.url == origin + endpoint and response.request.method == "POST") as created:
+            page.locator("#tw-next").click()
+        assert created.value.ok
+        # Chromium can discard the response body as soon as the wizard navigates. Check the persisted draft.
+        destination = origin + "/tournament.html?id="
+        page.wait_for_url(lambda url: url.startswith(destination))
+        tid = int(page.url.removeprefix(destination))
+        expect(page.locator("#t-root")).to_contain_text(name)
+        token = page.evaluate("key => JSON.parse(sessionStorage.getItem(key))", f"dartscorator.tournament.{tid}.token")
+        assert token["expires"] > time() * 1000
+        payload = token["token"].split(".")[0]
+        assert json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["t"] == tid
+        detail = php(api, "tournament", params={"action": "get", "id": tid})
+        assert detail["tournament"]["name"] == name and "token" not in detail
+        assert [row["name"] for row in detail["players"] if row["guest"]] == [guest]
+        assert stack.sql("SELECT id FROM tournaments WHERE name = 'Fixture browser cup'") == []
+
+        page.locator('[data-action="lock"]').click()
+        page.locator('[data-action="unlock"]').click()
+        page.locator("#pin-input").fill("02468")
+        page.locator('#pin-form button[type="submit"]').click()
+        expect(page.locator('[data-action="lock"]')).to_be_visible()
+        page.locator(f'a[href="index.html?edit={tid}#tournament"]').click()
+        edited = name + " edited"
+        page.locator("#tw-name").fill(edited)
+        for field in ("#tw-pin", "#tw-pin2"):
+            page.locator(field).fill("01357")
+        for _ in range(3):
+            page.locator("#tw-next").click()
+        expect(page.locator("#tw-preview")).to_contain_text(guest)
+        page.locator("#tw-next").click()
+        page.wait_for_url(destination + str(tid))
+        expect(page.locator("#t-root")).to_contain_text(edited)
+        changed = php(api, "tournament", params={"action": "get", "id": tid})
+        assert changed["tournament"]["version"] == detail["tournament"]["version"] + 1
+        assert changed["players"] == detail["players"]
+        assert post(api, endpoint, {"action": "unlock", "id": tid, "pin": "02468"}, status=403) == {"error": "Wrong PIN"}
+        new_token = post(api, endpoint, {"action": "unlock", "id": tid, "pin": "01357"})["token"]
+        aborted = post(api, endpoint, {"action": "abort", "id": tid}, headers={"X-Admin-Token": new_token})
+        assert aborted["tournament"]["status"] == "aborted"
+        assert post(api, endpoint, {"action": "delete", "id": tid}, headers={"X-Admin-Token": new_token}) == {"deleted": True}
+    finally:
+        page.close()
+    print("  All five SQLite tournaments matched PHP from setup through final ranks, and Chromium unlocked and edited a draft", flush=True)
+
+
+def verify_tournament_mail(browser, origin, api, stack, tid, token):
+    """Send a completed SQLite tournament result from the browser and inspect Mailpit delivery."""
+    with browser.new_context(base_url=origin) as context:
+        page = context.new_page()
+        page.goto(f"/tournament.html?id={tid}", wait_until="domcontentloaded")
+        page.evaluate("([key, value]) => sessionStorage.setItem(key, JSON.stringify(value))", [
+            f"dartscorator.tournament.{tid}.token", {"token": token, "expires": time() * 1000 + 30000},
+        ])
+        page.reload(wait_until="domcontentloaded")
+        with page.expect_response(lambda response: response.url == origin + "/php/tournament.php"
+                                  and response.request.method == "POST"
+                                  and response.request.post_data_json.get("action") == "email_result") as sent:
+            page.locator('[data-action="email"]').click()
+        assert sent.value.ok and sent.value.json()["recipients"] >= 2
+        expect(page.get_by_role("alert")).to_contain_text("Result sent")
+    message = latest_mail(stack)
+    assert message["Subject"].startswith("Tournament ZZ Fixture SQLite Cup:")
+    assert "tournament-recipient@example.test" in [entry["Address"] for entry in message["Bcc"]]
+    assert "Final ranking" in message["HTML"] and "Tournament average" in message["HTML"]
+    assert "Highlights" in message["Text"]
+    print("  SQLite tournament result reached Mailpit from the tournament page", flush=True)
+
+
+def verify_imported_tournament_list(browser, origin, api, reference, history_tournaments):
+    """Check imported summaries and their normal browser entry points on the same origin."""
+    endpoint = "/php/tournament.php"
+    for path in (endpoint, endpoint + "?action=list"):
+        response = api.get(path)
+        assert response.ok and response.headers["cache-control"] == "no-store"
+        assert_matching_json(response.json(), reference, "Imported tournament list")
+    assert history_tournaments == reference["tournaments"]
+    tournaments = reference["tournaments"]
+    assert [row["status"] for row in tournaments] == ["running", "setup", "setup", "setup", "finished", "aborted", "aborted"]
+    assert [row["id"] for row in tournaments[1:4]] == [1903, 1902, 1906]
+    running = tournaments[0]
+    assert (running["players"], running["done"], running["total"], running["winner"]) == (2, 1, 3, None)
+    assert tournaments[4]["winner"]
+    assert post(api, endpoint, {"action": "start", "id": running["id"]}, status=401) == {
+        "error": "Enter the admin PIN first",
+    }
+
+    page = browser.new_page()
+    try:
+        with page.expect_response(origin + endpoint + "?action=list") as response:
+            page.goto(origin + "/index.html", wait_until="domcontentloaded")
+        assert response.value.json() == reference
+        expect(page.locator("#running-tournaments .active-game-player-name")).to_have_text(running["name"])
+        expect(page.locator("#running-tournaments .active-game-player-score")).to_have_text("1/3")
+        page.locator("#nav-display").click()
+        expect(page.locator(f'#display-options [data-open="display.html?t={running["id"]}&board=3"]')).to_be_visible()
+        page.locator("#displayModal .btn-close").click()
+
+        page.locator("#tab-tournament").click()
+        expect(page.locator("#tt-list .tt-item strong")).to_have_text([row["name"] for row in tournaments])
+        finished = tournaments[4]
+        row = page.locator(f'#tt-list .tt-item[href="tournament.html?id={finished["id"]}"]')
+        expect(row).to_contain_text(finished["winner"])
+        detail = f"{origin}{endpoint}?action=get&id={finished['id']}"
+        with page.expect_response(lambda response: response.url == detail) as loaded:
+            row.click()
+        assert loaded.value.json()["tournament"]["id"] == finished["id"]
+
+        page.goto(origin + "/display.html", wait_until="domcontentloaded")
+        with page.expect_response(origin + endpoint + "?action=list") as response:
+            # The TV remote uses this bridge while the idle display hides its toolbar.
+            page.evaluate("window.DartScoratorDisplayMenu.ok()")
+        assert response.value.json() == reference
+        expect(page.get_by_role("button", name=f'{running["name"]} · Board 3')).to_be_visible()
+    finally:
+        page.close()
+    print("  The imported tournament list matched PHP on the home screen and in both display pickers", flush=True)
+
+
+def verify_imported_tournament_detail(browser, origin, api, stack, reference):
+    """Compare every format and drive the detail read from the tournament, board and display pages."""
+    endpoint = "/php/tournament.php?action=get"
+    formats = set()
+    for tid, expected in reference.items():
+        response = api.get(f"{endpoint}&id={tid}")
+        assert response.ok and response.headers["cache-control"] == "no-store"
+        assert_matching_json(response.json(), expected, f"Tournament detail for {tid}")
+        formats.add(expected["tournament"]["format"])
+    assert formats == {"single_elim", "double_elim", "groups_ko", "round_robin", "swiss"}
+    assert json_request(api, endpoint, status=404) == {"error": "Tournament not found"}
+    assert json_request(api, endpoint + "&id=99999&since=1", status=404) == {"error": "Tournament not found"}
+
+    swiss = reference[1901]
+    assert [(row["points"], row["buchholz"], row["byes"]) for row in swiss["standings"]] == [(3, 3, 0), (3, 3, 1)]
+    assert [row["claim_active"] for row in swiss["matches"]] == [False, False, True, False, False]
+    assert [row["player_id"] for row in reference[1904]["standings"][:2]] == [
+        row["id"] for row in reversed(reference[1904]["players"][:2])
+    ]
+    assert [group["name"] for group in reference[1905]["groups"]] == ["Group A", "Group B"]
+    assert reference[1905]["matches"][-1]["round_name"] == "Third place"
+    assert [row["name"] for row in reference[1906]["rounds"]] == [
+        "Winners · Semi finals", "Winners final", "Losers round 1", "Losers final", "Grand final", "Grand final (reset)",
+    ]
+
+    version = swiss["tournament"]["version"]
+    url = f"{origin}{endpoint}&id=1901"
+    polled_url = f"{url}&since={version}"
+    page = browser.new_page()
+    try:
+        with page.expect_response(url) as first:
+            page.goto(origin + "/tournament.html?id=1901", wait_until="domcontentloaded")
+        assert first.value.json() == swiss
+        expect(page.locator("#t-standings")).to_contain_text("ZZ Fixture Alpha")
+        with page.expect_response(polled_url) as poll:
+            pass
+        assert poll.value.json() == {"unchanged": True, "version": version}
+
+        # A version bump in SQLite alone demonstrates that the existing client's next poll uses the preview.
+        with page.expect_response(polled_url) as refreshed:
+            stack.compose("exec", "-T", "web", "node", "-e", """
+                const { DatabaseSync } = require("node:sqlite");
+                const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { timeout: 5000 });
+                db.exec("UPDATE tournaments SET version = version + 1 WHERE id = 1901");
+                db.close();
+            """)
+        updated = refreshed.value.json()
+        assert updated == swiss | {"tournament": swiss["tournament"] | {"version": version + 1}}
+
+        with page.expect_response(url) as board:
+            page.goto(origin + "/board.html?t=1901&board=1", wait_until="domcontentloaded")
+        assert board.value.json() == updated
+        expect(page.get_by_role("link", name="Take over from Fixture scorer")).to_be_visible()
+        with page.expect_response(url) as display:
+            page.goto(origin + "/display.html?t=1901", wait_until="domcontentloaded")
+        assert display.value.json() == updated
+        expect(page.locator("#t-info")).to_contain_text(swiss["tournament"]["name"])
+    finally:
+        page.close()
+    print("  Imported tournament detail matched PHP for five formats and polled through the browser", flush=True)
+
+
+def verify_imported_tournament_match_and_boards(browser, origin, api, details):
+    """Compare match setup and device presence with PHP, then open a match through the real scoring flow."""
+    endpoint = "/php/tournament.php"
+    knockout = next(data for data in details.values() if data["tournament"]["format"] == "single_elim")
+    finished_id = knockout["tournament"]["id"]
+    finished_match = knockout["matches"][0]["id"]
+    for tid, match_id, status in (
+        (1901, 2912, 200), (1901, 2914, 200), (1901, 2915, 200),
+        (finished_id, finished_match, 200), (1901, finished_match, 404), (99999, 2914, 404),
+    ):
+        params = {"action": "match", "id": tid, "match_id": match_id}
+        assert_matching_json(
+            php(api, "tournament", params=params, status=status),
+            php(api, "fixture-tournament", params=params, status=status),
+            f"Tournament match {tid}/{match_id}",
+        )
+    match = php(api, "tournament", params={"action": "match", "id": 1901, "match_id": 2914})
+    assert match["settings"]["gameType"] == "301" and match["lease"] == 45
+    assert match["game_id"] == "T1901M2914"
+    assert [player["position"] for player in match["players"]] == [1, 2]
+    assert post(api, endpoint, {
+        "action": "claim", "id": 1901, "match_id": 2912, "client_id": "fixture-pending", "board": 2,
+    }, status=409) == {"error": "This match cannot be played now"}
+
+    boards_url = f"{origin}{endpoint}?action=boards&id=1901"
+    reference = php(api, "fixture-tournament", params={"action": "boards", "id": 1901})
+    response = api.get(boards_url)
+    assert response.ok and response.headers["cache-control"] == "no-store"
+    boards = response.json()["boards"]
+    assert [(b["match_id"], b["scorer"]) for b in boards] == [
+        (2913, "Fixture scorer"), (2914, None), (None, None),
+    ]
+    assert [row["label"] for row in boards[0]["scorers"]] == [None, "Fixture scorer"]
+    assert [row["label"] for row in boards[1]["keypads"]] == ["Alpha keypad", "Éclair", "Offline keypad"]
+    assert boards[1]["keypads"][-1]["online"] is False
+    for board, expected in zip(boards, reference["boards"], strict=True):
+        for role in ("scorers", "keypads"):
+            for device, source in zip(board[role], expected[role], strict=True):
+                # The requests arrive independently. Check each online flag against its own clock reading.
+                assert abs(device["seen_ago"] - source["seen_ago"]) <= 3
+                assert device["online"] is (device["seen_ago"] <= 25)
+                assert source["online"] is (source["seen_ago"] <= 25)
+                source.update(seen_ago=device["seen_ago"], online=device["online"])
+        assert_matching_json(board, expected, f"Tournament board {board['board']}")
+    assert php(api, "tournament", params={"action": "boards", "id": 99999}, status=404) == {
+        "error": "Tournament not found",
+    }
+
+    page = browser.new_page()
+    try:
+        with page.expect_response(boards_url) as presence:
+            page.goto(origin + "/keypad.html?t=1901&via=chooser", wait_until="domcontentloaded")
+        assert presence.value.ok
+        expect(page.locator("#gate-title")).to_have_text("Which board?")
+        expect(page.locator("#gate-actions")).to_contain_text("3 keypads")
+
+        with page.expect_response(boards_url) as presence:
+            page.goto(origin + "/board.html?t=1901&board=2", wait_until="domcontentloaded")
+        assert presence.value.ok
+        expect(page.locator("#b-devices")).to_contain_text("Offline keypad")
+        resume = page.locator('#b-matches a[href="game.html?t=1901&m=2914&board=2"]')
+        expect(resume).to_contain_text("Resume")
+        with page.expect_response(lambda response: response.url == origin + endpoint
+                                  and response.request.method == "POST"
+                                  and response.request.post_data_json["action"] == "claim") as claim:
+            resume.click()
+        assert claim.value.ok
+        scoring = claim.value.json()
+        for key in ("tournament", "round_name", "settings", "players", "game_id", "lease"):
+            assert_matching_json(scoring[key], match[key], f"Scorer match {key}")
+        scorer = Scorer(page)
+        assert scorer.scores == [301, 301] and scorer.game_id == match["game_id"]
+        assert scorer.read("gameData.players.map(player => player.id)") == [player["id"] for player in match["players"]]
+    finally:
+        page.close()
+    print("  Imported match rules and board presence matched PHP and opened the scorer and keypad chooser", flush=True)
+
+
+def verify_imported_tournament_reports(browser, origin, api, details):
+    """Compare imported statistics and podiums with PHP, then open the reports through the existing screens."""
+    endpoint = "/php/tournament.php"
+    stats_for = {}
+    for tid in details:
+        params = {"action": "stats", "id": tid}
+        response = api.get(endpoint, params=params)
+        assert response.ok and response.headers["cache-control"] == "no-store"
+        stats_for[tid] = response.json()
+        assert_matching_json(stats_for[tid], php(api, "fixture-tournament", params=params), f"Tournament stats {tid}")
+    assert php(api, "tournament", params={"action": "stats", "id": 99999}, status=404) == {
+        "error": "Tournament not found",
+    }
+
+    finished_id, stats = next((tid, data) for tid, data in stats_for.items() if data["tournament"]["status"] == "finished")
+    assert stats["games_recorded"] == len(stats["match_stats"]) == 3
+    assert stats["players"][0]["final_rank"] == 1
+    # The browser's short 301 games contribute 180s and totals. Nine-dart records are covered in the core suite.
+    assert "Most 180s" in {row["title"] for row in stats["highlights"]}
+    manual = next(data for data in stats_for.values() if data["tournament"]["name"] == "ZZ Older league")
+    assert manual["games_recorded"] == 0 and manual["match_stats"] == {}
+    assert any(row["wins"] > 0 and row["average"] is None for row in manual["players"])
+    assert any(row["title"] == "Biggest upset" for row in manual["highlights"])
+
+    hall_url = f"{origin}{endpoint}?action=hall"
+    response = api.get(hall_url)
+    assert response.ok and response.headers["cache-control"] == "no-store"
+    hall = response.json()
+    assert_matching_json(hall, php(api, "fixture-tournament", params={"action": "hall"}), "Tournament hall of fame")
+    assert [row["id"] for row in hall["tournaments"]] == [finished_id]
+    podium = hall["tournaments"][0]["podium"]
+    assert [row["rank"] for row in podium] == [1, 2, 3, 3]
+    guest_ids = {row["id"] for row in stats["players"] if row["guest"]}
+    assert guest_ids & {row["id"] for row in podium}
+    assert not guest_ids & {row["id"] for row in hall["players"]}
+    assert post(api, endpoint, {"action": "email_result", "id": finished_id}, status=401) == {
+        "error": "Enter the admin PIN first",
+    }
+
+    page = browser.new_page()
+    try:
+        stats_url = f"{origin}{endpoint}?action=stats&id={finished_id}"
+        with page.expect_response(stats_url) as report:
+            page.goto(f"{origin}/tournament.html?id={finished_id}", wait_until="domcontentloaded")
+        assert report.value.json() == stats
+        expect(page.locator(".ts-table .ts-player")).to_have_text([row["name"] for row in stats["players"]])
+        winner = stats["players"][0]
+        path = page.locator(f'.t-path[data-path="{winner["id"]}"]')
+        path.locator("summary").click()
+        expect(path.locator(".tp-round")).to_have_text([step["round_name"] for step in stats["path"][str(winner["id"])]])
+
+        for view, content in (("stats", winner["name"]), ("highlights", "Most 180s")):
+            with page.expect_response(stats_url) as report:
+                page.goto(f"{origin}/display.html?t={finished_id}&view={view}", wait_until="domcontentloaded")
+            assert report.value.json() == stats
+            expect(page.locator(f"#tv-{view}").get_by_text(content, exact=True).first).to_be_visible()
+
+        page.goto(origin + "/index.html", wait_until="domcontentloaded")
+        with page.expect_response(hall_url) as report:
+            page.locator("#tab-tournament").click()
+        assert report.value.json() == hall
+        expect(page.locator("#tt-hall .hf-item strong")).to_have_text(podium[0]["name"])
+        expect(page.locator("#tt-hall .hf-table tbody td:nth-child(2)")).to_have_text(
+            [row["name"] for row in hall["players"]],
+        )
+    finally:
+        page.close()
+    print("  Imported tournament statistics and hall of fame matched PHP and rendered on the tournament, display and home pages",
+          flush=True)
 
 
 def assert_matching_json(actual, reference, description):
@@ -772,7 +1280,7 @@ def verify_profile_writes(browser, origin, api, stack):
         player_id = result["id"]
         params = {"id": player_id}
         created_profile = profile(player_id)
-        assert (created_profile["name"], created_profile["email"], created_profile["updated_at"]) == (name, email, None)
+        assert (created_profile["name"], created_profile["email"], created_profile["updated_at"]) == (name, email, None), created_profile
         first_record = json_request(api, audio, params=params)
         assert first_record["has_audio"]
         assert api.get(audio, params=params | {"wav": 1}).body() == base64.b64decode(preview.value.json()["audio"])

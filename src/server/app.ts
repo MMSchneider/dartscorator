@@ -22,6 +22,7 @@ import express, { type ErrorRequestHandler } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { checkpointRoutes } from "../api/checkpoints.js";
 import { checkout } from "../api/checkout.js";
+import { databaseBackupRoute, databaseBackupRoutes } from "../api/database-backups.js";
 import { gameSettingsRoutes } from "../api/game-settings.js";
 import { historyRoutes } from "../api/history.js";
 import { installationRoutes } from "../api/installation.js";
@@ -31,9 +32,15 @@ import { mailSettingsRoutes } from "../api/mail-settings.js";
 import { metadataRoutes } from "../api/metadata.js";
 import { playerNameAudioRoutes } from "../api/player-name-audio.js";
 import { playerProfileRoutes } from "../api/player-profile.js";
+import { powerRoutes } from "../api/power.js";
 import { resultRoutes } from "../api/results.js";
 import { rosterRoutes } from "../api/roster.js";
+import { scoreSpeechRoutes } from "../api/score-speech.js";
+import { soundRoutes } from "../api/sounds.js";
+import { speakerRoutes } from "../api/speaker.js";
+import { tournamentRoutes } from "../api/tournaments.js";
 import { updateRoutes } from "../api/updates.js";
+import { appBackups } from "../backup/service.js";
 import type { CoreConfig } from "../configuration/core-config.js";
 import { playerNameRecords } from "../games/player-name-record.js";
 import { playerNamePreviews } from "../services/player-name-previews.js";
@@ -41,7 +48,7 @@ import { HttpError } from "./http-error.js";
 import { log } from "./logger.js";
 
 /** Create the Express app. Passing a SQLite connection enables the database-backed preview workflows. */
-export function createApp(config: CoreConfig, database?: DatabaseSync): express.Express {
+export function createApp(config: CoreConfig, database?: DatabaseSync, backups = database && appBackups(config, database)): express.Express {
   const app = express();
   app.disable("x-powered-by");
   app.disable("etag");
@@ -51,6 +58,17 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
     response.set("Cache-Control", "no-store");
     next();
   });
+  if (backups) {
+    app.use((request, response, next) => {
+      if (request.path !== databaseBackupRoute && request.path !== "/api/health") {
+        const leave = backups.enterRequest();
+        response.once("finish", leave);
+        response.once("close", leave);
+      }
+      next();
+    });
+    app.use(databaseBackupRoutes(backups));
+  }
 
   app.get("/api/health", (_request, response) => {
     response.json({ service: "dartscorator-core", status: "ok" });
@@ -70,8 +88,13 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
     app.use(playerProfileRoutes(database, nameRecords, namePreviews, config));
     app.use(rosterRoutes(database));
     app.use(playerNameAudioRoutes(nameRecords, namePreviews, config));
+    app.use(powerRoutes());
+    app.use(scoreSpeechRoutes(config));
+    app.use(soundRoutes(config));
+    app.use(speakerRoutes(config, nameRecords));
     app.use(resultRoutes(database));
     app.use(historyRoutes(database, config.dataDirectory));
+    app.use(tournamentRoutes(database, config.dataDirectory));
   }
   app.get("/api/x01/checkout", checkout);
   app.use((_request, _response, next) => {
@@ -85,7 +108,7 @@ export function createApp(config: CoreConfig, database?: DatabaseSync): express.
       return;
     }
     if (error instanceof HttpError) {
-      response.status(error.status).json({ error: error.message });
+      response.status(error.status).json({ ...error.data, error: error.message });
       return;
     }
     if (error?.type === "entity.too.large") {

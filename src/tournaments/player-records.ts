@@ -16,8 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Summarize finished-tournament participation and placings for player statistics. */
+
 import type { DatabaseSync } from "node:sqlite";
 
+/** A recent tournament and the player's final placing, if it was recorded. */
 interface RecentTournament {
   id: number;
   name: string;
@@ -27,17 +30,38 @@ interface RecentTournament {
   rank: number | null;
 }
 
-interface TournamentRecord {
+/** Counts and best rank shared by player statistics and the hall of fame. */
+export interface TournamentPlacements {
   played: number;
   titles: number;
   finals: number;
   podiums: number;
   best_rank: number | null;
+}
+
+/** Player tournament history adds the match record and up to five recent tournaments. */
+interface TournamentRecord extends TournamentPlacements {
   wins: number;
   losses: number;
   recent: RecentTournament[];
 }
 
+/** Initialize a placement record for a player who has yet to appear in a finished tournament. */
+export function emptyTournamentPlacements(): TournamentPlacements {
+  return { played: 0, titles: 0, finals: 0, podiums: 0, best_rank: null };
+}
+
+/** Count a tournament appearance and any recorded rank using the shared placement rules. */
+export function addTournamentPlacement(record: TournamentPlacements, rank: number | null): void {
+  record.played++;
+  if (rank === null) return;
+  record.titles += Number(rank === 1);
+  record.finals += Number(rank <= 2);
+  record.podiums += Number(rank <= 3);
+  record.best_rank = Math.min(record.best_rank ?? rank, rank);
+}
+
+/** Prepare finished-tournament records for the requested players, including players with no results. */
 export function tournamentPlayerRecords(db: DatabaseSync) {
   const tournaments = db.prepare(`
     SELECT tp.player_id, tp.final_rank AS rank, t.id, t.name, t.format, t.finished_at,
@@ -56,19 +80,13 @@ export function tournamentPlayerRecords(db: DatabaseSync) {
     const records: Record<number, TournamentRecord> = {};
     if (!players.size) return records;
     for (const id of players) {
-      records[id] = { played: 0, titles: 0, finals: 0, podiums: 0, best_rank: null, wins: 0, losses: 0, recent: [] };
+      records[id] = { ...emptyTournamentPlacements(), wins: 0, losses: 0, recent: [] };
     }
     const ids = JSON.stringify([...players]);
     for (const { player_id, ...row } of tournaments.all(ids) as unknown as (RecentTournament & { player_id: number })[]) {
       const record = records[player_id];
       const { rank } = row;
-      record.played++;
-      if (rank !== null) {
-        record.titles += Number(rank === 1);
-        record.finals += Number(rank <= 2);
-        record.podiums += Number(rank <= 3);
-        record.best_rank = Math.min(record.best_rank ?? rank, rank);
-      }
+      addTournamentPlacement(record, rank);
       if (record.recent.length < 5) record.recent.push(row);
     }
     for (const match of matches.all(ids)) {

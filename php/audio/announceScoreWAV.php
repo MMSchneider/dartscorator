@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// Play allowed recordings on the host speaker using the same player-name source as the web app.
 require_once __DIR__ . '/../lib/speaker_playback.php';
 
 header('Content-Type: application/json');

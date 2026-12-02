@@ -72,6 +72,14 @@ docker exec disposable-mariadb sh -ec 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec m
 
 For MySQL, use the `mysql` client and that container's credential. Grant the migration reader access to the restored schema and follow the live export steps against the disposable server. If the historical exporter interpreted a `TIMESTAMP` in a specific session zone, use a dump and restore procedure that preserves that session zone. The dump client's directives normally capture it when supplied in the backup. [MariaDB dump and restore options](https://mariadb.com/docs/server/clients-and-utilities/backup-and-restore/backup-and-restore-clients/mariadb-dump)
 
+After converting the SQL from a legacy ZIP, pair that SQLite result with the original archive's settings, sounds and Vision references. Run this from a built checkout with its Node dependencies installed. The command publishes a new ZIP and leaves both inputs in place.
+
+```sh
+node dist/core/src/backup/cli.js convert-zip legacy.zip imported.db converted.zip
+```
+
+Upload `converted.zip` from Advanced settings in an installed SQLite deployment. For a database-only migration, upload the imported SQLite file or provision it as the installed database. [Installed SQLite mode](sqlite-storage.md#opt-in-on-docker)
+
 ### Intermediate format
 
 The exporter writes version 1 of `dartscorator-mariadb-export`, a UTF-8 JSON Lines file. Its first record contains the source server and time zones plus each table's ordered column names and data types, primary key, row count and optional next ID. The following records are positional row arrays in table order. Cells are strings or JSON null. Numbers use decimal text and BLOBs use standard padded base64. The final record holds the SHA-256 of the UTF-8 header and row lines with LF separators. Keep the original file and check it with `import --dry-run` before using it as a migration source.

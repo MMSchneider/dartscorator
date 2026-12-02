@@ -295,6 +295,8 @@ window.DartScoratorGerman = Object.freeze({
   "Create and download": "Erstellen und herunterladen",
   "Restore backup": "Sicherung wiederherstellen",
   "ZIP backups restore the database, sound library, and the settings they contain. Older SQL backups restore the database. Finish any running game first. The app creates a safety backup automatically.": "ZIP-Sicherungen stellen Datenbank, Tonbibliothek und enthaltene Einstellungen wieder her. Ältere SQL-Sicherungen stellen die Datenbank wieder her. Beende vorher laufende Spiele. Die App erstellt automatisch eine Sicherheitssicherung.",
+  "ZIP backups restore the database, sound library, and included settings. A SQLite file restores the database. Convert older SQL backups with the migration tool. Finish any running game first.": "ZIP-Sicherungen stellen Datenbank, Tonbibliothek und enthaltene Einstellungen wieder her. Eine SQLite-Datei stellt die Datenbank wieder her. Wandle ältere SQL-Sicherungen mit dem Migrationswerkzeug um. Beende vorher laufende Spiele.",
+  "Legacy backup": "Ältere Sicherung",
   "Restore": "Wiederherstellen",
   "Recent backups": "Letzte Sicherungen",
   "The system keeps eight daily automatic backups. Any listed backup can be downloaded or restored directly.": "Das System behält acht automatische Tagessicherungen. Du kannst jede Sicherung in der Liste herunterladen oder direkt wiederherstellen.",

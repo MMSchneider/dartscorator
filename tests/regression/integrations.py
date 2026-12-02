@@ -27,14 +27,21 @@ from support import (
 )
 
 
-def verify_tournament(browser, origin, api, stack):
+def verify_tournament(browser, origin, api, stack, *, query=None):
+    """Run the same two-board browser tournament against PHP or the routed SQLite fixture."""
+    sqlite = query is not None
+    sql = query if sqlite else stack.sql
     endpoint = "/php/tournament.php"
     players = php(api, "players")
+    if sqlite:
+        players = [player for player in players if player["name"] in ("ZZ Fixture Alpha", "ZZ Fixture Bravo")]
     assert len(players) == 2, players
+    name = "ZZ Fixture SQLite Cup" if sqlite else "ZZ Fixture Cup"
     data = {
-        "name": "ZZ Fixture Cup", "format": "single_elim", "boards": 2, "keypad_pairing": "qr",
+        "name": name, "format": "single_elim", "boards": 2, "keypad_pairing": "qr",
         "players": [{"id": player["id"]} for player in players] + [
-            {"guest": "ZZ Fixture Guest One"}, {"guest": "ZZ Fixture Guest Two"},
+            {"guest": "ZZ Fixture Guest One", "email": "tournament-recipient@example.test" if sqlite else ""},
+            {"guest": "ZZ Fixture Guest Two"},
         ],
         "match_settings": {"default": {
             "gameType": "301", "gameFormat": "First to", "numSets": 1, "numLegs": 1,
@@ -45,14 +52,18 @@ def verify_tournament(browser, origin, api, stack):
     def tournament(action, **params):
         return php(api, "tournament", params={"action": action} | params)
 
-    assert tournament("list") == {"tournaments": []}
+    before = tournament("list")
+    if not sqlite:
+        assert before == {"tournaments": []}
+    regular_count = len(php(api, "players"))
+    [(guests,)] = sql("SELECT COUNT(*) FROM players WHERE is_guest = 1")
     preview = post(api, endpoint, data | {"action": "preview"})
-    assert len(preview["matches"]) == 3 and tournament("list") == {"tournaments": []}
+    assert len(preview["matches"]) == 3 and tournament("list") == before
     created = post(api, endpoint, data | {"action": "create", "pin": "2468"})
     tid = created["tournament"]["id"]
     assert created["tournament"]["status"] == "setup"
-    assert len(created["players"]) == 4 and len(php(api, "players")) == 2
-    assert stack.sql("SELECT COUNT(*) FROM players WHERE is_guest = 1") == [("2",)]
+    assert len(created["players"]) == 4 and len(php(api, "players")) == regular_count
+    assert sql("SELECT COUNT(*) FROM players WHERE is_guest = 1") == [(str(int(guests) + 2),)]
 
     def action(name, status=200, token=None, **body):
         headers = {"X-Admin-Token": token} if token else {}
@@ -62,12 +73,16 @@ def verify_tournament(browser, origin, api, stack):
     assert action("unlock", status=403, pin="0000") == {"error": "Wrong PIN"}
     unlock = action("unlock", pin="2468")
     assert unlock["expires_in"] == 1800 and unlock["token"]
-    assert stack.sql(f"SELECT admin_pin_hash = '2468', pin_failures FROM tournaments WHERE id = {tid}") == [("0", "0")]
+    assert sql(f"SELECT admin_pin_hash = '2468', pin_failures FROM tournaments WHERE id = {tid}") == [("0", "0")]
     started = action("start", token=unlock["token"])
     ready = [match for match in started["matches"] if match["status"] == "ready"]
     assert len(ready) == 2
     guarded = php(api, "delete_player", params={"id": players[0]["id"]})
-    assert guarded == {"error": 'This player takes part in the tournament "ZZ Fixture Cup"'}
+    if sqlite:
+        # A player can also belong to a different imported draft in this fixture.
+        assert "This player takes part in the tournament " in guarded["error"]
+    else:
+        assert guarded == {"error": 'This player takes part in the tournament "ZZ Fixture Cup"'}
 
     def open_match(context, board, match):
         page = context.new_page()
@@ -84,7 +99,7 @@ def verify_tournament(browser, origin, api, stack):
         request, response = scorer.capture_finish(lambda: scorer.keys(DOUBLE_TWO), "tournament")
         assert response["winner_id"] == winner and request["gameInfo"]["winnerId"] == winner
         assert post(api, endpoint, request) == {"success": True, "status": "duplicate", "winner_id": winner}
-        assert stack.sql(
+        assert sql(
             f"SELECT winner_id, tournament_id, tournament_match_id FROM game_history WHERE game_id = '{scorer.game_id}'",
         ) == [(str(winner), str(tid), str(match["id"]))]
         scorer.page.close()
@@ -119,7 +134,7 @@ def verify_tournament(browser, origin, api, stack):
     finished = tournament("get", id=tid)
     champion = final["p1_id"]
     assert finished["tournament"]["status"] == "finished" and finished["tournament"]["winner_id"] == champion
-    assert sorted(row[0] for row in stack.sql(
+    assert sorted(row[0] for row in sql(
         f"SELECT final_rank FROM tournament_players WHERE tournament_id = {tid}",
     )) == ["1", "2", "3", "3"]
     assert tournament("get", id=tid, since=finished["tournament"]["version"]) == {
@@ -128,8 +143,10 @@ def verify_tournament(browser, origin, api, stack):
     stats = tournament("stats", id=tid)
     assert len(stats["players"]) == 4 and stats["games_recorded"] == len(stats["match_stats"]) == 3
     hall = tournament("hall")
-    assert hall["tournaments"][0]["podium"][0]["id"] == champion
-    print("  Tournament PIN, guests, two browser boards, pairing, finals, rankings and stats passed", flush=True)
+    entry = next(row for row in hall["tournaments"] if row["id"] == tid)
+    assert entry["podium"][0]["id"] == champion
+    print(f"  {'SQLite' if sqlite else 'PHP'} tournament PIN, guests, two browser boards, pairing, finals, rankings and stats passed", flush=True)
+    return tid, unlock["token"]
 
 
 def receive_socket(page, url, send=None):

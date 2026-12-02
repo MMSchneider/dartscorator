@@ -37,10 +37,11 @@ NODE_PREVIEW_FILES = (
     "package.json", "package-lock.json", "tsconfig.json", "js/finishes.d.ts",
 )
 NODE_WEB_FILES = (
-    ".dockerignore", "docker/Dockerfile", "docker/run-web.sh", "docker/node/web.conf",
+    ".dockerignore", "docker/Dockerfile", "docker/run-web.sh", "docker/seed-sounds.sh", "docker/node/web.conf", "docker/node/sqlite-web.conf",
     "docker-compose.yml", "src", "package.json", "package-lock.json", "tsconfig.json", "js", "css",
     "board.html", "commentary.html", "display.html", "game.html", "gameCompletionStats.html",
     "gameStats.html", "index.html", "keypad.html", "playerStats.html", "settings.html", "tournament.html",
+    "php/audio/announceScoreWAV.php",
 )
 OVERRIDE = """\
 services:
@@ -50,6 +51,8 @@ services:
     environment:
       KEYSERVER_PORT: "1"
       VISION_PROXY_PATH: /vision-api/
+      PIPER_BIN: ${REGRESSION_PIPER_BIN:-}
+      PIPER_MODEL_DIR: ${REGRESSION_PIPER_MODEL_DIR:-}
     depends_on: !override
       db:
         condition: service_healthy
@@ -180,6 +183,7 @@ def main():
     from node_preview import verify_node_preview, verify_sqlite_preview
     from node_web import verify_bundled_mail_settings, verify_imported_history, verify_node_web, verify_sqlite_workflows
     from scoring import verify_scoring
+    from sqlite_cutover import verify_sqlite_cutover
     from support import php
 
     with legacy_stack(options.ref, options.with_tts, options.node_preview, options.node_web) as stack, sync_playwright() as playwright:
@@ -206,6 +210,7 @@ def main():
                 verify_mariadb_import(stack, ROOT)
             if options.node_web and options.mariadb_import:
                 verify_imported_history(browser, origin, api, stack, php(api, "gameHistory"), options.with_tts)
+                verify_sqlite_cutover(browser, playwright.request, stack)
         finally:
             browser.close()
     print("DartScorator regression baseline passed.")

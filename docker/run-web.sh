@@ -15,9 +15,38 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+# Start the public compatibility server and the core against one configured data source.
 set -eu
 
 cd /var/www/html
+case "${DARTSCORATOR_SQLITE_MODE:-legacy}" in
+    legacy)
+        a2disconf dartscorator-sqlite >/dev/null
+        ;;
+    fresh|imported)
+        export DARTSCORATOR_DB_PATH="${DARTSCORATOR_SQLITE_FILE:-/var/lib/dartscorator-core/installed.db}"
+        filename=${DARTSCORATOR_DB_PATH##*/}
+        # Installed databases and their app ZIPs belong to the private core-data volume.
+        if [ "$DARTSCORATOR_DB_PATH" != "/var/lib/dartscorator-core/$filename" ] || [ -L "$DARTSCORATOR_DB_PATH" ]; then
+            echo "Choose a SQLite database file in /var/lib/dartscorator-core." >&2
+            exit 1
+        fi
+        case "$filename" in
+            ?*.db) ;;
+            *) echo "The installed SQLite filename must end in .db." >&2; exit 1 ;;
+        esac
+        if [ "$DARTSCORATOR_SQLITE_MODE" = imported ] && [ ! -s "$DARTSCORATOR_DB_PATH" ]; then
+            echo "Install the validated SQLite import at $DARTSCORATOR_DB_PATH before enabling imported mode." >&2
+            exit 1
+        fi
+        export DARTSCORATOR_AUTO_BACKUP=1
+        a2enconf dartscorator-sqlite >/dev/null
+        ;;
+    *)
+        echo "DARTSCORATOR_SQLITE_MODE must be legacy, fresh or imported." >&2
+        exit 1
+        ;;
+esac
 runuser -u www-data -- env NODE_ENV=production DARTSCORATOR_CORE_HOST=127.0.0.1 DARTSCORATOR_CORE_PORT=3000 \
     node /opt/dartscorator/core/dist/core/src/server/main.js &
 core=$!

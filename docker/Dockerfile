@@ -26,7 +26,7 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 FROM php:8.2-apache AS base
 
 RUN apt-get -o Acquire::Retries=3 update --error-on=any \
-    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends alsa-utils mariadb-client sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev libzip-dev fonts-dejavu-core python3-venv \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends alsa-utils mariadb-client sox libsox-fmt-all libfreetype6-dev libjpeg62-turbo-dev libpng-dev libzip-dev fonts-dejavu-core python3-venv util-linux \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" gd mysqli pdo_mysql zip \
     && rm -rf /var/lib/apt/lists/*
@@ -67,6 +67,7 @@ COPY --from=core /usr/local/bin/node /usr/local/bin/node
 COPY --from=core /app/dist/core/ /opt/dartscorator/core/dist/core/
 COPY --from=core /app/node_modules/ /opt/dartscorator/core/node_modules/
 COPY docker/node/web.conf /etc/apache2/conf-available/dartscorator-node.conf
+COPY docker/node/sqlite-web.conf /etc/apache2/conf-available/dartscorator-sqlite.conf
 ENV DARTSCORATOR_APP_ROOT=/var/www/html DARTSCORATOR_DB_PATH=/var/lib/dartscorator-core/dartscorator.db
 RUN install -d -o www-data -g www-data -m 0700 /var/lib/dartscorator-core \
     && a2enconf dartscorator-node

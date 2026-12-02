@@ -14,6 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+"""Verify read-only legacy database import from a live stack and restored SQL dumps."""
+
 import json
 import os
 import secrets
@@ -46,6 +48,7 @@ def legacy_dump(stack):
 
 
 def verify_mariadb_import(stack, root):
+    """Build the importer and check snapshot parity, preserved relationships and legacy schema defaults."""
     migration_directory = stack.path / "private-migration"
     migration_directory.mkdir(mode=0o700)
     password = secrets.token_hex(24)
@@ -87,6 +90,72 @@ def verify_mariadb_import(stack, root):
           (942, 'Previous name', 'test-voice', 'old', X'{name_wav.hex()}');
         INSERT INTO active_games (game_key, state, updated_at)
           VALUES ('import-fixture', '{{"throws":[20,60],"legs":1,"sets":2}}', '2025-01-15 20:30:00');
+    """)
+    # Keep deletion and audio fixtures independent by using players from the scored knockout in these draws.
+    root_sql(stack, """
+        USE darts;
+        SET @fixture_pin = (SELECT admin_pin_hash FROM tournaments ORDER BY id LIMIT 1);
+        SET @fixture_alpha = (SELECT id FROM players WHERE name = 'ZZ Fixture Alpha');
+        SET @fixture_bravo = (SELECT id FROM players WHERE name = 'ZZ Fixture Bravo');
+        SET @fixture_guest_one = (SELECT id FROM players WHERE name = 'ZZ Fixture Guest One');
+        SET @fixture_guest_two = (SELECT id FROM players WHERE name = 'ZZ Fixture Guest Two');
+        INSERT INTO tournaments (id, name, format, status, boards, admin_pin_hash, settings, created_at)
+          VALUES
+            (1901, 'ZZ Swiss 🎯', 'swiss', 'running', 3, @fixture_pin, '{"format":"swiss","points_win":3,
+              "match_settings":{"default":{"gameType":"501","gameFormat":"First to","numSets":1,"numLegs":3,
+              "checkinRule":"Straight","checkoutRule":"Double"},"rounds":{"S2":{"gameType":"301","gameFormat":"First to",
+              "numSets":1,"numLegs":1,"checkinRule":"Straight","checkoutRule":"Double"}}}}', '2025-01-15 20:30:00'),
+            (1902, 'ZZ Newer league', 'round_robin', 'setup', 1, @fixture_pin, '{}', '2025-02-15 20:30:00'),
+            (1903, 'ZZ Tied league', 'round_robin', 'setup', 1, @fixture_pin, '{}', '2025-02-15 20:30:00'),
+            (1904, 'ZZ Older league', 'round_robin', 'aborted', 1, @fixture_pin, '{}', '2025-01-15 20:30:00'),
+            (1905, 'ZZ Aborted cup', 'groups_ko', 'aborted', 2, @fixture_pin, '{}', '2025-03-15 20:30:00'),
+            (1906, 'ZZ Double elimination', 'double_elim', 'setup', 2, @fixture_pin, '{}', '2025-01-20 20:30:00');
+        INSERT INTO tournament_players (tournament_id, player_id, seed)
+          VALUES
+            (1901, @fixture_alpha, 1), (1901, @fixture_bravo, 2),
+            (1904, @fixture_alpha, 1), (1904, @fixture_bravo, 2), (1904, @fixture_guest_one, 3), (1904, @fixture_guest_two, 4),
+            (1905, @fixture_alpha, 1), (1905, @fixture_bravo, 2), (1905, @fixture_guest_one, 3), (1905, @fixture_guest_two, 4);
+        INSERT INTO tournament_matches (id, tournament_id, stage, round, slot, status, settings, p1_id, p2_id, p2_ref, p2_from)
+          VALUES
+            (2911, 1901, 'S', 1, 1, 'finished', '{}', @fixture_alpha, @fixture_bravo, NULL, NULL),
+            (2912, 1901, 'S', 1, 2, 'pending', '{}', NULL, NULL, NULL, NULL),
+            (2913, 1901, 'S', 2, 1, 'running', '{}', @fixture_alpha, @fixture_bravo, 'S1', NULL),
+            (2914, 1901, 'S', 2, 2, 'running', '{}', @fixture_bravo, @fixture_alpha, NULL, 2911),
+            (2915, 1901, 'S', 2, 3, 'bye', '{}', @fixture_bravo, NULL, NULL, NULL);
+        UPDATE tournament_matches SET winner_id = @fixture_alpha, p1_legs = 2, p2_legs = 1 WHERE id = 2911;
+        UPDATE tournament_matches SET winner_id = @fixture_bravo WHERE id = 2915;
+        UPDATE tournament_matches SET board = 1, claimed_by = 'fixture-active', claim_label = 'Fixture scorer',
+          claim_expires = DATE_ADD(NOW(), INTERVAL 1 DAY) WHERE id = 2913;
+        UPDATE tournament_matches SET board = 2, claimed_by = 'fixture-expired', claim_expires = '2025-01-01 00:00:00'
+          WHERE id = 2914;
+        UPDATE tournament_matches SET settings = JSON_EXTRACT(
+          (SELECT settings FROM tournaments WHERE id = 1901), '$.match_settings.rounds.S2')
+          WHERE id IN (2913, 2914);
+        INSERT INTO tournament_board_clients (tournament_id, board_no, role, client_id, label, last_seen)
+          VALUES
+            (1901, 1, 'scorer', 'fixture-active', 'Fixture scorer', NOW()),
+            (1901, 1, 'scorer', 'fixture-null', NULL, DATE_SUB(NOW(), INTERVAL 1 MINUTE)),
+            (1901, 1, 'scorer', 'fixture-forgotten', 'Old scorer', '2000-01-01 00:00:00'),
+            (1901, 2, 'keypad', 'fixture-offline', 'Offline keypad', '2000-01-01 00:00:00'),
+            (1901, 2, 'keypad', 'fixture-accent', 'Éclair', NOW()),
+            (1901, 2, 'keypad', 'fixture-alpha', 'Alpha keypad', NOW());
+        -- Alpha and Bravo have identical totals. Bravo won their direct match.
+        INSERT INTO tournament_matches (tournament_id, stage, round, slot, status, settings, p1_id, p2_id, winner_id, p1_legs, p2_legs)
+          VALUES
+            (1904, 'RR', 1, 1, 'finished', '{}', @fixture_bravo, @fixture_alpha, @fixture_bravo, 2, 1),
+            (1904, 'RR', 1, 2, 'finished', '{}', @fixture_guest_one, @fixture_guest_two, @fixture_guest_one, 2, 1),
+            (1904, 'RR', 2, 1, 'finished', '{}', @fixture_alpha, @fixture_guest_one, @fixture_alpha, 2, 1),
+            (1904, 'RR', 2, 2, 'finished', '{}', @fixture_guest_two, @fixture_bravo, @fixture_guest_two, 2, 1),
+            (1904, 'RR', 3, 1, 'finished', '{}', @fixture_alpha, @fixture_guest_two, @fixture_alpha, 2, 1),
+            (1904, 'RR', 3, 2, 'finished', '{}', @fixture_bravo, @fixture_guest_one, @fixture_bravo, 2, 1),
+            (1905, 'G2', 1, 1, 'pending', '{}', @fixture_guest_one, @fixture_guest_two, NULL, NULL, NULL),
+            (1905, 'G1', 1, 1, 'finished', '{}', @fixture_bravo, @fixture_alpha, @fixture_bravo, 2, 1);
+        INSERT INTO tournament_matches (tournament_id, stage, round, slot, settings, p1_ref, p2_ref)
+          VALUES (1905, 'W', 1, 1, '{}', 'G1:1', 'G2:1'), (1905, '3', 1, 1, '{}', 'G1:2', 'G2:2');
+        INSERT INTO tournament_matches (tournament_id, stage, round, slot, settings)
+          VALUES
+            (1906, 'W', 1, 1, '{}'), (1906, 'W', 2, 1, '{}'), (1906, 'L', 1, 1, '{}'),
+            (1906, 'L', 2, 1, '{}'), (1906, 'F', 1, 1, '{}'), (1906, 'F', 2, 1, '{}');
     """)
     original = legacy_dump(stack)
     root_sql(stack, "CREATE DATABASE migration_clone; USE migration_clone;\n" + original)

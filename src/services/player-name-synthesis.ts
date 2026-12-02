@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Generate and validate local player-name WAVs using Piper or Kokoro, with optional SoX trimming. */
+/** Generate and validate player-name and score-announcement WAVs with Piper or Kokoro. */
 
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
@@ -108,9 +108,8 @@ async function synthesisCommand(appRoot: string, engine: NameTtsConfig["engine"]
   return { file, args };
 }
 
-/** Return the validated name and its WAV bytes. Temporary files are cleaned up on success or failure. */
-export async function synthesizePlayerName(appRoot: string, voice: string, value: unknown) {
-  const name = pronunciationName(value);
+/** Generate a bounded mono PCM WAV for already-validated speech text and remove the working files. */
+export async function synthesizeLocalSpeech(appRoot: string, voice: string, text: string): Promise<Buffer> {
   const provider = nameVoiceProvider(voice);
   if (!provider) throw new HttpError(400, "Unknown name voice.");
   const directory = await mkdtemp(join(tmpdir(), "dartscorator-name-")).catch(() => {
@@ -120,14 +119,20 @@ export async function synthesizePlayerName(appRoot: string, voice: string, value
     const output = join(directory, "name.wav");
     const trimmed = join(directory, "trimmed.wav");
     const { file, args } = await synthesisCommand(appRoot, provider.engine, voice, output);
-    const generated = await run(file, args, name + "\n", 45_000);
+    const generated = await run(file, args, text + "\n", 45_000);
     const wav = generated ? await readWav(output) : undefined;
     if (!wav) throw new HttpError(503, provider.label + " could not generate audio. Try again.");
     // Scan from each end to preserve pauses within the name. Keep the original WAV if trimming fails.
     const trimmedOk = await run("sox", ["-t", "wav", output, "-t", "wav", trimmed,
       "silence", "1", "0.015", "0.35%", "reverse", "silence", "1", "0.015", "0.35%", "reverse", "pad", "0.01", "0.01"], "", 5000);
-    return { name, wav: (trimmedOk ? await readWav(trimmed) : undefined) ?? wav };
+    return (trimmedOk ? await readWav(trimmed) : undefined) ?? wav;
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+/** Return the normalized player name alongside its locally synthesized WAV. */
+export async function synthesizePlayerName(appRoot: string, voice: string, value: unknown) {
+  const name = pronunciationName(value);
+  return { name, wav: await synthesizeLocalSpeech(appRoot, voice, name) };
 }

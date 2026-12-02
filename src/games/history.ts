@@ -16,9 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Build the History page payload from stored games and tournament summaries. */
+
 import type { DatabaseSync } from "node:sqlite";
 import { readTransaction } from "../database/transaction.js";
 import { legacyRound } from "../services/legacy-scalars.js";
+import { tournamentListReader } from "../tournaments/list.js";
 import {
   addPlayerResult, leaderboard, minDartsForBestAverage, ratio, resultOrder, scoredGamesReader,
   type PlayerAggregate, type ScoredGame,
@@ -79,22 +82,12 @@ function summarizeHistory(games: ScoredGame[]) {
   };
 }
 
+/** Read games and tournaments from one database snapshot, then calculate the history summaries. */
 export function historyReader(db: DatabaseSync) {
   const loadGames = scoredGamesReader(db);
-  const tournaments = db.prepare(`
-    SELECT t.id, t.name, t.format, t.status, t.boards, t.created_at, winner.name AS winner,
-           (SELECT COUNT(*) FROM tournament_players WHERE tournament_id = t.id) AS players,
-           (SELECT COUNT(*) FROM tournament_matches WHERE tournament_id = t.id AND status = 'finished') AS done,
-           (SELECT COUNT(*) FROM tournament_matches WHERE tournament_id = t.id AND status <> 'bye'
-            AND NOT (stage = 'S' AND p2_id IS NULL AND p2_ref IS NULL AND p2_from IS NULL)) AS total
-    FROM tournaments t
-    LEFT JOIN players winner ON winner.id = t.winner_id
-    ORDER BY CASE t.status WHEN 'running' THEN 1 WHEN 'setup' THEN 2
-                           WHEN 'finished' THEN 3 WHEN 'aborted' THEN 4 ELSE 0 END,
-             t.created_at DESC, t.id DESC
-  `);
+  const listTournaments = tournamentListReader(db);
   return () => {
-    const [games, tournamentRows] = readTransaction(db, () => [loadGames(), tournaments.all()] as const);
+    const [games, tournamentRows] = readTransaction(db, () => [loadGames(), listTournaments()] as const);
     return {
       ...summarizeHistory(games),
       tournaments: tournamentRows,

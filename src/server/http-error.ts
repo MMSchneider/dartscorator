@@ -16,8 +16,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** API failure with an HTTP status and optional client-facing response fields. */
 export class HttpError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly data?: Readonly<Record<string, unknown>>) {
     super(message);
   }
 }

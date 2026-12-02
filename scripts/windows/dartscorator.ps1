@@ -153,7 +153,7 @@ function Build-Images([string]$Source) {
             'docker/install-tts.sh', 'docker/install-piper.sh', 'docker/install-kokoro.sh',
             'docker/db/Dockerfile', 'scripts/database-auto-backup.php', 'scripts/restore-mixer-volume.php',
             'scripts/synthesize-kokoro.py', 'scripts/commentary-tts.php', 'docker/run-web.sh', 'dartscorator_commentary_rules.json',
-            'docker/node/web.conf', 'package.json', 'package-lock.json', 'tsconfig.json',
+            'docker/node/web.conf', 'docker/node/sqlite-web.conf', 'package.json', 'package-lock.json', 'tsconfig.json',
             'sql/schema.sql', '.dockerignore', 'favicon.ico', 'settings.js', 'VERSION'
         )) {
             Copy-Item -LiteralPath (Join-Path $Source $file) -Destination (Join-Path $context $file)

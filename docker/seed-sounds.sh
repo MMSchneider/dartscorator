@@ -45,7 +45,12 @@ done
 # ALSA does not reliably preserve a mixer setting across a Pi reboot. Restore
 # the level saved by Settings > Sounds after the sound device is available.
 if [ -r /var/www/html/data/sound_settings.json ]; then
-    php /var/www/html/scripts/restore-mixer-volume.php || true
+    case "${DARTSCORATOR_SQLITE_MODE:-legacy}" in
+        fresh|imported)
+            DARTS_DATA_DIR=/var/www/html/data node /opt/dartscorator/core/dist/core/src/services/restore-mixer-volume.js || true
+            ;;
+        legacy) php /var/www/html/scripts/restore-mixer-volume.php || true ;;
+    esac
 fi
 
 exec docker-php-entrypoint "$@"

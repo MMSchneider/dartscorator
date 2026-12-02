@@ -497,7 +497,7 @@
             <div class="settings-row align-items-end">
               <div class="flex-grow-1">
                 <label class="settings-row-title" for="database-backup-file">Restore backup</label>
-                <div class="panel-hint mb-2">ZIP backups restore the database, sound library, and the settings they contain. Older SQL backups restore the database. Finish any running game first. The app creates a safety backup automatically.</div>
+                <div class="panel-hint mb-2" id="database-backup-hint">ZIP backups restore the database, sound library, and the settings they contain. Older SQL backups restore the database. Finish any running game first. The app creates a safety backup automatically.</div>
                 <input type="file" class="form-control" id="database-backup-file" accept=".zip,.sql,application/zip,application/sql,text/plain" />
               </div>
               <button type="button" class="btn btn-danger" id="database-backup-restore" disabled>

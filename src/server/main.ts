@@ -16,16 +16,24 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Start the core HTTP service and its optional SQLite app backup schedule. */
+
 import { createServer } from "node:http";
+import { appBackups, startBackupSchedule } from "../backup/service.js";
 import { loadConfig } from "../configuration/core-config.js";
 import { openDatabase } from "../database/database.js";
+import { checkDatabase } from "../database/maintenance.js";
 import { createApp } from "./app.js";
 import { log } from "./logger.js";
 
+/** Verify a requested imported cutover before opening the writable application connection. */
 function main(): void {
   const config = loadConfig();
+  if (process.env.DARTSCORATOR_SQLITE_MODE === "imported") checkDatabase(config.databaseFile);
   const database = openDatabase(config.databaseFile);
-  const server = createServer(createApp(config, database));
+  const backups = appBackups(config, database);
+  const server = createServer(createApp(config, database, backups));
+  let stopSchedule: (() => void) | undefined;
   server.once("error", (error: NodeJS.ErrnoException) => {
     if (database.isOpen) database.close();
     log("error", "listen-failed", { code: error.code ?? error.name });
@@ -33,12 +41,15 @@ function main(): void {
   });
   server.listen(config.port, config.host, () => {
     log("info", "listening", { host: config.host, port: config.port });
+    if (process.env.DARTSCORATOR_AUTO_BACKUP === "1") stopSchedule = startBackupSchedule(backups);
   });
 
   let stopping = false;
+  /** Clear the schedule and drain HTTP activity before closing SQLite. */
   function shutdown(signal: NodeJS.Signals): void {
     if (stopping) return;
     stopping = true;
+    stopSchedule?.();
     log("info", "shutdown", { signal });
     const deadline = setTimeout(() => server.closeAllConnections(), 5000);
     deadline.unref();

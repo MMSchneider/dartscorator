@@ -120,7 +120,10 @@ def verify_sqlite_preview(api, stack):
         input=json.dumps(stats), capture_output=True,
     )
     result = json.loads(output.stdout)
-    assert sorted(result["columns"]) == sorted(map(list, columns))
+    # SQLite owns its signing key and queues independently of PHP's legacy files.
+    sqlite_private = [["tournament_token_key", "singleton"], ["tournament_token_key", "signing_key"],
+                      ["remote_key_queues", "channel"], ["remote_key_queues", "last"], ["remote_key_queues", "keys"]]
+    assert sorted(result["columns"]) == sorted([*map(list, columns), *sqlite_private])
     assert result["stats"] == stats
 
     assert api.get("/dartscorator.db").status == 404
@@ -133,7 +136,7 @@ def verify_sqlite_preview(api, stack):
         output = stack.compose(
             "exec", "-T", "node-core", "node", "dist/core/src/database/cli.js", *args, capture_output=True,
         )
-        assert json.loads(output.stdout) == {"ok": True, "schemaVersion": 2}
+        assert json.loads(output.stdout) == {"ok": True, "schemaVersion": 4}
 
     output = stack.compose(
         "exec", "-T", "node-core", "node", "-e", """

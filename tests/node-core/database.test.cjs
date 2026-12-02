@@ -75,8 +75,8 @@ test("a fresh file installs the complete schema and opens every connection with 
     .all().map(({ name }) => name);
   assert.deepEqual(tables, [
     "active_games", "cricket_player_stats", "game_history", "game_player_stats", "game_settings",
-    "player_averages", "player_name_audio", "players", "selected_players",
-    "tournament_board_clients", "tournament_matches", "tournament_players", "tournaments",
+    "player_averages", "player_name_audio", "players", "remote_key_queues", "selected_players",
+    "tournament_board_clients", "tournament_matches", "tournament_players", "tournament_token_key", "tournaments",
   ]);
   for (const connection of [db, open(file)]) {
     assert.equal(connection.prepare("PRAGMA journal_mode").get().journal_mode, "wal");

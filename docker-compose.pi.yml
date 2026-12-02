@@ -31,6 +31,8 @@ services:
       - "${WEB_PORT:-80}:80"
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DARTSCORATOR_SQLITE_MODE: ${DARTSCORATOR_SQLITE_MODE:-legacy}
+      DARTSCORATOR_SQLITE_FILE: ${DARTSCORATOR_SQLITE_FILE:-}
       KEYSERVER_PORT: ${KEYSERVER_PORT:-8080}
       VISION_PORT: ${VISION_PORT:-8001}
       VISION_PROXY_PATH: /vision-api/
@@ -97,9 +99,11 @@ services:
   backup:
     image: dartscorator-web:pi
     restart: unless-stopped
-    command: ["sh", "-c", "while true; do su -s /bin/sh www-data -c 'php /var/www/html/scripts/database-auto-backup.php'; sleep 3600; done"]
+    # SQLite scheduling runs in the web process so it shares the restore lock.
+    command: ["sh", "-c", "if [ \"$$DARTSCORATOR_SQLITE_MODE\" != legacy ]; then exec sleep infinity; fi; while true; do su -s /bin/sh www-data -c 'php /var/www/html/scripts/database-auto-backup.php'; sleep 3600; done"]
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DARTSCORATOR_SQLITE_MODE: ${DARTSCORATOR_SQLITE_MODE:-legacy}
       DARTS_VISION_DATA_DIR: /run/dartscorator-vision
     volumes:
       - appdata:/var/www/html/data

@@ -18,14 +18,15 @@
 
 // Board page of a tournament (board.html?t=1&board=2): the start of every scoring device. It shows the matches that can be played on
 // this board, opens the scoring page (game.html) for one of them, and shows how the keypad of this board is paired.
-// The data comes from php/tournament.php and is refreshed every few seconds. 
+// The data comes from php/tournament.php and is refreshed every few seconds.
 (function () {
   "use strict";
 
   const API = "./php/tournament.php";
   const V = window.TournamentView;
   const esc = V.esc;
-  const t = (source) => esc(window.DartScoratorLanguage?.text(source) ?? source);
+  /** Translate a board label and escape it for the HTML templates. */
+  const localizedText = (source) => esc(window.DartScoratorLanguage?.text(source) ?? source);
   const host = window.DartScoratorHost;
   const device = window.DartScoratorDevice;
   const root = document.getElementById("b-root");
@@ -180,6 +181,7 @@
   }
 
   // ---------- page ----------
+  /** Build the board controls once, then update matches, devices and keypad information in place. */
   function renderBoard() {
     const t = data.tournament;
     document.getElementById("b-heading").textContent = t.name;
@@ -198,10 +200,10 @@
         <section class="panel"><div class="panel-head"><h2 class="panel-title">Keypad</h2></div>
           <div id="b-keypads" class="b-keypads"></div>
           <div id="b-devices" class="b-devices"></div></section>
-        <section class="panel"><div class="panel-head"><h2 class="panel-title">${t("Display and hardware keypad")}</h2></div>
+        <section class="panel"><div class="panel-head"><h2 class="panel-title">${localizedText("Display and hardware keypad")}</h2></div>
           <div class="b-options">
             <a class="btn btn-outline-primary" target="_blank" rel="noopener" href="display.html?t=${tid}&board=${board}"><i class="fas fa-tower-broadcast me-2"></i>Open the display of board ${board}</a>
-            ${board === 1 ? `<label class="b-switch"><input type="checkbox" id="b-hw" ${hardwareKeypad() ? "checked" : ""} /><span>${t("Use the hardware keypad on this scoring screen")}</span></label>` : ""}
+            ${board === 1 ? `<label class="b-switch"><input type="checkbox" id="b-hw" ${hardwareKeypad() ? "checked" : ""} /><span>${localizedText("Use the hardware keypad on this scoring screen")}</span></label>` : ""}
           </div></section>`;
       document.getElementById("b-label").addEventListener("change", (event) => {
         device.setLabel(event.target.value);
