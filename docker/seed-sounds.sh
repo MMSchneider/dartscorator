@@ -15,6 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+# Populate the persistent sound library and restore the host mixer before starting the selected command.
 set -eu
 
 sound_dir="${SOUND_DIR:-/var/www/html/audio/events}"
@@ -49,8 +50,13 @@ if [ -r /var/www/html/data/sound_settings.json ]; then
         fresh|imported)
             DARTS_DATA_DIR=/var/www/html/data node /opt/dartscorator/core/dist/core/src/services/restore-mixer-volume.js || true
             ;;
-        legacy) php /var/www/html/scripts/restore-mixer-volume.php || true ;;
+        legacy)
+            if [ "${DARTSCORATOR_PUBLIC_WEB:-0}" != 1 ]; then
+                php /var/www/html/scripts/restore-mixer-volume.php || true
+            fi
+            ;;
     esac
 fi
 
-exec docker-php-entrypoint "$@"
+if [ "${DARTSCORATOR_PUBLIC_WEB:-0}" != 1 ]; then exec docker-php-entrypoint "$@"; fi
+exec "$@"

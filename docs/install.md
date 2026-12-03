@@ -76,7 +76,7 @@ The installer first checks whether the repository is public. If it is, setup ski
 
 GitHub's [deploy-key guide](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys) explains this single-repository access. Only the public key is copied to GitHub.
 
-Review the setup wizard before installing. It asks about the hostname, kiosk, Vision AI models, ports, and other installation settings. Press Enter at the hostname prompt to keep the current name, including `dartscorator`. MariaDB stays private inside Docker unless you select a local database port. The SMTP port is outbound. After confirmation, the installer shows numbered stages. Choose verbose output for command details, or read the full log at `~/dartscorator-install.log`.
+Review the setup wizard before installing. It asks about the hostname, kiosk, Vision AI models, ports, and other installation settings. Press Enter at the hostname prompt to keep the current name, including `dartscorator`. Fresh installations use Node.js and SQLite. The database port option applies to existing MariaDB deployments. The SMTP port is outbound. After confirmation, the installer shows numbered stages. Choose verbose output for command details, or read the full log at `~/dartscorator-install.log`.
 
 The default installation also sets up **kiosk mode**: a browser that opens full-screen automatically on a connected Pi display. For a Pi with no local screen, run this instead of the command above:
 
@@ -137,7 +137,7 @@ Open **Settings → Mail**, enter the mail-server details and use **Send test e-
 
 ### Bring across existing results
 
-On the old installation, download a backup from **Settings → Advanced**. On the new installation, use **Restore backup** and select that file. A new ZIP includes the database, saved app settings, and custom WAV files. Keep it private because it can contain your mail password. Older ZIPs restore the database and audio. SQL backups restore the database alone. Restore before recording games or adding sounds you want to keep.
+On the old installation, download a backup from **Settings → Advanced**. SQLite app ZIPs include the database, saved app settings and custom WAV files. On the new installation, use **Restore backup** and select the SQLite ZIP. Convert legacy MariaDB ZIPs or SQL backups before restoring them to SQLite. Keep backups private because they can contain your mail password. [Legacy backup conversion](migration/database-migration-guide.md#import-from-an-existing-sql-or-zip-backup)
 
 On Raspberry Pi, follow the restore message to restart Vision or the keypad bridge if their settings changed. From the Compose directory, use `docker compose restart vision` for Vision and `docker compose restart keyserver` for the USB keypad. Camera and kiosk settings depend on the connected hardware. Host settings in `.env` and preferences saved in individual browsers are managed separately.
 

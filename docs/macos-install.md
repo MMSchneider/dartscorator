@@ -12,7 +12,7 @@ The Mac installation includes tournaments, browser audio, local Piper and Kokoro
 
 ## Data and updates
 
-Setup generates distinct database passwords and stores them in `~/Library/Application Support/Dart Scorator/.env`. Keep that file to reopen your database. Finish active games and download an app backup from **Settings → Advanced** before running `bash install.sh` from a newer source package or checkout. Docker volumes retain the database, sounds and app data, and setup keeps the existing passwords.
+New installs use Node.js and SQLite. Keep `~/Library/Application Support/Dart Scorator/.env` with your Docker volumes. Finish active games and download an app backup from **Settings → Advanced** before running `bash install.sh` from a newer source package or checkout. Setup retains the existing database selection, sounds and app data.
 
 If port 8088 is in use, add `WEB_PORT=8089` to the installation's `.env` and run `bash install.sh --open`. For a phone keypad or second display on a trusted LAN, add `WEB_BIND=0.0.0.0` and rerun the same command. Open the app using the Mac's LAN IP address on both devices before generating the keypad QR code.
 

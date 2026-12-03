@@ -16,13 +16,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Generate and validate player-name and score-announcement WAVs with Piper or Kokoro. */
+/** Generate and validate player-name, score and commentary WAVs with Piper or Kokoro. */
 
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { access, mkdtemp, open, rm } from "node:fs/promises";
+import { access, mkdtemp, open, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { HttpError } from "../server/http-error.js";
 import { nameVoiceProvider, type NameTtsConfig } from "./player-name-tts.js";
 
@@ -90,8 +90,8 @@ async function synthesisCommand(appRoot: string, engine: NameTtsConfig["engine"]
   if (engine === "kokoro") {
     const root = process.env.KOKORO_TTS_DIR || "/opt/dartscorator/tts/kokoro";
     file = join(root, "runtime", "bin", "python");
-    assets = [join(root, "kokoro-v1.0.int8.onnx"), join(root, "voices-v1.0.bin")];
-    args = [join(appRoot, "scripts", "synthesize-kokoro.py"), ...assets, voice, voice.startsWith("b") ? "en-gb" : "en-us", output];
+    assets = [join(appRoot, "scripts", "synthesize-kokoro.py"), join(root, "kokoro-v1.0.int8.onnx"), join(root, "voices-v1.0.bin")];
+    args = [...assets, voice, voice.startsWith("b") ? "en-gb" : "en-us", output];
     unavailable = "Kokoro is unavailable. Finish installing its model and try again.";
   } else {
     file = process.env.PIPER_BIN || "/opt/dartscorator/tts/piper";
@@ -105,11 +105,22 @@ async function synthesisCommand(appRoot: string, engine: NameTtsConfig["engine"]
   } catch {
     throw new HttpError(503, unavailable);
   }
-  return { file, args };
+  return { file, args, assets };
 }
 
-/** Generate a bounded mono PCM WAV for already-validated speech text and remove the working files. */
-export async function synthesizeLocalSpeech(appRoot: string, voice: string, text: string): Promise<Buffer> {
+/** Identify the installed executable and model files in the original commentary cache-key order. */
+export async function speechRevision(appRoot: string, engine: NameTtsConfig["engine"], voice: string): Promise<string> {
+  const { file, assets } = await synthesisCommand(appRoot, engine, voice, "");
+  const parts = await Promise.all([file, ...assets].map(async path => {
+    const info = await stat(path);
+    // The PHP adapter used whole Unix seconds and file sizes in bytes.
+    return `${basename(path)}:${Math.floor(info.mtimeMs / 1000)}:${info.size}`;
+  }));
+  return parts.join("|");
+}
+
+/** Generate a bounded mono PCM WAV, with a provider timeout in milliseconds, and remove temporary files. */
+export async function synthesizeLocalSpeech(appRoot: string, voice: string, text: string, timeout = 45_000): Promise<Buffer> {
   const provider = nameVoiceProvider(voice);
   if (!provider) throw new HttpError(400, "Unknown name voice.");
   const directory = await mkdtemp(join(tmpdir(), "dartscorator-name-")).catch(() => {
@@ -119,7 +130,7 @@ export async function synthesizeLocalSpeech(appRoot: string, voice: string, text
     const output = join(directory, "name.wav");
     const trimmed = join(directory, "trimmed.wav");
     const { file, args } = await synthesisCommand(appRoot, provider.engine, voice, output);
-    const generated = await run(file, args, text + "\n", 45_000);
+    const generated = await run(file, args, text + "\n", timeout);
     const wav = generated ? await readWav(output) : undefined;
     if (!wav) throw new HttpError(503, provider.label + " could not generate audio. Try again.");
     // Scan from each end to preserve pauses within the name. Keep the original WAV if trimming fails.

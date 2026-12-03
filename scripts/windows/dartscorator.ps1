@@ -15,6 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #Requires -Version 5.1
+# Install, open, stop or remove Dart Scorator and its optional hardware adapters.
 [CmdletBinding()]
 param(
     [ValidateSet('Install', 'Open', 'Stop', 'Remove')]
@@ -37,6 +38,7 @@ $ErrorActionPreference = 'Stop'
 $installDir = Join-Path $env:LOCALAPPDATA 'DartScorator'
 $envFile = Join-Path $installDir '.env'
 $composeFile = Join-Path $installDir 'compose.yml'
+$sqliteComposeFile = Join-Path $installDir 'compose.sqlite.yml'
 $visionComposeFile = Join-Path $installDir 'compose.vision.yml'
 $nativeComposeFile = Join-Path $installDir 'compose.vision-native.yml'
 $keyserverComposeFile = Join-Path $installDir 'compose.keyserver.yml'
@@ -89,6 +91,7 @@ function Invoke-Docker([string[]]$DockerArgs) {
     }
 }
 
+# Always use the installed project's name, volume names and persisted listener selection.
 function Invoke-Compose([string[]]$ComposeArgs) {
     $files = @('-f', $composeFile)
     if (Test-Path -LiteralPath $nativeComposeFile) {
@@ -97,7 +100,36 @@ function Invoke-Compose([string[]]$ComposeArgs) {
         $files += @('-f', $visionComposeFile)
     }
     if (Test-Path -LiteralPath $keyserverComposeFile) { $files += @('-f', $keyserverComposeFile) }
+    if (Test-Path -LiteralPath $sqliteComposeFile) { $files += @('-f', $sqliteComposeFile) }
     Invoke-Docker (@('compose', '--project-name', 'dartscorator-windows', '--env-file', $envFile) + $files + $ComposeArgs)
+}
+
+# Read installed settings before building images, including the SQLite mode and private database filename.
+function Read-InstallSettings([string]$Path) {
+    $settings = @{}
+    if (Test-Path -LiteralPath $Path) {
+        foreach ($line in Get-Content -LiteralPath $Path) {
+            if ($line -match '^(DARTSCORATOR_WINDOWS_\w+|DARTSCORATOR_SQLITE_MODE|DARTSCORATOR_SQLITE_FILE)=(.*)$') {
+                $settings[$Matches[1]] = $Matches[2]
+            }
+        }
+    }
+    return $settings
+}
+
+# Keep the legacy services available for rollback and start only the active web and optional camera services.
+function Start-InstalledStack {
+    $startArgs = @('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '600')
+    if (Test-Path -LiteralPath $sqliteComposeFile) {
+        $startArgs += 'web'
+        if ((Test-Path -LiteralPath $visionComposeFile) -and -not (Test-Path -LiteralPath $nativeComposeFile)) {
+            $startArgs += 'vision'
+        }
+        Invoke-Compose $startArgs
+        Invoke-Compose @('stop', 'backup', 'db')
+        return
+    }
+    Invoke-Compose $startArgs
 }
 
 function Connect-DockerDesktop {
@@ -132,7 +164,8 @@ function New-DatabasePassword {
     }
 }
 
-function Build-Images([string]$Source) {
+# Build the selected listener from a clean staging context that excludes installed credentials and data.
+function Build-Images([string]$Source, [string]$SqliteMode) {
     # Stage the web assets and schema without local database dumps, runtime data or SMTP credentials.
     $tempParent = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
     $context = Join-Path $tempParent ('DartScorator-build-' + [Guid]::NewGuid().ToString('N'))
@@ -152,7 +185,7 @@ function Build-Images([string]$Source) {
             'docker/config.prod.php', 'docker/config_smtp.prod.php', 'docker/seed-sounds.sh',
             'docker/install-tts.sh', 'docker/install-piper.sh', 'docker/install-kokoro.sh',
             'docker/db/Dockerfile', 'scripts/database-auto-backup.php', 'scripts/restore-mixer-volume.php',
-            'scripts/synthesize-kokoro.py', 'scripts/commentary-tts.php', 'docker/run-web.sh', 'dartscorator_commentary_rules.json',
+            'scripts/synthesize-kokoro.py', 'docker/run-web.sh', 'dartscorator_commentary_rules.json',
             'docker/node/web.conf', 'docker/node/sqlite-web.conf', 'package.json', 'package-lock.json', 'tsconfig.json',
             'sql/schema.sql', '.dockerignore', 'favicon.ico', 'settings.js', 'VERSION'
         )) {
@@ -161,10 +194,15 @@ function Build-Images([string]$Source) {
         Copy-Item -Path (Join-Path $Source '*.html') -Destination $context
         Copy-Item -LiteralPath (Join-Path $Source 'docs/images') -Destination (Join-Path $context 'docs') -Recurse
 
-        Invoke-Docker @('build', '--target', 'prod', '-f', (Join-Path $context 'docker/Dockerfile'),
-            '-t', 'dartscorator-web:windows', $context)
-        Invoke-Docker @('build', '-f', (Join-Path $context 'docker/db/Dockerfile'),
-            '-t', 'dartscorator-db:windows', $context)
+        if ($SqliteMode -in @('fresh', 'imported')) {
+            Invoke-Docker @('build', '--target', 'sqlite', '-f', (Join-Path $context 'docker/Dockerfile'),
+                '-t', 'dartscorator-web:windows-sqlite', $context)
+        } else {
+            Invoke-Docker @('build', '--target', 'prod', '-f', (Join-Path $context 'docker/Dockerfile'),
+                '-t', 'dartscorator-web:windows', $context)
+            Invoke-Docker @('build', '-f', (Join-Path $context 'docker/db/Dockerfile'),
+                '-t', 'dartscorator-db:windows', $context)
+        }
         if ($VisionSimulation) {
             foreach ($dir in @('vision', 'vision/tools')) {
                 New-Item -ItemType Directory -Path (Join-Path $context $dir) | Out-Null
@@ -424,7 +462,7 @@ try {
             Invoke-Compose @('stop')
         } else {
             Invoke-Compose @('down', '--remove-orphans')
-            foreach ($file in @($shortcutFile, $composeFile, $visionComposeFile, $nativeComposeFile, $keyserverComposeFile,
+            foreach ($file in @($shortcutFile, $composeFile, $sqliteComposeFile, $visionComposeFile, $nativeComposeFile, $keyserverComposeFile,
                 $keyserverProxyFile, $installedScript, (Join-Path $installDir 'favicon.ico'))) {
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
             }
@@ -432,6 +470,25 @@ try {
         }
         return
     }
+
+    $config = Read-InstallSettings $envFile
+    if (-not (Test-Path -LiteralPath $envFile)) {
+        if ($Action -ne 'Install') { throw "The installation is missing $envFile." }
+        $config = @{
+            DARTSCORATOR_WINDOWS_DB_PASSWORD = New-DatabasePassword
+            DARTSCORATOR_WINDOWS_ROOT_PASSWORD = New-DatabasePassword
+            DARTSCORATOR_WINDOWS_PORT = '8088'
+            DARTSCORATOR_WINDOWS_BIND = '127.0.0.1'
+            DARTSCORATOR_SQLITE_MODE = 'fresh'
+        }
+        if ($env:DARTSCORATOR_SQLITE_MODE) { $config.DARTSCORATOR_SQLITE_MODE = $env:DARTSCORATOR_SQLITE_MODE }
+        if ($env:DARTSCORATOR_SQLITE_FILE) { $config.DARTSCORATOR_SQLITE_FILE = $env:DARTSCORATOR_SQLITE_FILE }
+    }
+    $sqliteMode = $config.DARTSCORATOR_SQLITE_MODE
+    if ($sqliteMode -and $sqliteMode -cnotin @('legacy', 'fresh', 'imported')) {
+        throw 'DARTSCORATOR_SQLITE_MODE must be legacy, fresh or imported.'
+    }
+    $useSqliteListener = $sqliteMode -in @('fresh', 'imported')
 
     if ($Action -eq 'Install') {
         $source = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
@@ -463,7 +520,8 @@ try {
         if (-not (Test-Path -LiteralPath $envFile)) {
             $existingVolumes = & $docker --context desktop-linux volume ls --format '{{.Name}}'
             if ($LASTEXITCODE -ne 0) { throw 'Could not check for an existing Dart Scorator database.' }
-            if ($existingVolumes -contains 'dartscorator-windows_dbdata') {
+            if ($existingVolumes -contains 'dartscorator-windows_dbdata' -or
+                $existingVolumes -contains 'dartscorator-windows_core-data') {
                 throw "An existing database volume was found. Restore $envFile before running setup."
             }
         }
@@ -472,24 +530,9 @@ try {
         Add-Content -LiteralPath $installLog -Value "`nDart Scorator setup $(Get-Date -Format o)"
         Write-Host '[2/4] Building Docker images. This can take several minutes' -ForegroundColor Cyan
         Invoke-Docker @('compose', 'version')
-        Build-Images $source
+        Build-Images $source $sqliteMode
         if ($VisionCameras) { Install-NativeVision $source }
         if ($UsbKeypad) { Install-Keyserver $source $keypadTools }
-    }
-
-    $config = @{}
-    if (Test-Path -LiteralPath $envFile) {
-        foreach ($line in Get-Content -LiteralPath $envFile) {
-            if ($line -match '^(DARTSCORATOR_WINDOWS_\w+)=(.*)$') { $config[$Matches[1]] = $Matches[2] }
-        }
-    } else {
-        if ($Action -ne 'Install') { throw "The installation is missing $envFile." }
-        $config = @{
-            DARTSCORATOR_WINDOWS_DB_PASSWORD = New-DatabasePassword
-            DARTSCORATOR_WINDOWS_ROOT_PASSWORD = New-DatabasePassword
-            DARTSCORATOR_WINDOWS_PORT = '8088'
-            DARTSCORATOR_WINDOWS_BIND = '127.0.0.1'
-        }
     }
 
     if ($Action -eq 'Install') {
@@ -505,10 +548,16 @@ try {
                 $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT -eq $config.DARTSCORATOR_WINDOWS_PORT)) {
             $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT = if ($config.DARTSCORATOR_WINDOWS_PORT -eq '18080') { '18081' } else { '18080' }
         }
+        if ($useSqliteListener) { $config.DARTSCORATOR_SQLITE_WEB_IMAGE = 'dartscorator-web:windows-sqlite' }
         $config.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } |
             Set-Content -LiteralPath "$envFile.tmp" -Encoding ascii
         Move-Item -LiteralPath "$envFile.tmp" -Destination $envFile -Force
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../desktop/compose.yml') -Destination $composeFile -Force
+        if ($useSqliteListener) {
+            Copy-Item -LiteralPath (Join-Path $source 'docker-compose.sqlite.yml') -Destination $sqliteComposeFile -Force
+        } elseif (Test-Path -LiteralPath $sqliteComposeFile) {
+            Remove-Item -LiteralPath $sqliteComposeFile
+        }
         if ($VisionSimulation) {
             if (Test-Path -LiteralPath $nativeComposeFile) {
                 Stop-InstalledProcesses 'python.exe' $visionEntry
@@ -539,9 +588,19 @@ try {
     $keyserverInstalled = Test-Path -LiteralPath $keyserverComposeFile
     if ($nativeVision) { Start-NativeVision $config.DARTSCORATOR_WINDOWS_VISION_PORT }
     if ($keyserverInstalled) { Start-Keyserver $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT }
-    Invoke-Compose @('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '600')
+    Start-InstalledStack
     $url = "http://127.0.0.1:$($config.DARTSCORATOR_WINDOWS_PORT)/"
-    Invoke-WebRequest -Uri "${url}php/load_settings.php" -UseBasicParsing -TimeoutSec 10 | Out-Null
+    # Compose checks the active settings reader. Confirm the published port reaches the same core.
+    try {
+        $health = Invoke-RestMethod -Uri "${url}api/health" -TimeoutSec 10
+        if ($health.service -ne 'dartscorator-core' -or $health.status -ne 'ok') {
+            throw 'Dart Scorator did not report a healthy core on the published port.'
+        }
+    } catch {
+        # A previous image can still be opened before it is rebuilt by the installer.
+        if ($Action -ne 'Open' -or -not $_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 404) { throw }
+        Invoke-WebRequest -Uri "${url}php/load_settings.php" -UseBasicParsing -TimeoutSec 10 | Out-Null
+    }
     if ($keyserverInstalled) {
         Test-Keyserver $config.DARTSCORATOR_WINDOWS_PORT
         Write-Host 'Open Settings > Keypad to select and test the USB Dartkeypad.'

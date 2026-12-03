@@ -43,15 +43,16 @@ def main():
         parser.error("the offline image archive must be an existing file")
 
     source = ROOT / "docker" / "release"
-    compose = (source / "compose.yaml.in").read_text(encoding="utf-8")
-    compose = compose.replace("@IMAGE@", args.image).replace("@VERSION@", args.version)
+    manifests = ("compose.yaml", "compose.legacy.yaml")
     readme = (ROOT / "docs" / "docker-install.md").read_text(encoding="utf-8")
     args.output.mkdir(parents=True, exist_ok=True)
     suffix = f"-offline-linux-{args.architecture}" if args.offline_images else ""
     archive = args.output / f"dartscorator-docker-{args.version}{suffix}.zip"
 
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as package:
-        package.writestr("compose.yaml", compose)
+        for manifest in manifests:
+            template = (source / (manifest + ".in")).read_text(encoding="utf-8")
+            package.writestr(manifest, template.replace("@IMAGE@", args.image).replace("@VERSION@", args.version))
         package.writestr("README.md", readme)
         if args.offline_images:
             package.write(args.offline_images, "images.tar", compress_type=zipfile.ZIP_STORED)

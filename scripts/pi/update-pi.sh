@@ -33,13 +33,26 @@ else
   AS_OWNER=()
 fi
 if docker info >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(sudo docker); fi
+# shellcheck source=scripts/pi/compose-lifecycle.sh
+. scripts/pi/compose-lifecycle.sh
 
-if [ "$BACKUP" -eq 1 ] && "${DOCKER[@]}" compose ps --status running --services 2>/dev/null | grep -qx db; then
-  mkdir -p "$HOME_DIR/dartscorator-backups"
-  file="$HOME_DIR/dartscorator-backups/backup-$(date +%F-%H%M).sql"
-  echo "==> Backing up the database to $file"
-  "${DOCKER[@]}" compose exec -T db sh -c 'mariadb-dump --single-transaction --routines --triggers -udart -p"$MARIADB_PASSWORD" darts' > "$file"
-  if [ "$(id -u)" -eq 0 ]; then chown -R "$OWNER": "$HOME_DIR/dartscorator-backups"; fi
+if [ "$BACKUP" -eq 1 ]; then
+  running_services="$("${DOCKER[@]}" compose ps --status running --services)"
+  case "$(pi_active_database_mode "$running_services" "${DOCKER[@]}")" in
+    fresh|imported)
+      pi_backup_sqlite "${DOCKER[@]}"
+      ;;
+    legacy)
+      if grep -qx db <<<"$running_services"; then
+        mkdir -p "$HOME_DIR/dartscorator-backups"
+        file="$HOME_DIR/dartscorator-backups/backup-$(date +%F-%H%M).sql"
+        echo "==> Backing up the database to $file"
+        "${DOCKER[@]}" compose exec -T db sh -c 'mariadb-dump --single-transaction --routines --triggers -udart -p"$MARIADB_PASSWORD" darts' > "$file"
+        if [ "$(id -u)" -eq 0 ]; then chown -R "$OWNER": "$HOME_DIR/dartscorator-backups"; fi
+      fi
+      ;;
+    *) echo "Could not identify the active Dart Scorator database." >&2; exit 1 ;;
+  esac
 fi
 
 if [ -n "${DARTSCORATOR_TARGET_BRANCH:-}" ]; then
@@ -72,7 +85,7 @@ bash scripts/pi/setup-updates.sh --prepare --user "$OWNER"
 echo "==> Rebuilding images"
 bash scripts/pi/build-images.sh "${DOCKER[@]}"
 echo "==> Restarting with the rebuilt images"
-"${DOCKER[@]}" compose up -d --no-build
+pi_start_compose "${DOCKER[@]}"
 "${DOCKER[@]}" image prune -f >/dev/null
 
 # The app stores its state in data/ (live state, keypad keys, the secret for the tournament admin tokens): make sure the web server may write there

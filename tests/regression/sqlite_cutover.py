@@ -16,14 +16,16 @@
 
 """Verify installed SQLite, app archives, sound and launcher workflows on the public Compose port."""
 
+import hashlib
+import json
 import subprocess
 import zipfile
 from io import BytesIO
 
 from playwright.sync_api import expect
 
-from integrations import silent_wav
-from support import eventually, php, post
+from integrations import silent_wav, verify_vision_and_bridge
+from support import eventually, json_request, php, post
 
 
 BACKUPS = "/php/database_backup.php"
@@ -70,12 +72,22 @@ def install_hardware_fixtures(stack):
         chmod 0644 /run/dartscorator-power/kiosk-token
         touch /tmp/fixture-voices/de_DE-thorsten-high.onnx /tmp/fixture-voices/de_DE-thorsten-high.onnx.json
         touch /tmp/fixture-voices/en_US-ryan-high.onnx /tmp/fixture-voices/en_US-ryan-high.onnx.json
+        mkdir -p /tmp/fixture-kokoro/runtime/bin
+        touch /tmp/fixture-kokoro/kokoro-v1.0.int8.onnx /tmp/fixture-kokoro/voices-v1.0.bin
         cat > /tmp/fixture-piper <<'SH'
 #!/bin/sh
 set -eu
 test "$1" = -m && test "$3" = -f
 cat > /tmp/fixture-piper-text
 cp /var/www/html/audio/packs/classic/scores/0.wav "$4"
+SH
+        cat > /tmp/fixture-kokoro/runtime/bin/python <<'SH'
+#!/bin/sh
+set -eu
+test "${1##*/}" = synthesize-kokoro.py && test "$4" = bm_george
+printf '%s\n' "$5" > /tmp/fixture-kokoro-input
+cat >> /tmp/fixture-kokoro-input
+cp /var/www/html/audio/packs/classic/scores/0.wav "$6"
 SH
         cat > /usr/local/bin/play <<'SH'
 #!/bin/sh
@@ -98,16 +110,59 @@ case "$4" in
         ;;
 esac
 SH
-        chmod 0755 /tmp/fixture-piper /usr/local/bin/play /usr/local/bin/amixer
+        chmod 0755 /tmp/fixture-piper /tmp/fixture-kokoro/runtime/bin/python /usr/local/bin/play /usr/local/bin/amixer
         printf 80 > /tmp/fixture-mixer
         chmod 0666 /tmp/fixture-mixer
         """,
     )
 
 
+def verify_commentary_synthesis(api, stack):
+    """Generate both local providers and reuse a WAV under its legacy cache key."""
+    config = json_request(api, "/commentary-api/config")
+    voices = {voice["id"]: voice for voice in config["voices"]}
+    assert len(voices) == 6 and all(voice["available"] for voice in voices.values()), voices
+    german = "de_DE-thorsten-high"
+    revision = stack.compose(
+        "exec", "-T", "web", "stat", "-Lc", "%n:%Y:%s",
+        "/tmp/fixture-piper", f"/tmp/fixture-voices/{german}.onnx", f"/tmp/fixture-voices/{german}.onnx.json",
+        capture_output=True,
+    ).stdout
+    revision = "|".join(part.rsplit("/", 1)[-1] for part in revision.splitlines())
+    assert voices[german]["revision"] == revision
+    text = "Was fuer ein Wurf!"
+    seed = json.dumps([text, "de", "piper", german, revision, german, "pcm-wav-v1"], separators=(",", ":"))
+    key = hashlib.sha256(seed.encode()).hexdigest()
+    stack.compose(
+        "exec", "-T", "web", "runuser", "-u", "www-data", "--", "cp",
+        "/var/www/html/audio/packs/classic/scores/0.wav", f"/var/www/html/data/commentary/{key}.wav",
+    )
+    cached = post(api, "/commentary-api/cached", {
+        "texts": [text], "voice": german, "language": "de", "revision": config["revision"],
+    })
+    assert cached["cached"] and cached["url"] == f"commentary-api/audio/{key}.wav"
+    for provider, voice in [("piper", "en_US-ryan-high"), ("kokoro", "bm_george")]:
+        job = post(api, "/commentary-api/jobs", {
+            "kind": "preview", "text": "Commentary fixture.", "voice": voice, "language": "en",
+        }, status=202)
+        done = eventually(
+            lambda: json_request(api, "/commentary-api/jobs/" + job["id"]),
+            lambda result: result["state"] in {"completed", "failed"},
+            "Bundled commentary " + provider,
+        )
+        assert done["state"] == "completed" and done["provider"] == provider, done
+        wav = api.get("/" + done["url"])
+        assert wav.ok and wav.body()[:4] == b"RIFF"
+        assert api.head("/" + done["url"]).headers["content-length"] == str(len(wav.body()))
+    assert stack.compose("exec", "-T", "web", "cat", "/tmp/fixture-kokoro-input", capture_output=True
+                         ).stdout.splitlines() == ["en-gb", "Commentary fixture."]
+    print("  Node commentary generated Piper and Kokoro WAVs and reused the legacy cache key", flush=True)
+
+
 def verify_hardware_routes(browser, origin, api, stack):
     """Drive the normal Sound tab and confirm that the HTTP adapters speak both host protocols."""
     install_hardware_fixtures(stack)
+    verify_commentary_synthesis(api, stack)
     with browser.new_context(base_url=origin) as context:
         page = context.new_page()
         page.goto("/settings.html", wait_until="domcontentloaded")
@@ -203,7 +258,50 @@ def verify_hardware_routes(browser, origin, api, stack):
     print("  SQLite Sound tab, legacy WAV migration, local TTS, speaker stop, ALSA and launcher file adapters passed", flush=True)
 
 
-def verify_sqlite_cutover(browser, api_factory, stack):
+def verify_public_web(browser, origin, api, stack, records_reference):
+    """Check assets, display records and the proxied hardware services on the Node listener."""
+    stack.compose("exec", "-T", "web", "sh", "-ec",
+                  "! command -v php && ! command -v apache2 && ! command -v mariadb")
+    root = api.get("/")
+    assert root.ok and "text/html" in root.headers["content-type"]
+    asset = api.get("/js/game.js")
+    assert asset.ok and asset.headers["cache-control"] == "no-cache" and asset.headers["etag"]
+    assert api.get("/js/game.js", headers={"If-None-Match": asset.headers["etag"]}).status == 304
+    wav = api.get("/audio/packs/classic/scores/0.wav", headers={"Range": "bytes=0-11"})
+    assert wav.status == 206 and wav.body()[:4] == b"RIFF"
+    assert wav.headers["content-range"].startswith("bytes 0-11/")
+    assert api.get("/api/health").headers["cache-control"] == "no-store"
+    for path in ("/.env", "/data/mail_settings.json", "/data/commentary_settings.json",
+                 "/data/database_backups/", "/data/commentary/", "/src/server/app.ts", "/sql/schema.sql",
+                 "/private-migration/import.db", "/package.json", "/commentary/server.js", "/php/lib/db.php",
+                 "/audio/events/library/.restore-sounds-test/private.wav"):
+        assert api.get(path).status == 403, path
+    assert api.get("/php/getAllGames.php").status == 410
+    assert api.get("/php/game_settings_schema.php").status == 404
+    for params, reference in records_reference:
+        actual = php(api, "display_records", params=params)
+        del actual["server_time"]
+        assert actual == reference, (params, actual, reference)
+    with browser.new_context(base_url=origin) as context:
+        page = context.new_page()
+        with page.expect_response(lambda response: "/php/display_records.php" in response.url) as records:
+            page.goto("/display.html?view=records", wait_until="domcontentloaded")
+        assert records.value.ok and records.value.json()["club"]["games"]
+    verify_vision_and_bridge(browser, origin, api, stack, public_keyserver=True)
+    print("  Node public listener served and revalidated assets, protected private files and matched PHP display records", flush=True)
+
+
+def display_records_reference(api):
+    """Capture the PHP display responses before the parity tests change the disposable source rows."""
+    records_reference = []
+    for params in ({}, {"players": "1,2,2,999999"}, {"names": "éLODIE 张 🎯"}):
+        reference = php(api, "display_records", params=params)
+        del reference["server_time"]
+        records_reference.append((params, reference))
+    return records_reference
+
+
+def verify_sqlite_cutover(browser, api_factory, stack, records_reference):
     """Run both installed modes through the same Compose project and preserve the original source database."""
     try:
         stack.compose("exec", "-T", "web", "env", "DARTSCORATOR_SQLITE_MODE=imported",
@@ -244,9 +342,14 @@ def verify_sqlite_cutover(browser, api_factory, stack):
     )
     stack.env["REGRESSION_PIPER_BIN"] = "/tmp/fixture-piper"
     stack.env["REGRESSION_PIPER_MODEL_DIR"] = "/tmp/fixture-voices"
+    stack.env["REGRESSION_KOKORO_TTS_DIR"] = "/tmp/fixture-kokoro"
     origin, api = open_installed(stack, api_factory, "imported")
     names = automatic_names(api)
     assert len(names) == 1
+    stack.build_node_listener()
+    origin, api = open_installed(stack, api_factory, "imported")
+    assert automatic_names(api) == names
+    verify_public_web(browser, origin, api, stack, records_reference)
     assert api.get("/php/getAllGames.php").status == 410
     assert api.get("/data/database_backups/" + names[0]).status == 403
     assert any(row["name"] == "Élodie 张 🎯" for row in php(api, "players"))

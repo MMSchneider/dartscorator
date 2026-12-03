@@ -63,4 +63,22 @@ The installed sound routes use the existing caller packs, custom WAV library and
 
 Set `DARTSCORATOR_SQLITE_MODE=legacy` to recreate the previous routing before accepting any SQLite writes. After new SQLite data exists, the live database is the SQLite file. Recover with its safety or scheduled ZIP so gameplay changes made after the cutover are accounted for. [Phase 6 status](MIGRATION_STATUS.md#phase-6-in-progress)
 
+### Serve SQLite through Node
+
+The `sqlite` image serves the app directly on container port 80. It packages the compiled Node services and allowlisted browser assets, with optional Piper, Kokoro, and ALSA support. Use `fresh` for a new SQLite installation or `imported` after installing the verified database as described above.
+
+Use the same Compose project and base file as the installation so the published port and existing volumes follow the web service. From a development checkout:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.sqlite.yml up -d --build --wait web
+```
+
+For the Pi source deployment, keep `docker-compose.pi.yml` and the existing hardware overrides in the installation's `COMPOSE_FILE` setting and append `:docker-compose.sqlite.yml`. With a verified imported database in place, the installer and updater preserve that overlay and start the web, Vision and keypad services. The updater creates an app ZIP from the running SQLite service before replacing the image. Find it in Settings → Advanced → Backup.
+
+On Windows, keep the existing installation's port and database settings in `%LOCALAPPDATA%\DartScorator\.env`. After placing the verified import in the private SQLite volume, set `DARTSCORATOR_SQLITE_MODE=imported` there and rerun the source installer. The installer builds the Node image, persists its Compose overlay, and reuses it when the Windows shortcut opens the app.
+
+For a manual desktop switch, build the image from the checkout with `docker build --target sqlite -f docker/Dockerfile -t dartscorator-web:sqlite .`. Use the same overlay and `--no-build` against the installed desktop Compose project. Keep the existing project name, env file and optional-device overrides.
+
+The override lets `web` start with the speech initializer and the existing volumes independently of the legacy database. Existing project services outside the selected web deployment can still be managed separately. To roll back the listener during the SQLite transition, recreate the web service with its original Compose files and the same SQLite mode and filename. This keeps the data written after the cutover in the same SQLite database.
+
 The commands support unattended invocation. Scheduled retention, restore orchestration and backing up companion files are part of the production backup phase. [Node SQLite API](https://raw.githubusercontent.com/nodejs/node/v24.22.3/doc/api/sqlite.md)

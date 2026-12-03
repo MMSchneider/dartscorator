@@ -67,6 +67,11 @@ services:
         condition: service_completed_successfully
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "/opt/dartscorator/core/dist/core/src/server/web-health.js"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   tts-init:
     image: dartscorator-web:pi

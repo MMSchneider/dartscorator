@@ -25,14 +25,17 @@ import { openDatabase } from "../database/database.js";
 import { checkDatabase } from "../database/maintenance.js";
 import { createApp } from "./app.js";
 import { log } from "./logger.js";
+import { attachPublicSockets, publicUpstreams } from "./public-proxy.js";
 
 /** Verify a requested imported cutover before opening the writable application connection. */
 function main(): void {
   const config = loadConfig();
+  const publicWeb = process.env.DARTSCORATOR_PUBLIC_WEB === "1" ? publicUpstreams() : undefined;
   if (process.env.DARTSCORATOR_SQLITE_MODE === "imported") checkDatabase(config.databaseFile);
   const database = openDatabase(config.databaseFile);
   const backups = appBackups(config, database);
-  const server = createServer(createApp(config, database, backups));
+  const server = createServer(createApp(config, database, backups, publicWeb));
+  const closeSockets = publicWeb && attachPublicSockets(server, publicWeb);
   let stopSchedule: (() => void) | undefined;
   server.once("error", (error: NodeJS.ErrnoException) => {
     if (database.isOpen) database.close();
@@ -50,6 +53,7 @@ function main(): void {
     if (stopping) return;
     stopping = true;
     stopSchedule?.();
+    closeSockets?.();
     log("info", "shutdown", { signal });
     const deadline = setTimeout(() => server.closeAllConnections(), 5000);
     deadline.unref();

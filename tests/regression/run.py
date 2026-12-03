@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Run the browser and HTTP contracts on a disposable PHP/MariaDB stack."""
+"""Run browser, HTTP and database contracts on a disposable legacy or migrated Compose stack."""
 
 import argparse
 from contextlib import contextmanager
@@ -38,7 +38,7 @@ NODE_PREVIEW_FILES = (
 )
 NODE_WEB_FILES = (
     ".dockerignore", "docker/Dockerfile", "docker/run-web.sh", "docker/seed-sounds.sh", "docker/node/web.conf", "docker/node/sqlite-web.conf",
-    "docker-compose.yml", "src", "package.json", "package-lock.json", "tsconfig.json", "js", "css",
+    "docker-compose.yml", "docker-compose.sqlite.yml", "src", "package.json", "package-lock.json", "tsconfig.json", "commentary", "js", "css",
     "board.html", "commentary.html", "display.html", "game.html", "gameCompletionStats.html",
     "gameStats.html", "index.html", "keypad.html", "playerStats.html", "settings.html", "tournament.html",
     "php/audio/announceScoreWAV.php",
@@ -50,9 +50,11 @@ services:
     ports: !override ["127.0.0.1::80"]
     environment:
       KEYSERVER_PORT: "1"
+      DARTS_KEYSERVER_ENDPOINT: keyserver:8080
       VISION_PROXY_PATH: /vision-api/
       PIPER_BIN: ${REGRESSION_PIPER_BIN:-}
       PIPER_MODEL_DIR: ${REGRESSION_PIPER_MODEL_DIR:-}
+      KOKORO_TTS_DIR: ${REGRESSION_KOKORO_TTS_DIR:-}
     depends_on: !override
       db:
         condition: service_healthy
@@ -75,6 +77,8 @@ services:
 
 
 class Stack:
+    """Run the isolated project, keeping the Compose volume and service identities during a cutover."""
+
     def __init__(self, path, node_preview):
         project = self.project = "dartscorator-regression-" + secrets.token_hex(5)
         override = path / "regression.override.yml"
@@ -99,6 +103,12 @@ class Stack:
         if node_preview:
             self.prefix.extend(("-f", "docker-compose.node.yml"))
         self.prefix.extend(("-f", override.name))
+
+    def build_node_listener(self):
+        """Switch the fixture's image definition through the same override used by operators."""
+        self.env["DARTSCORATOR_SQLITE_WEB_IMAGE"] = self.env["REGRESSION_IMAGE"] + "-sqlite"
+        self.prefix.extend(("-f", "docker-compose.sqlite.yml"))
+        self.compose("build", "web")
 
     def compose(self, *args, **kwargs):
         return subprocess.run(
@@ -151,6 +161,9 @@ def legacy_stack(ref, with_tts, node_preview=False, node_web=False):
                     shutil.copytree(source, target, dirs_exist_ok=True)
                 else:
                     shutil.copyfile(source, target)
+        if node_web:
+            # Ensure the installed worker can start and generate audio without the old CLI.
+            (path / "scripts" / "commentary-tts.php").unlink(missing_ok=True)
         shutil.copyfile(path / "sql/schema.sql", path / "sql/darts-dump.sql")
         print(f"Testing source {revision}", flush=True)
         stack = Stack(path, node_preview)
@@ -183,7 +196,7 @@ def main():
     from node_preview import verify_node_preview, verify_sqlite_preview
     from node_web import verify_bundled_mail_settings, verify_imported_history, verify_node_web, verify_sqlite_workflows
     from scoring import verify_scoring
-    from sqlite_cutover import verify_sqlite_cutover
+    from sqlite_cutover import display_records_reference, verify_sqlite_cutover
     from support import php
 
     with legacy_stack(options.ref, options.with_tts, options.node_preview, options.node_web) as stack, sync_playwright() as playwright:
@@ -209,8 +222,9 @@ def main():
             if options.mariadb_import:
                 verify_mariadb_import(stack, ROOT)
             if options.node_web and options.mariadb_import:
+                records_reference = display_records_reference(api)
                 verify_imported_history(browser, origin, api, stack, php(api, "gameHistory"), options.with_tts)
-                verify_sqlite_cutover(browser, playwright.request, stack)
+                verify_sqlite_cutover(browser, playwright.request, stack, records_reference)
         finally:
             browser.close()
     print("DartScorator regression baseline passed.")

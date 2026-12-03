@@ -46,9 +46,14 @@ import { playerNameRecords } from "../games/player-name-record.js";
 import { playerNamePreviews } from "../services/player-name-previews.js";
 import { HttpError } from "./http-error.js";
 import { log } from "./logger.js";
+import { publicAssetRoutes } from "./public-assets.js";
+import { publicHttpProxy, type PublicUpstreams } from "./public-proxy.js";
 
-/** Create the Express app. Passing a SQLite connection enables the database-backed preview workflows. */
-export function createApp(config: CoreConfig, database?: DatabaseSync, backups = database && appBackups(config, database)): express.Express {
+/** Create the API with optional SQLite workflows and the public asset and proxy routes for installed mode. */
+export function createApp(
+  config: CoreConfig, database?: DatabaseSync, backups = database && appBackups(config, database),
+  publicWeb?: PublicUpstreams,
+): express.Express {
   const app = express();
   app.disable("x-powered-by");
   app.disable("etag");
@@ -58,6 +63,10 @@ export function createApp(config: CoreConfig, database?: DatabaseSync, backups =
     response.set("Cache-Control", "no-store");
     next();
   });
+  if (publicWeb) {
+    app.use(publicHttpProxy(publicWeb));
+    app.use(publicAssetRoutes(config.appRoot));
+  }
   if (backups) {
     app.use((request, response, next) => {
       if (request.path !== databaseBackupRoute && request.path !== "/api/health") {

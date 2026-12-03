@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Resolve the player-name voice catalog and validate voice choices for previews and profile edits. */
+/** Resolve the shared local voice catalog and the voice choices saved by each audio workflow. */
 
 import { jsonObject } from "../api/request-json.js";
 import { HttpError } from "../server/http-error.js";
@@ -38,6 +38,12 @@ const nameVoices = {
 
 /** The engine choices shown in sound settings, in their original display order. */
 export const ttsEngines = { piper: nameVoices.piper.label, kokoro: nameVoices.kokoro.label };
+
+/** Enumerate the local voice choices for both engines in the order used by commentary settings. */
+export function localSpeechVoices() {
+  return (["piper", "kokoro"] as const).flatMap(engine =>
+    Object.entries(nameVoices[engine].voices).map(([id, label]) => ({ id, label, engine })));
+}
 
 /** Read the selected engine from sound settings, defaulting to Piper when no supported engine is configured. */
 export async function playerNameTtsConfig(dataDirectory: string) {

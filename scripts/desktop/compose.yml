@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+# Shared Windows and macOS deployment for locally built images and persistent app volumes.
 services:
   web:
     image: dartscorator-web:${DARTSCORATOR_DESKTOP_TAG:-windows}
@@ -37,7 +38,7 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/php/load_settings.php') === false ? 1 : 0);"]
+      test: ["CMD", "node", "/opt/dartscorator/core/dist/core/src/server/web-health.js"]
       interval: 5s
       timeout: 5s
       retries: 12

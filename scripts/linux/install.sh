@@ -102,6 +102,8 @@ fi
 . scripts/install-ui.sh
 # shellcheck source=scripts/pi/detect-platform.sh
 . scripts/pi/detect-platform.sh
+# shellcheck source=scripts/pi/compose-lifecycle.sh
+. scripts/pi/compose-lifecycle.sh
 # shellcheck source=scripts/linux/wizard.sh
 . scripts/linux/wizard.sh
 
@@ -159,14 +161,17 @@ if docker info >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(sudo docker);
 "${DOCKER[@]}" compose version >/dev/null
 
 progress 3/7 'Saving database credentials and ports'
+fresh_install=0
 if [ -f .env ]; then
   echo ".env already exists, keeping it."
 else
-  if "${DOCKER[@]}" volume inspect dartscorator-pi_dbdata >/dev/null 2>&1; then
+  if "${DOCKER[@]}" volume inspect dartscorator-pi_dbdata >/dev/null 2>&1 ||
+     "${DOCKER[@]}" volume inspect dartscorator-pi_core-data >/dev/null 2>&1; then
     echo 'An existing database volume was found. Restore its .env before running setup.' >&2
     exit 1
   fi
   bash scripts/init-db-env.sh .env .env.pi.example
+  fresh_install=1
 fi
 
 env_set() {
@@ -182,7 +187,11 @@ env_set KEYSERVER_PORT "$keyserver_port"
 env_set VISION_PORT "$vision_port"
 env_set DB_HOST_PORT "$db_port"
 env_set SMTP_PORT "$smtp_port"
+if [ "$fresh_install" -eq 1 ]; then
+  env_set DARTSCORATOR_SQLITE_MODE "${DARTSCORATOR_SQLITE_MODE:-fresh}"
+fi
 
+previous_compose_files="$(pi_compose_files "${DOCKER[@]}")"
 compose_files="docker-compose.pi.yml"
 if [ ! -e /dev/snd ]; then
   # Headless Ubuntu/Debian systems commonly have no sound device. The application still works;
@@ -191,6 +200,10 @@ if [ ! -e /dev/snd ]; then
   echo "No /dev/snd device found; installing without host audio passthrough."
 fi
 if [ -n "$db_port" ]; then compose_files="${compose_files}:docker-compose.db-port.yml"; fi
+if { [ "$fresh_install" -eq 1 ] && [ "${DARTSCORATOR_SQLITE_MODE:-fresh}" != legacy ]; } ||
+   pi_has_sqlite_listener "$previous_compose_files"; then
+  compose_files="${compose_files}:docker-compose.sqlite.yml"
+fi
 env_set COMPOSE_FILE "$compose_files"
 
 if [ "$WITH_AI_MODELS" -eq 1 ]; then
@@ -217,7 +230,7 @@ progress 6/7 'Starting Dart Scorator and waiting for its services'
 # The web container mounts these folders, they must exist with the right owner before the first start
 bash "$PWD/scripts/pi/setup-kiosk.sh" --prepare
 bash "$PWD/scripts/pi/setup-updates.sh" --prepare
-"${DOCKER[@]}" compose up -d --no-build --wait --wait-timeout 600
+pi_start_compose "${DOCKER[@]}"
 "${DOCKER[@]}" compose ps
 
 progress 7/7 'Setting up updates and the local launcher'

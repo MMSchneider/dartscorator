@@ -16,9 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Serve history, display records, statistics, and their report and deletion actions. */
+
 import { Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { resultDeleter } from "../games/delete-result.js";
+import { displayRecordsReader } from "../games/display-records.js";
 import { gameReportReader } from "../games/game-report.js";
 import { historyReader } from "../games/history.js";
 import { playerStatsReader } from "../games/player-statistics.js";
@@ -32,15 +35,25 @@ import { queryField } from "./request-form.js";
 import { readJsonObject, smallJsonBody } from "./request-json.js";
 import { statisticsReportMailHandler } from "./statistics-report-mail.js";
 
+/** Register statistics and report routes against the same connection as gameplay. */
 export function historyRoutes(db: DatabaseSync, dataDirectory: string): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const loadHistory = historyReader(db);
+  const displayRecords = displayRecordsReader(db);
   const deleteResult = resultDeleter(db);
   const reports = gameReportReader(db);
   const playerStats = playerStatsReader(db);
   const statisticsReport = statisticsReportReader(db);
   router.all("/php/gameHistory.php", (_request, response) => {
     response.json(loadHistory());
+  });
+  router.all("/php/display_records.php", (request, response) => {
+    try {
+      response.json(displayRecords(queryField(request, "players"), queryField(request, "names")));
+    } catch (error) {
+      log("error", "display-records-failed", { error: error instanceof Error ? error.name : "Unknown" });
+      throw new HttpError(500, "The records are not available");
+    }
   });
   router.all("/php/gameReportData.php", (request, response) => {
     const gameId = (queryField(request, "gameId") ?? "").replace(/^[\0\t\n\v\r ]+|[\0\t\n\v\r ]+$/g, "");

@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Serve the commentary library and queue audio synthesis and cached WAV delivery. */
 "use strict";
 
 const http = require("node:http");
@@ -134,10 +135,13 @@ async function getConfig() {
   return value;
 }
 
+/** Invoke the bundled Node speech adapter at low priority, with byte and time limits. */
 function runProvider(args, input, limit, timeout) {
   return new Promise((resolve, reject) => {
-    const runner = process.env.DARTS_COMMENTARY_PHP || "php";
-    const command = [path.join(root, "scripts", "commentary-tts.php"), ...args];
+    const runner = process.execPath;
+    const entry = process.env.DARTS_COMMENTARY_TTS_ENTRY ||
+      path.join(root, "dist", "core", "src", "services", "commentary-tts.js");
+    const command = [entry, ...args];
     const child = spawn(process.platform === "win32" ? runner : "nice",
       process.platform === "win32" ? command : ["-n", "10", runner, ...command],
       { stdio: ["pipe", "pipe", "pipe"] });

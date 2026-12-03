@@ -80,6 +80,8 @@ npm start
 
 The normal web image bundles the core and uses Apache as the public origin. The browser uses its existing URLs for version, runtime configuration, host information, update controls, desktop autostart, display settings, slide settings and live display state. The development overlay can still run the metadata and checkout routes in a separate Node container for compatibility testing. [Phase 6 route status](migration/MIGRATION_STATUS.md#phase-6-in-progress)
 
+The development, Pi, desktop and packaged Docker web services run a Node readiness probe against the public origin. It checks `/api/health` and reads the active installation's game settings. The commentary worker uses the compiled Node speech adapter for optional Piper and Kokoro voices and keeps the existing audio cache.
+
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.node.yml up -d --build web
 python tests/regression/run.py --node-preview

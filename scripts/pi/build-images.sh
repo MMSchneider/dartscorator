@@ -20,11 +20,19 @@ set -euo pipefail
 
 docker_command=("$@")
 if [ "${#docker_command[@]}" -eq 0 ]; then docker_command=(docker); fi
+# shellcheck source=scripts/pi/compose-lifecycle.sh
+. "$(dirname "$0")/compose-lifecycle.sh"
+services=()
+compose_files="$(pi_compose_files "${docker_command[@]}")"
+if pi_has_sqlite_listener "$compose_files"; then
+  # Keep the existing rollback images and skip building the inactive database service.
+  services=(web vision keyserver)
+fi
 
 build_log="$(mktemp)"
 trap 'rm -f "$build_log"' EXIT
 for attempt in 1 2 3; do
-  if "${docker_command[@]}" compose --parallel 1 --progress plain build 2>&1 | tee "$build_log"; then
+  if "${docker_command[@]}" compose --parallel 1 --progress plain build "${services[@]}" 2>&1 | tee "$build_log"; then
     exit 0
   fi
   if [ "$attempt" -eq 3 ] ||

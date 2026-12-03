@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+# Development deployment with a mounted source checkout, a test SMTP server and optional devices.
 services:
   web:
     image: dartscorator-web:dev
@@ -47,6 +48,11 @@ services:
         condition: service_completed_successfully
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "/opt/dartscorator/core/dist/core/src/server/web-health.js"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   tts-init:
     image: dartscorator-web:dev

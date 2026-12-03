@@ -24,7 +24,7 @@ Paths are relative to the application origin unless specified. The PHP files doc
 | [reset_selected_players.php](../../php/reset_selected_players.php) | GET truncates the roster and returns success/error. | `settings.js` uses legacy mutation by GET |
 | [player_name_audio.php](../../php/player_name_audio.php) | GET config or metadata by `id`. GET/HEAD `id&wav=1` serves WAV. JSON POST `preview` returns a token and base64 WAV. The `save` action checks name and revision. | Settings and game, PHP session for previews |
 | [display.php](../../php/display.php) | GET `action=get` reports managed kiosk status, modes and settings. Form POST `save` takes output, mode, rotation and pointer and returns 409 where unavailable. | `displaySettings.js` and kiosk shared files |
-| [display_records.php](../../php/display_records.php) | GET `players` or `names` filters for display records. | `displayGame.js` |
+| [display_records.php](../../src/games/display-records.ts) | GET uses `players`, `names` or the saved roster and returns X01 head-to-head stats and club records. | `displayGame.js`. Node in installed SQLite mode. |
 | [display_slides.php](../../php/display_slides.php) | GET profiles and metadata. JSON POST persists normalized profiles. | `slideSettings.js`, `displayGame.js`, `displayTournament.js` |
 | [host_info.php](../../php/host_info.php) | GET LAN host info and optional kiosk status. | `hostAddress.js` for accessible URLs and QR |
 | [live_state.php](../../php/live_state.php) | JSON POST publishes channel state, up to 200,000 bytes. GET current or long poll `since` for up to about 12 seconds. GET `tournament` aggregates board versions and recent events. | Scorer, display and phone keypad |
@@ -64,14 +64,14 @@ Paths are relative to the application origin unless specified. The PHP files doc
 
 ## PHP file census
 
-The tracked tree has 173 PHP files. The preceding route tables cover 44 under `php/`, including two under `php/audio/`. The rest of the 78 in `php/` are helpers or configuration shipped under the document root. This classification describes intended use. The web server's access rules must independently control published paths.
+The baseline tracked tree had 173 PHP files. The preceding route tables cover 44 under `php/`, including two under `php/audio/`. The rest of the 78 in `php/` are helpers or configuration shipped under the document root. This classification describes intended use. The web server's access rules must independently control published paths.
 
 | Location | Files or groups |
 |---|---|
 | `php/` include/config | `config.php`, `config_smtp.example.php`, `cricket_report.php`, `game_settings_schema.php`, `log.php`, `mail_charts.php`, `mail_config.php`, `mail_layout.php`, `mail_reports.php`, `mail_send.php`, `sendMailWithPHPMailer.php`, `stats_lib.php`, `stats_profiles.php`. The PHPMailer wrapper is a legacy helper with no tracked caller. |
 | `php/lib/` | `active_game_store.php`, `alsa_mixer.php`, `app_backup_settings.php`, `cricket_stats.php`, `db.php`, `display_slides.php`, `game_delete.php`, `game_finish.php`, `player_name_audio.php`, `player_name_tts.php`, `score_tts_clip.php`, `sound_backup.php`, `sound_library.php`, `speaker_playback.php`, `tournament_engine.php`, `tournament_mail.php`, `tournament_play.php`, `tournament_repo.php`, `tournament_schema.php`, `tournament_stats.php`, `tournament_swiss.php`. |
 | `docker/` | `config.php`, `config.prod.php`, `config_smtp.php`, `config_smtp.prod.php`. Mounted into dev or copied over app config in production. |
-| `scripts/` | `commentary-tts.php` (worker adapter), `database-auto-backup.php` (hourly loop entry), `restore-mixer-volume.php` (production bootstrap). |
+| `scripts/` | `database-auto-backup.php` and `restore-mixer-volume.php` are used in legacy mode. The former `commentary-tts.php` adapter moved to the bundled [Node synthesis CLI](../../src/services/commentary-tts.ts). |
 | `tests/php/` | `run.php`, `around_world_test.php`, `connect_four_test.php`, `cricket_test.php`, `display_slides_test.php`, `engine_test.php`, `engine_formats_test.php`, `engine_swiss_test.php`, `game_delete_test.php`, `tournament_test.php`, `tournament_formats_test.php`, `tournament_play_test.php`, `tournament_stats_test.php`. |
 | `vendor/` | 75 tracked PHP files in Composer bootstrap/metadata and PHPMailer source, translation and OAuth helper trees. Enumerate the exact baseline with `git ls-tree -r --name-only dartscorator-migration-baseline-v2.0.1 vendor` and filter for `.php`. |
 

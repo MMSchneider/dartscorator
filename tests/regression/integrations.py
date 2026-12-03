@@ -163,7 +163,8 @@ def receive_socket(page, url, send=None):
     })""", {"url": url, "send": send})
 
 
-def verify_vision_and_bridge(browser, origin, api, stack):
+def verify_vision_and_bridge(browser, origin, api, stack, *, public_keyserver=False):
+    """Verify Vision HTTP and WebSocket traffic and the direct or same-origin keypad bridge."""
     prefix = "/vision-api"
     health = json_request(api, prefix + "/health")
     assert health["service"] == "dartscorator-vision" and health["simulation"] is True
@@ -190,7 +191,8 @@ def verify_vision_and_bridge(browser, origin, api, stack):
         page.goto("/help.html")
         [message] = receive_socket(page, origin.replace("http://", "ws://", 1) + prefix + "/detection/ws")
         assert message["type"] == "status" and message["data"]["running"]
-        status_messages = receive_socket(page, stack.keyserver_url, {"type": "keypad-control", "action": "refresh"})
+        bridge = origin.replace("http://", "ws://", 1) + "/keyserver-ws" if public_keyserver else stack.keyserver_url
+        status_messages = receive_socket(page, bridge, {"type": "keypad-control", "action": "refresh"})
         for status in status_messages:
             assert status["type"] == "keypad-status"
             assert status["bridge"] is True and status["connected"] is False

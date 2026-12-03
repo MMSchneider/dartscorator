@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+# Compile the Node services and package the transitional development and production web images.
 FROM node:24.22.3-slim AS core
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -68,7 +69,8 @@ COPY --from=core /app/dist/core/ /opt/dartscorator/core/dist/core/
 COPY --from=core /app/node_modules/ /opt/dartscorator/core/node_modules/
 COPY docker/node/web.conf /etc/apache2/conf-available/dartscorator-node.conf
 COPY docker/node/sqlite-web.conf /etc/apache2/conf-available/dartscorator-sqlite.conf
-ENV DARTSCORATOR_APP_ROOT=/var/www/html DARTSCORATOR_DB_PATH=/var/lib/dartscorator-core/dartscorator.db
+ENV DARTSCORATOR_APP_ROOT=/var/www/html DARTSCORATOR_DB_PATH=/var/lib/dartscorator-core/dartscorator.db \
+    DARTS_COMMENTARY_TTS_ENTRY=/opt/dartscorator/core/dist/core/src/services/commentary-tts.js
 RUN install -d -o www-data -g www-data -m 0700 /var/lib/dartscorator-core \
     && a2enconf dartscorator-node
 COPY --chmod=0755 docker/run-web.sh /usr/local/bin/dartscorator-web
@@ -78,6 +80,40 @@ CMD ["/usr/local/bin/dartscorator-web"]
 FROM base AS dev
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini" \
     && sed -i 's/^;date.timezone =.*/date.timezone = Europe\/Berlin/' "$PHP_INI_DIR/php.ini"
+
+# Match the transitional image's Python ABI so the same persisted speech runtimes can be reused.
+FROM debian:trixie-slim AS sqlite
+RUN apt-get -o Acquire::Retries=3 update --error-on=any \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+      alsa-utils ca-certificates curl libstdc++6 python3-venv sox libsox-fmt-all util-linux \
+    && rm -rf /var/lib/apt/lists/* \
+    && usermod -aG audio www-data
+WORKDIR /var/www/html
+ENV DARTSCORATOR_APP_ROOT=/var/www/html DARTSCORATOR_PUBLIC_WEB=1 \
+    DARTS_COMMENTARY_TTS_ENTRY=/opt/dartscorator/core/dist/core/src/services/commentary-tts.js
+COPY --from=core /usr/local/bin/node /usr/local/bin/node
+COPY --from=core /app/dist/core/ /opt/dartscorator/core/dist/core/
+COPY --from=core /app/node_modules/ /opt/dartscorator/core/node_modules/
+COPY *.html favicon.ico settings.js VERSION dartscorator_commentary_rules.json ./
+COPY audio/ audio/
+COPY css/ css/
+COPY images/ images/
+COPY js/ js/
+COPY public/ public/
+COPY docs/images/ docs/images/
+COPY commentary/ commentary/
+COPY data/limited_dart_finishes_modified.json data/
+COPY scripts/synthesize-kokoro.py scripts/
+COPY docker/install-tts.sh docker/install-piper.sh docker/install-kokoro.sh docker/
+COPY --chmod=0755 docker/run-web.sh /usr/local/bin/dartscorator-web
+COPY --chmod=0755 docker/seed-sounds.sh /usr/local/bin/dartscorator-seed-sounds
+RUN install -d -o www-data -g www-data -m 0700 /var/lib/dartscorator-core \
+    && chown www-data:www-data data \
+    && install -d -o www-data -g www-data logs audio/events/library \
+    && node "$DARTS_COMMENTARY_TTS_ENTRY" --voices >/dev/null
+EXPOSE 80
+ENTRYPOINT ["/usr/local/bin/dartscorator-seed-sounds"]
+CMD ["/usr/local/bin/dartscorator-web"]
 
 # Raspberry Pi / production: code and config are baked into the image (build context = project root)
 FROM base AS prod
@@ -90,10 +126,10 @@ RUN rm -r /var/www/html/src \
       /var/www/html/php/display.php /var/www/html/php/display_slides.php \
       /var/www/html/php/desktop_autostart.php /var/www/html/php/update.php /var/www/html/php/live_state.php \
       /var/www/html/php/mail_settings.php
-# Fail the build if packaging excludes the automatic backup entry point again.
+# Smoke-test the legacy backup and the compiled commentary catalog while packaging both modes.
 RUN test -r /var/www/html/scripts/database-auto-backup.php \
     && php -l /var/www/html/scripts/database-auto-backup.php \
-    && php -l /var/www/html/scripts/commentary-tts.php \
+    && node "$DARTS_COMMENTARY_TTS_ENTRY" --voices > /dev/null \
     && node -e 'require("/var/www/html/commentary/server.js")'
 COPY --chown=www-data:www-data docker/config.prod.php /var/www/html/php/config.php
 COPY --chown=www-data:www-data docker/config_smtp.prod.php /var/www/html/php/config_smtp.php

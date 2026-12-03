@@ -15,12 +15,23 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Start the public compatibility server and the core against one configured data source.
+# Start the selected public listener and its companion commentary process.
 set -eu
 
 cd /var/www/html
+public_web=${DARTSCORATOR_PUBLIC_WEB:-0}
+core_host=127.0.0.1
+core_port=3000
+if [ "$public_web" = 1 ]; then
+    core_host=0.0.0.0
+    core_port=80
+fi
 case "${DARTSCORATOR_SQLITE_MODE:-legacy}" in
     legacy)
+        if [ "$public_web" = 1 ]; then
+            echo "The Node web image requires DARTSCORATOR_SQLITE_MODE=fresh or imported." >&2
+            exit 1
+        fi
         a2disconf dartscorator-sqlite >/dev/null
         ;;
     fresh|imported)
@@ -40,31 +51,35 @@ case "${DARTSCORATOR_SQLITE_MODE:-legacy}" in
             exit 1
         fi
         export DARTSCORATOR_AUTO_BACKUP=1
-        a2enconf dartscorator-sqlite >/dev/null
+        if [ "$public_web" != 1 ]; then a2enconf dartscorator-sqlite >/dev/null; fi
         ;;
     *)
         echo "DARTSCORATOR_SQLITE_MODE must be legacy, fresh or imported." >&2
         exit 1
         ;;
 esac
-runuser -u www-data -- env NODE_ENV=production DARTSCORATOR_CORE_HOST=127.0.0.1 DARTSCORATOR_CORE_PORT=3000 \
+runuser -u www-data -- env NODE_ENV=production DARTSCORATOR_CORE_HOST="$core_host" DARTSCORATOR_CORE_PORT="$core_port" \
     node /opt/dartscorator/core/dist/core/src/server/main.js &
 core=$!
 runuser -u www-data -- node commentary/server.js &
 commentary=$!
-apache2-foreground &
-apache=$!
+critical=("$core")
+services=("$core" "$commentary")
+if [ "$public_web" != 1 ]; then
+    apache2-foreground &
+    critical+=("$!")
+    services+=("$!")
+fi
 
+# Signal the service wrappers in both modes and wait for the Node processes to drain.
 stop() {
-    kill -TERM "$apache" "$commentary" "$core" 2>/dev/null || true
-    wait "$apache" 2>/dev/null || true
-    wait "$commentary" 2>/dev/null || true
-    wait "$core" 2>/dev/null || true
+    kill -TERM "${services[@]}" 2>/dev/null || true
+    for pid in "${services[@]}"; do wait "$pid" 2>/dev/null || true; done
 }
 trap 'stop; exit 0' INT TERM
 
-# An exited core or Apache process requires a restart. Commentary stays optional.
+# An exited listener requires a restart. Commentary stays optional.
 result=0
-wait -n "$apache" "$core" || result=$?
+wait -n "${critical[@]}" || result=$?
 stop
 exit "$result"
