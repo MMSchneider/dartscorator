@@ -23,10 +23,17 @@ import { initialSchema } from "./migrations/001-initial.js";
 import { accessIndexes } from "./migrations/002-access-indexes.js";
 import { tournamentTokenKey } from "./migrations/003-tournament-token-key.js";
 import { remoteKeysSchema } from "./migrations/004-remote-keys.js";
+import { remoteKeyReceipts } from "./migrations/005-remote-key-receipts.js";
+import { tournamentBoardPublishers } from "./migrations/006-tournament-board-publishers.js";
+import { tournamentDisplayClaims } from "./migrations/007-tournament-display-claims.js";
+import { tournamentScoringClaims } from "./migrations/008-tournament-scoring-claims.js";
 import { writeTransaction } from "./transaction.js";
 
 export const APPLICATION_ID = 0x44415254; // DART
-const migrations = [initialSchema, accessIndexes, tournamentTokenKey, remoteKeysSchema];
+const migrations = [
+  initialSchema, accessIndexes, tournamentTokenKey, remoteKeysSchema,
+  remoteKeyReceipts, tournamentBoardPublishers, tournamentDisplayClaims, tournamentScoringClaims,
+];
 export const SCHEMA_VERSION = migrations.length;
 
 /** Identify an empty or supported database and reject a foreign or newer file before modifying it. */

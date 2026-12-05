@@ -75,8 +75,9 @@ test("a fresh file installs the complete schema and opens every connection with 
     .all().map(({ name }) => name);
   assert.deepEqual(tables, [
     "active_games", "cricket_player_stats", "game_history", "game_player_stats", "game_settings",
-    "player_averages", "player_name_audio", "players", "remote_key_queues", "selected_players",
-    "tournament_board_clients", "tournament_matches", "tournament_players", "tournament_token_key", "tournaments",
+    "player_averages", "player_name_audio", "players", "remote_key_queues", "remote_key_receipts", "selected_players",
+    "tournament_board_clients", "tournament_board_publishers", "tournament_matches", "tournament_players",
+    "tournament_token_key", "tournaments",
   ]);
   for (const connection of [db, open(file)]) {
     assert.equal(connection.prepare("PRAGMA journal_mode").get().journal_mode, "wal");
@@ -104,6 +105,47 @@ test("schema upgrades preserve IDs and roll back DDL on failure", async (t) => {
   assert.equal(upgraded.prepare("INSERT INTO players (name, email) VALUES ('New', '')").run().lastInsertRowid, 43);
   assert.equal(upgraded.prepare("SELECT name FROM sqlite_schema WHERE name = 'idx_game_history_end'").get().name,
     "idx_game_history_end");
+});
+
+test("the receipt migration preserves the version 4 keypad queue and cursor", async (t) => {
+  const { file, open } = await fixture(t);
+  const old = open(file);
+  old.exec(`
+    ALTER TABLE tournament_matches DROP COLUMN scoring_claim;
+    DROP TABLE tournament_board_publishers;
+    DROP TABLE remote_key_receipts;
+    PRAGMA user_version = 4;
+  `);
+  const keys = JSON.stringify([{ id: 8, key: "J", t: 1 }]);
+  old.prepare("INSERT INTO remote_key_queues VALUES ('main', 8, ?)").run(keys);
+  old.close();
+
+  const upgraded = open(file);
+  assert.equal(checkDatabase(file), SCHEMA_VERSION);
+  const existing = upgraded.prepare("SELECT last, keys FROM remote_key_queues WHERE channel = 'main'").get();
+  assert.equal(existing.last, 8);
+  assert.equal(existing.keys, keys);
+  assert.equal(upgraded.prepare("SELECT COUNT(*) AS count FROM remote_key_receipts").get().count, 0);
+});
+
+test("the display migration preserves the newest running claim on each already assigned board", async (t) => {
+  const { file, open } = await fixture(t);
+  const old = open(file);
+  old.exec(`
+    ALTER TABLE tournament_matches DROP COLUMN scoring_claim;
+    DROP TABLE tournament_board_publishers;
+    PRAGMA user_version = 5;
+    INSERT INTO tournaments (id, name, format, status, admin_pin_hash, settings)
+      VALUES (1, 'Display cup', 'single_elim', 'running', 'fixture', '{}');
+    INSERT INTO tournament_matches (id, tournament_id, stage, round, slot, status, board, settings, claimed_by, claim_expires)
+      VALUES (11, 1, 'KO', 1, 1, 'running', 1, '{}', 'old-scorer', '2026-01-01 10:00:00'),
+             (12, 1, 'KO', 1, 2, 'running', 1, '{}', 'new-scorer', '2026-01-01 10:01:00');
+  `);
+  old.close();
+
+  const upgraded = open(file);
+  const publishers = upgraded.prepare("SELECT match_id, client_id, display_claim FROM tournament_board_publishers").all();
+  assert.deepEqual(publishers.map(row => [row.match_id, row.client_id, row.display_claim]), [[12, "new-scorer", null]]);
 });
 
 test("foreign and newer databases are refused before changing their journal mode", async (t) => {

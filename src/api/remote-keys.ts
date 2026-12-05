@@ -34,13 +34,22 @@ interface Key {
   t: number;
 }
 
-/** Prepare the existing relay contract and keep tournament authorization inside the queue write. */
+/** Keep receipts longer than the delivery queue and the keypad client's retry window, in seconds. */
+const receiptLifetime = 120;
+const pressIdPattern = /^[a-f0-9]{32}$/;
+
+/** Prepare the relay and serialize pairing checks, receipt lookup and queue writes. */
 export function remoteKeyRoutes(db: DatabaseSync, { keypadAllowed }: ReturnType<typeof boardDevices>): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const read = db.prepare("SELECT last, keys FROM remote_key_queues WHERE channel = ?");
   const save = db.prepare(`
     INSERT INTO remote_key_queues (channel, last, keys) VALUES (?, ?, ?)
     ON CONFLICT(channel) DO UPDATE SET last = excluded.last, keys = excluded.keys
+  `);
+  const expireReceipts = db.prepare("DELETE FROM remote_key_receipts WHERE expires_at <= ?");
+  const findReceipt = db.prepare("SELECT key, event_id FROM remote_key_receipts WHERE channel = ? AND press_id = ?");
+  const saveReceipt = db.prepare(`
+    INSERT INTO remote_key_receipts (channel, press_id, key, event_id, expires_at) VALUES (?, ?, ?, ?, ?)
   `);
 
   /** Read the committed position and keys, starting a new channel at zero. */
@@ -52,21 +61,37 @@ export function remoteKeyRoutes(db: DatabaseSync, { keypadAllowed }: ReturnType<
   router.all("/php/remote_keys.php", smallFormBody, async (request, response) => {
     const channel = queryField(request, "channel") ?? "main";
     if (!/^[A-Za-z0-9_-]{1,40}$/.test(channel)) throw new HttpError(400, "Invalid channel");
+    // The browser probes after a network error, so a transitional PHP deployment never gets an automatic replay.
+    if (request.method === "HEAD") {
+      response.set("X-Dart-Scorator-Keypad-Idempotency", "1").sendStatus(200);
+      return;
+    }
     const fields = await formFields(request);
     const action = fields.get("action") ?? queryField(request, "action") ?? "poll";
     if (request.method === "POST" && action === "press") {
       const key = fields.get("key") ?? "";
       if (!/^[0-9A-KMNOQR]$/.test(key)) throw new HttpError(400, "Unknown key");
+      const pressId = fields.get("press_id");
+      if (pressId !== undefined && !pressIdPattern.test(pressId)) throw new HttpError(400, "Invalid press ID");
       const boardScope = /^t(\d+)-b(\d)$/.exec(channel);
       const id = writeTransaction(db, () => {
         if (boardScope && !keypadAllowed(request.get("X-Keypad-Token"), Number(boardScope[1]), Number(boardScope[2]))) {
           throw new HttpError(403, "This keypad is not paired with this board");
         }
-        const { last, keys } = queueFor(channel);
         const now = Math.floor(Date.now() / 1000);
+        expireReceipts.run(now);
+        if (pressId !== undefined) {
+          const previous = findReceipt.get(channel, pressId);
+          if (previous) {
+            if (previous.key !== key) throw new HttpError(409, "Press ID already belongs to a different key");
+            return Number(previous.event_id);
+          }
+        }
+        const { last, keys } = queueFor(channel);
         const next = last + 1;
         keys.push({ id: next, key, t: now });
         save.run(channel, next, JSON.stringify(keys.filter(event => now - event.t <= 30).slice(-200)));
+        if (pressId !== undefined) saveReceipt.run(channel, pressId, key, next, now + receiptLifetime);
         return next;
       });
       response.json({ ok: true, id });

@@ -21,10 +21,135 @@ import time
 import wave
 import zipfile
 
+from playwright.sync_api import expect
+
 from support import (
     DOUBLE_TWO, LEAVE_DOUBLE_TWO_FROM_121, THREE_MISSES, THREE_TRIPLE_TWENTIES,
     Scorer, create_player, eventually, json_request, php, post,
 )
+
+
+def take_over_scoring(api, replacement, board1, board2, tournament_id, match_id, key_id):
+    """Reopen and transfer one board while preserving its checkpoint, input cursor and cue order."""
+    key = f"t{tournament_id}-m{match_id}"
+    channel = f"t{tournament_id}-b1"
+    checkpoint = eventually(
+        lambda: php(api, "active_game", params={"key": key}),
+        lambda saved: saved.get("state", {}).get("state", {}).get("players", [{}])[0].get("score") == 281,
+        "board 1 checkpoint after the phone dart",
+    )
+    retired_page = board1.page
+    before_reload = retired_page.evaluate("() => DartScoratorMatchMode.finishRequest().extra")
+    page = retired_page.context.new_page()
+    page.goto(retired_page.url)
+    reconnected = Scorer(page)
+    assert reconnected.scores == [281, 301]
+    saved_locally = page.evaluate("() => DartScoratorActiveGame.read()")
+    expect(retired_page.get_by_role("heading", name="Match taken over")).to_be_visible(timeout=5000)
+    assert retired_page.evaluate("() => DartScoratorActiveGame.save(gameData)") is False
+    retired_page.evaluate("() => DartScoratorActiveGame.clear()")
+    assert page.evaluate("() => DartScoratorActiveGame.read()") == saved_locally
+    retired_page.close()
+    page.reload()
+    reconnected = Scorer(page)
+    page.wait_for_function("(id) => remoteKeysLast === id", arg=key_id, polling=100)
+    assert reconnected.scores == [281, 301]
+    assert php(api, "remote_keys", params={"channel": channel, "after": key_id}) == {"last": key_id, "keys": []}
+
+    after_reload = page.evaluate("() => DartScoratorMatchMode.finishRequest().extra")
+    assert before_reload["client_id"] == after_reload["client_id"]
+    assert before_reload["display_claim"] != after_reload["display_claim"]
+    current = php(api, "active_game", params={"key": key})
+    stale = {"key": key, "client_id": before_reload["client_id"], "display_claim": before_reload["display_claim"]}
+    replaced = {"error": "This scoring claim has been replaced"}
+    for action in ({"action": "save", "base_version": current["version"], "state": checkpoint["state"]},
+                   {"action": "delete"}):
+        assert post(api, "/php/active_game.php", stale | action, status=409) == replaced
+    for action in ("heartbeat", "release"):
+        assert post(api, "/php/tournament.php", before_reload | {"action": action}, status=409) == replaced
+    assert post(api, "/php/tournament.php", before_reload | {"gameInfo": {}, "players": []}, status=409) == replaced
+    assert post(api, "/php/tournament.php", after_reload | {"action": "heartbeat"}) == {"lease": 45}
+    assert php(api, "active_game", params={"key": key}) == current
+    print("  Tournament reload retired checkpoint, heartbeat, release and finish requests from the same device", flush=True)
+
+    display = replacement.new_page()
+    overview = replacement.new_page()
+    cues = ["audio/packs/classic/scores/" + file + ".wav" for file in ("99", "97")]
+    for screen in (display, overview):
+        # Observe calls made by the real display queue without relying on host audio or autoplay.
+        screen.add_init_script("""
+            window.fixtureCues = [];
+            HTMLMediaElement.prototype.play = function () {
+                window.fixtureCues.push(new URL(this.src).pathname.slice(1));
+                return Promise.resolve();
+            };
+        """)
+    display.goto(f"/display.html?t={tournament_id}&board=1")
+    overview.goto(f"/display.html?t={tournament_id}&view=boards")
+    score = display.locator('.dc-score [data-f="score"]').first
+    expect(score).to_have_text("281")
+    expect(overview.locator(".tt-score").filter(has_text="281").first).to_be_visible()
+    page.evaluate('(path) => addLiveEvent("sound", path)', cues[0])
+    for screen in (display, overview):
+        screen.wait_for_function("(path) => window.fixtureCues.includes(path)", arg=cues[0])
+
+    next_page = replacement.new_page()
+    next_page.add_init_script("Date.now = ((now) => () => now() - 60000)(Date.now)")
+    next_page.goto(page.url)
+    dialog = next_page.get_by_role("alertdialog")
+    dialog.get_by_label("Admin PIN").fill("2468")
+    dialog.get_by_role("button", name="Take over").click()
+    resumed = Scorer(next_page)
+    assert resumed.game_id == reconnected.game_id and resumed.scores == [281, 301]
+    assert board2.scores == [301, 301]
+
+    next_page.evaluate('(path) => addLiveEvent("sound", path)', cues[1])
+    for screen in (display, overview):
+        screen.wait_for_function("(path) => window.fixtureCues.includes(path)", arg=cues[1])
+    updates = "**/api/live-state?*"
+    # Hold a real snapshot until a newer one has reached both the server and the display.
+    next_page.route(updates, lambda route: route.abort("connectionreset"))
+    try:
+        with next_page.expect_event("requestfailed", predicate=lambda request: request.method == "POST"
+                                    and "/api/live-state?" in request.url) as held:
+            next_page.evaluate("() => pushLiveState()")
+    finally:
+        next_page.unroute(updates)
+    delayed = held.value
+    assert delayed.post_data_json["players"][0]["score"] == 281
+    resumed.keys("J")
+    expect(score).to_have_text("261")
+    assert post(api, delayed.url, delayed.post_data_json, status=409) == {
+        "error": "This display update has already been applied or superseded",
+    }
+    stale_snapshot = page.evaluate("() => buildLiveState(false)")
+    for path in ("/api/live-state", "/php/live_state.php"):
+        assert post(api, path, stale_snapshot, params={"channel": channel, "scorer": checkpoint["client_id"]},
+                    status=409) == {"error": "This match is no longer held by this device"}
+    expect(score).to_have_text("261")
+    assert php(api, "live_state", params={"channel": f"t{tournament_id}-b2"})["players"][0]["score"] == 301
+    resumed.keys("Q")
+    expect(score).to_have_text("281")
+    expect(overview.locator(".tt-score").filter(has_text="281").first).to_be_visible()
+    for screen in (display, overview):
+        assert screen.evaluate("(paths) => window.fixtureCues.filter(path => paths.includes(path))", cues) == cues
+    display.close()
+    overview.close()
+
+    # A prior scorer may have a current version while its heartbeat has yet to see the takeover.
+    current = php(api, "active_game", params={"key": key})
+    stale = {"key": key, "client_id": checkpoint["client_id"]}
+    for action in ({"action": "save", "base_version": current["version"], "state": checkpoint["state"]},
+                   {"action": "delete"}):
+        assert post(api, "/php/active_game.php", stale | action, status=409) == {
+            "error": "This match is no longer held by this device",
+        }
+    expect(page.get_by_role("heading", name="Match taken over")).to_be_visible(timeout=20000)
+    reconnected.keys("J")
+    assert reconnected.scores == [281, 301]
+    page.close()
+    print("  Tournament takeover preserved the score and played each cue once despite skewed scorer clocks", flush=True)
+    return resumed
 
 
 def verify_tournament(browser, origin, api, stack, *, query=None):
@@ -104,7 +229,11 @@ def verify_tournament(browser, origin, api, stack, *, query=None):
         ) == [(str(winner), str(tid), str(match["id"]))]
         scorer.page.close()
 
-    with browser.new_context(base_url=origin) as one, browser.new_context(base_url=origin) as two:
+    with (
+        browser.new_context(base_url=origin) as one,
+        browser.new_context(base_url=origin) as two,
+        browser.new_context(base_url=origin) as replacement,
+    ):
         board1 = open_match(one, 1, ready[0])
         board2 = open_match(two, 2, ready[1])
         assert action("claim", status=409, match_id=ready[0]["id"], client_id="fixture-other", board=1)["error"]
@@ -124,6 +253,8 @@ def verify_tournament(browser, origin, api, stack, *, query=None):
             assert result.get("ok", False) is (board == 1)
         board1.page.wait_for_function("() => gameData.players[0].score === 281")
         assert board2.scores == [301, 301]
+        if sqlite:
+            board1 = take_over_scoring(api, replacement, board1, board2, tid, ready[0]["id"], result["id"])
         board1.keys("Q")
         finish_match(board1, ready[0])
         finish_match(board2, ready[1])
@@ -184,13 +315,18 @@ def verify_vision_and_bridge(browser, origin, api, stack, *, public_keyserver=Fa
     started = post(api, prefix + "/detection/start", {})
     assert started["running"]
     assert post(api, prefix + "/detection/test/miss", {"turn_id": "stale", "dart_ids": []}, status=409)["detail"]
-    [miss] = post(api, prefix + "/detection/test/miss", {"turn_id": started["turn_id"], "dart_ids": []})["test_darts"]
+    miss_request = {"turn_id": started["turn_id"], "dart_ids": []}
+    [miss] = post(api, prefix + "/detection/test/miss", miss_request)["test_darts"]
     assert {k: miss[k] for k in ("code", "score", "manual")} == {"code": "Miss", "score": 0, "manual": True}
+    assert post(api, prefix + "/detection/test/miss", miss_request, status=409)["detail"]
     with browser.new_context(base_url=origin) as context:
         page = context.new_page()
         page.goto("/help.html")
-        [message] = receive_socket(page, origin.replace("http://", "ws://", 1) + prefix + "/detection/ws")
-        assert message["type"] == "status" and message["data"]["running"]
+        vision_socket = origin.replace("http://", "ws://", 1) + prefix + "/detection/ws"
+        for _ in range(2):
+            [message] = receive_socket(page, vision_socket)
+            assert message["type"] == "status" and message["data"]["running"]
+            assert message["data"]["turn_id"] == started["turn_id"] and message["data"]["test_darts"] == [miss]
         bridge = origin.replace("http://", "ws://", 1) + "/keyserver-ws" if public_keyserver else stack.keyserver_url
         status_messages = receive_socket(page, bridge, {"type": "keypad-control", "action": "refresh"})
         for status in status_messages:
@@ -199,7 +335,7 @@ def verify_vision_and_bridge(browser, origin, api, stack, *, public_keyserver=Fa
             assert status["baudRate"] == 115200 and status["ports"] == []
     assert post(api, prefix + "/detection/stop", {})["running"] is False
     assert json_request(api, prefix + "/vision", method="PUT", data={"enabled": False})["enabled"] is False
-    print("  Vision simulation/calibration contract and real WebSocket bridge discovery passed", flush=True)
+    print("  Vision simulation, reconnect and preview retry guard, and real WebSocket bridge discovery passed", flush=True)
 
 
 def silent_wav():

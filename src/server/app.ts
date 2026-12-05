@@ -85,7 +85,8 @@ export function createApp(
   app.use(metadataRoutes(config));
   app.use(installationRoutes(config));
   app.use(kioskDisplayRoutes(config));
-  app.use(liveStateRoutes(config));
+  // The transitional Apache image can serve display snapshots through Node while PHP owns the matches.
+  app.use(liveStateRoutes(config, config.sqliteMode === "legacy" ? undefined : database));
   app.use(mailSettingsRoutes(config.dataDirectory));
   app.use(updateRoutes(config));
   if (database) {

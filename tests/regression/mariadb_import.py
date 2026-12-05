@@ -230,6 +230,7 @@ def verify_mariadb_import(stack, root):
             (imported_hash,) = db.execute(
                 "SELECT admin_pin_hash FROM tournaments WHERE id = ?", (int(hash_row[0]),),
             ).fetchone()
+            assert db.execute("SELECT COUNT(*) FROM tournament_matches WHERE scoring_claim IS NOT NULL").fetchone() == (0,)
             assert imported_hash == hash_row[1]
         stack.compose(
             "exec", "-T", "web", "php", "-r",

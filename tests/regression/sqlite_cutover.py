@@ -24,7 +24,8 @@ from io import BytesIO
 
 from playwright.sync_api import expect
 
-from integrations import silent_wav, verify_vision_and_bridge
+from integrations import silent_wav, verify_tournament, verify_vision_and_bridge
+from node_web import sqlite_fixture_query, verify_tournament_mail
 from support import eventually, json_request, php, post
 
 
@@ -406,9 +407,12 @@ def verify_sqlite_cutover(browser, api_factory, stack, records_reference):
 
     # The installed API is independent of the legacy server. Recreate it once per mode with MariaDB stopped.
     stack.compose("stop", "db")
-    _, reopened = open_installed(stack, api_factory, "imported")
+    reopened_origin, reopened = open_installed(stack, api_factory, "imported")
     assert automatic_names(reopened) == names
     assert any(row["id"] == player for row in php(reopened, "players"))
+    # Scoring loads the commentary catalog. Run the board scenarios after the local voice fixtures.
+    tid, token = verify_tournament(browser, reopened_origin, reopened, stack, query=lambda sql: sqlite_fixture_query(stack, sql))
+    verify_tournament_mail(browser, reopened_origin, reopened, stack, tid, token)
     _, fresh = open_installed(stack, api_factory, "fresh", "/var/lib/dartscorator-core/fresh.db")
     assert len(automatic_names(fresh)) == 1
     assert php(fresh, "players") == []

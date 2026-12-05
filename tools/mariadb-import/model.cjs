@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Validate MariaDB snapshots against the imported portion of the SQLite schema. */
 const { createHash } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { Temporal } = require("@js-temporal/polyfill");
@@ -55,12 +56,14 @@ function requireValid(condition, message) {
   if (!condition) throw new MigrationError(message);
 }
 
+/** Describe the columns a MariaDB snapshot can supply. Scoring claims are created by the installed app. */
 function sqliteSchema() {
   const db = new DatabaseSync(":memory:");
   try {
     migrateDatabase(db);
     return new Map(tables.map(name => {
-      const columns = db.prepare("SELECT name, type, [notnull], pk FROM pragma_table_info(?)").all(name);
+      const columns = db.prepare("SELECT name, type, [notnull], pk FROM pragma_table_info(?)").all(name)
+        .filter(column => name !== "tournament_matches" || column.name !== "scoring_claim");
       const primaryKey = columns.filter(column => column.pk).sort((a, b) => a.pk - b.pk).map(column => column.name);
       const { sql } = db.prepare("SELECT sql FROM sqlite_schema WHERE name = ?").get(name);
       return [name, { columns, primaryKey, autoIncrement: sql.includes("AUTOINCREMENT") }];

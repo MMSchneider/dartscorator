@@ -127,10 +127,10 @@ export function tournamentRoutes(db: DatabaseSync, dataDirectory: string): Route
           break;
         }
         case "heartbeat":
-          response.json(leases.heartbeat(id, matchId, tournamentClient(body.client_id)));
+          response.json(leases.heartbeat(id, matchId, tournamentClient(body.client_id), body.display_claim));
           break;
         case "release":
-          response.json(leases.release(id, matchId, tournamentClient(body.client_id)));
+          response.json(leases.release(id, matchId, tournamentClient(body.client_id), body.display_claim));
           break;
         case "set_result":
           tokens.requireAdmin(admin, id);
@@ -143,7 +143,7 @@ export function tournamentRoutes(db: DatabaseSync, dataDirectory: string): Route
             throw new HttpError(400, "gameInfo and players are required");
           }
           const list = Array.isArray(players) ? players : Object.values(players);
-          response.json({ success: true, ...results.scored(id, matchId, tournamentClient(body.client_id), gameInfo, list) });
+          response.json({ success: true, ...results.scored(id, matchId, tournamentClient(body.client_id), body.display_claim, gameInfo, list) });
           break;
         }
         case "board_join":

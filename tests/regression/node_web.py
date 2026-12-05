@@ -26,7 +26,6 @@ from io import BytesIO
 from time import perf_counter, time
 
 from playwright.sync_api import expect
-from integrations import verify_tournament
 from scoring import DEFAULTS, game, verify_x01_resume
 from support import Scorer, THREE_MISSES, THREE_TRIPLE_TWENTIES, eventually, json_request, php, post
 
@@ -457,8 +456,6 @@ ProxyPassMatch "^(/php/tournament\.php)$" "http://127.0.0.1:3000$1"
     verify_profile_writes(browser, origin, api, stack)
     verify_player_deletion(browser, origin, api, stack)
     verify_tournament_setup(browser, origin, api, stack)
-    tid, token = verify_tournament(browser, origin, api, stack, query=lambda sql: sqlite_fixture_query(stack, sql))
-    verify_tournament_mail(browser, origin, api, stack, tid, token)
 
 
 def sqlite_fixture_query(stack, query):
@@ -466,7 +463,8 @@ def sqlite_fixture_query(stack, query):
     result = stack.compose(
         "exec", "-T", "web", "runuser", "-u", "www-data", "--", "node", "-e", """
         const { DatabaseSync } = require("node:sqlite");
-        const db = new DatabaseSync(process.env.DARTSCORATOR_DB_PATH, { readOnly: true, timeout: 5000 });
+        const path = process.env.DARTSCORATOR_SQLITE_FILE || process.env.DARTSCORATOR_DB_PATH;
+        const db = new DatabaseSync(path, { readOnly: true, timeout: 5000 });
         console.log(JSON.stringify(db.prepare(process.argv[1]).all().map(row => Object.values(row))));
         db.close();
         """, query, capture_output=True,
@@ -1431,8 +1429,11 @@ def latest_mail(stack):
     """Read the newest message from the fixture's Mailpit inbox."""
     def get(path):
         return json.loads(stack.compose(
-            "exec", "-T", "web", "php", "-r", 'echo file_get_contents("http://mailpit:8025/api/v1/" . $argv[1]);',
-            path, capture_output=True,
+            "exec", "-T", "web", "node", "--input-type=module", "-e", """
+            const response = await fetch("http://mailpit:8025/api/v1/" + process.argv[1]);
+            if (!response.ok) throw new Error(`Mailpit returned HTTP ${response.status}`);
+            console.log(await response.text());
+            """, path, capture_output=True,
         ).stdout)
 
     return get("message/" + get("messages")["messages"][0]["ID"])

@@ -6,7 +6,7 @@ Paths are relative to the application origin unless specified. The PHP files doc
 
 | Route under `/php/` | Current request and response | Caller or boundary |
 |---|---|---|
-| [active_game.php](../../php/active_game.php) | GET `key` defaults to main and returns `exists`, version, game/client IDs, timestamp and state. JSON POST supports `save` and `delete`. Save takes `client_id`, `state`, `base_version` and optional `force`. Returns 409 for conflict/gone and 413 for a snapshot over 1,500,000 encoded bytes. | `activeGameSync.js` |
+| [active_game.php](../../php/active_game.php) | GET `key` defaults to main and returns `exists`, version, game/client IDs, timestamp and state. JSON POST supports `save` and `delete`. Save takes `client_id`, `state`, `base_version` and optional `force`. SQLite tournament writes and deletes require the current match holder's `client_id` and return 409 when ownership has changed. Returns 409 for conflict/gone and 413 for a snapshot over 1,500,000 encoded bytes. | `activeGameSync.js` |
 | [check_updates.php](../../php/check_updates.php) | GET synchronization timestamps for players, roster, settings and active game, with zero defaults. | `settings.js` |
 | [deleteGame.php](../../php/deleteGame.php) | JSON POST `game_id` or `tournament_id`. Deletes a game or tournament and recalculates affected stats. | `gameHistory.js` |
 | [finishGame.php](../../php/finishGame.php) | JSON POST `{gameInfo,players}` returns `{success,status,players}` with status `recorded` or `duplicate`. Rejects missing fields with 400 and removes tournament linkage from this path. | `gameFinish.js` persisted retry queue |
@@ -27,8 +27,8 @@ Paths are relative to the application origin unless specified. The PHP files doc
 | [display_records.php](../../src/games/display-records.ts) | GET uses `players`, `names` or the saved roster and returns X01 head-to-head stats and club records. | `displayGame.js`. Node in installed SQLite mode. |
 | [display_slides.php](../../php/display_slides.php) | GET profiles and metadata. JSON POST persists normalized profiles. | `slideSettings.js`, `displayGame.js`, `displayTournament.js` |
 | [host_info.php](../../php/host_info.php) | GET LAN host info and optional kiosk status. | `hostAddress.js` for accessible URLs and QR |
-| [live_state.php](../../php/live_state.php) | JSON POST publishes channel state, up to 200,000 bytes. GET current or long poll `since` for up to about 12 seconds. GET `tournament` aggregates board versions and recent events. | Scorer, display and phone keypad |
-| [remote_keys.php](../../php/remote_keys.php) | Form POST `action=press&key=…`. GET `poll` takes `channel`, `after` and `wait` (0–25s). JSON returns keys and a cursor and omits historical keys on first poll. Board press requires matching `X-Keypad-Token` (403 if rejected). | `keypad.js`, `keyserverConnect.js`, `homeQuickActions.js` |
+| [live_state.php](../../php/live_state.php) | JSON POST publishes channel state, up to 200,000 bytes. On SQLite, tournament board writes require the assigned match's `game_id` and a `scorer` query parameter matching the board publisher. New claims return `display_claim`. The scorer sends that ID and an increasing positive `sequence` query parameter with each snapshot. A retired claim or an already superseded sequence returns 409. The publisher can show or clear the scored result until the next claim. GET current or long poll `since` for up to about 12 seconds. GET `tournament` aggregates board versions and recent events. | Scorer, display and phone keypad |
+| [remote_keys.php](../../php/remote_keys.php) | Form POST `action=press&key=…`. SQLite accepts an optional 32-character lowercase hex `press_id`. Reusing that ID on the same channel within two minutes returns the original event ID. Using it for a different key returns 409. HEAD advertises this behavior with `X-Dart-Scorator-Keypad-Idempotency: 1`. GET `poll` takes `channel`, `after` and `wait` (0–25s). JSON returns keys and a cursor and omits historical keys on first poll. Every board press and retry requires a current `X-Keypad-Token` (403 if rejected). | `keypad.js`, `keyserverConnect.js`, `homeQuickActions.js` |
 | [tournament.php](../../php/tournament.php) | GET and JSON POST action dispatch. See below. | Setup, tournament page, board, scorer and display clients |
 | [emailGameStats.php](../../php/emailGameStats.php) | Accepts `gameId` from a JSON body, query or form. Sends the report to the configured administrator and player BCC addresses and returns the recipient count. | Scorer, game report and history |
 | [emailOverallStats.php](../../php/emailOverallStats.php) | Accepts `period` (`all`, `12m`, or `30d`) and optional `players`. Sends to the administrator and, if `to_players` is true, blind-copies players with results in the report. Returns the recipient count. | `statsMail.js` in Add / Edit Players |
@@ -44,7 +44,11 @@ Paths are relative to the application origin unless specified. The PHP files doc
 | [runtime_config.php](../../php/runtime_config.php) | GET JavaScript assigning browser runtime ports, proxy paths and desktop platform. | Home, game and settings script tags |
 | [version.php](../../php/version.php) | GET `{version}` read from `VERSION`, with `unknown` fallback. | App and update UI |
 
+Live cues carry a page-scoped `event_source` on the snapshot and keep their numeric `id`. Each cue can carry its age in `age_ms` and, for timed commentary, the remaining playback window in `expires_in_ms`. Displays combine those durations with the snapshot's age on the server. Legacy snapshots still use numeric cue IDs and timestamps.
+
 ### Tournament actions
+
+After an SQLite claim, the scorer sends the returned `display_claim` in the JSON body for checkpoint saves and deletes, `heartbeat`, `release` and `finish_match`. A new claim for the same match replaces the previous page's claim, even with the same device ID. Stale mutations return HTTP 409. A result already recorded still acknowledges a retry. Existing sessions carried forward by the schema upgrade can use their original requests until the next claim.
 
 | Access | Actions and response dependencies |
 |---|---|

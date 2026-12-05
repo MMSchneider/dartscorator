@@ -71,18 +71,21 @@
     return { ...saved, state: { ...saved.state, snapshots, currentSnapshotIndex: snapshots.length - 1 } };
   }
 
+  /** Save or delete a checkpoint, using the tournament claim held by this scoring page. */
   async function post(body, keepalive = false) {
+    const claim = window.DartScoratorMatchMode?.data?.display_claim;
     const response = await fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: GAME_KEY, ...body }),
+      body: JSON.stringify({ key: GAME_KEY, display_claim: claim, ...body }),
       keepalive,
     });
     return { status: response.status, data: await response.json().catch(() => ({})) };
   }
 
+  /** Publish the latest queued checkpoint and stop retrying if the page loses its claim. */
   async function send() {
-    if (sending || !latest || blocked) return;
+    if (sending || !latest || blocked || window.DartScoratorMatchMode?.canSave?.() === false) return;
     sending = true;
     const payload = latest;
     try {
@@ -137,8 +140,8 @@
     const hadVersion = version !== null;
     setVersion(null);
     setUnsent(false);
-    // only tell the server when this device knew of a saved game; an empty page must not delete another device's game
-    if (hadVersion) post({ action: "delete" }, true).catch(() => {});
+    // Only delete a known checkpoint. SQLite also checks match ownership with this device ID.
+    if (hadVersion) post({ action: "delete", client_id: clientId }, true).catch(() => {});
   }
 
   function beginNew() {
@@ -149,9 +152,9 @@
     setVersion(null);
   }
 
-  // The page is closing: send what is pending right now (the browser finishes keepalive requests after the page is gone)
+  /** Send a pending checkpoint on page exit. The server still checks the claim when a late keepalive arrives. */
   function flushNow() {
-    if (!latest || blocked || sending) return;
+    if (!latest || blocked || sending || window.DartScoratorMatchMode?.canSave?.() === false) return;
     clearTimeout(timer);
     return post(
       { action: "save", client_id: clientId, state: latest, base_version: version, force: forceNext },

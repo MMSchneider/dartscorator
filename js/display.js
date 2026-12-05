@@ -37,7 +37,7 @@
   // the slides of the display (js/displayGame.js) read the running game from here
   window.DartScoratorLiveState = () => state;
   let version = -1;
-  let lastEventId = null;
+  const readLiveEvents = window.DartScoratorLiveEvents.create();
   let gameId = null;
   let cards = [];
 
@@ -272,19 +272,11 @@
   if (window.ResizeObserver) new ResizeObserver(fitBoard).observe(board);
 
   /* ---------- events: overlays, bust stamp, banner ---------- */
+  /** Discard the previous scorer's queued audio, then handle cues from the current snapshot. */
   function handleEvents(data) {
-    const events = data.events || [];
-    if (lastEventId === null) {
-      // first state after loading the page: do not replay old events
-      lastEventId = events.length ? events[events.length - 1].id : 0;
-      return;
-    }
-    events
-      .filter((event) => event.id > lastEventId)
-      .forEach((event) => {
-        lastEventId = Math.max(lastEventId, event.id);
-        onEvent(event, data);
-      });
+    const { events, sourceChanged } = readLiveEvents(data);
+    if (sourceChanged) window.DartScoratorDisplayAudio.stop();
+    events.forEach(event => onEvent(event, data));
   }
 
   const OVERLAYS = {

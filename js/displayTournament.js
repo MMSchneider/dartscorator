@@ -62,7 +62,7 @@
     slides: { live: { on: true, seconds: 40 }, bracket: { on: true, seconds: 12 }, table: { on: true, seconds: 8 }, highlights: { on: true, seconds: 10 }, stats: { on: true, seconds: 12 }, final: { on: true, seconds: 15 } },
     board_mode: "idle",
   };
-  const eventSeen = {};
+  const boardEventReaders = new Map();
 
   // ---------------------------------------------------------------- helpers
   function roundName(m) {
@@ -440,22 +440,18 @@
 
   // 180s and won legs of the boards, as a banner
   const EVENT_TEXT = { score_180: "180!", leg_win: "wins the leg", set_win: "wins the set" };
+  /** Read cues independently for each board and stop queued audio only for the board that changed scorer. */
   function announceLive() {
     Object.entries(live.boards).forEach(([n, st]) => {
-      const events = st.events || [];
-      if (eventSeen[n] === undefined) {
-        eventSeen[n] = events.length ? events[events.length - 1].id : 0;
-        return;
-      }
-      events
-        .filter((e) => e.id > eventSeen[n])
-        .forEach((e) => {
-          eventSeen[n] = Math.max(eventSeen[n], e.id);
-          if (["sound", "commentary_sound"].includes(e.type)) window.DartScoratorDisplayAudio?.play(e, n);
-          if (e.type === "commentary_stop") window.DartScoratorDisplayAudio?.stopCommentary(n);
-          if (e.type === "audio_reset") window.DartScoratorDisplayAudio?.stop(n);
-          if (EVENT_TEXT[e.type] && e.player) banner(`Board ${n} · ${e.player} ${EVENT_TEXT[e.type]}`, 5000);
-        });
+      if (!boardEventReaders.has(n)) boardEventReaders.set(n, window.DartScoratorLiveEvents.create());
+      const { events, sourceChanged } = boardEventReaders.get(n)(st, live.server_time);
+      if (sourceChanged) window.DartScoratorDisplayAudio?.stop(n);
+      events.forEach(e => {
+        if (["sound", "commentary_sound"].includes(e.type)) window.DartScoratorDisplayAudio?.play(e, n);
+        if (e.type === "commentary_stop") window.DartScoratorDisplayAudio?.stopCommentary(n);
+        if (e.type === "audio_reset") window.DartScoratorDisplayAudio?.stop(n);
+        if (EVENT_TEXT[e.type] && e.player) banner(`Board ${n} · ${e.player} ${EVENT_TEXT[e.type]}`, 5000);
+      });
     });
   }
 
@@ -519,10 +515,9 @@
         if (json.version !== version) {
           version = json.version;
           live = json;
-          if (data) {
-            announceLive();
-            if (view === "boards") renderBoards();
-          }
+          // Establish the audio baseline even when the draw request is still in flight.
+          announceLive();
+          if (data && view === "boards") renderBoards();
         }
       } catch (error) {
         await sleep(2000);

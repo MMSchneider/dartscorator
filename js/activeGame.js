@@ -120,9 +120,9 @@
     return state;
   }
 
+  /** Save the current game locally and queue the server checkpoint while the scorer can still play. */
   function save(gameData) {
-    // the game was deleted on another device: it must not come back
-    if (window.DartScoratorGameEnded) return false;
+    if (window.DartScoratorGameEnded || window.DartScoratorMatchMode?.canSave?.() === false) return false;
     if (
       !gameData ||
       !gameData.gameId ||
@@ -187,22 +187,26 @@
     return true;
   }
 
+  /** Clear both checkpoints when called by the active scoring page. */
   function clear() {
+    if (window.DartScoratorMatchMode?.canSave?.() === false) return;
     localStorage.removeItem(STORAGE_KEY);
     sync()?.remove();
     renderHome();
     window.dispatchEvent(new Event("activegamechange"));
   }
 
-  // The game ended on another device: forget the local copy
+  /** Forget the local copy after a server-observed end, provided this tab still owns the local checkpoint. */
   function dropLocal() {
+    if (window.DartScoratorMatchMode?.canSave?.() === false) return;
     localStorage.removeItem(STORAGE_KEY);
     renderHome();
     window.dispatchEvent(new Event("activegamechange"));
   }
 
-  // A game that another device saved on the server replaces the local copy (js/activeGameSync.js)
+  /** Adopt the server copy on the active page and notify readers of the local checkpoint. */
   function adopt(saved) {
+    if (window.DartScoratorMatchMode?.canSave?.() === false) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
     } catch (error) {

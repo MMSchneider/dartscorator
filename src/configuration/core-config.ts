@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Load the Node listener, deployment mode and browser-facing configuration. */
+
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -34,6 +36,8 @@ export interface CoreConfig {
   appRoot: string;
   dataDirectory: string;
   databaseFile: string;
+  /** The installed web mode, omitted for a standalone SQLite listener. */
+  sqliteMode: string | undefined;
   browser: BrowserConfig;
 }
 
@@ -70,6 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     versionFile: join(appRoot, "VERSION"),
     dataDirectory: resolve(env.DARTS_DATA_DIR || join(appRoot, "data")),
     databaseFile: databasePath(env),
+    sqliteMode: env.DARTSCORATOR_SQLITE_MODE,
     browser: {
       keyserverPort: parsePort(env.KEYSERVER_PORT) ?? 8080,
       visionPort: parsePort(env.VISION_PORT) ?? 8001,

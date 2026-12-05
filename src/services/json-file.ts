@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Read tolerant JSON settings and publish complete replacements with an atomic rename. */
+
 import { randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -28,11 +30,15 @@ export async function readJsonFile(file: string): Promise<unknown> {
   }
 }
 
-export async function writeJsonFile(file: string, value: unknown, spaces?: number): Promise<void> {
+/** Stage JSON on the same filesystem and optionally let the caller guard the final atomic rename. */
+export async function writeJsonFile(
+  file: string, value: unknown, spaces?: number, publish?: (stage: string, target: string) => void,
+): Promise<void> {
   const stage = join(dirname(file), ".backup-setting-" + randomUUID());
   try {
     await writeFile(stage, JSON.stringify(value, null, spaces), { flag: "wx", mode: 0o600 });
-    await rename(stage, file);
+    if (publish) publish(stage, file);
+    else await rename(stage, file);
   } finally {
     await rm(stage, { force: true });
   }

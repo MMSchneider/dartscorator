@@ -94,6 +94,14 @@ The standalone service creates `dartscorator.db` in the runtime user's home dire
 
 To exercise the one-time database migration CLI against the browser fixtures, pass `--mariadb-import` to `tests/regression/run.py`. The harness uses a disposable MariaDB instance, builds the separate importer image, and checks the live and restored backup layouts. [Database migration guide](migration/database-migration-guide.md)
 
+The release workflow rehearses the upgrade using both manifests from the generated Docker release ZIP. With the ZIP's three image tags and the importer built locally, run:
+
+```sh
+python tests/regression/release_cutover.py /path/to/dartscorator-docker-VERSION.zip --importer-image dartscorator-mariadb-import
+```
+
+The fixture scores a game before and after the import on one loopback port. It checks converted backups, restart, the phone-keypad relay and rollback through the transitional listener. It uses disposable volumes and skips optional voice model downloads.
+
 ## Dynamic commentary
 
 Enable it in **Settings → Dynamic Commentary**. The Voice tab uses the Piper and Kokoro installations shared with the caller and player names. Choose a language and voice and generate a preview. The Cache tab can prepare phrases for that voice ahead of a game. Comments are off by default, and names, negative remarks, idle remarks and background preparation are independently opt-in. Normal game setup can override commentary settings for one match.

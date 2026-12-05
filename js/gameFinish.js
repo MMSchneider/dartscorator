@@ -73,6 +73,12 @@
     if (readQueue().length > 0) timer = setTimeout(flush, RETRY_MS);
   }
 
+  /** Identify the page's submission so an older tournament reply cannot clear the new page's result. */
+  function sameSubmission(left, right) {
+    return left.gameInfo.gameId === right.gameInfo.gameId &&
+      (left.extra?.display_claim ?? null) === (right.extra?.display_claim ?? null);
+  }
+
   // Sends everything that is waiting, oldest first; returns the game ids that are saved now
   function flush() {
     if (flushing) return flushing;
@@ -81,7 +87,7 @@
       for (const entry of readQueue()) {
         const outcome = await post(entry);
         if (outcome === "retry") break;
-        writeQueue(readQueue().filter((item) => item.gameInfo.gameId !== entry.gameInfo.gameId));
+        writeQueue(readQueue().filter(item => !sameSubmission(item, entry)));
         if (outcome === "saved") saved.push(entry.gameInfo.gameId);
       }
       flushing = null;
@@ -91,15 +97,15 @@
     return flushing;
   }
 
-  // Queue the game and try to send it right away; true = the server has it
+  /** Queue this page's result and return whether the server has recorded the game. */
   async function send(payload) {
-    const queue = readQueue().filter((item) => item.gameInfo.gameId !== payload.gameInfo.gameId);
+    const queue = readQueue().filter(item => !sameSubmission(item, payload));
     queue.push(payload);
     writeQueue(queue);
     const id = payload.gameInfo.gameId;
     let saved = await flush();
     // a send that was already running may have started before this game was queued
-    if (!saved.includes(id) && readQueue().some((item) => item.gameInfo.gameId === id)) {
+    if (!saved.includes(id) && readQueue().some(item => sameSubmission(item, payload))) {
       saved = saved.concat(await flush());
     }
     return saved.includes(id);

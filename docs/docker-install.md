@@ -51,7 +51,20 @@ docker compose -f compose.legacy.yaml pull
 docker compose -f compose.legacy.yaml up -d --wait
 ```
 
-Keep the MariaDB and credential volumes until you have a verified SQLite import. To switch, install the import in the private SQLite volume, set `DARTSCORATOR_SQLITE_MODE=imported`, and stop the transitional services before starting the SQLite manifest. [Database migration guide](https://github.com/MMSchneider/dartscorator/blob/main/docs/migration/database-migration-guide.md) · [Installed SQLite instructions](https://github.com/MMSchneider/dartscorator/blob/main/docs/migration/sqlite-storage.md#opt-in-on-docker)
+Pause scoring and administration, download a legacy app ZIP, then export and verify the SQLite import. Keep the MariaDB and credential volumes. With the transitional web service running in legacy mode, stage the verified import from a private host path. These commands use the default SQLite filename. [Database migration guide](https://github.com/MMSchneider/dartscorator/blob/main/docs/migration/database-migration-guide.md)
+
+```sh
+docker compose -f compose.legacy.yaml cp /private/migration/import.db web:/tmp/import.db
+docker compose -f compose.legacy.yaml exec -T web chmod 0600 /tmp/import.db
+docker compose -f compose.legacy.yaml exec -T web chown www-data:www-data /tmp/import.db
+docker compose -f compose.legacy.yaml exec -T web runuser -u www-data -- node /opt/dartscorator/core/dist/core/src/database/cli.js restore /tmp/import.db /var/lib/dartscorator-core/installed.db
+docker compose -f compose.legacy.yaml exec -T web rm /tmp/import.db
+docker compose -f compose.legacy.yaml stop
+```
+
+Set `DARTSCORATOR_SQLITE_MODE=imported` in the same project folder's `.env`, then run `docker compose pull` and `docker compose up -d --wait`. Confirm the roster, game history and settings on the same URL before resuming play. [Installed SQLite instructions](https://github.com/MMSchneider/dartscorator/blob/main/docs/migration/sqlite-storage.md#opt-in-on-docker)
+
+To roll back the web listener with a compatible transitional image, keep the same SQLite mode and filename. Run `docker compose -f compose.legacy.yaml up -d --wait --no-deps web`. The transitional listener reads the same SQLite data, including games recorded after the switch. Use `docker compose up -d --wait` to return to the Node listener.
 
 The Compose project and volume names stay compatible. Keep a pre-update ZIP for recovery across schema upgrades.
 

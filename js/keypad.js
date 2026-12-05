@@ -66,7 +66,7 @@
   let lastPressAt = 0;
   let sendChain = Promise.resolve();
   let noticeTimer = null;
-  let seenEvents = null; // null until the first state arrived, so old events are not announced
+  const readLiveEvents = window.DartScoratorLiveEvents.create();
 
   // Keys --------------------------------------------------------------------
   const numbers = document.getElementById("numbers");
@@ -141,14 +141,39 @@
     if (duration) noticeTimer = setTimeout(() => (els.notice.hidden = true), duration);
   }
 
-  // Sent one after the other so "Double" always arrives before the number that follows it
+  /** Confirm the running relay deduplicates press IDs before replaying an uncertain request. */
+  async function relayAllowsRetry() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2000);
+    try {
+      const response = await fetch(KEY_URL, { method: "HEAD", cache: "no-store", signal: controller.signal });
+      return response.ok && response.headers.get("X-Dart-Scorator-Keypad-Idempotency") === "1";
+    } catch (error) {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  /** Send in input order so the multiplier arrives before the number that uses it. */
   function send(key) {
     sendChain = sendChain
       .then(async () => {
         const body = new FormData();
         body.append("action", "press");
         body.append("key", key);
-        const response = await fetch(KEY_URL, { method: "POST", body, headers: pairing ? { "X-Keypad-Token": pairing.token } : {} });
+        const random = globalThis.crypto?.getRandomValues(new Uint8Array(16));
+        if (random) body.append("press_id", Array.from(random, value => value.toString(16).padStart(2, "0")).join(""));
+        const token = pairing?.token;
+        const options = { method: "POST", body, headers: token ? { "X-Keypad-Token": token } : {} };
+        const started = performance.now();
+        const response = await fetch(KEY_URL, options).catch(async (error) => {
+          // A lost response may follow a committed press. Reuse its ID and original pairing once.
+          if (!random || !await relayAllowsRetry() || performance.now() - started >= 15000 || token !== pairing?.token) {
+            throw error;
+          }
+          return fetch(KEY_URL, options);
+        });
         if (response.status === 403 && pairing) {
           pairingLost("This keypad is not paired with the board any more. Pair it again with the QR code of the board.");
           return;
@@ -596,24 +621,18 @@
     announce(state);
   }
 
+  /** Display new scorer messages once and keep the game-over notice visible until leaving the game. */
   function announce(state) {
-    const events = state.events || [];
-    if (seenEvents === null) {
-      seenEvents = new Set(events.map((e) => e.id));
-    } else {
-      events
-        .filter((e) => !seenEvents.has(e.id))
-        .forEach((event) => {
-          seenEvents.add(event.id);
-          const known = EVENT_TEXT[event.type];
-          const text = known ? t(known[0]) : event.type === "message"
-            ? t(event.message_key || event.text || "", event.message_values)
-            : "";
-          if (!text) return;
-          const who = event.player && known ? `${event.player}: ` : "";
-          showNotice(who + text, known ? known[1] : "");
-        });
-    }
+    const { events } = readLiveEvents(state);
+    events.forEach(event => {
+      const known = EVENT_TEXT[event.type];
+      const text = known ? t(known[0]) : event.type === "message"
+        ? t(event.message_key || event.text || "", event.message_values)
+        : "";
+      if (!text) return;
+      const who = event.player && known ? `${event.player}: ` : "";
+      showNotice(who + text, known ? known[1] : "");
+    });
     if (state.finished && state.winner) {
       showNotice(t("{player} wins the game - press OK for a new game", { player: state.winner }), "good", 0);
     }

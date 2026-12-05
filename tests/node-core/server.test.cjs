@@ -338,7 +338,9 @@ test("tournament board claims serialize, discard checkpoints on reset and revoke
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   migrateDatabase(db);
-  const request = await serve(t, undefined, db);
+  const appRoot = await mkdtemp(join(tmpdir(), "dartscorator-board-display-"));
+  t.after(() => rm(appRoot, { recursive: true, force: true }));
+  const request = await serve(t, loadConfig({ DARTSCORATOR_APP_ROOT: appRoot }), db);
   /** Submit either a tournament JSON command or a legacy keypad form. */
   const action = async (action, fields, status = 200, token) => {
     const response = await request("/php/tournament.php", {
@@ -359,27 +361,84 @@ test("tournament board claims serialize, discard checkpoints on reset and revoke
   await action("assign_board", { id, match_id: first.id, board: 2 }, 200, token);
   const owner = { id, match_id: first.id, client_id: "scorer-one", label: "One" };
   const other = { ...owner, client_id: "scorer-two" };
-  assert.equal((await action("claim", owner)).board, 2);
+  const checkpoint = `t${id}-m${first.id}`;
+  const saved = { state: { gameId: `T${id}M${first.id}`, remaining: 301 } };
+  const boardUrl = `/api/live-state?channel=t${id}-b2`;
+  /** Publish a live snapshot using the scorer query carried by browser fetches and beacons. */
+  const snapshot = (client, claim, sequence, state) => request(
+    boardUrl + "&scorer=" + client.client_id + "&display_claim=" + claim.display_claim + "&sequence=" + sequence, {
+    method: "POST", body: JSON.stringify({ game_id: saved.state.gameId, ...state }),
+  });
+  /** Write through the same HTTP route used for browser checkpoint saves and deletes. */
+  const checkpointAction = async (client, fields, status = 200) => {
+    const response = await request("/php/active_game.php", {
+      method: "POST", body: JSON.stringify({
+        key: checkpoint, client_id: client.client_id, display_claim: client.display_claim, ...fields,
+      }),
+    });
+    assert.equal(response.status, status);
+    return response.json();
+  };
+  await checkpointAction(owner, { action: "save", state: saved }, 409);
+  const firstClaim = await action("claim", owner);
+  assert.equal(firstClaim.board, 2);
+  assert.deepEqual(await (await snapshot(owner, firstClaim, 2, { score: 281 })).json(), { version: 1 });
+  for (const sequence of [1, 2]) {
+    assert.equal((await snapshot(owner, firstClaim, sequence, { score: 301 })).status, 409);
+  }
+  assert.equal((await snapshot(owner, firstClaim, 0, { score: 301 })).status, 400);
+  const previous = await (await request(boardUrl)).json();
+  assert.equal(previous.score, 281);
+  assert.equal(previous._publication, undefined);
+  const aggregate = await (await request(`/api/live-state?tournament=${id}`)).json();
+  assert.equal(aggregate.boards[2]._publication, undefined);
+  assert.equal(aggregate.boards[2].version, 1);
+  const reloaded = await action("claim", owner);
+  assert.notEqual(reloaded.display_claim, firstClaim.display_claim);
+  const retired = { ...owner, display_claim: firstClaim.display_claim };
+  const current = { ...owner, display_claim: reloaded.display_claim };
+  const staleClaim = { error: "This scoring claim has been replaced" };
+  assert.equal((await snapshot(owner, firstClaim, 3, { score: 301 })).status, 409);
+  assert.deepEqual(await (await snapshot(owner, reloaded, 1, { score: 281 })).json(), { version: 2 });
+  assert.deepEqual(await checkpointAction(current, { action: "save", state: saved }), { version: 1 });
+  for (const page of [owner, retired]) {
+    assert.deepEqual(await checkpointAction(page, { action: "save", force: true, base_version: 1, state: saved }, 409), staleClaim);
+    assert.deepEqual(await checkpointAction(page, { action: "delete" }, 409), staleClaim);
+    assert.deepEqual(await action("heartbeat", page, 409), staleClaim);
+    assert.deepEqual(await action("release", page, 409), staleClaim);
+  }
+  assert.deepEqual(await action("heartbeat", current), { lease: 45 });
   assert.deepEqual(await action("claim", other, 409), {
     error: "This match is being scored on One", claimed_by: owner.client_id, claim_label: "One",
   });
   assert.equal((await action("claim", { ...other, match_id: second.id, board: 2 }, 409)).error, "Board 2 is in use by another match");
-  assert.ok((await action("claim", { ...other, force: true }, 200, token)).taken_over);
-  assert.deepEqual(await action("heartbeat", other), { lease: 45 });
+  const takeover = await action("claim", { ...other, force: true }, 200, token);
+  const replacement = { ...other, display_claim: takeover.display_claim };
+  assert.ok(takeover.taken_over);
+  assert.equal((await snapshot(owner, reloaded, 2, { score: 301 })).status, 409);
+  assert.deepEqual(await (await snapshot(other, takeover, 1, { score: 281 })).json(), { version: 3 });
+  assert.equal((await (await request(boardUrl)).json()).score, 281);
+  await checkpointAction(owner, { action: "save", force: true, base_version: 1, state: saved }, 409);
+  await checkpointAction(owner, { action: "delete" }, 409);
+  assert.deepEqual(await checkpointAction(replacement, { action: "save", base_version: 1, state: saved }), { version: 2 });
+  assert.deepEqual(await checkpointAction(replacement, { action: "delete" }), { deleted: true });
+  assert.deepEqual(await checkpointAction(replacement, { action: "save", state: saved }), { version: 1 });
+  assert.deepEqual(await action("heartbeat", replacement), { lease: 45 });
   await action("heartbeat", owner, 409);
-  await action("release", other);
+  await action("release", replacement);
   assert.equal((await action("claim", owner)).board, 2);
-  const checkpoint = `t${id}-m${first.id}`;
-  db.prepare("INSERT INTO active_games (game_key, state) VALUES (?, '{}')").run(checkpoint);
   const reset = await action("reset_match", { id, match_id: first.id }, 200, token);
   assert.equal(reset.matches[0].status, "ready");
   assert.equal(db.prepare("SELECT 1 FROM active_games WHERE game_key = ?").get(checkpoint), undefined);
-  await action("claim", owner);
+  const finalClaim = await action("claim", { ...owner, board: 2 });
   const completed = {
-    ...owner, gameInfo: { winnerId: first.p1_id, gameType: "701" },
+    ...owner, display_claim: finalClaim.display_claim, gameInfo: { winnerId: first.p1_id, gameType: "701" },
     players: [first.p1_id, first.p2_id].map(player => ({ id: player, playerStats: {} })),
   };
+  assert.deepEqual(await action("finish_match", { ...completed, display_claim: reloaded.display_claim }, 409), staleClaim);
   await action("finish_match", { ...completed, client_id: other.client_id }, 409);
+  await action("release", completed);
+  assert.deepEqual(await action("finish_match", { ...completed, display_claim: reloaded.display_claim }, 409), staleClaim);
   db.exec(`CREATE TRIGGER reject_score BEFORE UPDATE OF status ON tournament_matches
     WHEN NEW.status = 'finished' BEGIN SELECT RAISE(ABORT, 'fixture rejected score'); END`);
   await action("finish_match", completed, 500);
@@ -389,6 +448,16 @@ test("tournament board claims serialize, discard checkpoints on reset and revoke
   assert.equal((await action("finish_match", completed)).status, "recorded");
   assert.equal(db.prepare("SELECT game_type FROM game_history WHERE tournament_id = ?").get(id).game_type, "501");
   assert.equal((await action("finish_match", completed)).status, "duplicate");
+  await checkpointAction(owner, { action: "save", force: true, state: saved }, 409);
+  assert.equal((await snapshot(other, takeover, 2, { finished: true, active: false })).status, 409);
+  assert.deepEqual(await (await snapshot(owner, finalClaim, 1, { finished: true, active: false })).json(), { version: 4 });
+  assert.equal((await (await request(boardUrl)).json()).active, false);
+  const nextClaim = await action("claim", { ...other, match_id: second.id, board: 2 });
+  assert.equal((await snapshot(owner, finalClaim, 2, { finished: true, active: false })).status, 409);
+  assert.deepEqual(await (await snapshot(other, nextClaim, 1, { game_id: `T${id}M${second.id}`, active: true })).json(), { version: 5 });
+  const legacy = await serve(t, loadConfig({ DARTSCORATOR_APP_ROOT: appRoot, DARTSCORATOR_SQLITE_MODE: "legacy" }), db);
+  const legacyBoard = await legacy(boardUrl, { method: "POST", body: JSON.stringify({ active: true }) });
+  assert.deepEqual(await legacyBoard.json(), { version: 6 });
 
   const device = { id, client_id: "phone-keypad", role: "keypad", board: 1, via: "chooser" };
   const joined = await action("board_join", device);
@@ -396,15 +465,27 @@ test("tournament board claims serialize, discard checkpoints on reset and revoke
   await action("abort", { id }, 401, joined.token);
   await action("board_join", { ...device, board: 2 }, 403);
   /** Press a key using the registered token through the same URL used by the phone. */
-  const press = (board, keypadToken) => request(`/php/remote_keys.php?channel=t${id}-b${board}`, {
-    method: "POST", headers: { "X-Keypad-Token": keypadToken }, body: new URLSearchParams({ action: "press", key: "J" }),
+  const press = (board, keypadToken, fields) => request(`/php/remote_keys.php?channel=t${id}-b${board}`, {
+    method: "POST", headers: { "X-Keypad-Token": keypadToken },
+    body: new URLSearchParams({ action: "press", key: "J", ...fields }),
   });
   assert.equal((await press(2, joined.token)).status, 403);
   assert.deepEqual(await (await press(1, joined.token)).json(), { ok: true, id: 1 });
   const poll = await (await request(`/php/remote_keys.php?channel=t${id}-b1&after=0`)).json();
   assert.deepEqual(poll.keys.map(({ id, key }) => ({ id, key })), [{ id: 1, key: "J" }]);
+  const receipt = { press_id: "1".repeat(32) };
+  assert.equal((await press(1, joined.token, { press_id: "" })).status, 400);
+  const attempts = await Promise.all([press(1, joined.token, receipt), press(1, joined.token, receipt)]);
+  assert.deepEqual(await Promise.all(attempts.map(response => response.json())), [{ ok: true, id: 2 }, { ok: true, id: 2 }]);
+  assert.equal((await press(1, joined.token, { ...receipt, key: "K" })).status, 409);
+  // A retry must remain idempotent even after the delivery queue has dropped the event.
+  db.exec("UPDATE remote_key_queues SET keys = '[]'");
+  assert.deepEqual(await (await press(1, joined.token, receipt)).json(), { ok: true, id: 2 });
+  assert.deepEqual(await (await press(1, joined.token, { press_id: "2".repeat(32) })).json(), { ok: true, id: 3 });
+  const after = await (await request(`/php/remote_keys.php?channel=t${id}-b1&after=2`)).json();
+  assert.deepEqual(after.keys.map(({ id, key }) => ({ id, key })), [{ id: 3, key: "J" }]);
   await action("board_remove", { id, client_id: device.client_id, role: "keypad" }, 200, token);
-  assert.equal((await press(1, joined.token)).status, 403);
+  assert.equal((await press(1, joined.token, receipt)).status, 403);
   await action("board_ping", device, 403);
 });
 

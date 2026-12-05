@@ -18,6 +18,7 @@
 
 /** Manage exclusive tournament scorer claims, board assignments and saved-session resets. */
 
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { writeTransaction } from "../database/transaction.js";
 import { HttpError } from "../server/http-error.js";
@@ -42,6 +43,15 @@ export function tournamentOptionalInt(input: unknown): number | null {
   return input == null || input === "" ? null : legacyIntCast(input);
 }
 
+/** Check a page's claim inside the write transaction. Sessions carried forward from schema v7 use their device ID. */
+export function tournamentScoringClaim(db: DatabaseSync) {
+  const read = db.prepare("SELECT scoring_claim FROM tournament_matches WHERE tournament_id = ? AND id = ?");
+  return (id: number | string, matchId: number | string, claim: unknown) => {
+    const row = read.get(id, matchId);
+    return row !== undefined && (row.scoring_claim === null || row.scoring_claim === claim);
+  };
+}
+
 /** Stored fields involved in a claim. A claim is active only before its UTC expiry. */
 interface LeaseMatch {
   status: string;
@@ -53,6 +63,7 @@ interface LeaseMatch {
 
 /** Prepare scoring-session mutations. The write lock serializes match and board ownership decisions. */
 export function scoringLeases(db: DatabaseSync, { requireTournament, bumpVersion }: ReturnType<typeof tournamentWrites>) {
+  const hasClaim = tournamentScoringClaim(db);
   const read = db.prepare(`
     SELECT status, board, claimed_by, claim_label, CASE WHEN claim_expires > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS claim_active
     FROM tournament_matches WHERE tournament_id = ? AND id = ?
@@ -66,14 +77,19 @@ export function scoringLeases(db: DatabaseSync, { requireTournament, bumpVersion
   `);
   const expiry = `datetime('now', '+${tournamentLeaseSeconds} seconds')`;
   const take = db.prepare(`
-    UPDATE tournament_matches SET claimed_by = ?, claim_label = ?, claim_expires = ${expiry}, status = 'running',
+    UPDATE tournament_matches SET claimed_by = ?, claim_label = ?, claim_expires = ${expiry}, status = 'running', scoring_claim = ?,
       board = ?, started_at = COALESCE(started_at, CURRENT_TIMESTAMP) WHERE id = ?
+  `);
+  const setPublisher = db.prepare(`
+    INSERT INTO tournament_board_publishers (tournament_id, board, match_id, client_id, display_claim) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (tournament_id, board) DO UPDATE SET match_id = excluded.match_id,
+      client_id = excluded.client_id, display_claim = excluded.display_claim
   `);
   const renew = db.prepare(`UPDATE tournament_matches SET claim_expires = ${expiry} WHERE id = ?`);
   const releaseClaim = db.prepare("UPDATE tournament_matches SET claimed_by = NULL, claim_label = NULL, claim_expires = NULL WHERE id = ?");
   const reset = db.prepare(`
     UPDATE tournament_matches SET status = 'ready', claimed_by = NULL, claim_label = NULL, claim_expires = NULL,
-      board = NULL, started_at = NULL WHERE id = ?
+      board = NULL, started_at = NULL, scoring_claim = NULL WHERE id = ?
   `);
   const forget = db.prepare("DELETE FROM active_games WHERE game_key = ?");
   const assign = db.prepare("UPDATE tournament_matches SET board = ? WHERE id = ?");
@@ -111,14 +127,17 @@ export function scoringLeases(db: DatabaseSync, { requireTournament, bumpVersion
       } else if (busyBoards.has(board)) {
         throw new HttpError(409, `Board ${board} is in use by another match`);
       }
-      take.run(client, label, board, matchId);
+      // The display and match mutations share the page's claim. Reloading retires both together.
+      const displayClaim = randomUUID();
+      take.run(client, label, displayClaim, board, matchId);
+      setPublisher.run(id, board, matchId, client, displayClaim);
       bumpVersion(id);
-      return { board, taken_over: takenOver };
+      return { board, taken_over: takenOver, display_claim: displayClaim };
     });
   }
 
-  /** Extend the current client's claim, or tell a stale client that another scorer took it. */
-  function heartbeat(id: number, matchId: number, client: string) {
+  /** Extend the current page's claim, or tell a stale page that its claim ended. */
+  function heartbeat(id: number, matchId: number, client: string, claim: unknown) {
     return writeTransaction(db, () => {
       const tournament = requireTournament(id);
       const match = matchFor(id, matchId);
@@ -126,16 +145,18 @@ export function scoringLeases(db: DatabaseSync, { requireTournament, bumpVersion
       if (tournament.status !== "running" || match.status !== "running" || match.claimed_by !== client) {
         throw new HttpError(409, "This match is no longer held by this device", { claim_label: match.claim_label });
       }
+      if (!hasClaim(id, matchId, claim)) throw new HttpError(409, "This scoring claim has been replaced");
       renew.run(matchId);
       return { lease: tournamentLeaseSeconds };
     });
   }
 
-  /** Let the owner release a match while preserving the game for another device to resume. */
-  function release(id: number, matchId: number, client: string) {
+  /** Let the current page release its match while preserving the checkpoint and any pending result. */
+  function release(id: number, matchId: number, client: string, claim: unknown) {
     return writeTransaction(db, () => {
       requireTournament(id);
       if (matchFor(id, matchId).claimed_by === client) {
+        if (!hasClaim(id, matchId, claim)) throw new HttpError(409, "This scoring claim has been replaced");
         releaseClaim.run(matchId);
         bumpVersion(id);
       }

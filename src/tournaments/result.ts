@@ -29,6 +29,7 @@ import { tournamentAverages } from "./entrants.js";
 import { finalRanks } from "./final-ranks.js";
 import { requireRunning, type TournamentState, type tournamentWrites } from "./lifecycle.js";
 import { tournamentGameId, tournamentMatchKey, tournamentMatchRows, type MatchRow } from "./match-rows.js";
+import { tournamentScoringClaim } from "./scoring-lease.js";
 import { decodeSettings, settingsForMatch } from "./settings.js";
 
 /** Match score entries from the admin dialog or the finished scorer state. */
@@ -42,6 +43,7 @@ interface MatchScore {
 /** Prepare manual and scored finish operations that share the same draw write. */
 export function tournamentResults(db: DatabaseSync, { requireTournament, bumpVersion }: ReturnType<typeof tournamentWrites>) {
   const matchesFor = tournamentMatchRows(db);
+  const hasClaim = tournamentScoringClaim(db);
   const recordGame = resultRecorder(db);
   const averagesFor = tournamentAverages(db);
   const seedsFor = db.prepare("SELECT player_id, seed FROM tournament_players WHERE tournament_id = ? ORDER BY seed");
@@ -106,8 +108,8 @@ export function tournamentResults(db: DatabaseSync, { requireTournament, bumpVer
     });
   }
 
-  /** Finish an owned or released scoring session with server-authoritative game ID, rules and entrants. */
-  function scored(id: number, matchId: number, client: string, input: unknown, players: unknown[]) {
+  /** Record a current or released page's result using the server's game ID, rules and entrants. */
+  function scored(id: number, matchId: number, client: string, claim: unknown, input: unknown, players: unknown[]) {
     return writeTransaction(db, () => {
       const tournament = requireTournament(id);
       const matches = matchesFor(id);
@@ -118,6 +120,8 @@ export function tournamentResults(db: DatabaseSync, { requireTournament, bumpVer
       if (match.status !== "running" || (match.claimed_by !== null && match.claimed_by !== client)) {
         throw new HttpError(409, "This match is held by another device");
       }
+      // A released result stays retryable after the board starts another match, until this match is claimed again.
+      if (!hasClaim(id, matchId, claim)) throw new HttpError(409, "This scoring claim has been replaced");
       const game = jsonObject(input);
       const winner = legacyIntCast(game.winnerId);
       const { p1_id: first, p2_id: second } = match;

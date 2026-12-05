@@ -111,6 +111,7 @@
         || path.split("/").some(part => part === "." || part === "..")) return null;
     return path.split("/").map(encodeURIComponent).join("/");
   }
+  /** Queue a cue using elapsed time from the snapshot, with a timestamp fallback for older scorers. */
   function play(event, source = "") {
     const commentary = event.type === "commentary_sound";
     const url = commentary ? (/^commentary-api\/audio\/[a-f0-9]{64}\.wav$/.test(event.text) ? event.text : null) : wavUrl(event.text);
@@ -118,7 +119,9 @@
     const volume = Number(event.volume);
     const now = Date.now();
     const issuedAt = Number.isSafeInteger(event.id) ? Math.floor(event.id / 100) : now;
-    const expiresAt = Math.min(Math.min(issuedAt, now) + MAX_QUEUE_AGE, commentary ? Number(event.expiresAt) || 0 : Infinity);
+    const age = Number.isFinite(event.age_ms) ? Math.max(0, event.age_ms) : Math.max(0, now - issuedAt);
+    const remaining = Number.isFinite(event.expires_in_ms) ? event.expires_in_ms : (Number(event.expiresAt) || 0) - now;
+    const expiresAt = now + Math.min(MAX_QUEUE_AGE - age, commentary ? remaining : Infinity);
     if (expiresAt <= now) return;
     prune();
     if (commentary && (blocked || current?.commentary || queue.some((entry) => entry.commentary))) return;

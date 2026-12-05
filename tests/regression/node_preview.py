@@ -120,9 +120,13 @@ def verify_sqlite_preview(api, stack):
         input=json.dumps(stats), capture_output=True,
     )
     result = json.loads(output.stdout)
-    # SQLite owns its signing key and queues independently of PHP's legacy files.
+    # SQLite owns its signing key, queues and keypad receipts independently of PHP's legacy files.
     sqlite_private = [["tournament_token_key", "singleton"], ["tournament_token_key", "signing_key"],
                       ["remote_key_queues", "channel"], ["remote_key_queues", "last"], ["remote_key_queues", "keys"]]
+    sqlite_private += [["remote_key_receipts", name] for name in ("channel", "press_id", "key", "event_id", "expires_at")]
+    sqlite_private += [["tournament_board_publishers", name]
+                       for name in ("tournament_id", "board", "match_id", "client_id", "display_claim")]
+    sqlite_private.append(["tournament_matches", "scoring_claim"])
     assert sorted(result["columns"]) == sorted([*map(list, columns), *sqlite_private])
     assert result["stats"] == stats
 
@@ -136,7 +140,7 @@ def verify_sqlite_preview(api, stack):
         output = stack.compose(
             "exec", "-T", "node-core", "node", "dist/core/src/database/cli.js", *args, capture_output=True,
         )
-        assert json.loads(output.stdout) == {"ok": True, "schemaVersion": 4}
+        assert json.loads(output.stdout) == {"ok": True, "schemaVersion": 8}
 
     output = stack.compose(
         "exec", "-T", "node-core", "node", "-e", """
