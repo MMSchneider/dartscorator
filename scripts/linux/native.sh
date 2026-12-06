@@ -148,9 +148,9 @@ stop_server() {
   return 1
 }
 
-# Start the packaged listener with private data paths and verify that it has bound the port.
+# Verify the API and browser entry page on the managed listener before reporting startup.
 start_server() {
-  local pid attempt health
+  local pid attempt health homepage
   [[ -x $node && -f $entry && -f $runtime/listener ]] || return 1
   read_listener || return 1
   if ! pid=$(running_pid); then
@@ -174,12 +174,14 @@ start_server() {
     # This log belongs to this launch and is written only after Node successfully binds.
     if managed_process "$pid" && grep -Fq '"event":"listening"' "$log" &&
         health=$(curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$port/api/health" 2>/dev/null) &&
-        [[ $health == '{"service":"dartscorator-core","status":"ok"}' ]]; then
+        [[ $health == '{"service":"dartscorator-core","status":"ok"}' ]] &&
+        homepage=$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$port/" 2>/dev/null) &&
+        [[ $homepage == *'id="start-game-button"'* ]]; then
       return 0
     fi
     sleep 0.2
   done
-  printf 'DartScorator Native could not start on port %s. See %s.\n' "$port" "$log" >&2
+  printf 'DartScorator Native could not serve its API and home page on port %s. See %s.\n' "$port" "$log" >&2
   return 1
 }
 

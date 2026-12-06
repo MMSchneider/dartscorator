@@ -65,6 +65,8 @@ The optional native speech setup uses x64 Python 3.12 and stages Piper, Kokoro, 
 
 `bash install.sh --native` installs the core Node.js and SQLite app per user from a source package. On disposable Debian x86-64 without system Node.js, Python, Docker or the legacy stack, the extracted Linux test archive passed browser scoring, WAV upload, backup, restart and upgrade. The update preserved the bind setting, port and data and saved a verified pre-update SQLite snapshot. An occupied upgrade port left the other listener running and restored service on the previous port. Remove kept the data, and reinstall recovered the game with the listener on loopback. Physical target and optional native hardware checks remain open. [Linux native installation](../linux-install.md#docker-free-linux-test-installation)
 
+A follow-up reproduced an HTTP 404 from the original installer at the default `~/.local/share/dartscorator-native` path. Express now applies its hidden-file check within the approved asset directory, and the installer verifies the browser home page before reporting readiness. Updating with the corrected archive restored access on the same port and preserved players and uploaded audio. Chromium started a 501 game and saved the resulting score after the upgrade. [Static-file regression](../../tests/node-core/server.test.cjs)
+
 ### Remaining acceptance
 
 | Phases | Work still open |

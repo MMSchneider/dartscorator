@@ -88,7 +88,9 @@ export function publicAssetRoutes(appRoot: string, soundLibraryDirectory: string
     // The persistent library can live outside the application. The same allowlist and link checks apply there.
     const libraryRoot = path.startsWith(libraryPrefix) ? await realpath(soundLibraryDirectory).catch(() => undefined) : null;
     if (libraryRoot === undefined) throw new HttpError(404, "Not found");
-    const file = libraryRoot ? join(libraryRoot, path.slice(libraryPrefix.length)) : join(root, path);
+    const assetRoot = libraryRoot ?? root;
+    const relativeAsset = libraryRoot ? path.slice(libraryPrefix.length) : path;
+    const file = join(assetRoot, relativeAsset);
     const canonical = await realpath(file).catch(() => undefined);
     if (!canonical) throw new HttpError(404, "Not found");
     // Applying the allowlist to the requested path alone would expose private symlink targets.
@@ -100,7 +102,8 @@ export function publicAssetRoutes(appRoot: string, soundLibraryDirectory: string
     // The core disables JSON ETags. Set a weak validator only for the static representation.
     response.set("ETag", `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`);
     response.set("X-Content-Type-Options", "nosniff");
-    response.sendFile(file, { cacheControl: false, dotfiles: "deny" }, error => {
+    // Apply Express's dotfile check below the asset root. The installation itself may be under .local.
+    response.sendFile(relativeAsset, { root: assetRoot, cacheControl: false, dotfiles: "deny" }, error => {
       if (!error) return;
       if (response.headersSent) { next(error); return; }
       const status = (error as Error & { status?: number }).status;

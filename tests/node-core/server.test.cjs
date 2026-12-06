@@ -21,7 +21,7 @@
 const assert = require("node:assert/strict");
 const { createHmac } = require("node:crypto");
 const { once } = require("node:events");
-const { mkdtemp, rm, stat, writeFile } = require("node:fs/promises");
+const { mkdir, mkdtemp, rm, stat, writeFile } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
@@ -31,6 +31,7 @@ const { compare, hash } = require("bcryptjs");
 const { loadConfig } = require("../../dist/core/src/configuration/core-config.js");
 const { migrateDatabase } = require("../../dist/core/src/database/schema.js");
 const { createApp } = require("../../dist/core/src/server/app.js");
+const { publicUpstreams } = require("../../dist/core/src/server/public-proxy.js");
 const { resultRecorder } = require("../../dist/core/src/games/record-result.js");
 const { suggestCheckout } = require("../../dist/core/src/games/x01/checkout.js");
 const { smtpSettings } = require("../../dist/core/src/services/mail-settings.js");
@@ -38,14 +39,43 @@ const { playerNamePreviews } = require("../../dist/core/src/services/player-name
 const { decodeSettings, settingsForMatch } = require("../../dist/core/src/tournaments/settings.js");
 
 /** Start an isolated HTTP server and return a fetch function for its bound port. */
-async function serve(t, config = loadConfig({}), database) {
-  const server = createApp(config, database).listen(0, "127.0.0.1");
+async function serve(t, config = loadConfig({}), database, upstreams) {
+  const server = createApp(config, database, undefined, upstreams).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => new Promise((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());
   }));
   return (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
 }
+
+test("installed assets under .local are served while hidden request paths stay private", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "dartscorator-native-assets-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const install = join(directory, ".local", "share", "dartscorator-native");
+  const appRoot = join(install, "runtime", "app");
+  const soundLibrary = join(install, "data", "sounds");
+  await Promise.all([mkdir(appRoot, { recursive: true }), mkdir(soundLibrary, { recursive: true })]);
+  const html = "<!doctype html><title>DartScorator test</title>";
+  await Promise.all([
+    writeFile(join(appRoot, "index.html"), html),
+    writeFile(join(appRoot, ".private.js"), "private"),
+    writeFile(join(soundLibrary, "Fixture 20%.wav"), "RIFF-data"),
+  ]);
+  const request = await serve(t, loadConfig({ DARTSCORATOR_APP_ROOT: appRoot, DARTS_SOUND_LIBRARY_DIR: soundLibrary }),
+    undefined, publicUpstreams({}));
+  for (const path of ["/", "/index.html"]) {
+    const response = await request(path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-cache");
+    assert.equal(await response.text(), html);
+  }
+  const clip = await request("/audio/events/library/Fixture%2020%25.wav", { headers: { Range: "bytes=0-3" } });
+  assert.equal(clip.status, 206);
+  assert.equal(await clip.text(), "RIFF");
+  for (const path of ["/%2eprivate.js", "/data/sounds/Fixture%2020%25.wav"]) {
+    assert.equal((await request(path)).status, 403);
+  }
+});
 
 test("name preview tokens expire and only match their session, name and voice", (t) => {
   let now = 1000;
