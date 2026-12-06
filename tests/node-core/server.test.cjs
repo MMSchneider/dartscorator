@@ -120,6 +120,21 @@ test("startup config validates the listener and preserves PHP defaults for brows
   }
 });
 
+test("Windows host discovery advertises valid LAN IPs in installer order only in LAN mode", async (t) => {
+  const env = {
+    DARTSCORATOR_DESKTOP_PLATFORM: "windows",
+    DARTSCORATOR_WINDOWS_LAN_IPS: "192.0.2.31,198.51.100.22,192.0.2.31,127.0.0.1,169.254.2.9,invalid,::1",
+  };
+  const lan = await serve(t, loadConfig({ ...env, DARTSCORATOR_WINDOWS_BIND: "0.0.0.0" }));
+  const local = await serve(t, loadConfig({ ...env, DARTSCORATOR_WINDOWS_BIND: "127.0.0.1" }));
+  for (const route of ["/api/host-info", "/php/host_info.php"]) {
+    const response = await lan(route);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { hostname: "", ips: ["192.0.2.31", "198.51.100.22"] });
+    assert.deepEqual(await (await local(route)).json(), { hostname: "", ips: [] });
+  }
+});
+
 test("version reads the release file on every request and handles malformed or absent versions", async (t) => {
   const path = await mkdtemp(join(tmpdir(), "dartscorator-version-"));
   t.after(() => rm(path, { recursive: true, force: true }));

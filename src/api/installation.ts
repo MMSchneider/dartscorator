@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Handle host discovery and the installed app's desktop and display controls. */
+
 import { constants } from "node:fs";
 import { access, lstat, open } from "node:fs/promises";
 import { isIPv4 } from "node:net";
@@ -31,12 +33,18 @@ import { legacyTruthy, readJsonObject, smallJsonBody } from "./request-json.js";
 const slideRoutes = ["/api/display-slides", "/php/display_slides.php"];
 const autostartRoutes = ["/api/desktop-autostart", "/php/desktop_autostart.php"];
 
+/** Register host and display routes, including the original PHP-compatible URLs. */
 export function installationRoutes(config: CoreConfig): Router {
   const router = Router({ caseSensitive: true, strict: true });
-  const hostFile = join(config.appRoot, "data/display/host.txt");
-  const autostartFile = join(config.appRoot, "data/update/desktop-autostart");
+  const hostFile = join(config.dataDirectory, "display", "host.txt");
+  const autostartFile = join(config.dataDirectory, "update", "desktop-autostart");
 
   router.all(["/api/host-info", "/php/host_info.php"], async (_request, response) => {
+    if (config.browser.desktopPlatform === "windows") {
+      // Docker Desktop's Linux network interfaces do not carry the Windows host's LAN addresses.
+      response.json({ hostname: "", ips: config.windowsLanIPs });
+      return;
+    }
     const contents = await readHostText(hostFile);
     const info = { hostname: "", ips: [] as string[] };
     for (const line of contents.split(/\r?\n/)) {

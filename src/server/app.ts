@@ -65,7 +65,7 @@ export function createApp(
   });
   if (publicWeb) {
     app.use(publicHttpProxy(publicWeb));
-    app.use(publicAssetRoutes(config.appRoot));
+    app.use(publicAssetRoutes(config.appRoot, config.soundLibraryDirectory));
   }
   if (backups) {
     app.use((request, response, next) => {

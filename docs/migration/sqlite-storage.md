@@ -69,7 +69,7 @@ Set `DARTSCORATOR_SQLITE_MODE=imported` in the deployment's `.env` and recreate 
 
 The installed sound routes use the existing caller packs, custom WAV library and audio settings. The speaker adapter reads player pronunciation directly from SQLite, and the score adapter uses the installed optional Piper and Kokoro models. Pi launcher power controls use the existing loopback origin, session capability and host request files.
 
-Set `DARTSCORATOR_SQLITE_MODE=legacy` to recreate the previous routing before accepting any SQLite writes. After new SQLite data exists, the live database is the SQLite file. Recover with its safety or scheduled ZIP so gameplay changes made after the cutover are accounted for. [Phase 6 status](MIGRATION_STATUS.md#phase-6-in-progress)
+Set `DARTSCORATOR_SQLITE_MODE=legacy` to recreate the previous routing before accepting any SQLite writes. After new SQLite data exists, the live database is the SQLite file. Recover with its safety or scheduled ZIP so gameplay changes made after the cutover are accounted for. [Phase 6 status](MIGRATION_STATUS.md#phase-6-route-status)
 
 ### Serve SQLite through Node
 

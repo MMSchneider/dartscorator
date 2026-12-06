@@ -26,6 +26,9 @@ services:
       DARTSCORATOR_SQLITE_MODE: ${DARTSCORATOR_SQLITE_MODE:-legacy}
       DARTSCORATOR_SQLITE_FILE: ${DARTSCORATOR_SQLITE_FILE:-}
       DARTSCORATOR_DESKTOP_PLATFORM: ${DARTSCORATOR_DESKTOP_TAG:-windows}
+      # Use the same binding as the published port. The installer supplies only host-side IPv4 addresses.
+      DARTSCORATOR_WINDOWS_BIND: ${DARTSCORATOR_WINDOWS_BIND:-${WEB_BIND:-127.0.0.1}}
+      DARTSCORATOR_WINDOWS_LAN_IPS: ${DARTSCORATOR_WINDOWS_LAN_IPS:-}
     volumes:
       - tts:/opt/dartscorator/tts:ro
       - logs:/var/www/html/logs

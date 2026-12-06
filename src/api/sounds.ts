@@ -31,7 +31,7 @@ import {
   outputModes, scoreModes, soundEvents, x01SoundPreferences, type CallerPack,
 } from "../services/sound-catalog.js";
 import {
-  classicCaller, cleanSoundName, deleteSound, hasWavHeader, libraryRelative, maxSoundBytes,
+  classicCaller, cleanSoundName, deleteSound, hasWavHeader, maxSoundBytes,
   migrateSoundLibrary, publishSound, readSoundSettings, saveSoundSettings, soundChoices, soundName,
   soundNumber, withSoundLibrary, type SoundSettings,
 } from "../services/sound-library.js";
@@ -199,7 +199,7 @@ async function publishUploads(
 export function soundRoutes(config: CoreConfig): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const root = join(config.appRoot, "audio");
-  const library = join(root, libraryRelative);
+  const library = config.soundLibraryDirectory;
   router.all("/php/sounds.php", smallSoundForm, async (request, response) => {
     const multipart = request.method === "POST" && request.is("multipart/form-data");
     const stage = multipart ? await mkdtemp(join(tmpdir(), "dartscorator-sound-")) : undefined;
@@ -220,7 +220,7 @@ export function soundRoutes(config: CoreConfig): Router {
           await changePreferences(action, fields, settings, packs, classic, root, library);
           await saveSoundSettings(config.dataDirectory, settings);
         }
-        return { ...await buildSoundList(root, settings, packs, classic), ...(saved ? { saved } : {}) };
+        return { ...await buildSoundList(root, library, settings, packs, classic), ...(saved ? { saved } : {}) };
       });
       response.json(result);
     } finally {

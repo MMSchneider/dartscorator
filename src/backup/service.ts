@@ -70,7 +70,7 @@ async function archiveInfo(path: string, name: string, restorable: boolean): Pro
 /** Service used by the HTTP routes and in-process scheduler, sharing a single backup/restore lock. */
 export function appBackups(config: CoreConfig, db: DatabaseSync) {
   const directory = config.databaseFile + ".backups";
-  const legacy = join(config.appRoot, "data", "database_backups");
+  const legacy = join(config.dataDirectory, "database_backups");
   let busy = false;
   let restoring = false;
   let requests = 0;

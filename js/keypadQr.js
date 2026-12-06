@@ -16,9 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// "Phone Keypad" dialog of the start page: QR code and address of keypad.html for phones and tablets.
-// The kiosk browser on the Pi opens the app as http://localhost, which a phone cannot use, so the LAN address
-// of the Pi is taken from php/host_info.php (published by the kiosk session, see scripts/pi/kiosk-session.sh).
+// Show the phone keypad QR code and address on the home page using the shared host discovery helper.
 (function () {
   const modalEl = document.getElementById("keypadModal");
   if (!modalEl) return;
@@ -31,6 +29,7 @@
 
   const host = window.DartScoratorHost;
 
+  /** Refresh the QR code, links and loopback warning each time the dialog opens. */
   async function build() {
     qrBox.innerHTML = '<div class="spinner-border text-primary" role="status"></div>';
     urlEl.textContent = "";

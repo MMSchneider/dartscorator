@@ -132,6 +132,24 @@ function Start-InstalledStack {
     Invoke-Compose $startArgs
 }
 
+# Return preferred Windows IPv4 addresses for devices on the LAN. Prefer physical adapters and keep
+# routed virtual adapters, which can carry the LAN in a VM. Skip unrouted Docker and WSL switches.
+function Get-LanIPv4Addresses {
+    try {
+        $interfaces = Get-NetIPConfiguration -ErrorAction Stop | Where-Object {
+            $_.NetAdapter.Status -eq 'Up' -and ($_.NetAdapter.HardwareInterface -or $_.IPv4DefaultGateway)
+        } | Sort-Object -Property @{ Expression = { [bool]$_.NetAdapter.HardwareInterface }; Descending = $true },
+            @{ Expression = { [bool]$_.IPv4DefaultGateway }; Descending = $true },
+            @{ Expression = { $_.NetIPv4Interface.InterfaceMetric } }
+        $interfaces | ForEach-Object { $_.IPv4Address } | Where-Object {
+            $_.AddressState -eq 'Preferred' -and -not $_.SkipAsSource -and
+                $_.IPAddress -notmatch '^(0\.|127\.|169\.254\.)'
+        } | Select-Object -ExpandProperty IPAddress -Unique
+    } catch {
+        Write-Warning 'Windows LAN addresses could not be detected. Open Dart Scorator using the PC network address to generate a keypad QR code.'
+    }
+}
+
 function Connect-DockerDesktop {
     Write-Host 'Checking Docker Desktop...'
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
@@ -588,7 +606,16 @@ try {
     $keyserverInstalled = Test-Path -LiteralPath $keyserverComposeFile
     if ($nativeVision) { Start-NativeVision $config.DARTSCORATOR_WINDOWS_VISION_PORT }
     if ($keyserverInstalled) { Start-Keyserver $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT }
-    Start-InstalledStack
+    # Refresh the host addresses on every launch without saving them in the installation's .env file.
+    $previousLanIPs = $env:DARTSCORATOR_WINDOWS_LAN_IPS
+    try {
+        $env:DARTSCORATOR_WINDOWS_LAN_IPS = if ($config.DARTSCORATOR_WINDOWS_BIND -eq '0.0.0.0') {
+            (Get-LanIPv4Addresses) -join ','
+        } else { '' }
+        Start-InstalledStack
+    } finally {
+        $env:DARTSCORATOR_WINDOWS_LAN_IPS = $previousLanIPs
+    }
     $url = "http://127.0.0.1:$($config.DARTSCORATOR_WINDOWS_PORT)/"
     # Compose checks the active settings reader. Confirm the published port reaches the same core.
     try {

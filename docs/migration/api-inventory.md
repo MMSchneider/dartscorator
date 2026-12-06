@@ -1,6 +1,6 @@
 # API inventory
 
-Paths are relative to the application origin unless specified. The PHP files document the legacy contracts and error paths. The verified Node cutovers and preview routes are listed in the [migration status](MIGRATION_STATUS.md#phase-6-in-progress). A read or write label describes its use by tracked callers. Routes without a method guard can accept additional methods and need contract fixtures before changes. Ordinary calls use the trusted LAN model described in the [architecture inventory](current-architecture.md#access-controls-and-server-responsibilities).
+Paths are relative to the application origin unless specified. The PHP files document the legacy contracts and error paths. The verified Node cutovers and preview routes are listed in the [migration status](MIGRATION_STATUS.md#phase-6-route-status). A read or write label describes its use by tracked callers. Routes without a method guard can accept additional methods and need contract fixtures before changes. Ordinary calls use the trusted LAN model described in the [architecture inventory](current-architecture.md#access-controls-and-server-responsibilities).
 
 ## PHP routes used by checked-in callers
 

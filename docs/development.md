@@ -65,7 +65,14 @@ For real-time browser changes, run the focused Node/SQLite checks together on on
 python tests/regression/realtime.py
 ```
 
-Pass `--image IMAGE` to reuse a locally built SQLite web image. The suite covers home shortcuts, the phone keypad, live displays, checkpoint recovery and tournament handoff. For the live-read faults, it advances the browser clock after the server responds so those checks can exercise a stalled reply without waiting through each deadline. Run the broader import and cutover checks when changing storage or deployment.
+Pass `--image IMAGE` to reuse a locally built SQLite web image. The suite covers home shortcuts, phone keypads, live displays, recovery from a dropped score publication, checkpoint recovery and tournament handoff. For the live-read faults, it advances the browser clock after the server responds so those checks can exercise a stalled reply without waiting through each deadline. Run the broader import and cutover checks when changing storage or deployment.
+
+For concurrency testing, run the load scenarios against one disposable stack. The suite provisions separate Chromium contexts and runs up to four boards per tournament. It records the elapsed time from the first input in a visit batch through the aggregate live displays and the last confirmed checkpoint. Each session creates a SQLite backup while the boards are active.
+
+```powershell
+python tests/regression/realtime.py --board-load-only --boards 1 4 8 16 32 --visits 6
+python tests/regression/realtime.py --board-load-only --boards 4 --visits 40
+```
 
 ## TypeScript service
 
@@ -86,7 +93,7 @@ npm start
 | `/php/runtime_config.php` | JavaScript assignment with the public keypad and Vision ports, proxy paths, and desktop platform. Uses the same environment variables as the PHP configuration script. |
 | `/api/x01/checkout?score=161&darts=3&rule=Double` | Checkout suggestions and whether the score can be finished in one dart. The score is an integer from 0 to 701, darts defaults to 3, and the rule defaults to `Straight`. The available rules are `Straight`, `Double`, and `Bulls`. |
 
-The normal web image bundles the core and uses Apache as the public origin. The browser uses its existing URLs for version, runtime configuration, host information, update controls, desktop autostart, display settings, slide settings and live display state. The development overlay can still run the metadata and checkout routes in a separate Node container for compatibility testing. [Phase 6 route status](migration/MIGRATION_STATUS.md#phase-6-in-progress)
+The transitional web image bundles the core and uses Apache as the public origin. The SQLite web image serves the app directly from Node. The browser uses its existing URLs for version, runtime configuration, host information, update controls, desktop autostart, display settings, slide settings and live display state. The development overlay can run the metadata and checkout routes in a separate Node container for compatibility testing. [Phase 6 route status](migration/MIGRATION_STATUS.md#phase-6-route-status)
 
 The development, Pi, desktop and packaged Docker web services run a Node readiness probe against the public origin. It checks `/api/health` and reads the active installation's game settings. The commentary worker uses the compiled Node speech adapter for optional Piper and Kokoro voices and keeps the existing audio cache.
 

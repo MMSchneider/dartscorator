@@ -57,7 +57,7 @@ type PublishSnapshot = (stage: string, target: string, previous: Record<string, 
 export function liveStateRoutes(config: CoreConfig, database?: DatabaseSync): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const routes = ["/api/live-state", "/php/live_state.php"];
-  const directory = join(config.appRoot, "data");
+  const directory = config.dataDirectory;
   const pendingWrites = new Map<string, Promise<number>>();
   const path = (channel: string) => join(directory, channel === "main" ? "live_state.json" : `live_state-${channel}.json`);
   const publisher = database?.prepare(`

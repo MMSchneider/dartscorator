@@ -155,26 +155,43 @@ function liveStateEndpoint() {
   const channel = DartScoratorChannel.param("?");
   const scorer = window.DartScoratorMatch ? `&scorer=${encodeURIComponent(window.DartScoratorDevice.id)}` : "";
   const claim = window.DartScoratorMatchMode?.data?.display_claim;
-  const order = claim ? `&display_claim=${encodeURIComponent(claim)}&sequence=${++livePublicationSequence}` : "";
+  const sequence = ++livePublicationSequence;
+  const order = claim ? `&display_claim=${encodeURIComponent(claim)}&sequence=${sequence}` : "";
   return "live-state" + channel + scorer + order;
+}
+
+/** Send the latest scoreboard after a delay and retry a transient publication failure once. */
+function scheduleLivePush(delayMs, retry) {
+  livePushTimer = setTimeout(async () => {
+    livePushTimer = null;
+    if (!canPublishLiveState()) return;
+    const endpoint = liveStateEndpoint();
+    const sequence = livePublicationSequence;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await window.DartScoratorApi.request(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildLiveState()),
+        signal: controller.signal,
+      });
+      // An old claim or superseded sequence cannot be repaired by submitting it again.
+      if (response.status < 500) return;
+    } catch {
+      // A connection error or expired deadline can leave the display on the previous score.
+    } finally {
+      clearTimeout(timeout);
+    }
+    // Let newer changes publish on their own timer. A retry builds the current state and gets its own sequence.
+    if (retry && sequence === livePublicationSequence && livePushTimer === null) scheduleLivePush(1000, false);
+  }, delayMs);
 }
 
 /** Debounce scoreboard updates triggered by a single change in the game. */
 function pushLiveState() {
   clearTimeout(livePushTimer);
-  livePushTimer = setTimeout(() => {
-    if (!canPublishLiveState()) return;
-    try {
-      window.DartScoratorApi.request(liveStateEndpoint(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(buildLiveState()),
-        keepalive: true,
-      }).catch(() => {});
-    } catch (error) {
-      console.error("Could not publish the live state:", error);
-    }
-  }, 120);
+  scheduleLivePush(120, true);
 }
 
 // Keep the state fresh while nothing happens. Leaving game.html for the main

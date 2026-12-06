@@ -27,7 +27,7 @@ import type { CoreConfig } from "../configuration/core-config.js";
 import { hasNameAudio, type playerNameRecords } from "../games/player-name-record.js";
 import { HttpError } from "../server/http-error.js";
 import { scoreClipPath } from "../services/score-clips.js";
-import { readSoundSettings, soundVolume } from "../services/sound-library.js";
+import { libraryRelative, readSoundSettings, soundVolume } from "../services/sound-library.js";
 import { formFields, smallFormBody } from "./request-form.js";
 
 /** Resolve only existing regular files and let the caller check the resolved root and extension. */
@@ -123,13 +123,17 @@ export function speakerRoutes(config: CoreConfig, records: ReturnType<typeof pla
         path = await scoreClipPath(generated[1]);
         if (!path) throw new HttpError(404, "Generated audio is no longer available.");
       } else if (commentary) {
-        const root = await realpath(join(config.appRoot, "data", "commentary")).catch(() => undefined);
+        const root = await realpath(join(config.dataDirectory, "commentary")).catch(() => undefined);
         path = root && await regularPath(join(root, commentary[1] + ".wav"));
         if (!path || dirname(path) !== root) throw new HttpError(404, "Generated commentary is no longer available.");
         override = soundVolume(form.get("volume"));
       } else {
-        const root = await realpath(join(config.appRoot, "audio")).catch(() => undefined);
-        path = await regularPath(resolve(config.appRoot, source));
+        const library = `audio/${libraryRelative}/`;
+        const inLibrary = source.startsWith(library);
+        const directory = inLibrary ? config.soundLibraryDirectory : join(config.appRoot, "audio");
+        const root = await realpath(directory).catch(() => undefined);
+        const file = inLibrary ? join(directory, source.slice(library.length)) : resolve(config.appRoot, source);
+        path = await regularPath(file);
         const underRoot = root && path && relative(root, path);
         if (!underRoot || underRoot === ".." || underRoot.startsWith(".." + sep) ||
             isAbsolute(underRoot) || !path?.toLowerCase().endsWith(".wav")) {

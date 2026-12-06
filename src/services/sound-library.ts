@@ -87,11 +87,13 @@ export function soundChoices(settings: SoundSettings, key: string): SoundSetting
   return choices;
 }
 
-/** List the visible entries in a folder without following symlinks to WAV files. */
-export async function soundFiles(root: string, directory: string, source: string): Promise<SoundFile[]> {
-  const entries = await readdir(join(root, directory), { withFileTypes: true }).catch(() => []);
+/** List a folder's WAVs and publish them under its browser directory, including a relocated library. */
+export async function soundFiles(
+  root: string, directory: string, source: string, folder = join(root, directory),
+): Promise<SoundFile[]> {
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
   const files = await Promise.all(entries.filter(entry => entry.isFile() && soundName.test(entry.name)).map(async entry => {
-    const info = await lstat(join(root, directory, entry.name)).catch(() => undefined);
+    const info = await lstat(join(folder, entry.name)).catch(() => undefined);
     if (!info?.isFile()) return undefined;
     return { id: source + ":" + entry.name, name: entry.name, path: "audio/" + directory + "/" + entry.name, size: info.size };
   }));
@@ -156,7 +158,7 @@ export async function migrateSoundLibrary(config: CoreConfig, root: string, sett
   if (legacyTruthy(settings._library_migrated)) return;
   const entries = await readdir(join(root, "events"), { withFileTypes: true }).catch(() => []);
   const events = entries.filter(entry => entry.isDirectory() && entry.name !== "library" && /^[a-z0-9_]+$/.test(entry.name));
-  const library = join(root, libraryRelative);
+  const library = config.soundLibraryDirectory;
   try {
     for (const { name: event } of events) {
       for (const file of await soundFiles(root, "events/" + event, "legacy")) {

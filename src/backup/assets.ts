@@ -48,7 +48,7 @@ function object(value: unknown): Record<string, unknown> | undefined {
 /** Resolve only installed destinations. An unavailable host capability is reported on restore. */
 function pathsFor(config: CoreConfig): Record<Setting, string | null> {
   const data = config.dataDirectory;
-  const autostart = join(config.appRoot, "data", "update", "desktop-autostart");
+  const autostart = join(data, "update", "desktop-autostart");
   const vision = process.env.DARTS_VISION_DATA_DIR;
   return {
     mail: join(data, "mail_settings.json"),
@@ -191,7 +191,7 @@ export async function captureAssets(config: CoreConfig, stage: string): Promise<
       if (classic) await migrateSoundLibrary(config, root, sound, classic.events);
     }
     assets.push({ name: "sound-settings.json", data: Buffer.from(JSON.stringify(sound)) });
-    const library = join(config.appRoot, "audio", "events", "library");
+    const library = config.soundLibraryDirectory;
     const copy = join(stage, "sounds");
     await mkdir(copy);
     let total = 0;
@@ -252,7 +252,7 @@ function publishSetting(path: string, data: Buffer | null, mode: number, inPlace
 export async function stageAssets(config: CoreConfig, snapshot: ExtractedBackup) {
   archiveAssets(snapshot);
   const paths = pathsFor(config);
-  const target = join(config.appRoot, "audio", "events", "library");
+  const target = config.soundLibraryDirectory;
   const existing = lstatSync(target, { throwIfNoEntry: false });
   if (existing && !existing.isDirectory()) throw new Error("Invalid sound library destination");
   mkdirSync(target, { recursive: true, mode: 0o775 });

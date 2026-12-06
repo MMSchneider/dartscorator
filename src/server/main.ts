@@ -18,6 +18,7 @@
 
 /** Start the core HTTP service and its optional SQLite app backup schedule. */
 
+import { readFile } from "node:fs";
 import { createServer } from "node:http";
 import { appBackups, startBackupSchedule } from "../backup/service.js";
 import { loadConfig } from "../configuration/core-config.js";
@@ -36,7 +37,9 @@ function main(): void {
   const backups = appBackups(config, database);
   const server = createServer(createApp(config, database, backups, publicWeb));
   const closeSockets = publicWeb && attachPublicSockets(server, publicWeb);
+  const stopRequest = process.env.DARTSCORATOR_STOP_REQUEST;
   let stopSchedule: (() => void) | undefined;
+  let stopWatcher: NodeJS.Timeout | undefined;
   server.once("error", (error: NodeJS.ErrnoException) => {
     if (database.isOpen) database.close();
     log("error", "listen-failed", { code: error.code ?? error.name });
@@ -45,13 +48,23 @@ function main(): void {
   server.listen(config.port, config.host, () => {
     log("info", "listening", { host: config.host, port: config.port });
     if (process.env.DARTSCORATOR_AUTO_BACKUP === "1") stopSchedule = startBackupSchedule(backups);
+    if (stopRequest) {
+      // The Windows launcher and the server share a private file for graceful shutdown without a console.
+      stopWatcher = setInterval(() => {
+        readFile(stopRequest, "utf8", (error, value) => {
+          if (!error && value.trim() === String(process.pid)) shutdown("launcher");
+        });
+      }, 250);
+      stopWatcher.unref();
+    }
   });
 
   let stopping = false;
   /** Clear the schedule and drain HTTP activity before closing SQLite. */
-  function shutdown(signal: NodeJS.Signals): void {
+  function shutdown(signal: NodeJS.Signals | "launcher"): void {
     if (stopping) return;
     stopping = true;
+    clearInterval(stopWatcher);
     stopSchedule?.();
     closeSockets?.();
     log("info", "shutdown", { signal });

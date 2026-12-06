@@ -762,6 +762,10 @@ Do not automatically distribute third-party models or voices without validating 
 
 ## 15. Phase 12 – Remote games and WebRTC
 
+Internet play is planned for a later release. Migration acceptance covers the existing LAN keypad, live displays, and tournament workflows through Phases 8 and 9.
+
+### Future internet-play work
+
 Preserve all existing remote game functionality.
 
 Audit and migrate:
@@ -1089,7 +1093,7 @@ Diagnostics must not require an internet connection.
 
 ## 22. Phase 19 – Cross-platform readiness
 
-Although standalone installers are not part of this migration, all architectural decisions must consider future packaging.
+Provide a documented Docker-free installation, starting with Windows. Use the same Node.js and SQLite application as the Compose package. Continue to design for future signed desktop packages across the supported platforms. [Docker-free installation acceptance](migration/migration-plan.md#docker-free-installation-acceptance)
 
 The final application must be suitable for:
 

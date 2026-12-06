@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Expose the managed updater's file protocol through the app's original and Node routes. */
+
 import { constants } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -73,9 +75,10 @@ async function updateState(request: string, status: string, log: string) {
   return { ...state, log_tail: lines.slice(-15).join("\n") };
 }
 
+/** Read updater status and accept supported commands where an installed host updater is available. */
 export function updateRoutes(config: CoreConfig): Router {
   const router = Router({ caseSensitive: true, strict: true });
-  const dir = join(config.appRoot, "data/update");
+  const dir = join(config.dataDirectory, "update");
   router.all(["/api/update", "/php/update.php"], smallFormBody, async (request, response) => {
     const form = await formFields(request);
     const action = form.get("action") ?? queryField(request, "action") ?? "status";

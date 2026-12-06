@@ -19,8 +19,10 @@
 /** Load the Node listener, deployment mode and browser-facing configuration. */
 
 import { homedir } from "node:os";
+import { isIPv4 } from "node:net";
 import { join, resolve } from "node:path";
 
+/** Values the app exposes in its browser configuration script. */
 export interface BrowserConfig {
   keyserverPort: number;
   visionPort: number;
@@ -29,15 +31,20 @@ export interface BrowserConfig {
   desktopPlatform: string | null;
 }
 
+/** Startup inputs and the private host settings consumed by the Node service. */
 export interface CoreConfig {
   host: string;
   port: number;
   versionFile: string;
   appRoot: string;
   dataDirectory: string;
+  /** Writable WAV library, served at the existing browser URL. */
+  soundLibraryDirectory: string;
   databaseFile: string;
   /** The installed web mode, omitted for a standalone SQLite listener. */
   sqliteMode: string | undefined;
+  /** Addresses from the Windows installer, listed in the order they should appear in the QR dialog. */
+  windowsLanIPs: readonly string[];
   browser: BrowserConfig;
 }
 
@@ -60,6 +67,7 @@ export function applicationTimeZone(): string {
   return process.env.TZ ? Intl.DateTimeFormat().resolvedOptions().timeZone : "Europe/Berlin";
 }
 
+/** Validate startup settings and keep installation-only values out of the browser config script. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
   const port = parsePort(env.DARTSCORATOR_CORE_PORT ?? "3000");
   if (port === undefined) {
@@ -67,20 +75,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
   }
 
   const appRoot = resolve(env.DARTSCORATOR_APP_ROOT || resolve(__dirname, "../../../.."));
+  const desktopPlatform = legacyValue(env.DARTSCORATOR_DESKTOP_PLATFORM);
+  const windowsLanIPs = desktopPlatform === "windows" && env.DARTSCORATOR_WINDOWS_BIND === "0.0.0.0"
+    ? [...new Set((env.DARTSCORATOR_WINDOWS_LAN_IPS ?? "").split(",").filter(ip =>
+        isIPv4(ip) && !/^(?:0\.|127\.|169\.254\.)/.test(ip)))]
+    : [];
   return {
     host: env.DARTSCORATOR_CORE_HOST || "127.0.0.1",
     port,
     appRoot,
     versionFile: join(appRoot, "VERSION"),
     dataDirectory: resolve(env.DARTS_DATA_DIR || join(appRoot, "data")),
+    soundLibraryDirectory: resolve(env.DARTS_SOUND_LIBRARY_DIR || join(appRoot, "audio", "events", "library")),
     databaseFile: databasePath(env),
     sqliteMode: env.DARTSCORATOR_SQLITE_MODE,
+    windowsLanIPs,
     browser: {
       keyserverPort: parsePort(env.KEYSERVER_PORT) ?? 8080,
       visionPort: parsePort(env.VISION_PORT) ?? 8001,
       keyserverProxyPath: legacyValue(env.KEYSERVER_PROXY_PATH),
       visionProxyPath: legacyValue(env.VISION_PROXY_PATH),
-      desktopPlatform: legacyValue(env.DARTSCORATOR_DESKTOP_PLATFORM),
+      desktopPlatform,
     },
   };
 }

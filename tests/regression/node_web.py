@@ -1308,15 +1308,22 @@ PY
     print("  SQLite name-audio preview and save preserved session reuse, revisions and the stored WAV", flush=True)
 
 
-def open_player_list(page):
-    """Wait for the list's opening transition before opening another player dialog."""
-    page.evaluate("""
-      document.getElementById("playersModal").addEventListener("shown.bs.modal", (event) => {
+def open_player_dialog(page, modal_id, trigger):
+    """Wait for Bootstrap to finish opening the dialog and assigning its initial focus."""
+    page.evaluate("""(id) => {
+      const dialog = document.getElementById(id);
+      delete dialog.dataset.fixtureReady;
+      dialog.addEventListener("shown.bs.modal", (event) => {
         event.target.dataset.fixtureReady = "true";
       }, { once: true });
-    """)
-    page.locator('[data-bs-target="#playersModal"]').click()
-    expect(page.locator("#playersModal")).to_have_attribute("data-fixture-ready", "true")
+    }""", modal_id)
+    trigger.click()
+    expect(page.locator(f"#{modal_id}")).to_have_attribute("data-fixture-ready", "true")
+
+
+def open_player_list(page):
+    """Open the player directory from the home page and wait for its transition."""
+    open_player_dialog(page, "playersModal", page.locator('[data-bs-target="#playersModal"]'))
 
 
 def verify_profile_writes(browser, origin, api, stack):
@@ -1346,7 +1353,7 @@ def verify_profile_writes(browser, origin, api, stack):
     try:
         page.goto(origin + "/index.html", wait_until="domcontentloaded")
         open_player_list(page)
-        page.locator("#players-add-button").click()
+        open_player_dialog(page, "addPlayerModal", page.locator("#players-add-button"))
         name = "ZZ Fixture Profile"
         email = "profile@example.test"
         page.locator("#player-name-input").fill(name)
@@ -1372,7 +1379,7 @@ def verify_profile_writes(browser, origin, api, stack):
         page.reload(wait_until="domcontentloaded")
         open_player_list(page)
         row = page.locator("#players-list .list-group-item").filter(has_text=name)
-        row.get_by_title("Edit", exact=True).click()
+        open_player_dialog(page, "editPlayerModal", row.get_by_title("Edit", exact=True))
         page.locator("#edit-player-name").fill(renamed)
         with page.expect_response(origin + audio) as preview:
             page.locator("#edit-player-pronunciation [data-preview]").click()

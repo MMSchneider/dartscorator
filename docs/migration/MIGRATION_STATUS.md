@@ -1,8 +1,8 @@
 # Migration status
 
-## Phase 6 in progress
+## Current status
 
-Fresh installed deployments use Node.js and SQLite. The packaged software cutover from MariaDB has passed on Docker Desktop. Existing installations can use the transitional manifest until their data is imported and verified. SQLite mode routes scoring, profiles, name audio, history, display records, reports, tournaments, keypad relay, app backups, sound settings, score synthesis, speaker playback and launcher power controls together. [Installed SQLite mode](sqlite-storage.md#opt-in-on-docker) · [Direct Node web image](sqlite-storage.md#serve-sqlite-through-node) · [Migration plan](migration-plan.md) · [Tracking matrix](migration-tracking-matrix.md) · [Database migration guide](database-migration-guide.md)
+Fresh packages built from the migration branch use the direct Node listener and SQLite. The packaged software cutover from MariaDB has passed on Docker Desktop. Existing installations can use the transitional manifest until their data is imported and verified. SQLite mode serves scoring, profiles, name audio, history, displays, reports, tournaments, the keypad relay, backups, sounds and launcher power controls. [Installed SQLite mode](sqlite-storage.md#opt-in-on-docker) · [Direct Node web image](sqlite-storage.md#serve-sqlite-through-node) · [Migration plan](migration-plan.md) · [Tracking matrix](migration-tracking-matrix.md) · [Database migration guide](database-migration-guide.md)
 
 | Item | Status |
 |---|---|
@@ -10,10 +10,45 @@ Fresh installed deployments use Node.js and SQLite. The packaged software cutove
 | Legacy baseline | `dartscorator-migration-baseline-v2.0.1` at `bbdc3a761ba96e5154a634b69211f79e88e4b06d` |
 | Architecture decisions | Pin Node 24.22.3 LTS and keep the preview opt-in and same-origin. Use built-in `node:sqlite` and fixed-point decimal statistics. Isolate the importer and its MariaDB connector from the runtime, and replay SQL dumps through a disposable source engine. |
 | Completed | Phase 1 inventory, Phase 2 regression baseline, Phase 3 TypeScript core, Phase 4 SQLite storage and maintenance, Phase 5 legacy database import, and the Phase 7 frontend changes for migrated workflows. |
-| Phase 6 software | Fresh installations and the packaged upgrade and rollback are verified. The release workflow includes the upgrade rehearsal. |
-| Phase 8 in progress | [Real-time communication](#phase-8-real-time-communication) covers phone keypad replay, multi-board reconnects and scorer handoff for checkpoints and live displays. |
-| Pending | Physical hardware and host-management verification, native platform checks and Phases 9–23. Final removal of the transitional PHP, Apache and MariaDB stack is tracked in Phase 23. |
-| Known migration regressions | None observed. The existing defects below are explicitly checked on the PHP reference. |
+| Phase 6 software | The local `2.0.2-rc.1` package passed the MariaDB import, backup restore, listener rollback and re-upgrade rehearsal. Native installer acceptance remains open. |
+| Phase 8 software | The follow-up build passed [browser checks](#phase-8-real-time-communication) for keypad replay, reconnects, scorer handoff, recovery from a dropped score publication and 40 visits per board across four concurrent boards. Target-hardware testing is still open. |
+| Acceptance still open | Native Windows, macOS and Raspberry Pi checks, physical integrations, release sign-off and retirement of the transitional stack. Phases 9–22 contain both verified workflows and open acceptance checks. |
+| Baseline defects and unanswered compatibility questions | [Existing defects and open work](#existing-defects-and-open-work) and the [tracking matrix](migration-tracking-matrix.md). |
+
+### Finalization batches
+
+| Batch | Exit evidence |
+|---|---|
+| 1. Software release candidate | Reconcile the Windows installer with the Docker command changes on `main`, include the pending real-time changes, and build one candidate. Run the focused browser suite during development. For the candidate, group fresh startup, import parity, backup and restore, rollback, optional-service fallback, and runtime access checks on disposable Docker projects. |
+| 2. Target installation and hardware | Use the same candidate for Windows, macOS and Raspberry Pi installation and upgrade checks. Group LAN keypad and display, USB, cameras and calibration, audio, kiosk and host controls by machine. Include the Fire TV client on its target device. Record the results against the candidate build so software reruns can use the same test data. |
+| 3. Transitional runtime retirement | Confirm supported legacy installations can import and roll back, resolve known direct PHP callers, and verify a clean host can run the new deployment. Then retire the PHP, Apache and MariaDB production paths while keeping the isolated migration tooling. |
+
+### Release candidate `2.0.2-rc.1`
+
+Local branch `release/nodejs-sqlite-rc.1` at `f5d556a` combines the migration changes with `origin/main` in merge commit `65c33e7` and includes the browser fixture's wait for player dialog focus. The candidate's Windows installer retries Docker context locks while checking for both MariaDB and SQLite volumes. The Windows staging build, both volume guards and the Pi, Windows and macOS Compose configurations passed. The candidate is local and awaits target sign-off before publication.
+
+The candidate passed 41 Node core tests, 13 JavaScript suites and the packaged Chromium real-time suite. Both four-board bursts saved their checkpoints and updated the display in 1.1 seconds. Fresh and transitional Compose startup passed the release smoke tests. The packaged import preserved scores, profiles, settings, tournament PINs and WAVs. It also passed conversion, backup restore, automatic backup and rollback followed by re-upgrade on the same port. [Packaged cutover regression](../../tests/regression/release_cutover.py) · [Real-time regression](../../tests/regression/realtime.py)
+
+The consolidated legacy comparison and cutover suite passed with `--node-web --mariadb-import` after the profile test fixture waited for Bootstrap's final focus. It covered older database imports, all supported scoring modes, tournament formats, simulated Vision over WebSocket, Piper and Kokoro generation, private file access and restoring backups on SQLite. [Consolidated regression](../../tests/regression/run.py)
+
+The installer, Compose and offline Docker archives passed SHA-256 verification. Both offline bundles loaded their images and served a fresh database through the direct Node listener. The HTTP checks covered static asset caching, private file restrictions and the response when Vision is disabled. The ARM64 check ran under emulation on Docker Desktop. [Docker package instructions](../docker-install.md#offline-bundle)
+
+### Docker-free Windows test installer
+
+The migration branch adds a per-user Windows launcher for the direct Node/SQLite app. It downloads the pinned Windows Node.js ZIP, verifies its checksum and builds from the source package. The app binds to loopback on port 8089 by default. Application files live in a replaceable runtime directory, with SQLite, settings, uploaded sounds, backups and logs in the separate data directory. [Windows test installation](../windows-install.md#docker-free-windows-test-installation)
+
+On Windows x64, with the Docker engine stopped, a disposable installation recorded a browser game, backed up and restored SQLite and a custom WAV, stopped gracefully and restarted on the same port. An installer update preserved the game, sound library and selected port. Uninstall released the port and removed the runtime, and reinstall recovered the retained game and sound. The native Node test suite passed all 42 tests. The native launcher currently covers the core app, with LAN and optional hardware adapter setup left for follow-up.
+
+### Remaining acceptance
+
+| Phases | Work still open |
+|---|---|
+| 8–11 and 21 | Run a sustained four-board session on target hardware. Include a physical phone joining from the Windows QR code, hardware keypad reconnect, live displays, real Vision recognition and calibration, and physical audio output. Measure target resource use and test representative large historical data. |
+| 12 internet play | Deferred to a later release. Existing LAN keypads, live displays and tournaments remain in migration acceptance. Account permissions beyond the current LAN and tournament PIN model still need a scope decision. |
+| 13–20 and 22 | Verify Docker-to-native data transfer, LAN and optional adapters for the Docker-free Windows launcher. Run first install, upgrade, restart, backup and recovery on the affected Windows, macOS and Raspberry Pi deployment targets. Include target networking, kiosk, Fire TV, service diagnostics, the security review and release checks. [Docker-free installation acceptance](migration-plan.md#docker-free-installation-acceptance) |
+| 23 | Retire the PHP, Apache and MariaDB production paths after supported legacy upgrades and rollbacks are signed off and callers of the remaining direct PHP URLs are accounted for. Keep the isolated importer and regression fixtures. |
+
+[Phase gates](migration-plan.md#phase-gates) · [Definition of done](../migration.md#28-definition-of-done)
 
 ### Phase 6 route status
 
@@ -227,15 +262,37 @@ Each phone keypad press attempt has a five-second deadline. When the relay adver
 
 The home shortcut and scorer share a phone-key poll deadline and resume from their last cursor. The phone status and displays share bounded JSON reads. A stalled tournament draw also times out independently of live board scores. The focused real-time suite verifies these paths alongside keypad retries and tournament handoff in one disposable Node/SQLite package. [Focused regression](../../tests/regression/realtime.py) · [Running the tests](../development.md#tests)
 
-Vision simulation rejects a retried preview miss and reports the same single dart slot after a WebSocket reconnect. Automatic scoring from Vision detections, including replay handling in a live game, remains part of [Phase 10](../migration.md#13-phase-10--vision-integration).
+The longer four-board run reproduced a display that stayed on the previous score while the scorer's browser held the correct result. Foreground publications now have a five-second deadline and retry a transient failure once with the latest snapshot. The exit beacon still uses the scorer's current claim and sequence. Chromium dropped a real publication and verified the display caught up without another dart. The rebuilt image also completed 40 visits per board. [Publication logic](../../js/liveState.js) · [Real-time regression](../../tests/regression/realtime.py)
+
+## Phases 9–11 integration checks
+
+| Phase | Verified on Windows and Docker Desktop |
+|---|---|
+| 9 DartKeypad | The Windows launcher supplies filtered IPv4 addresses in LAN mode. Both keypad QR dialogs used the detected interface and chosen port from a loopback browser session. Mobile Chromium followed the link and registered a dart over the LAN address. Returning to local-only mode preserved the database and restored the local-only warning in the open browser. The serial bridge forwarded ordered keys before and after a simulated USB reconnect using a Linux pseudo-terminal. On Windows, the physical CP2102 keypad on COM10 sent Double then 20 at 115200 baud. An isolated Node/SQLite game received both keys over the same-origin WebSocket, counted one double-20 and saved the resulting score of 461. |
+| 10 Vision | All 83 Vision fixtures and the switch lifecycle test passed. The same-origin Vision simulation passed capture, scoring preview and WebSocket reconnect. A retried preview miss was rejected, the live score stayed unchanged, and manual scoring and checkpoint saves continued after stopping Vision. Native Windows Vision also served a live 1280 × 720 preview from one attached USB camera. Calibration and physical recognition still need verification. The current Vision workflow is a separate scoring preview. Connecting detections to live games would add a gameplay workflow. |
+| 11 Audio | The real Piper and Kokoro engines generated a name preview, saved WAV, score clips and commentary in an isolated Node/SQLite stack with a read-only voice volume. The consolidated suite covered missing speech services, cache compatibility, playback cancellation and the simulated speaker and mixer adapters. |
+
+## Phase 21 reliability checks
+
+The local browser workload measures elapsed time from the first input in a visit batch through the aggregate displays and all SQLite checkpoints. The rebuilt image passed the following six-visit scenarios on Windows Docker Desktop. Each session generated a backup while the boards were active. [Load test](../../tests/regression/realtime.py) · [Running the tests](../development.md#tests)
+
+| Concurrent boards | Tournaments | Median batch | Slowest batch |
+|---:|---:|---:|---:|
+| 1 | 1 | 1.10 s | 1.12 s |
+| 4 | 1 | 1.18 s | 1.22 s |
+| 8 | 2 | 1.30 s | 1.33 s |
+| 16 | 4 | 1.48 s | 1.64 s |
+| 32 | 8 | 2.02 s | 2.28 s |
+
+The separate 40-visit run used four scorers and took a median of 1.25 seconds per batch with a maximum of 1.34 seconds. A disposable filesystem test rejected a checkpoint write when full, preserved the previous score and version, and accepted the same write after space was restored.
 
 ## Existing defects and open work
 
 - On a fresh database the defaults response includes `gameFormat: "First To"`, while the home page offers `First to`. Binding the default clears the selection and a settings change can return HTTP 400. Starting after that failed save is blocked until the format is selected. Capture this case separately from migration regressions.
 - The legacy `load_selected_players.php` query returns HTTP 500 because it references columns absent in the tracked schema. Confirm old schema/client history before changing its behavior or removing it.
 - The legacy scorer displays Double In as a manual rule. A single still counts on the first visit. The baseline preserves this observed rule behavior.
-- The tracked sources describe the default LAN trust model. General account registration, favorites, WebRTC/internet match signalling and separate UDP discovery lack a matching implementation. Confirm released/out-of-tree clients or prior firmware before marking those migration requirements inapplicable.
-- The phone keypad link and QR code can show `localhost` when the app is opened locally on Windows. The current host-info route reads LAN addresses published by the Pi kiosk, and the URL helper falls back to the browser's address when none are published. Detect the address on the host so the link uses an interface the phone can reach when the app runs in Docker. Verify the app's exposed port and test the link and QR from a phone on the same network. Start with Windows and check the other deployment targets. Track public IP discovery separately for a future remote-play workflow. [LAN address helper](../../js/hostAddress.js)
-- Native Windows camera/serial, Pi hardware and kiosk controls, ALSA playback, installer upgrades, target-network Avahi and Fire TV still need platform verification. The backup CLI is covered directly. Production scheduling and physical Vision recognition still need target environments.
-- Native macOS and Raspberry Pi verification and four-board throughput remain open. Unicode search and sorting parity still need targeted coverage.
+- Internet play and WebRTC are deferred. The tracked sources describe the current LAN trust model and have no matching implementation for general account registration, favorites or separate UDP discovery. Verify released clients and firmware where they may rely on current LAN discovery or permissions.
+- The Windows LAN QR fix is verified with mobile Chromium in a disposable Windows Docker Desktop stack. A separate physical phone and the installer update through the Start menu remain part of target testing. [Windows instructions](../windows-install.md#connect-a-phone-or-second-display)
+- Windows USB reconnect and camera calibration, Pi hardware and kiosk controls, ALSA playback, installer upgrades, target-network Avahi and Fire TV still need platform verification. The backup CLI is covered directly. Production scheduling and physical Vision recognition still need target environments.
+- Native macOS and Raspberry Pi verification, sustained four-board throughput on target hardware, and Unicode search and sorting parity still need targeted coverage.
 - Complete the deferred Raspberry Pi and Windows hardware checks when devices are available. Fresh installer and Docker package defaults use the direct Node image. Existing MariaDB installs retain their compatibility deployment until their data is imported and verified. [Direct Node web image](sqlite-storage.md#serve-sqlite-through-node)

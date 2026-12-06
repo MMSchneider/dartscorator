@@ -22,8 +22,10 @@ import { realpathSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Router } from "express";
+import { libraryRelative } from "../services/sound-library.js";
 import { HttpError } from "./http-error.js";
 
+const libraryPrefix = `audio/${libraryRelative}/`;
 const rootFiles = new Set(["VERSION", "favicon.ico", "settings.js", "dartscorator_commentary_rules.json",
   "data/limited_dart_finishes_modified.json"]);
 const trees = new Map([
@@ -60,7 +62,7 @@ function assetPath(raw: string): string {
 }
 
 /** Add public assets before the API middleware so file reads remain available during database restore. */
-export function publicAssetRoutes(appRoot: string): Router {
+export function publicAssetRoutes(appRoot: string, soundLibraryDirectory: string): Router {
   const root = realpathSync(appRoot);
   const router = Router();
   router.use(async (request, response, next) => {
@@ -83,7 +85,10 @@ export function publicAssetRoutes(appRoot: string): Router {
       response.set("Allow", "GET, HEAD");
       throw new HttpError(405, "Use GET or HEAD");
     }
-    const file = join(root, path);
+    // The persistent library can live outside the application. The same allowlist and link checks apply there.
+    const libraryRoot = path.startsWith(libraryPrefix) ? await realpath(soundLibraryDirectory).catch(() => undefined) : null;
+    if (libraryRoot === undefined) throw new HttpError(404, "Not found");
+    const file = libraryRoot ? join(libraryRoot, path.slice(libraryPrefix.length)) : join(root, path);
     const canonical = await realpath(file).catch(() => undefined);
     if (!canonical) throw new HttpError(404, "Not found");
     // Applying the allowlist to the requested path alone would expose private symlink targets.

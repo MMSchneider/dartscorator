@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Read and save kiosk display settings in the installation's data directory. */
+
 import { constants } from "node:fs";
 import { join } from "node:path";
 import { Router } from "express";
@@ -80,9 +82,10 @@ async function loadDisplay(conf: string, info: string) {
   return { available, detected: outputs.length > 0, outputs, rotations, pointers, settings };
 }
 
+/** Use the existing display control files and HTTP contract on installations that provide them. */
 export function kioskDisplayRoutes(config: CoreConfig): Router {
   const router = Router({ caseSensitive: true, strict: true });
-  const directory = join(config.appRoot, "data/display");
+  const directory = join(config.dataDirectory, "display");
   const conf = join(directory, "display.conf");
   const info = join(directory, "xrandr.txt");
   router.all(["/api/display", "/php/display.php"], smallFormBody, async (request, response) => {

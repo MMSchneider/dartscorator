@@ -17,11 +17,12 @@
 """Run real-time browser checks together in one disposable Node/SQLite package."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 import re
 import secrets
+from statistics import median
 import subprocess
 from time import monotonic, sleep
 from urllib.request import urlopen
@@ -32,7 +33,7 @@ from integrations import verify_tournament
 from node_web import verify_checkpoint_retry
 from release_cutover import finish_game
 from scoring import game
-from support import Scorer, create_player, eventually, php
+from support import KEYS, Scorer, create_player, eventually, php, post
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -119,7 +120,7 @@ def advance_poll_deadline(page, timeout_ms):
 
 
 def verify_live_read_recovery(browser, origin, api, players):
-    """Stall phone status and display reads together, then resume the game via a stalled home shortcut."""
+    """Recover a dropped score publication and stalled phone, display and home shortcut reads."""
     with browser.new_context(base_url=origin) as views:
         phone = views.new_page()
         phone.clock.install()
@@ -137,7 +138,12 @@ def verify_live_read_recovery(browser, origin, api, players):
             expect(display_score).to_have_text("501")
             for page in (phone, display):
                 page.wait_for_function("() => fixturePoll.url !== null", polling=100)
-            scorer.keys("J")
+            publication = "**/api/live-state*"
+            scorer.page.route(publication, lambda route: route.abort("connectionreset"), times=1)
+            with scorer.page.expect_event("requestfailed", predicate=lambda request: "/api/live-state" in request.url):
+                scorer.keys("J")
+            eventually(lambda: php(api, "live_state"), lambda state: state["players"][0]["score"] == 481,
+                       "retry an interrupted score publication without another throw")
             for page in (phone, display):
                 page.wait_for_function("() => fixturePoll.ready", polling=100)
             # The two pages share a browser clock, so one advance releases both stalled reads.
@@ -170,7 +176,8 @@ def verify_live_read_recovery(browser, origin, api, players):
         home.locator('[data-bs-target="#newGameConfirmationModal"]').click()
         home.get_by_role("button", name="Discard only").click()
         eventually(lambda: php(api, "active_game"), lambda row: not row["exists"], "discarded live-read fixture")
-    print("  Phone and board status caught up together, and the home shortcut resumed the saved score.", flush=True)
+    print("  A dropped publication retried, phone and board status caught up, and the home shortcut resumed the score.",
+          flush=True)
 
 
 def verify_draw_recovery(browser, origin, tournament_id):
@@ -186,21 +193,133 @@ def verify_draw_recovery(browser, origin, tournament_id):
     print("  Tournament overview recovered its draw after the first response stalled.", flush=True)
 
 
+def start_load_tournament(api, board_count, number):
+    """Start a knockout with one match per board and return its tournament ID and ready matches."""
+    endpoint = "/php/tournament.php"
+    created = post(api, endpoint, {
+        "action": "create", "name": f"ZZ Board Load Cup {number}", "format": "single_elim", "boards": board_count,
+        "pin": "2468", "players": [{"guest": f"ZZ Board Guest {i}"} for i in range(1, 2 * board_count + 1)],
+        "match_settings": {"default": {
+            "gameType": "301", "gameFormat": "First to", "numSets": 1, "numLegs": 1,
+            "checkinRule": "Straight", "checkoutRule": "Double",
+        }},
+    })
+    tournament_id = created["tournament"]["id"]
+    started = post(api, endpoint, {"action": "start", "id": tournament_id},
+                   headers={"X-Admin-Token": created["token"]})
+    ready = [match["id"] for match in started["matches"] if match["status"] == "ready"]
+    assert len(ready) == board_count, ready
+    return tournament_id, ready
+
+
+def verify_board_load(browser, origin, api, board_count, visits):
+    """Measure visit-to-display and checkpoint time across independent browser devices.
+
+    Keep the four-board tournament limit by running additional tournaments side by side.
+    Submit one scoring dart and two misses per visit so the players alternate without finishing the match.
+    """
+    tournaments = [start_load_tournament(api, min(4, board_count - first), first + 1)
+                   for first in range(0, board_count, 4)]
+
+    def board_scores():
+        """Read both players' scores for each board through the tournament display endpoint."""
+        scores = {}
+        for tournament_id, _ in tournaments:
+            state = php(api, "live_state", params={"tournament": tournament_id})
+            scores.update({(tournament_id, int(board)): [player["score"] for player in snapshot["players"]]
+                           for board, snapshot in state["boards"].items()})
+        return scores
+
+    with ExitStack() as devices:
+        scorers = []
+        expected = {}
+        rejected_publications = []
+
+        def capture_rejection(response):
+            """Keep recent display or checkpoint failures to distinguish routing loss from wrong scores."""
+            if response.status >= 400 and response.request.method == "POST" and any(
+                    path in response.url for path in ("/api/live-state", "/php/live_state.php", "/php/active_game.php")):
+                rejected_publications.append((response.url.split("?", 1)[0], response.status))
+
+        def capture_disconnect(request):
+            """Record network failures that did not produce an HTTP response."""
+            if request.method == "POST" and "/api/live-state" in request.url:
+                rejected_publications.append((request.url.split("?", 1)[0], request.failure))
+
+        for tournament_id, matches in tournaments:
+            for board, match_id in enumerate(matches, 1):
+                context = devices.enter_context(browser.new_context(base_url=origin))
+                page = context.new_page()
+                page.on("response", capture_rejection)
+                page.on("requestfailed", capture_disconnect)
+                page.goto(f"/game.html?t={tournament_id}&m={match_id}&board={board}")
+                scorer = Scorer(page)
+                assert scorer.game_id == f"T{tournament_id}M{match_id}"
+                scorers.append((tournament_id, board, match_id, scorer, len(scorers) % 14 + 1))
+                expected[tournament_id, board] = [301, 301]
+        eventually(board_scores, lambda scores: scores == expected, f"{board_count} live boards")
+
+        timings = []
+        backup_page = scorers[0][3].page
+        for visit in range(visits):
+            started_at = monotonic()
+            if visit == visits // 2:
+                # Exercise a separate browser request while boards are scoring and publishing state.
+                backup_page.evaluate("""() => {
+                  fetch('/php/database_backup.php', {method: 'POST', body: new URLSearchParams({action: 'create'})})
+                    .then(async response => window.loadBackup = {ok: response.ok, body: await response.json()})
+                    .catch(error => window.loadBackup = {ok: false, error: String(error)});
+                }""")
+            for tournament_id, board, _, scorer, points in scorers:
+                scorer.keys(KEYS[points] + "MM")
+                expected[tournament_id, board][visit % 2] -= points
+            try:
+                eventually(board_scores, lambda scores: scores == expected,
+                           f"{board_count} live boards after visit {visit + 1}")
+            except AssertionError as error:
+                local = {(tid, board): scorer.scores for tid, board, _, scorer, _ in scorers}
+                raise AssertionError(f"{error}\nExpected {expected}, browser scores {local}, "
+                                     f"recent rejected writes {rejected_publications[-12:]}") from error
+            for tournament_id, board, match_id, _, _ in scorers:
+                key = f"t{tournament_id}-m{match_id}"
+                target = expected[tournament_id, board]
+                eventually(lambda: php(api, "active_game", params={"key": key}),
+                           lambda row: row.get("game_id") == f"T{tournament_id}M{match_id}"
+                           and [player["score"] for player in row["state"]["state"]["players"]] == target,
+                           f"tournament {tournament_id} board {board} checkpoint after visit {visit + 1}")
+            timings.append(monotonic() - started_at)
+        backup_page.wait_for_function("() => window.loadBackup !== undefined")
+        backup = backup_page.evaluate("() => window.loadBackup")
+        assert backup["ok"] and backup["body"]["backup"]["name"].endswith(".zip"), backup
+    print(f"  {board_count} boards in {len(tournaments)} tournaments, {visits} visits per board. "
+          f"Median visit batch {median(timings):.2f}s, max {max(timings):.2f}s through display and checkpoint. "
+          "Backup completed during the session.", flush=True)
+
+
 def main():
     """Exercise shared poll recovery and existing keypad and scorer-handoff workflows in the same container."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", help="Reuse a locally built SQLite web image")
+    parser.add_argument("--boards", type=int, nargs="+", choices=(1, 4, 8, 16, 32), default=[4],
+                        help="Concurrent board counts, with up to four boards per tournament")
+    parser.add_argument("--visits", type=int, default=2, help="Visits per board (1–40)")
+    parser.add_argument("--board-load-only", action="store_true", help="Skip the reconnect and handoff scenarios")
     options = parser.parse_args()
+    if not 1 <= options.visits <= 40:
+        parser.error("--visits must be between 1 and 40")
     started = monotonic()
     with packaged_app(options.image) as (origin, name), sync_playwright() as playwright:
         api = playwright.request.new_context(base_url=origin)
         with playwright.chromium.launch() as browser:
-            players = [create_player(api, label) for label in ("ZZ Fixture Alpha", "ZZ Fixture Bravo")]
-            verify_live_read_recovery(browser, origin, api, players)
-            verify_checkpoint_retry(browser, origin, api, players, stalled=True)
-            finish_game(browser, origin, api, players, check_reconnect=True)
-            tournament_id, _ = verify_tournament(browser, origin, api, None, query=lambda sql: sqlite_query(name, sql))
-            verify_draw_recovery(browser, origin, tournament_id)
+            if not options.board_load_only:
+                players = [create_player(api, label) for label in ("ZZ Fixture Alpha", "ZZ Fixture Bravo")]
+                verify_live_read_recovery(browser, origin, api, players)
+                verify_checkpoint_retry(browser, origin, api, players, stalled=True)
+                finish_game(browser, origin, api, players, check_reconnect=True)
+                tournament_id, _ = verify_tournament(browser, origin, api, None, query=lambda sql: sqlite_query(name, sql))
+                verify_draw_recovery(browser, origin, tournament_id)
+            for count in options.boards:
+                verify_board_load(browser, origin, api, count, options.visits)
     print(f"DartScorator real-time regression passed in {monotonic() - started:.0f} seconds.")
 
 

@@ -160,13 +160,13 @@ export function x01SoundPreferences(settings: SoundSettings) {
 
 /** Build the existing response consumed by the Sound tab and scorer. */
 export async function buildSoundList(
-  root: string, settings: SoundSettings, packs: ReadonlyMap<string, CallerPack>, classic: CallerPack,
+  root: string, libraryDirectory: string, settings: SoundSettings, packs: ReadonlyMap<string, CallerPack>, classic: CallerPack,
 ) {
   const { id, events: defaults } = activeCaller(settings, packs, classic);
   const directory = "packs/" + id;
   const [scores, afterName, checkout, library, mixer] = await Promise.all([
     callerScores(root, directory + "/scores"), callerScores(root, directory + "/extras/after_name"),
-    callerScores(root, directory + "/extras/checkout", true), soundFiles(root, libraryRelative, "library"), alsaMixerState(),
+    callerScores(root, directory + "/extras/checkout", true), soundFiles(root, libraryRelative, "library", libraryDirectory), alsaMixerState(),
   ]);
   const libraryById = new Map(library.map(file => [file.id, file]));
   const libraryChoices = jsonObject(settings._library_choices);
