@@ -28,6 +28,9 @@ COPY tools/mariadb-import/*.cjs tools/mariadb-import/
 FROM node:24.22.3-slim
 WORKDIR /app
 COPY --from=build /app/dist/core/ dist/core/
+# The shared data-only importer resolves these dependencies from the core package.
+COPY --from=build /app/node_modules/@js-temporal/ node_modules/@js-temporal/
+COPY --from=build /app/node_modules/jsbi/ node_modules/jsbi/
 COPY --from=build /app/tools/mariadb-import/ tools/mariadb-import/
 USER node
 ENTRYPOINT ["node", "tools/mariadb-import/cli.cjs"]

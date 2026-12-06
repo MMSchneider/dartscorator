@@ -17,7 +17,8 @@
 
 set -eu
 
-root=/opt/dartscorator/tts/kokoro
+# Install Kokoro and its verified voice models in Docker or a native staging directory.
+root=${DARTS_TTS_ROOT:-/opt/dartscorator/tts}/kokoro
 version=0.6.1
 runtime="$root/venv-$version"
 assets=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1
@@ -25,11 +26,12 @@ mkdir -p "$root"
 
 if [ ! -x "$runtime/bin/python" ] || [ ! -f "$runtime/.ready" ]; then
     python3 -m venv "$runtime"
-    "$runtime/bin/pip" install --disable-pip-version-check --only-binary=:all: "kokoro-onnx==$version"
+    "$runtime/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: "kokoro-onnx==$version"
     touch "$runtime/.ready"
 fi
 ln -sfn "venv-$version" "$root/runtime"
 
+# Reuse a model only when its checksum matches and publish a new copy after verification.
 download() (
     file="$1"
     digest="$2"

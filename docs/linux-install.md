@@ -23,7 +23,23 @@ bash install.sh --native remove
 
 Run the same `install` command from an updated source package to upgrade. Finish active games and download an app ZIP from **Settings → Advanced** first. Setup builds the replacement before stopping the app and saves a verified SQLite snapshot in `data/upgrade-backups` before starting the new version. To move from a Docker SQLite installation, export an app ZIP from it and restore the ZIP in **Settings → Advanced** on the native app.
 
-`remove` stops the server and deletes its runtime. The data folder remains available for reinstall. For permanent removal, save any backups you want to keep, then delete the remaining installation directory separately. Use the Docker installer below for USB Dartkeypad, Vision, speech and commentary, kiosk integration, or automatic startup on Linux.
+`remove` stops the app and its optional services, then deletes their runtime. The data folder remains available for reinstall. For permanent removal, save any backups you want to keep, then delete the remaining installation directory separately. The Docker installer below also supports USB Dartkeypad, kiosk integration, and automatic startup on Linux.
+
+### Optional Vision and commentary
+
+Vision and commentary require Python 3.10–3.13 with `venv`. On Debian or Ubuntu, install the prerequisites with `sudo apt install python3 python3-venv`. Setup downloads the Python packages and, for commentary, the Piper and Kokoro voice models. Run setup from the new extracted package as the same Linux user to add either service to an existing native installation.
+
+```bash
+bash install.sh --native --vision --commentary
+```
+
+In the app, open **Settings → Vision → Camera setup** to configure your camera, and **Settings → Commentary** to choose a voice and enable commentary. The Linux user running Dart Scorator needs access to its camera device. Vision and commentary listen on loopback, and browsers reach both through the normal app address. The private ports default to 18083 and 18085. Use `--vision-port` and `--commentary-port` if those ports are in use. Setup remembers the selected services and their ports on upgrades.
+
+The `data` folder also holds Vision calibration, commentary settings and output, and `vision.log` and `commentary.log`. The start, stop and remove commands manage both services with the app.
+
+### Restore an older backup
+
+In **Settings → Advanced → Database backup**, choose a Dart Scorator backup ZIP or SQL file. The app detects supported legacy MariaDB/MySQL backups, converts them to SQLite and creates a safety backup before replacing current data. A ZIP also restores the included settings and sound files. Under **Time zones for older SQL backups**, enter the original time zones if the old installation used different ones. See the [database migration guide](migration/database-migration-guide.md) for supported dumps and recovery options.
 
 ## Docker installation
 

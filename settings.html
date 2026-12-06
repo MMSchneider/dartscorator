@@ -499,6 +499,14 @@
                 <label class="settings-row-title" for="database-backup-file">Restore backup</label>
                 <div class="panel-hint mb-2" id="database-backup-hint">ZIP backups restore the database, sound library, and the settings they contain. Older SQL backups restore the database. Finish any running game first. The app creates a safety backup automatically.</div>
                 <input type="file" class="form-control" id="database-backup-file" accept=".zip,.sql,application/zip,application/sql,text/plain" />
+                <details id="database-backup-zones" class="mt-2" hidden>
+                  <summary>Time zones for older SQL backups</summary>
+                  <p class="panel-hint">Use the original installation's time zones for saved dates.</p>
+                  <label for="database-backup-app-zone">Original app time zone</label>
+                  <input id="database-backup-app-zone" class="form-control" placeholder="Europe/Berlin" maxlength="80" />
+                  <label for="database-backup-db-zone">Original database time zone</label>
+                  <input id="database-backup-db-zone" class="form-control" placeholder="UTC" maxlength="80" />
+                </details>
               </div>
               <button type="button" class="btn btn-danger" id="database-backup-restore" disabled>
                 <i class="fas fa-rotate-left me-2"></i>Restore

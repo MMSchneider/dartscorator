@@ -23,11 +23,12 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { applicationTimeZone, type CoreConfig } from "../configuration/core-config.js";
+import { migrateLegacySql, type LegacyZones } from "../database/legacy-sql.js";
 import { publishDatabaseRestore } from "../database/live-restore.js";
 import { backupDatabase, restoreDatabase } from "../database/maintenance.js";
 import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
-import { extractBackupArchive, legacyBackupError, writeBackupArchive } from "./archive.js";
+import { extractBackupArchive, writeBackupArchive } from "./archive.js";
 import { archiveAssets, captureAssets, stageAssets } from "./assets.js";
 
 const namePattern = /^(?:dartscorator|before-restore|automatic)-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.(?:zip|sql)$/;
@@ -44,7 +45,9 @@ interface StoredBackup {
   created: string;
   safety: boolean;
   automatic: boolean;
+  /** Current SQLite format. Older archives receive conversion and validation on restore. */
   restorable: boolean;
+  convertible?: true;
 }
 
 /** Return the local calendar date and time used for names and the once-daily backup check. */
@@ -64,6 +67,7 @@ async function archiveInfo(path: string, name: string, restorable: boolean): Pro
   });
   if (!stat?.isFile()) return;
   return { name, path, size: stat.size, created: stat.mtime.toISOString(), restorable,
+    ...(restorable ? {} : { convertible: true as const }),
     safety: name.startsWith("before-restore-"), automatic: name.startsWith("automatic-") };
 }
 
@@ -157,10 +161,9 @@ export function appBackups(config: CoreConfig, db: DatabaseSync) {
   }
 
   /** Validate and prepare an upload before closing the live routes to concurrent access. */
-  async function restore(file: string, filename: string) {
+  async function restore(file: string, filename: string, legacyZones?: Partial<LegacyZones>) {
     return exclusive(async () => {
-      if (/\.sql$/i.test(filename)) throw legacyBackupError();
-      if (!/\.(?:zip|db|sqlite|sqlite3)$/i.test(filename)) throw new HttpError(400, "Select a ZIP or SQLite backup file");
+      if (!/\.(?:zip|sql|db|sqlite|sqlite3)$/i.test(filename)) throw new HttpError(400, "Select a Dart Scorator ZIP, SQL dump or SQLite backup file");
       const stage = await staging("restore");
       let companions: Awaited<ReturnType<typeof stageAssets>> | undefined;
       let cleanupAssets = true;
@@ -168,11 +171,20 @@ export function appBackups(config: CoreConfig, db: DatabaseSync) {
         const zip = /\.zip$/i.test(filename) ? await extractBackupArchive(file, stage) : undefined;
         if (zip) archiveAssets(zip);
         const validated = join(stage, "checked.db");
-        try {
-          await restoreDatabase(zip?.database ?? file, validated);
-        } catch (error) {
-          log("info", "backup-invalid-database", { error: error instanceof Error ? error.name : "Unknown" });
-          throw new HttpError(400, "The backup does not contain a valid Dart Scorator SQLite database.");
+        const legacySql = zip?.legacySql ?? /\.sql$/i.test(filename);
+        const zones = {
+          applicationTimeZone: legacyZones?.applicationTimeZone || applicationTimeZone(),
+          databaseTimeZone: legacyZones?.databaseTimeZone || "UTC",
+        };
+        if (legacySql) {
+          await migrateLegacySql(zip?.database ?? file, validated, stage, zones);
+        } else {
+          try {
+            await restoreDatabase(zip?.database ?? file, validated);
+          } catch (error) {
+            log("info", "backup-invalid-database", { error: error instanceof Error ? error.name : "Unknown" });
+            throw new HttpError(400, "The backup does not contain a valid Dart Scorator SQLite database.");
+          }
         }
         if (zip) companions = await stageAssets(config, zip);
         restoring = true;
@@ -192,6 +204,7 @@ export function appBackups(config: CoreConfig, db: DatabaseSync) {
           throw new HttpError(500, cleanupAssets ? "Restore failed and the previous data was restored"
             : `Restore failed and some files could not be rolled back. Safety backup: ${safety.name}`);
         }
+        if (legacySql) notices.unshift(`Migrated the legacy SQL backup to SQLite using ${zones.applicationTimeZone} for app dates and ${zones.databaseTimeZone} for database dates.`);
         return { success: true, safety_backup: safety.name, backups: await list(), notices };
       } finally {
         restoring = false;

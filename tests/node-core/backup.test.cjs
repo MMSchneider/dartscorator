@@ -67,7 +67,7 @@ async function command(request, action, fields = {}, status = 200) {
   return body;
 }
 
-/** Upload a ZIP or SQLite file using the same multipart fields as Settings. */
+/** Upload a backup using the same multipart fields as Settings. */
 async function upload(request, bytes, name, status = 200) {
   const body = new FormData();
   body.set("action", "restore");
@@ -138,7 +138,8 @@ test("ZIP restores live SQLite, sound files and settings, with an independent sa
   assert.equal(listed.engine, "sqlite");
   assert.equal(listed.backups.filter(backup => backup.automatic).length, 1);
   assert.equal(listed.backups.find(backup => backup.name === old).restorable, false);
-  assert.match((await command(request, "restore_stored", { file: old }, 400)).error, /Convert the legacy/);
+  assert.equal(listed.backups.find(backup => backup.name === old).convertible, true);
+  assert.match((await command(request, "restore_stored", { file: old }, 400)).error, /unrecognized dump header/);
   const bad = await request(endpoint + "?action=download&file=..%2F" + old);
   assert.equal(bad.status, 400);
   assert.equal(await request(endpoint + "?action=download&file=dartscorator-2025-02-01-000000.zip").then(response => response.status), 404);
@@ -151,6 +152,44 @@ test("ZIP restores live SQLite, sound files and settings, with an independent sa
   await written;
   assert.match((await upload(request, await readFile(crafted), "invalid.zip", 400)).error, /unexpected/);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM players").get().count, 2);
+});
+
+test("legacy SQL uploads and stored ZIPs migrate using the existing safety backup workflow", async t => {
+  const { request, db, data } = await fixture(t);
+  const schema = (await readFile(join(__dirname, "../../sql/schema.sql"), "utf8"))
+    .replace(/^CREATE TABLE (`\w+`) \(/gm, "DROP TABLE IF EXISTS $1;\nCREATE TABLE $1 (");
+  const row = [73, "'Júlia 張 🎯 O\\'Neil \\\\ darts'", "''", ...Array(20).fill(0),
+    "'2025-01-02 12:00:00'", "NULL", 0];
+  const second = [74, "'Second player'", ...row.slice(2)];
+  const insert = "INSERT INTO `players` VALUES\n(" + row.join(",") + "),\n(" + second.join(",") + ");\n";
+  const dump = "-- Dart Scorator database backup\n" + schema.replace("/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE",
+    insert + "/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE");
+  const footer = "\n-- Dump completed on 2025-01-02 12:00:00\n";
+  db.exec("INSERT INTO players (name,email) VALUES ('Current player','')");
+  assert.match((await upload(request, dump, "incomplete.sql", 400)).error, /incomplete/);
+  assert.match((await upload(request, dump + "DELETE FROM players;" + footer, "unexpected.sql", 400)).error, /unexpected SQL/);
+  assert.equal(db.prepare("SELECT name FROM players").get().name, "Current player");
+
+  const restored = await upload(request, dump + footer, "legacy.sql");
+  assert.match(restored.notices[0], /Migrated the legacy SQL backup to SQLite/);
+  assert.equal(db.prepare("SELECT name FROM players WHERE id = 73").get().name, "Júlia 張 🎯 O'Neil \\ darts");
+  assert.equal(db.prepare("SELECT name FROM players WHERE id = 74").get().name, "Second player");
+  await command(request, "restore_stored", { file: restored.safety_backup });
+  assert.equal(db.prepare("SELECT name FROM players").get().name, "Current player");
+
+  const legacy = join(data, "database_backups");
+  await mkdir(legacy);
+  const name = "dartscorator-2025-01-02-030405.zip";
+  const zip = new ZipFile();
+  zip.addBuffer(Buffer.from(dump + footer), "database.sql");
+  zip.addBuffer(Buffer.from('{"_volume":37}'), "sound-settings.json");
+  const written = pipeline(zip.outputStream, createWriteStream(join(legacy, name)));
+  zip.end();
+  await written;
+  const migrated = await command(request, "restore_stored", { file: name, database_time_zone: "America/New_York" });
+  assert.match(migrated.safety_backup, /^before-restore-/);
+  assert.equal(db.prepare("SELECT created_at FROM players WHERE id = 73").get().created_at, "2025-01-02 17:00:00");
+  assert.equal(JSON.parse(await readFile(join(data, "sound_settings.json"), "utf8"))._volume, 37);
 });
 
 test("raw SQLite restores database rows and rolls them back if companion publication fails", async t => {

@@ -17,16 +17,19 @@
 
 set -eu
 
-root=/opt/dartscorator/tts
+# Install the Piper runtime and its two default voices in Docker or a native staging directory.
+root=${DARTS_TTS_ROOT:-/opt/dartscorator/tts}
 version=1.4.2
 mkdir -p "$root"
 if [ ! -x "$root/piper-$version/bin/piper" ] || [ ! -f "$root/piper-$version/.ready" ]; then
     python3 -m venv "$root/piper-$version"
-    "$root/piper-$version/bin/pip" install --disable-pip-version-check --only-binary=:all: "piper-tts==$version"
+    "$root/piper-$version/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: "piper-tts==$version"
     touch "$root/piper-$version/.ready"
 fi
 
 ln -sfn "piper-$version/bin/piper" "$root/piper"
+# Link the environment directory so Python still finds pyvenv.cfg after staging moves.
+ln -sfn "piper-$version" "$root/piper-runtime"
 mkdir -p "$root/models"
 scratch=$(mktemp -d "$root/.models-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT

@@ -25,6 +25,7 @@
   const restoreButton = document.getElementById("database-backup-restore");
   const fileInput = document.getElementById("database-backup-file");
   const hint = document.getElementById("database-backup-hint");
+  const zones = document.getElementById("database-backup-zones");
   let available = false;
 
   function showMessage(text, type = "success") {
@@ -49,7 +50,7 @@
               <a class="btn btn-outline-primary" href="${API}?action=download&file=${encodeURIComponent(backup.name)}">
                 <i class="fas fa-download me-2"></i>Download
               </a>
-              ${backup.restorable === false ? "" : `<button type="button" class="btn btn-outline-danger" data-restore-backup="${backup.name}">
+              ${backup.restorable === false && !backup.convertible ? "" : `<button type="button" class="btn btn-outline-danger" data-restore-backup="${backup.name}">
                 <i class="fas fa-rotate-left me-2"></i>Restore
               </button>`}
             </div>
@@ -78,6 +79,13 @@
     showMessage(`Backup restored. Safety backup: ${result.safety_backup}. Reload the app on open devices. ${notices}`.trim());
   }
 
+  /** Send optional clock overrides for an uploaded or stored legacy SQL backup. */
+  function appendLegacyZones(data) {
+    if (zones?.hidden !== false) return;
+    data.append("application_time_zone", document.getElementById("database-backup-app-zone").value.trim());
+    data.append("database_time_zone", document.getElementById("database-backup-db-zone").value.trim());
+  }
+
   /** Load the list and offer the upload formats supported by the active database. */
   async function load() {
     try {
@@ -85,8 +93,12 @@
       const result = await response.json();
       if (!response.ok || result.error) throw new Error(result.error || `Server error ${response.status}`);
       if (result.engine === "sqlite") {
-        fileInput.accept = ".zip,.db,.sqlite,.sqlite3,application/zip";
-        if (hint) hint.textContent = "ZIP backups restore the database, sound library, and included settings. A SQLite file restores the database. Convert older SQL backups with the migration tool. Finish any running game first.";
+        fileInput.accept = ".zip,.sql,.db,.sqlite,.sqlite3,application/zip,application/sql";
+        if (zones) {
+          zones.hidden = false;
+          document.getElementById("database-backup-app-zone").placeholder = result.legacy_time_zones?.applicationTimeZone || "Europe/Berlin";
+        }
+        if (hint) hint.textContent = "ZIP backups restore the database, sound library, and included settings. Supported older SQL backups migrate automatically. A standalone SQL or SQLite file restores the database. Finish any running game first.";
       }
       available = Boolean(result.available);
       createButton.disabled = !available;
@@ -116,6 +128,7 @@
 
   fileInput.addEventListener("change", () => {
     restoreButton.disabled = !available || fileInput.files.length === 0;
+    if (zones?.hidden === false && /\.sql$/i.test(fileInput.files[0]?.name || "")) zones.open = true;
   });
 
   restoreButton.addEventListener("click", async () => {
@@ -127,6 +140,7 @@
       const data = new FormData();
       data.append("action", "restore");
       data.append("backup", file);
+      appendLegacyZones(data);
       const result = await request(data);
       fileInput.value = "";
       restored(result);
@@ -147,6 +161,7 @@
       const data = new FormData();
       data.append("action", "restore_stored");
       data.append("file", name);
+      appendLegacyZones(data);
       const result = await request(data);
       restored(result);
     } catch (error) {

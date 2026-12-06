@@ -67,6 +67,10 @@ The optional native speech setup uses x64 Python 3.12 and stages Piper, Kokoro, 
 
 A follow-up reproduced an HTTP 404 from the original installer at the default `~/.local/share/dartscorator-native` path. Express now applies its hidden-file check within the approved asset directory, and the installer verifies the browser home page before reporting readiness. Updating with the corrected archive restored access on the same port and preserved players and uploaded audio. Chromium started a 501 game and saved the resulting score after the upgrade. [Static-file regression](../../tests/node-core/server.test.cjs)
 
+The installer can add Vision and local commentary together or independently. On disposable Debian x86-64, the app reached Vision over HTTP and WebSocket while running in camera mode. Piper and Kokoro generated name and score audio, and the commentary worker produced a WAV through the app origin. An ordinary upgrade retained both options. Stop, open and remove managed all three listeners and preserved the database and commentary settings. Physical Linux camera calibration and dart recognition remain open. [Optional Linux services](../linux-install.md#optional-vision-and-commentary)
+
+The Backup screen converts supported legacy DartScorator SQL and ZIP backups to SQLite during restore. The Linux browser restored a ZIP containing a MariaDB 10.11 dump and an uploaded WAV, then restored the safety copy. A standalone SQL restore preserved player IDs, Unicode text, recorded audio bytes and the next player ID. Invalid SQL left current data in place. A separate data-only conversion of a generated MySQL 8.4 dump passed. [Restore an older backup](database-migration-guide.md#import-from-an-existing-sql-or-zip-backup)
+
 ### Remaining acceptance
 
 | Phases | Work still open |

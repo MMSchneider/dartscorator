@@ -61,6 +61,12 @@ To replay or dry-run a snapshot without database access, use the same local moun
 
 ## Import from an existing SQL or ZIP backup
 
+In the Node.js app, open **Settings → Advanced → Database backup** and select the old Dart Scorator ZIP or SQL file. Restore detects full Dart Scorator MariaDB or MySQL dumps, validates and converts their data to SQLite, and creates a safety backup before replacing the current data. A legacy app ZIP also restores the settings and media it contains. The same workflow works for legacy backups already listed on the server.
+
+Automatic conversion supports full UTF-8 dumps up to 64 MiB with table definitions, UTC `TIMESTAMP` values and hex-encoded nonempty BLOBs. For `DATETIME` fields, restore defaults to the current app time zone for app dates and UTC for database dates. Set both original zones under **Time zones for older SQL backups** if the old installation used different values. Incomplete or unsupported dumps and ambiguous local timestamps stop the restore before the current data is replaced.
+
+Use the isolated workflow below if automatic conversion rejects the backup or you need to resolve ambiguous times explicitly.
+
 Restore a trusted SQL dump into a disposable MariaDB or MySQL instance compatible with the original dump, such as a separate container with a new volume and a private network. Use that server's native restore client. Check the client exit status without `--force`. A dump can include `USE` and schema-management statements, so the disposable server must be isolated from production credentials and storage. For a DartScorator ZIP, extract its SQL entry and keep the original archive for the companion settings and audio files. [MariaDB restore guide](https://mariadb.com/docs/server/mariadb-quickstart-guides/mariadb-restore-guide)
 
 For example, after creating the empty database in the disposable MariaDB container, with that container's password already in `MARIADB_ROOT_PASSWORD`:

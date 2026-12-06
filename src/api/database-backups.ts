@@ -25,7 +25,8 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import busboy from "busboy";
 import { raw, Router, type Request } from "express";
-import { legacyBackupError, maxBackupBytes } from "../backup/archive.js";
+import { maxBackupBytes } from "../backup/archive.js";
+import { applicationTimeZone } from "../configuration/core-config.js";
 import type { appBackups } from "../backup/service.js";
 import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
@@ -99,7 +100,8 @@ export function databaseBackupRoutes(backups: ReturnType<typeof appBackups>): Ro
     const action = queryField(request, "action") ?? "list";
     try {
       if (request.method === "GET" && action === "list") {
-        response.json({ available: true, engine: "sqlite", backups: await backups.list() });
+        response.json({ available: true, engine: "sqlite", backups: await backups.list(),
+          legacy_time_zones: { applicationTimeZone: applicationTimeZone(), databaseTimeZone: "UTC" } });
         return;
       }
       if (request.method === "GET" && action === "download") {
@@ -114,19 +116,19 @@ export function databaseBackupRoutes(backups: ReturnType<typeof appBackups>): Ro
       const stage = await backups.staging("upload");
       try {
         const { fields, upload } = await backupForm(request, stage);
+        const zones = { applicationTimeZone: fields.get("application_time_zone"), databaseTimeZone: fields.get("database_time_zone") };
         switch (fields.get("action") ?? action) {
           case "create":
             response.json(await backups.create());
             break;
           case "restore": {
             if (!upload) throw new HttpError(400, "No backup was received");
-            response.json(await backups.restore(upload.path, upload.filename));
+            response.json(await backups.restore(upload.path, upload.filename, zones));
             break;
           }
           case "restore_stored": {
             const archive = await backups.get(fields.get("file"));
-            if (!archive.restorable) throw legacyBackupError();
-            response.json(await backups.restore(archive.path, archive.name));
+            response.json(await backups.restore(archive.path, archive.name, zones));
             break;
           }
           default:

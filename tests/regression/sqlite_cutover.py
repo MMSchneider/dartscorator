@@ -359,9 +359,11 @@ def verify_sqlite_cutover(browser, api_factory, stack, records_reference):
     assert php(api, "remote_keys", method="POST", params={"channel": "installed-fixture"},
                form={"action": "press", "key": "J"}) == {"ok": True, "id": 1}
     old_sql = next((row for row in php(api, "database_backup")["backups"] if not row["restorable"]), None)
-    assert old_sql and api.get(BACKUPS, params={"action": "download", "file": old_sql["name"]}).ok
-    error = php(api, "database_backup", method="POST", form={"action": "restore_stored", "file": old_sql["name"]}, status=400)
-    assert "Convert the legacy SQL backup" in error["error"]
+    assert old_sql and old_sql["convertible"] and api.get(BACKUPS, params={"action": "download", "file": old_sql["name"]}).ok
+    migrated = php(api, "database_backup", method="POST", form={"action": "restore_stored", "file": old_sql["name"]})
+    assert any("Migrated the legacy SQL backup to SQLite" in notice for notice in migrated["notices"])
+    assert php(api, "database_backup", method="POST",
+               form={"action": "restore_stored", "file": migrated["safety_backup"]})["success"]
     verify_hardware_routes(browser, origin, api, stack)
 
     player = post(api, "/php/players.php", {"name": "SQLite backup fixture", "email": ""})["id"]

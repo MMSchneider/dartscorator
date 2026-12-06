@@ -32,6 +32,10 @@ Usage: bash install.sh --native [install|open|stop|status|remove] [options]
   --port PORT        Web listener port, 1024-65535 (install only, default 8089)
   --lan              Allow trusted local network devices (install only)
   --local-only       Bind to this machine (install only, the fresh default)
+  --vision           Install the camera service (optional, requires Python 3 and venv)
+  --vision-port PORT Set the private Vision port (default 18083)
+  --commentary       Install local speech and commentary (optional, requires Python 3 and venv)
+  --commentary-port PORT Set the private commentary port (default 18085)
 
 Remove stops the app and deletes its runtime. Data and backups stay in data/.
 HELP
@@ -44,10 +48,16 @@ esac
 requested_directory="${XDG_DATA_HOME:-$HOME/.local/share}/dartscorator-native"
 requested_port=
 requested_bind=
+requested_vision=
+requested_commentary=
 while [[ $# -gt 0 ]]; do
   case $1 in
     --directory) requested_directory=${2:?--directory requires a path}; shift ;;
     --port) requested_port=${2:?--port requires a number}; shift ;;
+    --vision) requested_vision=${requested_vision:-default} ;;
+    --vision-port) requested_vision=${2:?--vision-port requires a number}; [[ $requested_vision != 0 ]] || fail 'Choose a Vision port from 1024 to 65535.'; shift ;;
+    --commentary) requested_commentary=${requested_commentary:-default} ;;
+    --commentary-port) requested_commentary=${2:?--commentary-port requires a number}; [[ $requested_commentary != 0 ]] || fail 'Choose a commentary port from 1024 to 65535.'; shift ;;
     --lan|--local-only)
       [[ -z $requested_bind ]] || fail 'Choose either --lan or --local-only.'
       requested_bind=0.0.0.0
@@ -60,8 +70,8 @@ done
 
 [[ $(uname -s) == Linux ]] || fail 'This native installer requires Linux.'
 [[ $EUID -ne 0 ]] || fail 'Run the native installer as your normal user.'
-if [[ $action != install && -n $requested_port$requested_bind ]]; then
-  fail 'Set network access and the port during install.'
+if [[ $action != install && -n $requested_port$requested_bind$requested_vision$requested_commentary ]]; then
+  fail 'Set network access, service options and ports during install.'
 fi
 for utility in realpath flock; do
   command -v "$utility" >/dev/null || fail "Install $utility before running DartScorator setup."
@@ -78,9 +88,11 @@ lock=$root/.launcher.lock
 node=$runtime/node/bin/node
 app=$runtime/app
 entry=$app/dist/core/src/server/main.js
-pid_file=$runtime/server.pid
 stop_file=$runtime/stop.request
 log=$data/server.log
+script_directory=$(cd -- "$(dirname -- "$0")" && pwd -P)
+# shellcheck source=scripts/linux/native-services.sh
+source "$script_directory/native-services.sh"
 
 # Protect unrelated folders and acquire the per-installation lock before changing files or processes.
 if [[ ! -e $root ]]; then
@@ -120,68 +132,95 @@ read_listener() {
   [[ $bind == 127.0.0.1 || $bind == 0.0.0.0 ]] && valid_port "$port"
 }
 
-# Match the recorded process to this installation's exact Node binary and script under /proc.
+# Match the recorded process to this installation's interpreter and exact entry under /proc.
 managed_process() {
-  local pid=$1 executable script
-  [[ $pid =~ ^[1-9][0-9]*$ && $(readlink -- "/proc/$pid/exe" 2>/dev/null) == "$node" ]] || return 1
-  { IFS= read -r -d '' executable && IFS= read -r -d '' script && [[ $script == "$entry" ]]; } \
+  local pid=$1 expected_executable=$2 expected_entry=$3 resolved_executable executable script
+  resolved_executable=$(realpath -e -- "$expected_executable" 2>/dev/null) || return 1
+  [[ $pid =~ ^[1-9][0-9]*$ && $(readlink -- "/proc/$pid/exe" 2>/dev/null) == "$resolved_executable" ]] || return 1
+  { IFS= read -r -d '' executable && IFS= read -r -d '' script && [[ $script == "$expected_entry" ]]; } \
     2>/dev/null < "/proc/$pid/cmdline"
 }
 
 # Return the process ID only while this installed application is still running.
 running_pid() {
-  local pid
+  local label=${1:-server} executable=${2:-$node} script=${3:-$entry} pid pid_file
+  pid_file=$runtime/$label.pid
   [[ -f $pid_file ]] || return 1
-  read -r pid < "$pid_file" && managed_process "$pid" && printf '%s\n' "$pid"
+  read -r pid < "$pid_file" && managed_process "$pid" "$executable" "$script" && printf '%s\n' "$pid"
 }
 
-# Request the same SQLite and HTTP shutdown used by the native Windows launcher.
-stop_server() {
-  local pid attempt
-  pid=$(running_pid) || return 0
-  printf '%s\n' "$pid" > "$stop_file" || return 1
-  for ((attempt=0; attempt<150; attempt++)); do
-    managed_process "$pid" || return 0
+# Signal only a verified child through its private stop file and allow in-flight jobs to drain.
+stop_process() {
+  local label=$1 executable=$2 script=$3 request=$4 attempts=$5 pid attempt
+  pid=$(running_pid "$label" "$executable" "$script") || return 0
+  printf '%s\n' "$pid" > "$request" || return 1
+  for ((attempt=0; attempt<attempts; attempt++)); do
+    managed_process "$pid" "$executable" "$script" || return 0
     sleep 0.1
   done
-  printf 'DartScorator Native could not stop. See %s.\n' "$log" >&2
+  printf 'DartScorator %s could not stop. See %s/%s.log.\n' "$label" "$data" "$label" >&2
   return 1
+}
+
+# Drain the public listener first, then release the video and speech services before deleting their runtimes.
+stop_server() {
+  local failure=0
+  stop_process server "$node" "$entry" "$stop_file" 550 || failure=1
+  stop_process vision "$runtime/vision/venv/bin/python" "$runtime/vision/main.py" "$runtime/vision.stop" 150 || failure=1
+  stop_process commentary "$node" "$app/commentary/server.js" "$runtime/commentary.stop" 1800 || failure=1
+  return "$failure"
+}
+
+# Launch a detached service with an explicit environment and per-installation logs.
+start_process() {
+  local label=$1 executable=$2 script=$3 working_directory=$4
+  shift 4
+  [[ -x $executable && -f $script ]] || return 1
+  if service_pid=$(running_pid "$label" "$executable" "$script"); then return 0; fi
+  rm -f -- "$runtime/$label.stop" || return 1
+  (
+    # Keep the install lock owned by this command, so detached services can survive it.
+    exec 9>&-
+    cd -- "$working_directory" || exit 1
+    printf '%s\n' "$BASHPID" > "$runtime/$label.pid" || exit 1
+    exec nohup env -i HOME="$HOME" PATH="$runtime/node/bin:/usr/bin:/bin" \
+      TZ="${TZ:-Europe/Berlin}" NODE_ENV=production "$@" "$executable" "$script"
+  ) </dev/null > "$data/$label.log" 2>&1 &
+  service_pid=$!
 }
 
 # Verify the API and browser entry page on the managed listener before reporting startup.
 start_server() {
-  local pid attempt health homepage
+  local pid deadline health homepage
   [[ -x $node && -f $entry && -f $runtime/listener ]] || return 1
-  read_listener || return 1
-  if ! pid=$(running_pid); then
-    rm -f -- "$stop_file" || return 1
-    (
-      # The daemon must not keep the installer's flock open after the launcher exits.
-      exec 9>&-
-      cd -- "$app" || exit 1
-      printf '%s\n' "$BASHPID" > "$pid_file" || exit 1
-      exec nohup env -i HOME="$HOME" PATH="$runtime/node/bin:/usr/bin:/bin" \
-        TZ="${TZ:-Europe/Berlin}" NODE_ENV=production \
-        DARTSCORATOR_PUBLIC_WEB=1 DARTSCORATOR_SQLITE_MODE=fresh DARTSCORATOR_AUTO_BACKUP=1 \
-        DARTSCORATOR_CORE_HOST="$bind" DARTSCORATOR_CORE_PORT="$port" DARTSCORATOR_APP_ROOT="$app" \
-        DARTSCORATOR_DB_PATH="$data/dartscorator.db" DARTS_DATA_DIR="$data" DARTS_SOUND_LIBRARY_DIR="$data/sounds" \
-        DARTSCORATOR_STOP_REQUEST="$stop_file" DARTS_COMMENTARY_DISABLED=1 "$node" "$entry"
-    ) </dev/null > "$log" 2>&1 &
-    pid=$!
+  read_listener && read_service_ports || return 1
+  speech_environment
+  local vision_env=()
+  if [[ $vision_port != 0 ]]; then
+    vision_env=(VISION_PROXY_PATH=/vision-api/ "DARTS_VISION_ENDPOINT=127.0.0.1:$vision_port" "DARTS_VISION_DATA_DIR=$data/vision")
   fi
-  for ((attempt=0; attempt<75; attempt++)); do
+  start_services || return 1
+  if ! running_pid >/dev/null; then rm -f -- "$stop_file" || return 1; fi
+  start_process server "$node" "$entry" "$app" \
+    DARTSCORATOR_PUBLIC_WEB=1 DARTSCORATOR_SQLITE_MODE=fresh DARTSCORATOR_AUTO_BACKUP=1 \
+    "DARTSCORATOR_CORE_HOST=$bind" "DARTSCORATOR_CORE_PORT=$port" "DARTSCORATOR_APP_ROOT=$app" \
+    "DARTSCORATOR_DB_PATH=$data/dartscorator.db" "DARTS_DATA_DIR=$data" "DARTS_SOUND_LIBRARY_DIR=$data/sounds" \
+    "DARTSCORATOR_STOP_REQUEST=$stop_file" "${speech_env[@]}" "${vision_env[@]}" || return 1
+  pid=$service_pid
+  deadline=$((SECONDS + 30))
+  while ((SECONDS < deadline)); do
     kill -0 "$pid" 2>/dev/null || break
     # This log belongs to this launch and is written only after Node successfully binds.
-    if managed_process "$pid" && grep -Fq '"event":"listening"' "$log" &&
+    if managed_process "$pid" "$node" "$entry" && grep -Fq '"event":"listening"' "$log" &&
         health=$(curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$port/api/health" 2>/dev/null) &&
         [[ $health == '{"service":"dartscorator-core","status":"ok"}' ]] &&
         homepage=$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$port/" 2>/dev/null) &&
-        [[ $homepage == *'id="start-game-button"'* ]]; then
+        [[ $homepage == *'id="start-game-button"'* ]] && services_ready "http://127.0.0.1:$port"; then
       return 0
     fi
     sleep 0.2
   done
-  printf 'DartScorator Native could not serve its API and home page on port %s. See %s.\n' "$port" "$log" >&2
+  printf 'DartScorator Native or one of its selected services did not start. See logs in %s.\n' "$data" >&2
   return 1
 }
 
@@ -214,7 +253,8 @@ build_runtime() {
   cp -R -- "$source"/audio/{packs,library} "$staged_app/audio/"
   cp -R -- "$source/docs/images" "$staged_app/docs/"
   cp -- "$source/data/limited_dart_finishes_modified.json" "$staged_app/data/"
-  cp -- "$0" "$stage/native.sh"
+  cp -- "$source/dartscorator_commentary_rules.json" "$staged_app/"
+  cp -- "$script_directory/native.sh" "$script_directory/native-services.sh" "$stage/"
   (
     cd -- "$staged_app"
     export npm_config_update_notifier=false
@@ -223,6 +263,7 @@ build_runtime() {
     "$staged_node" "$npm" prune --cache "$stage/npm-cache" --omit=dev --ignore-scripts --no-audit --no-fund
   )
   rm -rf -- "$stage/npm-cache"
+  build_services "$source"
 }
 
 # Check that the selected port can bind before the new server opens the persistent database.
@@ -233,7 +274,14 @@ check_listener_port() {
     const probe = net.createServer();
     probe.once("error", error => { console.error(error.message); process.exitCode = 1; });
     probe.listen(Number(port), host, () => probe.close());
-  ' "$bind" "$port"
+  ' "$1" "$2"
+}
+
+# Check private service ports as well as the public port before swapping the runtime.
+check_listener_ports() {
+  check_listener_port "$bind" "$port" || return 1
+  if [[ $vision_port != 0 ]]; then check_listener_port 127.0.0.1 "$vision_port" || return 1; fi
+  if [[ $commentary_port != 0 ]]; then check_listener_port 127.0.0.1 "$commentary_port" || return 1; fi
 }
 
 # Snapshot the stopped database using the shared SQLite maintenance CLI before any schema upgrade.
@@ -273,8 +321,8 @@ case $action in
   open)
     command -v curl >/dev/null || fail 'Install curl before opening DartScorator Native.'
     if ! start_server; then
-      [[ -d $previous ]] || fail 'Run the native installer to repair the runtime.'
       stop_server
+      [[ -d $previous ]] || fail 'Run the native installer to repair the runtime.'
       clear_runtime "$runtime"
       mv -- "$previous" "$runtime"
       start_server || fail 'The previous runtime could not start.'
@@ -285,12 +333,16 @@ case $action in
     for utility in curl tar gzip sha256sum; do
       command -v "$utility" >/dev/null || fail "Install $utility before running DartScorator setup."
     done
-    source=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
+    source=$(cd -- "$script_directory/../.." && pwd -P)
     [[ -f $source/package-lock.json && -f $source/.nvmrc ]] || fail 'Run install from the extracted source package.'
-    read_listener || fail 'The saved native listener configuration is invalid.'
+    read_listener && read_service_ports || fail 'The saved native listener configuration is invalid.'
     [[ -z $requested_port ]] || port=$requested_port
     [[ -z $requested_bind ]] || bind=$requested_bind
+    case $requested_vision in '') ;; default) if [[ $vision_port == 0 ]]; then vision_port=18083; fi ;; *) vision_port=$requested_vision ;; esac
+    case $requested_commentary in '') ;; default) if [[ $commentary_port == 0 ]]; then commentary_port=18085; fi ;; *) commentary_port=$requested_commentary ;; esac
     valid_port "$port" || fail 'Choose a port from 1024 to 65535.'
+    validate_service_ports || fail 'Choose distinct service ports between 1024 and 65535.'
+    check_service_requirements
     mkdir -p -- "$data"
     clear_runtime "$stage"
     mkdir -- "$stage"
@@ -301,7 +353,7 @@ case $action in
     printf '%s %s\n' "$bind" "$port" > "$stage/listener"
     was_running=$(running_pid) || was_running=
     stop_server
-    if ! check_listener_port || ! backup_before_update; then
+    if ! check_listener_ports || ! backup_before_update; then
       if [[ -n $was_running ]]; then start_server || fail 'The previous runtime could not restart.'; fi
       fail 'Could not prepare the listener or database backup. The runtime has not been replaced.'
     fi

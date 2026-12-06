@@ -43,6 +43,7 @@ export type ArchivePart = { name: string; path: string } | { name: string; data:
 /** The private staging paths and portable files extracted from an archive. */
 export interface ExtractedBackup {
   database: string;
+  legacySql: boolean;
   appSettings: unknown;
   soundSettings: unknown;
   sounds: Map<string, string>;
@@ -135,16 +136,15 @@ async function verifyMedia(path: string, kind: "sound" | "reference"): Promise<v
     : "Invalid calibration reference image in the backup.");
 }
 
-/** Extract only known members. The offline converter can also read companion files from a legacy ZIP. */
-export async function extractBackupArchive(path: string, stage: string, legacy = false): Promise<ExtractedBackup> {
+/** Extract only known members and distinguish a current SQLite archive from an older app SQL ZIP. */
+export async function extractBackupArchive(path: string, stage: string, legacyOnly = false): Promise<ExtractedBackup> {
   if ((await stat(path)).size > maxBackupBytes) throw new HttpError(413, "The backup archive is larger than 256 MB.");
   await mkdir(join(stage, "sounds"));
   await mkdir(join(stage, "references"));
   const result: ExtractedBackup = {
-    database: join(stage, databaseEntry), appSettings: undefined, soundSettings: undefined,
+    database: "", legacySql: false, appSettings: undefined, soundSettings: undefined,
     sounds: new Map(), references: new Map(),
   };
-  const expectedDatabase = legacy ? "database.sql" : databaseEntry;
   const seen = new Set<string>();
   let total = 0;
   try {
@@ -155,12 +155,14 @@ export async function extractBackupArchive(path: string, stage: string, legacy =
       seen.add(key);
       total += size;
       if (total > maxBackupBytes) throw new HttpError(413, "The unpacked backup is larger than 256 MB.");
-      if (name === "database.sql" && !legacy) throw legacyBackupError();
-      if (name === expectedDatabase && size > 0) {
+      if ((name === "database.sql" || (!legacyOnly && name === databaseEntry)) && size > 0) {
+        if (result.database) throw new HttpError(400, "The backup ZIP contains more than one database.");
+        result.database = join(stage, name);
+        result.legacySql = name === "database.sql";
         await extractEntry(zip, entry, result.database);
         return;
       }
-      if (name === "manifest.json" && !legacy && size <= 1024) {
+      if (name === "manifest.json" && !legacyOnly && size <= 1024) {
         const file = join(stage, name);
         await extractEntry(zip, entry, file);
         const value = JSON.parse(await readFile(file, "utf8"));
@@ -198,13 +200,9 @@ export async function extractBackupArchive(path: string, stage: string, legacy =
     if (error instanceof HttpError) throw error;
     throw new HttpError(400, "Could not read the backup ZIP or one of its files is corrupt.");
   }
-  if (!seen.has(expectedDatabase) || (!legacy && !seen.has("manifest.json")) || result.soundSettings === undefined) {
-    throw new HttpError(400, "The backup ZIP is missing its database, manifest or sound settings.");
+  const expectedManifest = !result.legacySql;
+  if (!result.database || seen.has("manifest.json") !== expectedManifest || result.soundSettings === undefined) {
+    throw new HttpError(400, "The backup ZIP has an invalid database, manifest or sound settings.");
   }
   return result;
-}
-
-/** Direct SQL replay stays in the isolated migration workflow. */
-export function legacyBackupError(): HttpError {
-  return new HttpError(400, "Convert the legacy SQL backup with the Dart Scorator migration tool before restoring it here.");
 }
