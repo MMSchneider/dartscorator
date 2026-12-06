@@ -14,6 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+"""Verify scoring, input and game recovery through the browser and the app's public routes."""
+
 from contextlib import contextmanager
 
 from support import (
@@ -116,7 +118,8 @@ def fresh_defaults(browser, origin, api, stack):
     print("  Fresh defaults, historical settings upgrade and legacy HTTP behavior passed", flush=True)
 
 
-def verify_x01_resume(browser, origin, api, players, stack, frontend=False):
+def verify_x01_resume(browser, origin, api, players, stack, frontend=False, *, relay_recovery=False):
+    """Resume a saved game on a second device and check the phone keypad, optionally with a stalled poll."""
     before = stack.sql("SELECT COUNT(*) FROM game_history")
     # Reverse the roster to exercise the selection of the first player.
     viewport = {"width": 390, "height": 844} if frontend else None
@@ -172,17 +175,60 @@ def verify_x01_resume(browser, origin, api, players, stack, frontend=False):
         phone = remote.new_page()
         phone.goto("/keypad.html")
         page = remote.new_page()
+        if relay_recovery:
+            # Keep the first real reply after cursor initialization from reaching the scorer.
+            page.add_init_script("""(() => {
+                const fetchFromServer = window.fetch.bind(window);
+                const relay = window.fixtureRelay = {after: null, retriedAfter: null, reply: null, aborted: false};
+                window.fetch = async (input, options) => {
+                    const url = new URL(input instanceof Request ? input.url : input, location.href);
+                    const after = url.searchParams.get("after");
+                    if (!url.pathname.endsWith("/php/remote_keys.php") || after === null) {
+                        return fetchFromServer(input, options);
+                    }
+                    if (relay.after !== null) {
+                        relay.retriedAfter ??= after;
+                        return fetchFromServer(input, options);
+                    }
+                    relay.after = after;
+                    const response = await fetchFromServer(input, options);
+                    relay.reply = await response.json();
+                    return new Promise((_resolve, reject) => {
+                        const signal = options?.signal;
+                        const abort = () => {
+                            relay.aborted = true;
+                            reject(signal.reason);
+                        };
+                        if (signal?.aborted) abort();
+                        else signal?.addEventListener("abort", abort, {once: true});
+                    });
+                };
+            })()""")
         page.goto("/")
         page.get_by_role("link", name="Resume Game").press("Enter")
         page.wait_for_url("**/game.html?resume=1")
         resumed = Scorer(page)
         assert resumed.game_id == game_id and resumed.scores == [366, 501]
+        if relay_recovery:
+            page.wait_for_function("() => fixtureRelay.after !== null")
         with phone.expect_response(
             lambda response: "/php/remote_keys.php" in response.url and response.request.method == "POST",
         ) as pressed:
             phone.locator('[data-key="J"]').click()
-        assert pressed.value.json()["ok"], pressed.value.text()
+        assert pressed.value.ok
+        if relay_recovery:
+            page.wait_for_function("() => fixtureRelay.reply !== null")
+            relay = resumed.read("fixtureRelay")
+            [key] = relay["reply"]["keys"]
+            assert key["key"] == "J"
+            assert resumed.scores == [366, 501]
         page.wait_for_function("() => gameData.players[1].score === 481")
+        if relay_recovery:
+            relay = resumed.read("fixtureRelay")
+            assert relay["aborted"] and relay["after"] == relay["retriedAfter"]
+            assert resumed.read("remoteKeysLast") == key["id"]
+            assert php(api, "remote_keys", params={"after": key["id"]}) == {"keys": [], "last": key["id"]}
+            print("  The resumed scorer timed out a stalled keypad poll and applied exactly one queued dart", flush=True)
         page.goto("/")
         page.get_by_role("link", name="Resume Game").wait_for()
         page.locator('[data-bs-target="#newGameConfirmationModal"]').click()
@@ -275,6 +321,10 @@ def verify_x01_results(browser, origin, api, players, stack):
     with game(browser, origin, api, [first], "501") as scorer:
         scorer.keys("OJ" * 8 + "J")
         assert scorer.scores == [1]
+        # Confirm the resumable checkpoint before testing that a retried finish removes it.
+        game_id = scorer.game_id
+        eventually(lambda: php(api, "active_game"), lambda row: row.get("game_id") == game_id
+                   and row["state"]["state"]["players"][0]["score"] == 1, "checkpoint before result retry")
         # Fail the transport once and let the existing browser queue deliver the same finish.
         route = "**/php/finishGame.php"
         scorer.page.route(route, lambda request: request.fulfill(status=503, json={"error": "fixture"}), times=1)

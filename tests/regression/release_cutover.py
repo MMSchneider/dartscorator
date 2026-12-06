@@ -52,7 +52,7 @@ def compose_command(directory, project, manifest, env, *args, **options):
 
 
 def verify_live_clients(browser, origin, api, scorer):
-    """Drop the phone's first acknowledgement and reconnect the scorer to exactly one queued dart."""
+    """Stall a committed multiplier reply and deliver one doubled dart after the scorer reconnects."""
     before = eventually(
         lambda: php(api, "active_game"),
         lambda current: current.get("state", {}).get("state", {}).get("currentPlayerIndex") == 1,
@@ -60,21 +60,37 @@ def verify_live_clients(browser, origin, api, scorer):
     )
     with browser.new_context(base_url=origin) as remote:
         phone = remote.new_page()
+        phone.add_init_script("""(() => {
+            const fetchFromServer = window.fetch.bind(window);
+            const fixture = window.fixturePress = { attempts: [], probes: 0, aborted: false };
+            window.fetch = async (input, options) => {
+                const url = new URL(input instanceof Request ? input.url : input, location.href);
+                if (!url.pathname.endsWith("/php/remote_keys.php")) return fetchFromServer(input, options);
+                if (options?.method === "HEAD") fixture.probes++;
+                if (options?.method !== "POST") return fetchFromServer(input, options);
+
+                const first = fixture.attempts.length === 0;
+                const attempt = { key: options.body.get("key"), id: options.body.get("press_id") };
+                fixture.attempts.push(attempt);
+                const response = await fetchFromServer(input, options);
+                attempt.status = response.status;
+                if (!first) return response;
+
+                // The relay has already committed the multiplier. Withhold its real reply until the keypad aborts.
+                return new Promise((_resolve, reject) => {
+                    const signal = options.signal;
+                    const abort = () => {
+                        fixture.aborted = true;
+                        reject(signal.reason);
+                    };
+                    if (signal.aborted) abort();
+                    else signal.addEventListener("abort", abort, { once: true });
+                });
+            };
+        })()""")
         phone.goto("/keypad.html")
-        presses = []
-
-        def drop_first_press_reply(route):
-            """Let the server commit the first press, then simulate losing the HTTP response."""
-            if route.request.method == "POST":
-                presses.append(route.request)
-                if len(presses) == 1:
-                    assert route.fetch().ok
-                    route.abort("connectionreset")
-                    return
-            route.continue_()
-
-        phone.route("**/php/remote_keys.php", drop_first_press_reply)
         scorer.page.wait_for_function("() => remoteKeysLast !== null", polling=100)
+        cursor = scorer.read("remoteKeysLast")
         polls = "**/php/remote_keys.php?action=poll&*"
         # Drop the scorer's relay requests while the independent keypad can still reach the server.
         try:
@@ -82,20 +98,26 @@ def verify_live_clients(browser, origin, api, scorer):
                 "requestfailed", predicate=lambda request: "/php/remote_keys.php?action=poll" in request.url,
             ):
                 scorer.page.route(polls, lambda route: route.abort("internetdisconnected"))
-            with phone.expect_response(
-                lambda response: "/php/remote_keys.php" in response.url and response.request.method == "POST",
-            ) as accepted:
-                phone.locator('[data-key="J"]').click()
-            assert accepted.value.ok and len(presses) == 2
+            phone.locator('[data-key="N"]').click()
+            phone.wait_for_function("() => fixturePress.attempts[0]?.status === 200")
+            phone.locator('[data-key="J"]').click()
+            assert phone.evaluate("() => fixturePress.attempts.length") == 1
+            phone.wait_for_function("() => fixturePress.attempts[2]?.status === 200")
+            fixture = phone.evaluate("() => fixturePress")
+            first, retry, dart = fixture["attempts"]
+            assert fixture["aborted"] and fixture["probes"] == 1
+            assert first == retry and first["key"] == "N" and len(first["id"]) == 32
+            assert dart["key"] == "J" and dart["id"] != first["id"]
             # Inspect the durable queue independently of Chromium's paused request stream.
-            [key] = php(api, "remote_keys", params={"after": 0})["keys"]
-            assert key["key"] == "J"
+            multiplier, key = php(api, "remote_keys", params={"after": cursor})["keys"]
+            assert (multiplier["key"], key["key"]) == ("N", "J")
+            assert key["id"] == multiplier["id"] + 1
         finally:
             scorer.page.unroute(polls)
-        scorer.page.wait_for_function("() => gameData.players[1].score === 281", polling=100)
+        scorer.page.wait_for_function("() => gameData.players[1].score === 261", polling=100)
         assert php(api, "remote_keys", params={"after": key["id"]}) == {"keys": [], "last": key["id"]}
         scorer.keys("MM")
-        assert scorer.scores == [121, 281] and scorer.read("gameData.currentPlayerIndex") == 0
+        assert scorer.scores == [121, 261] and scorer.read("gameData.currentPlayerIndex") == 0
         after = eventually(
             lambda: php(api, "active_game"),
             lambda current: current.get("version", 0) > before["version"]
@@ -108,7 +130,7 @@ def verify_live_clients(browser, origin, api, scorer):
         }, status=409)
         assert rejected["version"] == after["version"] and rejected["status"] == "conflict"
         assert php(api, "active_game")["state"] == after["state"]
-    print("Phase 8 phone press acknowledgement retry, reconnect, replay cursor and stale checkpoint passed.", flush=True)
+    print("Phase 8 stalled keypad press, ordered multiplier delivery, reconnect and stale checkpoint passed.", flush=True)
 
 
 def finish_game(browser, origin, api, players, *, check_reconnect=False):

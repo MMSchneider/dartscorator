@@ -85,17 +85,15 @@
     return true;
   }
 
+  /** Resume shortcut delivery from the last received key until a shortcut navigates away. */
   async function listenToPhoneKeypad() {
     while (!navigating) {
       try {
-        const after = remoteLast === null ? "" : `&after=${remoteLast}`;
-        const response = await fetch(`./php/remote_keys.php?action=poll&wait=15${after}`, { cache: "no-store" });
-        const result = await response.json();
-        if (!response.ok || result.error) throw new Error(result.error || response.status);
+        const result = await window.DartScoratorApi.pollKeys(remoteLast);
         remoteLast = result.last;
-        (result.keys || []).some((entry) => handleKey(entry.key));
+        result.keys.some((entry) => handleKey(entry.key));
       } catch (error) {
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        await window.DartScoratorApi.waitForReconnect(2000);
       }
     }
   }

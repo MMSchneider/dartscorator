@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Send same-origin app requests and keep the compatibility routes usable during upgrades. */
 (function () {
   "use strict";
 
@@ -55,10 +56,52 @@
     return fetch(legacyUrl(resource), options);
   }
 
+  /** Read an entire JSON response within a deadline in milliseconds. Failed responses keep their HTTP status. */
+  async function readJson(send, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await send({ cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Fetch JSON from an app resource with the normal compatibility fallback. */
+  function requestJson(resource, timeoutMs) {
+    return readJson(options => request(resource, options), timeoutMs);
+  }
+
+  /** Read one batch from the phone keypad relay. A null cursor starts at the latest key. */
+  async function pollKeys(after, channelQuery = "") {
+    const position = after === null ? "" : `&after=${after}`;
+    const url = new URL(`php/remote_keys.php?action=poll&wait=15${position}${channelQuery}`, root);
+    const result = await readJson(options => fetch(url, options), 20000);
+    if (result?.error || !Number.isSafeInteger(result?.last) || result.last < 0 || !Array.isArray(result.keys)) {
+      throw new Error(result?.error || "Invalid phone keypad poll response");
+    }
+    return result;
+  }
+
+  /** Wait the retry interval, or wake early when the browser reports a connection. */
+  function waitForReconnect(delayMs) {
+    return new Promise(resolve => {
+      const resume = () => {
+        clearTimeout(timer);
+        window.removeEventListener("online", resume);
+        resolve();
+      };
+      const timer = setTimeout(resume, delayMs);
+      window.addEventListener("online", resume);
+    });
+  }
+
   function beaconUrl(resource) {
     const name = resource.split("?", 1)[0];
     return apiRoutes.has(name) ? new URL("api/" + resource, root) : legacyUrl(resource);
   }
 
-  window.DartScoratorApi = Object.freeze({ request, beaconUrl });
+  window.DartScoratorApi = Object.freeze({ request, requestJson, readJson, pollKeys, waitForReconnect, beaconUrl });
 })();

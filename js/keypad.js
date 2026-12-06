@@ -27,6 +27,8 @@
 
   const channel = window.DartScoratorChannel;
   const KEY_URL = "./php/remote_keys.php" + channel.param("?");
+  const PRESS_TIMEOUT_MS = 5000;
+  const PRESS_RETRY_WINDOW_MS = 15000;
   const STALE_SECONDS = 120; // the game page refreshes the state every 30 s
   const app = document.getElementById("app");
   const els = {
@@ -155,32 +157,47 @@
     }
   }
 
+  /** Bound one press attempt so a stalled reply cannot hold the input queue indefinitely. */
+  async function postPress(options) {
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), PRESS_TIMEOUT_MS);
+    try {
+      return await fetch(KEY_URL, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(deadline);
+    }
+  }
+
   /** Send in input order so the multiplier arrives before the number that uses it. */
   function send(key) {
+    const token = pairing?.token;
     sendChain = sendChain
       .then(async () => {
+        // A key queued for a pairing stays with that pairing even if the request has to wait.
+        if (token !== pairing?.token || (channel.board && !token)) return;
         const body = new FormData();
         body.append("action", "press");
         body.append("key", key);
         const random = globalThis.crypto?.getRandomValues(new Uint8Array(16));
         if (random) body.append("press_id", Array.from(random, value => value.toString(16).padStart(2, "0")).join(""));
-        const token = pairing?.token;
         const options = { method: "POST", body, headers: token ? { "X-Keypad-Token": token } : {} };
         const started = performance.now();
-        const response = await fetch(KEY_URL, options).catch(async (error) => {
+        const response = await postPress(options).catch(async (error) => {
           // A lost response may follow a committed press. Reuse its ID and original pairing once.
-          if (!random || !await relayAllowsRetry() || performance.now() - started >= 15000 || token !== pairing?.token) {
+          if (!random || !await relayAllowsRetry() || performance.now() - started >= PRESS_RETRY_WINDOW_MS || token !== pairing?.token) {
             throw error;
           }
-          return fetch(KEY_URL, options);
+          return postPress(options);
         });
-        if (response.status === 403 && pairing) {
+        if (token !== pairing?.token) return;
+        if (response.status === 403 && token) {
           pairingLost("This keypad is not paired with the board any more. Pair it again with the QR code of the board.");
           return;
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
       })
       .catch(() => {
+        if (token !== pairing?.token) return;
         setConnection("offline", "Offline");
         showNotice(t("Key not sent - check the connection"), "bad", 4000);
       });
@@ -644,21 +661,20 @@
       (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
     );
 
+  /** Follow the game's live score and retain its version across interrupted reads. */
   async function pollState() {
     let since = null;
     for (;;) {
       try {
-        const response = await window.DartScoratorApi.request(
+        const state = await window.DartScoratorApi.requestJson(
           since === null ? "live-state" + channel.param("?") : `live-state?since=${since}${channel.param("&")}`,
-          { cache: "no-store" }
+          20000
         );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const state = await response.json();
         since = state.version ?? 0;
         renderState(state);
       } catch (error) {
         setConnection("offline", "Offline");
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        await window.DartScoratorApi.waitForReconnect(2000);
       }
     }
   }

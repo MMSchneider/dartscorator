@@ -107,11 +107,13 @@ function page(modalOpen = false) {
   }
   const context = {
     document,
-    window: { location: { hostname: "dartscorator.local" } },
+    window: {
+      location: { hostname: "dartscorator.local" },
+      DartScoratorApi: { pollKeys: () => new Promise(() => {}) },
+    },
     MutationObserver,
     WebSocket,
     console,
-    fetch: () => new Promise(() => {}),
     setTimeout: () => 1,
     clearTimeout() {},
     Map,

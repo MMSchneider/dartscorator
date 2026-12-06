@@ -59,6 +59,14 @@ The PHP suite uses its own `darts_test` database. See the test runner and local 
 
 For browser, HTTP and storage regression tests, use the isolated migration harness. It creates and removes its own Docker project and synthetic database. [Run the regression baseline](migration/MIGRATION_STATUS.md#run-the-phase-2-suite)
 
+For real-time browser changes, run the focused Node/SQLite checks together on one disposable app container.
+
+```sh
+python tests/regression/realtime.py
+```
+
+Pass `--image IMAGE` to reuse a locally built SQLite web image. The suite covers home shortcuts, the phone keypad, live displays, checkpoint recovery and tournament handoff. For the live-read faults, it advances the browser clock after the server responds so those checks can exercise a stalled reply without waiting through each deadline. Run the broader import and cutover checks when changing storage or deployment.
+
 ## TypeScript service
 
 The core service runs on Node.js 24.22.3 LTS. Use the version in `.nvmrc` when running the compiler and tests locally.

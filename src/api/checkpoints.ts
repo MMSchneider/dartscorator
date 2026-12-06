@@ -64,6 +64,7 @@ export function checkpointRoutes(database: DatabaseSync): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const select = database.prepare("SELECT version, client_id, game_id, updated_at, state FROM active_games WHERE game_key = ?");
   const version = database.prepare("SELECT version, client_id FROM active_games WHERE game_key = ?");
+  const sameCheckpoint = database.prepare("SELECT 1 FROM active_games WHERE game_key = ? AND state = ?");
   const remove = database.prepare("DELETE FROM active_games WHERE game_key = ?");
   const hasClaim = tournamentScoringClaim(database);
   const ownsMatch = database.prepare(`
@@ -116,10 +117,15 @@ export function checkpointRoutes(database: DatabaseSync): Router {
     const text = checkpointText(state);
     const id = Array.from(legacyText(jsonObject(jsonObject(state).state).gameId)).slice(0, 50).join("");
     const base = baseVersion(body.base_version);
-    const force = legacyTruthy(body.force);
+    const retry = body.retry === true;
+    const force = !retry && legacyTruthy(body.force);
     const result = writeTransaction(database, () => {
       requireMatchOwner(key, client, body.display_claim);
       const current = version.get(key);
+      // Only acknowledge the same client's exact current snapshot. A different score still requires a current base version.
+      if (retry && current?.client_id === client && sameCheckpoint.get(key, text)) {
+        return { version: current.version };
+      }
       if (!force && base !== (current?.version ?? null)) {
         return current ? { status: "conflict", version: current.version, client_id: current.client_id } : { status: "gone" };
       }

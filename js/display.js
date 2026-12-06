@@ -43,7 +43,6 @@
 
   const esc = (text) =>
     String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   /* ---------- clock ---------- */
   function tickClock() {
@@ -54,14 +53,11 @@
   tickClock();
   setInterval(tickClock, 1000);
 
-  /* ---------- live state (long polling) ---------- */
+  /** Refresh the board from its last received version and recover after an interrupted request. */
   async function poll() {
     for (;;) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 25000);
       try {
-        const response = await window.DartScoratorApi.request(`live-state?since=${version}${channel.param("&")}`, { signal: controller.signal, cache: "no-store" });
-        const data = await response.json();
+        const data = await window.DartScoratorApi.requestJson(`live-state?since=${version}${channel.param("&")}`, 20000);
         linkDot.classList.add("ok");
         if (data.version !== version) {
           version = data.version;
@@ -69,9 +65,7 @@
         }
       } catch (error) {
         linkDot.classList.remove("ok");
-        await sleep(2000);
-      } finally {
-        clearTimeout(timer);
+        await window.DartScoratorApi.waitForReconnect(2000);
       }
     }
   }

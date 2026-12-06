@@ -334,6 +334,37 @@ test("imported tournament PINs, overlapping attempts and admin token scope survi
   assert.equal(result.tournament.status, "finished");
 });
 
+test("checkpoint retries acknowledge the current save and respect later writes and deletes", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  const request = await serve(t, loadConfig({}), db);
+  const endpoint = "/php/active_game.php";
+  const owner = "fixture-owner";
+  const other = "fixture-other";
+  const original = { action: "save", client_id: owner, state: { state: { gameId: "fixture", score: 501 } } };
+  /** Submit a JSON write through the scorer's compatibility URL. */
+  const write = async (payload, status = 200) => {
+    const response = await request(endpoint, { method: "POST", body: JSON.stringify(payload) });
+    assert.equal(response.status, status);
+    return response.json();
+  };
+
+  assert.deepEqual(await write(original), { version: 1 });
+  const forced = { ...original, force: true, state: { state: { gameId: "replacement", score: 481 } } };
+  assert.deepEqual(await write(forced), { version: 2 });
+  const committed = await (await request(endpoint)).json();
+  assert.deepEqual(await write({ ...forced, retry: true }), { version: 2 });
+  assert.deepEqual(await (await request(endpoint)).json(), committed);
+  assert.equal((await write({ ...forced, client_id: other, retry: true }, 409)).status, "conflict");
+  const latest = { ...original, base_version: 2, state: { state: { gameId: "replacement", score: 461 } } };
+  assert.deepEqual(await write(latest), { version: 3 });
+  assert.deepEqual(await write({ ...latest, retry: true }), { version: 3 });
+  assert.equal((await write({ ...forced, retry: true }, 409)).version, 3);
+  assert.deepEqual(await write({ action: "delete", client_id: owner }), { deleted: true });
+  assert.equal((await write({ ...latest, retry: true }, 409)).status, "gone");
+});
+
 test("tournament board claims serialize, discard checkpoints on reset and revoke keypad access", async (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
@@ -402,7 +433,7 @@ test("tournament board claims serialize, discard checkpoints on reset and revoke
   assert.deepEqual(await (await snapshot(owner, reloaded, 1, { score: 281 })).json(), { version: 2 });
   assert.deepEqual(await checkpointAction(current, { action: "save", state: saved }), { version: 1 });
   for (const page of [owner, retired]) {
-    assert.deepEqual(await checkpointAction(page, { action: "save", force: true, base_version: 1, state: saved }, 409), staleClaim);
+    assert.deepEqual(await checkpointAction(page, { action: "save", retry: true, base_version: 1, state: saved }, 409), staleClaim);
     assert.deepEqual(await checkpointAction(page, { action: "delete" }, 409), staleClaim);
     assert.deepEqual(await action("heartbeat", page, 409), staleClaim);
     assert.deepEqual(await action("release", page, 409), staleClaim);

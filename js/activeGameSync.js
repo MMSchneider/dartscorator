@@ -39,6 +39,7 @@
   const SERVER_SNAPSHOTS = 5; // undo steps kept on the server (the browser keeps more)
   const PUSH_DELAY_MS = 1000;
   const RETRY_MS = 10000;
+  const WRITE_TIMEOUT_MS = 15000;
 
   const clientId = (() => {
     let id = localStorage.getItem(CLIENT_KEY);
@@ -52,6 +53,8 @@
   let version = Number(localStorage.getItem(VERSION_KEY)) || null;
   let forceNext = false;
   let latest = null;
+  // Keep the entire attempted checkpoint until the server confirms it, even while newer throws are queued.
+  let attempt = null;
   let timer = null;
   let sending = false;
   let blocked = false;
@@ -71,58 +74,77 @@
     return { ...saved, state: { ...saved.state, snapshots, currentSnapshotIndex: snapshots.length - 1 } };
   }
 
-  /** Save or delete a checkpoint, using the tournament claim held by this scoring page. */
+  /** Send a claim-aware checkpoint write and bound the wait for its response body. */
   async function post(body, keepalive = false) {
     const claim = window.DartScoratorMatchMode?.data?.display_claim;
-    const response = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: GAME_KEY, display_claim: claim, ...body }),
-      keepalive,
-    });
-    return { status: response.status, data: await response.json().catch(() => ({})) };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
+    try {
+      const response = await fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: GAME_KEY, display_claim: claim, ...body }),
+        signal: controller.signal,
+        keepalive,
+      });
+      return { status: response.status, data: await response.json() };
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
-  /** Publish the latest queued checkpoint and stop retrying if the page loses its claim. */
-  async function send() {
+  /** Confirm the pending checkpoint before sending a newer score. Page-exit calls may use keepalive. */
+  async function send(keepalive = false) {
     if (sending || !latest || blocked || window.DartScoratorMatchMode?.canSave?.() === false) return;
     sending = true;
-    const payload = latest;
+    const pending = attempt ??= { snapshot: latest, base: version, force: forceNext, retry: false };
+    let delay = PUSH_DELAY_MS;
     try {
+      // Players and score history in the queued object still reference the live game.
+      // Capture the JSON representation once, before the next dart can change those objects.
+      pending.state ??= JSON.parse(JSON.stringify(pending.snapshot));
       const { status, data } = await post({
         action: "save",
         client_id: clientId,
-        state: payload,
-        base_version: version,
-        force: forceNext,
-      });
-      if (status === 200) {
+        state: pending.state,
+        base_version: pending.base,
+        // A new game can replace a checkpoint once. After an uncertain reply, insist on the original base.
+        force: pending.force && !pending.retry,
+        retry: pending.retry,
+      }, keepalive);
+      if (attempt !== pending) return;
+      if (status === 200 && Number.isSafeInteger(data.version) && data.version > 0) {
+        attempt = null;
         setVersion(data.version);
         forceNext = false;
-        if (latest === payload) {
+        if (latest === pending.snapshot) {
           latest = null;
           setUnsent(false);
         }
       } else if (status === 409) {
         // another device saved this game meanwhile, or it ended there: stop overwriting it
+        attempt = null;
         blocked = true;
         window.dispatchEvent(new CustomEvent("activegame-conflict", { detail: data }));
       } else {
-        throw new Error(`Server answered ${status}`);
+        throw new Error(`No checkpoint acknowledgement (HTTP ${status})`);
       }
     } catch (error) {
-      console.warn("Could not save the game on the server yet:", error);
-      timer = setTimeout(send, RETRY_MS);
+      if (attempt === pending) {
+        pending.retry = true;
+        delay = RETRY_MS;
+        console.warn("Could not save the game on the server yet:", error);
+      }
+    } finally {
       sending = false;
-      return;
+      if (latest && !blocked) schedule(delay);
     }
-    sending = false;
-    if (latest) schedule(); // changed while sending
   }
 
-  function schedule() {
+  /** Coalesce score changes and keep at most one retry timer per page. */
+  function schedule(delay = PUSH_DELAY_MS) {
     clearTimeout(timer);
-    timer = setTimeout(send, PUSH_DELAY_MS);
+    timer = setTimeout(send, delay);
   }
 
   function push(saved) {
@@ -132,8 +154,10 @@
     schedule();
   }
 
+  /** Clear local sync state and delete a known server checkpoint after the game is discarded. */
   function remove() {
     clearTimeout(timer);
+    attempt = null;
     latest = null;
     blocked = false;
     forceNext = false;
@@ -144,8 +168,10 @@
     if (hadVersion) post({ action: "delete", client_id: clientId }, true).catch(() => {});
   }
 
+  /** Start a new game with permission to replace a checkpoint on its first save. */
   function beginNew() {
     clearTimeout(timer);
+    attempt = null;
     latest = null;
     blocked = false;
     forceNext = true;
@@ -156,10 +182,7 @@
   function flushNow() {
     if (!latest || blocked || sending || window.DartScoratorMatchMode?.canSave?.() === false) return;
     clearTimeout(timer);
-    return post(
-      { action: "save", client_id: clientId, state: latest, base_version: version, force: forceNext },
-      true
-    ).catch(() => {});
+    return send(true);
   }
 
   // Take over the game of another device. Returns "none" | "own" | "same" | "adopted" | "kept" (local changes not sent yet)
@@ -214,4 +237,8 @@
   }
 
   window.DartScoratorActiveGameSync = { push, remove, beginNew, flushNow, pull, ended, clientId };
+  window.addEventListener("online", () => {
+    // Let an active write finish first so reconnect cannot send two versions at once.
+    if (latest && !sending && !blocked) schedule(0);
+  });
 })();

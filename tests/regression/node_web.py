@@ -173,6 +173,88 @@ def verify_node_web(browser, origin, api, stack):
           flush=True)
 
 
+def verify_checkpoint_retry(browser, origin, api, players, *, stalled=False):
+    """Drop or stall a committed reply and verify that the scorer saves both snapshots in order."""
+    route_pattern = "**/php/active_game.php"
+    with game(browser, origin, api, players, "501") as scorer:
+        def checkpoint_at(score):
+            """Read the real saved game for this scorer once its first player's score matches."""
+            def read_score():
+                """Return the version and score for diagnostics without dumping the undo history."""
+                row = php(api, "active_game")
+                if row.get("game_id") != game_id:
+                    return {}
+                return {"version": row["version"], "score": row["state"]["state"]["players"][0]["score"]}
+
+            return eventually(
+                read_score,
+                lambda row: row.get("score") == score,
+                f"checkpoint at {score}",
+            )
+
+        page = scorer.page
+        game_id = scorer.game_id
+        initial = checkpoint_at(501)
+        writes = []
+        held_routes = []
+
+        def drop_reply(route):
+            """Commit the first write and either drop its reply or wait for the scorer to abort."""
+            if route.request.method == "POST" and route.request.post_data_json["action"] == "save":
+                writes.append(route.request.post_data_json)
+                if len(writes) == 1:
+                    accepted = route.fetch()
+                    assert accepted.json() == {"version": initial["version"] + 1}
+                    if stalled:
+                        held_routes.append(route)
+                    else:
+                        route.abort("connectionreset")
+                    return
+            route.continue_()
+
+        page.route(route_pattern, drop_reply)
+        try:
+            with page.expect_event("requestfailed", predicate=lambda request: request.method == "POST"
+                                   and request.url.endswith("/php/active_game.php")):
+                scorer.keys("J")
+                if stalled:
+                    committed = checkpoint_at(481)
+                    scorer.keys("J")
+            if stalled:
+                # Restore Chromium's network and require the retry before its regular ten-second delay.
+                with page.expect_response(lambda response: response.url.endswith("/php/active_game.php")
+                                          and response.request.method == "POST", timeout=5000) as response:
+                    page.context.set_offline(True)
+                    page.wait_for_function("() => !navigator.onLine", timeout=2000)
+                    page.context.set_offline(False)
+                assert response.value.json() == {"version": committed["version"]}
+            else:
+                committed = checkpoint_at(481)
+                scorer.keys("J")
+            assert scorer.scores == [461, 501]
+            updated = checkpoint_at(461)
+            page.wait_for_function("() => !localStorage.getItem('dartscorator.activeGame.unsent')")
+        finally:
+            # Clear Playwright's interception after Chromium has already timed out the request.
+            for route in held_routes:
+                route.abort()
+            page.unroute(route_pattern)
+
+        assert len(writes) == 3, [write["retry"] for write in writes]
+        assert writes[1] == (writes[0] | {"retry": True, "force": False})
+        assert writes[2]["base_version"] == committed["version"] and writes[2]["retry"] is False
+        assert updated["version"] == initial["version"] + 2
+        assert post(api, "/php/active_game.php", writes[1], status=409)["version"] == updated["version"]
+        page.goto("/")
+        page.locator('[data-bs-target="#newGameConfirmationModal"]').click()
+        page.get_by_role("button", name="Discard only").click()
+        eventually(lambda: php(api, "active_game"), lambda row: not row["exists"], "discarded retry fixture")
+    if stalled:
+        print("  Chromium timed out a stalled checkpoint and retried on reconnect before saving the newer dart", flush=True)
+    else:
+        print("  SQLite acknowledged a lost checkpoint reply once and then saved the newer dart", flush=True)
+
+
 def verify_sqlite_workflows(browser, origin, api, stack):
     """Route core gameplay to SQLite and exercise settings, roster replacement, and checkpoint recovery."""
     # These routes share state with workflows that still use MariaDB in a normal deployment.
@@ -186,7 +268,7 @@ def verify_sqlite_workflows(browser, origin, api, stack):
         "exec", "-T", "web", "sh", "-ec",
         "cat > /etc/apache2/conf-enabled/dartscorator-sqlite-fixture.conf && apache2ctl graceful",
         input=r'ProxyPassMatch "^/php/(load_settings|save_settings|active_game|check_updates|load_players|'
-              r'selected_players|save_selected_players|reset_selected_players|players|finishGame|emailGameStats)\.php$" '
+              r'selected_players|save_selected_players|reset_selected_players|players|finishGame|emailGameStats|remote_keys)\.php$" '
               r'"http://127.0.0.1:3000/php/$1.php"' + "\n",
     )
     eventually(lambda: php(api, "load_settings"), lambda value: value == DEFAULTS, "SQLite defaults")
@@ -250,7 +332,9 @@ def verify_sqlite_workflows(browser, origin, api, stack):
     assert php(api, "load_players") == loaded and php(api, "check_updates")["selected_playersUpdated"] > 0
     assert php(api, "reset_selected_players") == {"success": True}
     assert php(api, "selected_players") == []
-    verify_x01_resume(browser, origin, api, players, stack, frontend=True)
+    verify_checkpoint_retry(browser, origin, api, players)
+    verify_checkpoint_retry(browser, origin, api, players, stalled=True)
+    verify_x01_resume(browser, origin, api, players, stack, frontend=True, relay_recovery=True)
     assert stack.sql("SELECT * FROM game_settings") == settings_before
     assert stack.sql("SELECT game_key, version FROM active_games ORDER BY game_key") == checkpoints_before
     assert stack.sql("SELECT player_id, position FROM selected_players ORDER BY position") == roster_before

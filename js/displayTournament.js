@@ -483,35 +483,31 @@
     else if (view) renderView(view);
   }
 
+  /** Refresh the tournament draw independently of its live board snapshots. */
   async function pollTournament() {
     for (;;) {
       try {
-        const response = await fetch(`php/tournament.php?action=get&id=${tid}${data ? `&since=${data.tournament.version}` : ""}`, { cache: "no-store" });
-        if (response.ok) {
-          const json = await response.json();
-          if (!json.unchanged) {
-            data = json;
-            onData();
-          }
-          $("link-dot").classList.add("ok");
-        } else if (response.status === 404) {
-          setInfo('<span class="chip"><b>This tournament does not exist (any more)</b></span>');
+        const url = `php/tournament.php?action=get&id=${tid}${data ? `&since=${data.tournament.version}` : ""}`;
+        const json = await window.DartScoratorApi.readJson(options => fetch(url, options), 10000);
+        if (!json.unchanged) {
+          data = json;
+          onData();
         }
+        $("link-dot").classList.add("ok");
       } catch (error) {
+        if (error.status === 404) setInfo('<span class="chip"><b>This tournament does not exist (any more)</b></span>');
         $("link-dot").classList.remove("ok");
       }
       await sleep(3000);
     }
   }
 
+  /** Keep the all-board display live while the separate draw request catches up. */
   async function pollLive() {
     let version = -1;
     for (;;) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 25000);
       try {
-        const response = await window.DartScoratorApi.request(`live-state?tournament=${tid}&since=${version}`, { signal: controller.signal, cache: "no-store" });
-        const json = await response.json();
+        const json = await window.DartScoratorApi.requestJson(`live-state?tournament=${tid}&since=${version}`, 20000);
         if (json.version !== version) {
           version = json.version;
           live = json;
@@ -520,9 +516,7 @@
           if (data && view === "boards") renderBoards();
         }
       } catch (error) {
-        await sleep(2000);
-      } finally {
-        clearTimeout(timer);
+        await window.DartScoratorApi.waitForReconnect(2000);
       }
     }
   }
