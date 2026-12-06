@@ -31,6 +31,7 @@ const HOST = process.env.KEYSERVER_HOST || undefined;
 const BAUD_RATE = Number(process.env.KEYPAD_BAUD_RATE || 115200);
 const DEVICE_ROOT = process.env.KEYPAD_DEVICE_ROOT || "/dev";
 const SETTINGS_FILE = process.env.KEYPAD_SETTINGS_FILE || "/app/data/keypad.json";
+const STOP_REQUEST = process.env.KEYSERVER_STOP_REQUEST;
 const CONTROL_TYPE = "keypad-control";
 const STATUS_TYPE = "keypad-status";
 
@@ -40,6 +41,7 @@ let selectedPort = readSelectedPort();
 let lastError = "";
 let connecting = false;
 let availablePorts = [];
+let stopping = false;
 
 function devicePath(portPath) {
   if (DEVICE_ROOT !== "/dev" && portPath.startsWith("/dev/")) {
@@ -177,8 +179,9 @@ function closeSerialPort() {
   });
 }
 
+/** Open a selected serial device and relay firmware lines while this process owns it. */
 async function connectToPort(portPath) {
-  if (connecting) return false;
+  if (connecting || stopping) return false;
   if (serialPort && serialPort.isOpen && serialPort.path === portPath) return true;
   connecting = true;
   await closeSerialPort();
@@ -191,6 +194,7 @@ async function connectToPort(portPath) {
         console.error(lastError);
         return resolve(false);
       }
+      if (stopping) return candidate.close(() => resolve(false));
 
       serialPort = candidate;
       serialParser = candidate.pipe(new ReadlineParser({ delimiter: "\n" }));
@@ -242,7 +246,9 @@ async function choosePort(portPath) {
   return connectToPort(selectedPort);
 }
 
+/** Refresh device status and reconnect the remembered port when Windows or Linux sees it again. */
 async function maintainConnection() {
+  if (stopping) return;
   await scanPorts();
   const paths = availablePorts.map((port) => port.path);
 
@@ -265,11 +271,13 @@ async function maintainConnection() {
   }
 }
 
+/** Forward one newline-delimited payload to the open device and report write failures to clients. */
 function sendDataToSerial(data) {
-  if (!serialPort || !serialPort.isOpen) return;
-  serialPort.write(`${data}\n`, (error) => {
+  const port = serialPort;
+  if (!port?.isOpen) return;
+  port.write(`${data}\n`, (error) => {
     if (!error) return;
-    lastError = `Error writing to ${serialPort.path}: ${error.message}`;
+    lastError = `Error writing to ${port.path}: ${error.message}`;
     console.error(lastError);
     broadcastStatus();
   });
@@ -311,9 +319,23 @@ wss.on("connection", (ws) => {
   });
 });
 
-setInterval(maintainConnection, 5000);
+const connectionTimer = setInterval(maintainConnection, 5000);
+const stopTimer = STOP_REQUEST && setInterval(() => {
+  // The headless Windows launcher requests shutdown through its own runtime directory.
+  fs.readFile(STOP_REQUEST, "utf8", (error, value) => {
+    if (!error && value.trim() === String(process.pid)) shutdown();
+  });
+}, 250);
 
-process.on("SIGTERM", async () => {
+/** Release the serial handle and WebSocket listener when the host stops the bridge. */
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(connectionTimer);
+  clearInterval(stopTimer);
+  for (const client of wss.clients) client.terminate();
   await closeSerialPort();
-  wss.close(() => process.exit(0));
-});
+  wss.close();
+}
+
+process.on("SIGTERM", shutdown);

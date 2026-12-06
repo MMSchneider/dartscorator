@@ -29,6 +29,8 @@ export interface BrowserConfig {
   keyserverProxyPath: string | null;
   visionProxyPath: string | null;
   desktopPlatform: string | null;
+  /** Set by installations that ship without the commentary worker. */
+  commentaryDisabled?: true;
 }
 
 /** Startup inputs and the private host settings consumed by the Node service. */
@@ -96,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
       keyserverProxyPath: legacyValue(env.KEYSERVER_PROXY_PATH),
       visionProxyPath: legacyValue(env.VISION_PROXY_PATH),
       desktopPlatform,
+      ...(env.DARTS_COMMENTARY_DISABLED === "1" && { commentaryDisabled: true }),
     },
   };
 }

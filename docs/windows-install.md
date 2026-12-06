@@ -1,12 +1,12 @@
 # Install Dart Scorator on Windows
 
-The Docker-free test installer runs the web app directly on Windows. Use the Docker Desktop setup in this guide for the USB keypad bridge, Vision, and bundled speech.
+The Docker-free test installer runs the web app directly on Windows with optional USB Dartkeypad and Vision support. This guide also covers Docker Desktop setup and bundled speech.
 
 ## Docker-free Windows test installation
 
 Use the full source ZIP or the migration checkout on 64-bit Windows. The installer has been tested on Windows x64. From that folder, double-click `Install-DartScorator-Native.cmd` or run it in PowerShell. Setup downloads the pinned Windows Node.js ZIP from Node.js, checks its SHA-256 checksum, installs the locked app dependencies, and builds the app. It installs per user and starts the browser at `http://127.0.0.1:8089/`. Use `-Port 8090` during setup if port 8089 is occupied.
 
-The test installation includes browser scoring, tournaments, recorded audio and SQLite backups. It listens on the PC only.
+The test installation includes browser scoring, tournaments, recorded audio and SQLite backups. It listens on the PC by default, with optional access for devices on the same local network.
 
 The runtime is in `%LOCALAPPDATA%\DartScorator Native\runtime`. SQLite, settings, uploaded WAVs, backups and server logs are in `%LOCALAPPDATA%\DartScorator Native\data`. Both are separate from the Docker Desktop installation. Run these commands from the source folder:
 
@@ -18,7 +18,7 @@ The runtime is in `%LOCALAPPDATA%\DartScorator Native\runtime`. SQLite, settings
 
 To update, finish active games, download an app backup in **Settings → Advanced**, and run the native installer from the updated source ZIP. To test data from a Docker SQLite installation, download its app backup and restore the ZIP in **Settings → Advanced** in the native instance. Check the restored data before using the native installation for live games.
 
-**Remove** stops the native process and removes its runtime. The data folder stays available for reinstall. For permanent removal, save any backups you want to keep, run **Remove**, then delete the remaining `%LOCALAPPDATA%\DartScorator Native` folder separately.
+**Remove** stops the native app and its optional services and removes their runtime. The data folder stays available for reinstall. For permanent removal, save any backups you want to keep, run **Remove**, then delete the remaining `%LOCALAPPDATA%\DartScorator Native` folder separately.
 
 ## Docker Desktop installation
 
@@ -35,6 +35,20 @@ The Windows package includes tournaments, browser audio, local Piper and Kokoro 
 
 Connect the Dartkeypad and confirm that it appears under **Ports (COM & LPT)** in Windows Device Manager. Keypads with a Silicon Labs CP2102 USB-to-UART adapter require the **CP210x Universal Windows Driver**. If Device Manager shows **Code 28** for the CP2102, extract the driver ZIP, right-click the device and choose **Update driver → Browse my computer for drivers**. Select the extracted folder with **Include subfolders** checked. Once Windows assigns a COM port, continue with setup. [Silicon Labs driver downloads](https://www.silabs.com/software-and-tools/usb-to-uart-bridge-vcp-drivers?tab=downloads)
 
+### Docker-free installation
+
+Run the native installer with the USB option. This also adds the bridge to an existing native installation.
+
+```powershell
+.\Install-DartScorator-Native.cmd -UsbKeypad
+```
+
+Open **Settings → Keypad**, choose the matching COM port, and select **Use this port**. Press a key and check that it appears in the key test. The native launcher starts and stops the bridge with the app, and saves the COM selection in `data\keypad.json`. Subsequent updates keep the bridge enabled. Use `-UsbKeypad` again after an uninstall to restore it with the saved COM selection.
+
+The bridge uses the native app's bundled Node.js and listens locally on TCP port 18081 by default. Choose a free TCP port with `-KeypadPort 18082` during setup if needed. If the COM port is busy, stop the other application or DartScorator bridge that is using the keypad. Bridge logs are in `%LOCALAPPDATA%\DartScorator Native\data\keyserver.log` and `keyserver-error.log`.
+
+### Docker Desktop installation
+
 Choose **Install USB Dartkeypad bridge** in the wizard. If a working Node.js 22 or later with npm is unavailable, the wizard offers to download Node.js 22 LTS with npm into Dart Scorator's installation folder. On a first install, declining continues setup without the USB bridge.
 
 For unattended setup with permission to install Node.js and npm when needed, run:
@@ -47,7 +61,23 @@ In Dart Scorator, open **Settings → Keypad**, choose the matching COM port, an
 
 ## Set up Vision with real cameras
 
-Install 64-bit Python 3.12 with the Windows Python launcher, connect your cameras, and allow desktop apps to access the camera in Windows settings. Choose **Install Vision for Windows cameras** in the wizard or run:
+Connect your cameras and allow desktop apps to access the camera in Windows settings. Vision requires 64-bit Python 3.12 and the `py` launcher. If needed, install the Python install manager, open a new PowerShell, and run `pymanager install 3.12`. You can check the version with `py -3.12 --version`. [Python for Windows](https://www.python.org/downloads/windows/) · [Python install manager instructions](https://docs.python.org/3.14/using/windows.html#installing-runtimes)
+
+### Docker-free Vision
+
+From the source folder, run this command to add Vision to a new or existing native installation.
+
+```powershell
+.\Install-DartScorator-Native.cmd -VisionCameras
+```
+
+Setup uses the installed Python interpreter and installs the Vision dependencies in a private virtual environment. If Python 3.12 or the launcher is missing, setup prints the prerequisite instructions before replacing an existing runtime. The native launcher starts and stops Vision with the app. It keeps Vision enabled in subsequent installer updates and uses loopback port 18083 by default. Choose a free service port with `-VisionPort 18084` if needed.
+
+In **Settings → Vision**, turn on **Vision enabled** and open **Camera setup** to check the previews. Vision stores profiles, test captures and diagnostics in `%LOCALAPPDATA%\DartScorator Native\data\vision`. Service logs are `vision.log` and `vision-error.log` in the `data` folder. **Remove** deletes the private environment and preserves the camera data. Include `-VisionCameras` when reinstalling to reuse those profiles. [Calibration and scoring test](vision-calibration.md)
+
+### Vision with Docker Desktop
+
+Choose **Install Vision for Windows cameras** in the wizard or run:
 
 ```powershell
 .\Install-DartScorator.cmd -Yes -VisionCameras
@@ -69,13 +99,28 @@ In the app, open **Settings → Vision**, enable Vision, then open **Camera setu
 
 ## Connect a phone or second display
 
-The default installation listens only on the PC. To allow other devices on a trusted local network, open PowerShell in the extracted source folder and run:
+Use a trusted local network. Open **Phone Keypad** on the home page or **Connect Phone** during a game. The QR code uses a detected Windows IPv4 address and the app's port. On the second device, open the same address for the display, for example `http://192.168.1.50:8089/display.html` with the native default port.
+
+### Docker-free LAN access
+
+Finish active games before changing network mode. In PowerShell, run either command from the source folder for your installed version.
+
+```powershell
+.\Install-DartScorator-Native.cmd -Action Open -Lan
+.\Install-DartScorator-Native.cmd -Action Open -LocalOnly
+```
+
+`-Lan` allows network devices to reach the app, and `-LocalOnly` returns it to PC-only access. The launcher remembers the choice and also accepts either option during installation. If the PC changes networks, use **Stop** and **Open** to refresh the QR addresses. If a separate device cannot connect, check that it is on the same network and that Windows Firewall permits DartScorator's bundled `runtime\node\node.exe` on private networks.
+
+### Docker Desktop LAN access
+
+To allow other devices on the network, open PowerShell in the extracted source folder and run:
 
 ```powershell
 .\Install-DartScorator.cmd -Lan
 ```
 
-Open **Phone Keypad** on the home page or **Connect Phone** during a game. The QR code uses a detected Windows IPv4 address and the installed port, including when you reached the app from the Start menu shortcut. If the PC changes networks, reopen the Start menu shortcut to refresh the published addresses. Other displays can open the same host and port, for example `http://192.168.1.50:8088/`. If access is blocked, check that both devices are on the same network and that Windows Firewall allows Docker Desktop on private networks.
+If the PC changes networks, reopen the Start menu shortcut to refresh the published addresses. The default Docker Desktop port is 8088. If access is blocked, check that both devices are on the same network and that Windows Firewall allows Docker Desktop on private networks.
 
 If port 8088 is already in use, run `.\Install-DartScorator.cmd -Port 8089` and use port 8089 in the address. To switch back to PC-only access, run `.\Install-DartScorator.cmd -LocalOnly`. Setup remembers the chosen port and network mode on subsequent runs.
 

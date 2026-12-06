@@ -18,6 +18,8 @@
 
 from contextlib import contextmanager
 
+from playwright.sync_api import expect
+
 from support import (
     DOUBLE_TWO, LEAVE_DOUBLE_TWO_FROM_121, THREE_MISSES, THREE_TRIPLE_TWENTIES,
     Scorer, create_player, eventually, php, post,
@@ -89,13 +91,16 @@ def fresh_defaults(browser, origin, api, stack):
     with browser.new_context(base_url=origin) as context:
         page = context.new_page()
         page.goto("/")
-        page.wait_for_function("() => document.querySelector('#game-format').selectedIndex === -1")
-        # Existing defect: binding "First To" clears the "First to" select.
+        expect(page.locator("#c4-rows")).to_have_value("4")
+        # A fresh response spells the format "First To". The browser must still submit a valid selection.
+        expect(page.locator("#game-format")).to_have_value("First to")
         with page.expect_response(
-            lambda response: response.url.endswith("/php/save_settings.php") and response.status == 400,
-        ) as failed_save:
-            page.locator("#game-type").select_option("301")
-        assert failed_save.value.request.post_data_json["gameFormat"] == ""
+            lambda response: response.url.endswith("/php/save_settings.php"),
+        ) as changed:
+            page.locator("#game-type").select_option("connect4")
+        assert changed.value.ok and changed.value.json() == {"success": True}
+        assert changed.value.request.post_data_json["gameFormat"] == "First to"
+    assert php(api, "load_settings")["game_type"] == "connect4"
     assert post(api, "/php/save_settings.php", [], status=200) == {"success": True}
     assert php(api, "load_settings")["game_format"] == "First to"
     assert post(api, "/php/save_settings.php", {"sets": "bogus"}, status=400) == {"error": "Invalid input data"}

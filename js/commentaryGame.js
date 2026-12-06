@@ -16,8 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// Generate and queue commentary for live games on installations with the commentary worker.
 (function () {
   "use strict";
+
+  if (window.DartScoratorConfig?.commentaryDisabled) return;
 
   const { request, generate } = window.CommentaryApi;
   const rules = window.CommentaryRules;

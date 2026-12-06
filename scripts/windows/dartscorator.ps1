@@ -132,24 +132,6 @@ function Start-InstalledStack {
     Invoke-Compose $startArgs
 }
 
-# Return preferred Windows IPv4 addresses for devices on the LAN. Prefer physical adapters and keep
-# routed virtual adapters, which can carry the LAN in a VM. Skip unrouted Docker and WSL switches.
-function Get-LanIPv4Addresses {
-    try {
-        $interfaces = Get-NetIPConfiguration -ErrorAction Stop | Where-Object {
-            $_.NetAdapter.Status -eq 'Up' -and ($_.NetAdapter.HardwareInterface -or $_.IPv4DefaultGateway)
-        } | Sort-Object -Property @{ Expression = { [bool]$_.NetAdapter.HardwareInterface }; Descending = $true },
-            @{ Expression = { [bool]$_.IPv4DefaultGateway }; Descending = $true },
-            @{ Expression = { $_.NetIPv4Interface.InterfaceMetric } }
-        $interfaces | ForEach-Object { $_.IPv4Address } | Where-Object {
-            $_.AddressState -eq 'Preferred' -and -not $_.SkipAsSource -and
-                $_.IPAddress -notmatch '^(0\.|127\.|169\.254\.)'
-        } | Select-Object -ExpandProperty IPAddress -Unique
-    } catch {
-        Write-Warning 'Windows LAN addresses could not be detected. Open Dart Scorator using the PC network address to generate a keypad QR code.'
-    }
-}
-
 function Connect-DockerDesktop {
     Write-Host 'Checking Docker Desktop...'
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
@@ -481,7 +463,7 @@ try {
         } else {
             Invoke-Compose @('down', '--remove-orphans')
             foreach ($file in @($shortcutFile, $composeFile, $sqliteComposeFile, $visionComposeFile, $nativeComposeFile, $keyserverComposeFile,
-                $keyserverProxyFile, $installedScript, (Join-Path $installDir 'favicon.ico'))) {
+                $keyserverProxyFile, $installedScript, (Join-Path $installDir 'lan.ps1'), (Join-Path $installDir 'favicon.ico'))) {
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
             }
             Write-Host 'Dart Scorator removed. Docker volumes and database credentials were kept for reinstallation.'
@@ -593,6 +575,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'keyserver-proxy.conf') -Destination $keyserverProxyFile -Force
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'compose.keyserver.yml') -Destination $keyserverComposeFile -Force
         }
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'lan.ps1') -Destination $installDir -Force
         Copy-Item -LiteralPath $PSCommandPath -Destination $installedScript -Force
         Copy-Item -LiteralPath (Join-Path $source 'favicon.ico') -Destination $installDir -Force
     }
@@ -610,6 +593,7 @@ try {
     $previousLanIPs = $env:DARTSCORATOR_WINDOWS_LAN_IPS
     try {
         $env:DARTSCORATOR_WINDOWS_LAN_IPS = if ($config.DARTSCORATOR_WINDOWS_BIND -eq '0.0.0.0') {
+            . (Join-Path $PSScriptRoot 'lan.ps1')
             (Get-LanIPv4Addresses) -join ','
         } else { '' }
         Start-InstalledStack

@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// Read and populate the home page's match settings and register changes for saving.
+
 export async function validateLegs(gameSettings, saveSettings) {
   const legsInput = document.getElementById("legs");
   const legsValue = parseInt(legsInput.value, 10);
@@ -128,6 +130,7 @@ export function applyGameTypeUI() {
   document.getElementById("rules-group").classList.toggle("d-none", ["connect4", "cricket", "around"].includes(type));
 }
 
+/** Load the game form from either fresh defaults or saved database settings. */
 export function populateFormFields(gameSettings) {
   fillConnectSelects();
   // The server answers with snake_case keys, or camelCase defaults on a new installation
@@ -140,7 +143,9 @@ export function populateFormFields(gameSettings) {
   set("checkout-rule", pick("checkout_rule", "checkoutRule"));
   set("sets", gameSettings.sets);
   set("legs", gameSettings.legs);
-  set("game-format", pick("game_format", "gameFormat"));
+  // Match the form's canonical values even when older settings use title case.
+  const format = String(pick("game_format", "gameFormat") ?? "").trim().toLowerCase();
+  set("game-format", format === "best of" ? "Best of" : "First to");
   showConnectConfig(pick("connect_config", "connectConfig"));
   showCricketConfig(pick("cricket_config", "cricketConfig"));
   const around = pick("around_config", "aroundConfig");

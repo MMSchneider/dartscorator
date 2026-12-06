@@ -16,8 +16,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// Offer match-level commentary options when the installation provides the worker.
 (function () {
   "use strict";
+
+  if (window.DartScoratorConfig?.commentaryDisabled) return;
 
   const section = document.getElementById("match-commentary");
   const start = document.getElementById("start-game-button");

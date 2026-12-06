@@ -37,15 +37,31 @@ The installer, Compose and offline Docker archives passed SHA-256 verification. 
 
 The migration branch adds a per-user Windows launcher for the direct Node/SQLite app. It downloads the pinned Windows Node.js ZIP, verifies its checksum and builds from the source package. The app binds to loopback on port 8089 by default. Application files live in a replaceable runtime directory, with SQLite, settings, uploaded sounds, backups and logs in the separate data directory. [Windows test installation](../windows-install.md#docker-free-windows-test-installation)
 
-On Windows x64, with the Docker engine stopped, a disposable installation recorded a browser game, backed up and restored SQLite and a custom WAV, stopped gracefully and restarted on the same port. An installer update preserved the game, sound library and selected port. Uninstall released the port and removed the runtime, and reinstall recovered the retained game and sound. The native Node test suite passed all 42 tests. The native launcher currently covers the core app, with LAN and optional hardware adapter setup left for follow-up.
+On Windows x64, with the Docker engine stopped, a disposable installation recorded a browser game, backed up and restored SQLite and a custom WAV, stopped gracefully and restarted on the same port. An installer update preserved the game, sound library and selected port. Uninstall released the port and removed the runtime, and reinstall recovered the retained game and sound. The native Node test suite passed all 42 tests.
+
+A separate native Windows run used the optional USB bridge and a physical CP2102 keypad on COM10. The browser observed the USB disconnect and reconnect. Double then 20 updated a 501 game to 461 and saved its SQLite checkpoint. Restart reconnected to the saved COM port. Uninstall closed both listeners and preserved the COM selection and database. [Native USB keypad setup](../windows-install.md#docker-free-installation)
+
+A fresh native database accepted Connect Four from the home form and started the game. The form maps fresh defaults and saved title-case match formats to the values used by the scorer. The native home and game pages skip commentary requests when the launcher indicates that the worker is unavailable.
+
+The optional native Vision runtime showed a live 1280 × 720 preview from an attached USB camera and sent detection status over the app's WebSocket proxy. Stop released the listeners, Open restored the saved camera state, and Remove deleted the private Python environment while keeping camera profiles and SQLite data. Setup without Python showed the prerequisite instructions before staging. [Native Vision setup](../windows-install.md#docker-free-vision)
+
+A separate native Windows Vision simulation rendered three previews, froze and auto-fit a board photo, started the live scoring preview, and recorded one miss across WebSocket reconnects. A repeat submission was rejected, the normal match state stayed empty, and switching Vision off stopped the preview. Physical calibration and recognition require an attached camera aimed at a dartboard.
+
+Advanced settings exported an app ZIP from a disposable `2.0.2-rc.1` Docker container and restored it into a fresh native Windows database. The restored game history, Unicode profiles, game settings, display slides and custom WAV matched the source, and the restore created a safety backup. [Windows update and transfer instructions](../windows-install.md#docker-free-windows-test-installation)
+
+A native Windows browser load test completed 40 visits per board across four boards while creating a backup. Each visit batch reached the live display and all SQLite checkpoints in 1.25 seconds median and 1.39 seconds maximum on the test PC. [Four-board regression](../../tests/regression/realtime.py)
+
+A separate synthetic history with 10,000 games and 20,000 player results returned the expected history, leaderboard and player totals. Across three native Windows runs, median request and JSON-decode times were 1.14 seconds for history and 0.64 seconds for player statistics.
+
+Native LAN mode supplied the Windows IPv4 address and configured port in both phone QR dialogs. Mobile Chromium followed the LAN link and scored a double 20, and a separate display on the same origin showed 461. Restart kept LAN mode, and switching to PC-only access removed the network listener and preserved the players and game checkpoint. A separate physical phone is still needed to verify the PC's inbound firewall and wireless network path. [Native LAN setup](../windows-install.md#docker-free-lan-access)
 
 ### Remaining acceptance
 
 | Phases | Work still open |
 |---|---|
-| 8–11 and 21 | Run a sustained four-board session on target hardware. Include a physical phone joining from the Windows QR code, hardware keypad reconnect, live displays, real Vision recognition and calibration, and physical audio output. Measure target resource use and test representative large historical data. |
+| 8–11 and 21 | Run a sustained four-board session on target hardware. Include a physical phone joining from the Windows QR code, keypad reconnect on Raspberry Pi, live displays, real Vision recognition and calibration, and physical audio output. Measure target resource use and repeat the history checks with representative target data. |
 | 12 internet play | Deferred to a later release. Existing LAN keypads, live displays and tournaments remain in migration acceptance. Account permissions beyond the current LAN and tournament PIN model still need a scope decision. |
-| 13–20 and 22 | Verify Docker-to-native data transfer, LAN and optional adapters for the Docker-free Windows launcher. Run first install, upgrade, restart, backup and recovery on the affected Windows, macOS and Raspberry Pi deployment targets. Include target networking, kiosk, Fire TV, service diagnostics, the security review and release checks. [Docker-free installation acceptance](migration-plan.md#docker-free-installation-acceptance) |
+| 13–20 and 22 | Verify native Windows LAN on a separate device and complete the optional speech setup. Run first install, upgrade, restart, backup and recovery on the affected Windows, macOS and Raspberry Pi deployment targets. Include target networking, kiosk, Fire TV, service diagnostics, the security review and release checks. [Docker-free installation acceptance](migration-plan.md#docker-free-installation-acceptance) |
 | 23 | Retire the PHP, Apache and MariaDB production paths after supported legacy upgrades and rollbacks are signed off and callers of the remaining direct PHP URLs are accounted for. Keep the isolated importer and regression fixtures. |
 
 [Phase gates](migration-plan.md#phase-gates) · [Definition of done](../migration.md#28-definition-of-done)
@@ -288,11 +304,10 @@ The separate 40-visit run used four scorers and took a median of 1.25 seconds pe
 
 ## Existing defects and open work
 
-- On a fresh database the defaults response includes `gameFormat: "First To"`, while the home page offers `First to`. Binding the default clears the selection and a settings change can return HTTP 400. Starting after that failed save is blocked until the format is selected. Capture this case separately from migration regressions.
 - The legacy `load_selected_players.php` query returns HTTP 500 because it references columns absent in the tracked schema. Confirm old schema/client history before changing its behavior or removing it.
 - The legacy scorer displays Double In as a manual rule. A single still counts on the first visit. The baseline preserves this observed rule behavior.
 - Internet play and WebRTC are deferred. The tracked sources describe the current LAN trust model and have no matching implementation for general account registration, favorites or separate UDP discovery. Verify released clients and firmware where they may rely on current LAN discovery or permissions.
 - The Windows LAN QR fix is verified with mobile Chromium in a disposable Windows Docker Desktop stack. A separate physical phone and the installer update through the Start menu remain part of target testing. [Windows instructions](../windows-install.md#connect-a-phone-or-second-display)
-- Windows USB reconnect and camera calibration, Pi hardware and kiosk controls, ALSA playback, installer upgrades, target-network Avahi and Fire TV still need platform verification. The backup CLI is covered directly. Production scheduling and physical Vision recognition still need target environments.
+- Windows camera calibration, Pi hardware and kiosk controls, ALSA playback, installer upgrades, target-network Avahi and Fire TV still need platform verification. The backup CLI is covered directly. Production scheduling and physical Vision recognition still need target environments.
 - Native macOS and Raspberry Pi verification, sustained four-board throughput on target hardware, and Unicode search and sorting parity still need targeted coverage.
 - Complete the deferred Raspberry Pi and Windows hardware checks when devices are available. Fresh installer and Docker package defaults use the direct Node image. Existing MariaDB installs retain their compatibility deployment until their data is imported and verified. [Direct Node web image](sqlite-storage.md#serve-sqlite-through-node)
