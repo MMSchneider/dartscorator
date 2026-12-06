@@ -138,11 +138,7 @@ async function run() {
   }
 }
 
-if (process.platform === "win32") {
-  console.log("Run the commentary worker fixture in the Linux Docker image.");
-} else {
-  run().then(() => console.log("Commentary worker queue, failures, voice isolation and persistence passed")).catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
-}
+run().then(() => console.log("Commentary worker queue, failures, voice isolation and persistence passed")).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

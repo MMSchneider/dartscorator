@@ -89,15 +89,19 @@ async function synthesisCommand(appRoot: string, engine: NameTtsConfig["engine"]
   let unavailable: string;
   if (engine === "kokoro") {
     const root = process.env.KOKORO_TTS_DIR || "/opt/dartscorator/tts/kokoro";
-    file = join(root, "runtime", "bin", "python");
+    file = process.platform === "win32"
+      ? join(root, "runtime", "Scripts", "python.exe") : join(root, "runtime", "bin", "python");
     assets = [join(appRoot, "scripts", "synthesize-kokoro.py"), join(root, "kokoro-v1.0.int8.onnx"), join(root, "voices-v1.0.bin")];
     args = [...assets, voice, voice.startsWith("b") ? "en-gb" : "en-us", output];
     unavailable = "Kokoro is unavailable. Finish installing its model and try again.";
   } else {
-    file = process.env.PIPER_BIN || "/opt/dartscorator/tts/piper";
+    const python = process.env.PIPER_PYTHON;
+    file = python || process.env.PIPER_BIN || "/opt/dartscorator/tts/piper";
     const model = join(process.env.PIPER_MODEL_DIR || "/opt/dartscorator/tts/models", voice + ".onnx");
     assets = [model, model + ".json"];
-    args = ["-m", model, "-f", output];
+    // The Windows virtual environment moves during setup. Python's module entry avoids
+    // the pip-generated launcher, which embeds the environment's original path.
+    args = [...(python ? ["-X", "utf8", "-m", "piper"] : []), "-m", model, "-f", output];
     unavailable = "This Piper voice is unavailable. Finish installing the models and try again.";
   }
   try {

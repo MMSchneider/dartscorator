@@ -1,6 +1,6 @@
 # Install Dart Scorator on Windows
 
-The Docker-free test installer runs the web app directly on Windows with optional USB Dartkeypad and Vision support. This guide also covers Docker Desktop setup and bundled speech.
+The Docker-free test installer runs the web app directly on Windows with optional USB Dartkeypad, Vision, and local speech. This guide also covers Docker Desktop setup.
 
 ## Docker-free Windows test installation
 
@@ -30,6 +30,18 @@ To update, finish active games, download an app backup in **Settings → Advance
 The wizard lets you choose the web port, network access, whether to open the browser, and how much output to show. Run `.\Install-DartScorator.cmd -Yes` in PowerShell to use saved settings or defaults without prompts. Add `-Verbose` to stream Docker output. The full log is saved in `%LOCALAPPDATA%\DartScorator\install.log`.
 
 The Windows package includes tournaments, browser audio, local Piper and Kokoro voices, email configuration and automatic backups. For sound on the PC, select **Browser only** under **Settings → Sounds**. The Linux installer supports kiosk controls. [Dynamic Commentary setup](playing.md#dynamic-commentary) · [Linux installer](linux-install.md)
+
+## Set up local speech and commentary without Docker
+
+Install x64 Python 3.12 and the `py` launcher if needed. The prerequisite check runs before setup replaces an existing runtime. The first install downloads Piper, Kokoro, and their voice models into the app's private runtime. [Python for Windows](https://www.python.org/downloads/windows/)
+
+```powershell
+.\Install-DartScorator-Native.cmd -Speech
+```
+
+In **Settings → Sounds**, select **Browser only** for playback and **AI voice** for score announcements. Choose Piper or Kokoro, then use **Benchmark AI voice** to try a score announcement. To hear match remarks, enable them separately in **Settings → Dynamic Commentary**. The player editor can preview a generated name and save the recording. [Dynamic Commentary controls](playing.md#dynamic-commentary)
+
+The launcher starts and stops the commentary worker with the app and remembers the option on upgrades. It uses loopback port 18085 by default. Choose a free port with `-SpeechPort 18086` if needed. Logs are in `data\commentary.log` and `data\commentary-error.log`. **Remove** deletes the private environment and voice models. SQLite, saved name recordings, commentary settings and cached WAVs stay in `data`. Include `-Speech` when reinstalling to reconnect to that data.
 
 ## Set up a USB Dartkeypad
 

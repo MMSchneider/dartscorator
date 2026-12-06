@@ -33,6 +33,10 @@ The consolidated legacy comparison and cutover suite passed with `--node-web --m
 
 The installer, Compose and offline Docker archives passed SHA-256 verification. Both offline bundles loaded their images and served a fresh database through the direct Node listener. The HTTP checks covered static asset caching, private file restrictions and the response when Vision is disabled. The ARM64 check ran under emulation on Docker Desktop. [Docker package instructions](../docker-install.md#offline-bundle)
 
+### Windows test bundle `2.0.2-rc.2`
+
+A local source ZIP from the migration branch includes the Windows keypad, Vision, LAN and speech options. The ZIP passed integrity and SHA-256 checks, and its extracted installer started the core app with Python absent from `PATH`. This bundle is available for Windows acceptance. The cross-platform release checks are still open.
+
 ### Docker-free Windows test installer
 
 The migration branch adds a per-user Windows launcher for the direct Node/SQLite app. It downloads the pinned Windows Node.js ZIP, verifies its checksum and builds from the source package. The app binds to loopback on port 8089 by default. Application files live in a replaceable runtime directory, with SQLite, settings, uploaded sounds, backups and logs in the separate data directory. [Windows test installation](../windows-install.md#docker-free-windows-test-installation)
@@ -55,13 +59,15 @@ A separate synthetic history with 10,000 games and 20,000 player results returne
 
 Native LAN mode supplied the Windows IPv4 address and configured port in both phone QR dialogs. Mobile Chromium followed the LAN link and scored a double 20, and a separate display on the same origin showed 461. Restart kept LAN mode, and switching to PC-only access removed the network listener and preserved the players and game checkpoint. A separate physical phone is still needed to verify the PC's inbound firewall and wireless network path. [Native LAN setup](../windows-install.md#docker-free-lan-access)
 
+The optional native speech setup uses x64 Python 3.12 and stages Piper, Kokoro, and their models in the application runtime. Both engines generated player names, score clips and commentary through the app origin on Windows. Chromium scored 180 in a 501 game, received the worker's generated remark and completed browser playback. Restart and an ordinary installer update preserved the speech option, port, settings, name recordings and commentary cache. Remove stopped the worker and removed its models and virtual environment while preserving data. Setup without Python produced prerequisite instructions before staging. [Native speech setup](../windows-install.md#set-up-local-speech-and-commentary-without-docker)
+
 ### Remaining acceptance
 
 | Phases | Work still open |
 |---|---|
 | 8–11 and 21 | Run a sustained four-board session on target hardware. Include a physical phone joining from the Windows QR code, keypad reconnect on Raspberry Pi, live displays, real Vision recognition and calibration, and physical audio output. Measure target resource use and repeat the history checks with representative target data. |
 | 12 internet play | Deferred to a later release. Existing LAN keypads, live displays and tournaments remain in migration acceptance. Account permissions beyond the current LAN and tournament PIN model still need a scope decision. |
-| 13–20 and 22 | Verify native Windows LAN on a separate device and complete the optional speech setup. Run first install, upgrade, restart, backup and recovery on the affected Windows, macOS and Raspberry Pi deployment targets. Include target networking, kiosk, Fire TV, service diagnostics, the security review and release checks. [Docker-free installation acceptance](migration-plan.md#docker-free-installation-acceptance) |
+| 13–20 and 22 | Verify native Windows LAN on a separate device. Run first install, upgrade, restart, backup and recovery on the affected Windows, macOS and Raspberry Pi deployment targets. Include target networking, kiosk, Fire TV, service diagnostics, the security review and release checks. [Docker-free installation acceptance](migration-plan.md#docker-free-installation-acceptance) |
 | 23 | Retire the PHP, Apache and MariaDB production paths after supported legacy upgrades and rollbacks are signed off and callers of the remaining direct PHP URLs are accounted for. Keep the isolated importer and regression fixtures. |
 
 [Phase gates](migration-plan.md#phase-gates) · [Definition of done](../migration.md#28-definition-of-done)

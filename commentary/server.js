@@ -79,6 +79,7 @@ const jobs = new Map();
 const keyJobs = new Map();
 let recentMatches = new Map();
 let active = 0;
+let stopping = false;
 let preparationPaused = false;
 let preparing = 0;
 let loadRetry;
@@ -144,7 +145,7 @@ function runProvider(args, input, limit, timeout) {
     const command = [entry, ...args];
     const child = spawn(process.platform === "win32" ? runner : "nice",
       process.platform === "win32" ? command : ["-n", "10", runner, ...command],
-      { stdio: ["pipe", "pipe", "pipe"] });
+      { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let length = 0;
     let errors = "";
     const chunks = [];
@@ -236,7 +237,9 @@ function pruneJobs(now = Date.now()) {
   for (const [id, match] of recentMatches) if (now - match.time > 60 * 60 * 1000) recentMatches.delete(id);
 }
 
+/** Run ready jobs up to the configured worker limit while the service accepts work. */
 function pump(settings) {
+  if (stopping) return;
   pruneJobs();
   const underLoad = settings.deferWhenBusy && os.loadavg()[0] >= os.availableParallelism();
   while (active < settings.workers) {
@@ -529,11 +532,28 @@ server.requestTimeout = 15000;
 server.headersTimeout = 10000;
 
 if (require.main === module) {
+  /** Prepare the private cache and start the standalone service on loopback. */
   async function start() {
     await fs.mkdir(cache, { recursive: true, mode: 0o700 });
     const leftover = (await fs.readdir(cache)).filter((name) => /^\.[a-f0-9-]{36}\.tmp$/.test(name));
     await Promise.all(leftover.map((name) => fs.unlink(path.join(cache, name)).catch(() => {})));
     server.listen(Number(process.env.DARTS_COMMENTARY_PORT || 8096), "127.0.0.1");
+    const request = process.env.DARTS_COMMENTARY_STOP_REQUEST;
+    if (request) {
+      // The Windows launcher drains the public listener first. Let active jobs finish their
+      // bounded synthesis and cache writes before the launcher replaces the runtime.
+      const watcher = setInterval(async () => {
+        const pid = await fs.readFile(request, "utf8").catch(() => "");
+        if (stopping || pid.trim() !== String(process.pid)) return;
+        stopping = true;
+        clearInterval(watcher);
+        clearTimeout(loadRetry);
+        server.close();
+        const deadline = setTimeout(() => server.closeAllConnections(), 5000);
+        deadline.unref();
+      }, 250);
+      watcher.unref();
+    }
   }
   start().catch((error) => { console.error(error.message); process.exitCode = 1; });
 }
