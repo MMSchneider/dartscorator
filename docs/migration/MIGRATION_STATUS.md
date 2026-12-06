@@ -61,6 +61,10 @@ Native LAN mode supplied the Windows IPv4 address and configured port in both ph
 
 The optional native speech setup uses x64 Python 3.12 and stages Piper, Kokoro, and their models in the application runtime. Both engines generated player names, score clips and commentary through the app origin on Windows. Chromium scored 180 in a 501 game, received the worker's generated remark and completed browser playback. Restart and an ordinary installer update preserved the speech option, port, settings, name recordings and commentary cache. Remove stopped the worker and removed its models and virtual environment while preserving data. Setup without Python produced prerequisite instructions before staging. [Native speech setup](../windows-install.md#set-up-local-speech-and-commentary-without-docker)
 
+### Docker-free Linux test installer
+
+`bash install.sh --native` installs the core Node.js and SQLite app per user from a source package. On disposable Debian x86-64 without system Node.js, Python, Docker or the legacy stack, the extracted Linux test archive passed browser scoring, WAV upload, backup, restart and upgrade. The update preserved the bind setting, port and data and saved a verified pre-update SQLite snapshot. An occupied upgrade port left the other listener running and restored service on the previous port. Remove kept the data, and reinstall recovered the game with the listener on loopback. Physical target and optional native hardware checks remain open. [Linux native installation](../linux-install.md#docker-free-linux-test-installation)
+
 ### Remaining acceptance
 
 | Phases | Work still open |

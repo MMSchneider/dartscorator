@@ -1,8 +1,33 @@
 # Install Dart Scorator on Linux
 
-The production installer supports 64-bit Ubuntu, Linux Mint and Debian on `x86_64` or `aarch64`, in addition to Raspberry Pi OS. It detects the distribution and hardware before changing the system.
+The Docker-free test installer runs the Node.js and SQLite app directly on 64-bit Linux. The Docker installer supports Ubuntu, Linux Mint, Debian and Raspberry Pi OS and includes the host hardware integrations.
 
-## Fresh installation
+## Docker-free Linux test installation
+
+Use the full source package on 64-bit Linux with glibc on `x86_64` or `aarch64`. Run setup as your normal user. It needs Bash, `curl`, CA certificates, and the standard `coreutils`, `tar`, `gzip` and `util-linux` tools. It downloads the pinned Node.js runtime, verifies its SHA-256 checksum, installs the locked app dependencies, and builds the app.
+
+```bash
+bash install.sh --native
+```
+
+The core app includes browser scoring, tournaments, recorded audio and SQLite backups. Open `http://localhost:8089/` on the Linux machine. For another device on a trusted LAN, install with `--lan` and use the Linux machine's network address in the browser. Add `--port 8090` to choose another port. Setup remembers the network mode and port on upgrades. Use `--local-only` during setup to return to PC-only access.
+
+The installer stores its replaceable app and Node.js files in `${XDG_DATA_HOME:-$HOME/.local/share}/dartscorator-native/runtime`. The sibling `data` directory holds SQLite, settings, uploaded sounds, backups and `server.log`. Use `--directory PATH` for a separate installation and include the same option on its lifecycle commands.
+
+```bash
+bash install.sh --native status
+bash install.sh --native stop
+bash install.sh --native open
+bash install.sh --native remove
+```
+
+Run the same `install` command from an updated source package to upgrade. Finish active games and download an app ZIP from **Settings → Advanced** first. Setup builds the replacement before stopping the app and saves a verified SQLite snapshot in `data/upgrade-backups` before starting the new version. To move from a Docker SQLite installation, export an app ZIP from it and restore the ZIP in **Settings → Advanced** on the native app.
+
+`remove` stops the server and deletes its runtime. The data folder remains available for reinstall. For permanent removal, save any backups you want to keep, then delete the remaining installation directory separately. Use the Docker installer below for USB Dartkeypad, Vision, speech and commentary, kiosk integration, or automatic startup on Linux.
+
+## Docker installation
+
+### Fresh installation
 
 Copy the bootstrap script to the Linux computer and run it as your normal user (not with `sudo`):
 
@@ -54,7 +79,7 @@ bash bootstrap.sh -- --kiosk
 
 This installs a minimal X/Openbox session and disables an enabled display manager because the kiosk owns the local screen. Do not use `--kiosk` on a computer whose normal desktop you want to retain.
 
-## Existing checkout
+### Existing checkout
 
 From an already cloned repository, run:
 
@@ -68,11 +93,11 @@ Use `--with-ai-models` to include the optional Vision AI models on a fresh setup
 
 See [Vision installation](vision-install.md) for camera discovery, simulation and hardware checks, and the [playing guide](playing.md#vision-camera-setup-and-scoring-tests) for calibration and the scoring test.
 
-## Updates and backups
+### Updates and backups
 
 The Linux and Pi installers use the same **Settings → General → Software update** workflow. Use **Install version …** for tagged releases and **Other versions and preview changes** to select an older release or follow the preview branch. The command `dartscorator-update` updates the checked-out branch. Download a backup before updating from **Settings → Advanced**. [Update and backup walkthrough](install.md#updates-and-backups)
 
-## Uninstall
+### Uninstall
 
 From the checkout used for installation, run this as the user who installed Dart Scorator:
 
@@ -82,7 +107,7 @@ bash uninstall.sh
 
 This removes the Compose containers and network, the Dart Scorator systemd services and the desktop or kiosk launcher. It keeps Docker, named volumes, credentials, the checkout and backups for reinstallation. Broader host changes such as the hostname, swap and previously disabled services can be managed separately on the host.
 
-## Supported systems
+### Supported systems
 
 The setup accepts:
 

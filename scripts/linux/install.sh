@@ -44,6 +44,12 @@
 #   --dry-run          show the setup plan without changing the system
 set -euo pipefail
 
+# Keep the existing Compose entry point and dispatch the opt-in per-user installation early.
+if [[ ${1:-} == --native ]]; then
+  shift
+  exec bash "$(dirname -- "$0")/native.sh" "$@"
+fi
+
 BUILD=auto
 WITH_AI_MODELS=auto
 WIZARD=1
