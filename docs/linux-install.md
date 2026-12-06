@@ -27,7 +27,7 @@ Run the same `install` command from an updated source package to upgrade. Finish
 
 ### Optional Vision and commentary
 
-Vision and commentary require Python 3.10–3.13 with `venv`. On Debian or Ubuntu, install the prerequisites with `sudo apt install python3 python3-venv`. Setup downloads the Python packages and, for commentary, the Piper and Kokoro voice models. Run setup from the new extracted package as the same Linux user to add either service to an existing native installation.
+When you select Vision or commentary, setup downloads and verifies a pinned Python 3.13 runtime for your CPU architecture. It installs Python and the service dependencies in the app's per-user runtime. Commentary also downloads the Piper and Kokoro voice models. A compatible runtime is reused on upgrades and removed with `bash install.sh --native remove`. Run setup from the new extracted package as the same Linux user to add either service to an existing native installation.
 
 ```bash
 bash install.sh --native --vision --commentary

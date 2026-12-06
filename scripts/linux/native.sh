@@ -32,9 +32,9 @@ Usage: bash install.sh --native [install|open|stop|status|remove] [options]
   --port PORT        Web listener port, 1024-65535 (install only, default 8089)
   --lan              Allow trusted local network devices (install only)
   --local-only       Bind to this machine (install only, the fresh default)
-  --vision           Install the camera service (optional, requires Python 3 and venv)
+  --vision           Install the camera service (includes private Python)
   --vision-port PORT Set the private Vision port (default 18083)
-  --commentary       Install local speech and commentary (optional, requires Python 3 and venv)
+  --commentary       Install local speech and commentary (includes private Python)
   --commentary-port PORT Set the private commentary port (default 18085)
 
 Remove stops the app and deletes its runtime. Data and backups stay in data/.
@@ -342,7 +342,6 @@ case $action in
     case $requested_commentary in '') ;; default) if [[ $commentary_port == 0 ]]; then commentary_port=18085; fi ;; *) commentary_port=$requested_commentary ;; esac
     valid_port "$port" || fail 'Choose a port from 1024 to 65535.'
     validate_service_ports || fail 'Choose distinct service ports between 1024 and 65535.'
-    check_service_requirements
     mkdir -p -- "$data"
     clear_runtime "$stage"
     mkdir -- "$stage"

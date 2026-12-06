@@ -33,9 +33,60 @@ validate_service_ports() {
   fi
 }
 
-# Build the selected services before stopping an existing installation. Model files can be reused on update.
-build_services() {
+# Stage the pinned CPython release for this machine. Reuse an already installed copy of the same archive.
+stage_python() {
+  local release=20261201 version=3.13.18 architecture checksum archive
+  # Digests from the upstream Python Build Standalone release assets for 20261201.
+  case $(uname -m) in
+    x86_64)
+      architecture=x86_64
+      checksum=6b9a3ca15bd1a14613d89ad374d7bd2e020e7a5ac7df2ad0159fd10d8605a182 ;;
+    aarch64|arm64)
+      architecture=aarch64
+      checksum=13df21530cd9a7b6eb08dc9ee3d8a20ddfc68bf4ab8b06c209d026d59a893291 ;;
+    *) fail 'The private Python runtime requires Linux x86-64 or ARM64.' ;;
+  esac
+  archive="cpython-$version+$release-$architecture-unknown-linux-gnu-install_only_stripped.tar.gz"
+  if [[ -f $runtime/python/.archive && $(< "$runtime/python/.archive") == "$archive" &&
+        $("$runtime/python/bin/python3" --version 2>/dev/null) == "Python $version" ]]; then
+    if cp -a -- "$runtime/python" "$stage/python"; then
+      printf 'Reusing DartScorator Python %s.\n' "$version"
+      return
+    fi
+    # A partial copy cannot serve as the base interpreter. Fetch a clean copy before swapping runtimes.
+    rm -rf -- "$stage/python"
+  fi
+
+  printf 'Installing DartScorator Python %s for Vision and commentary.\n' "$version"
+  curl --fail --silent --show-error --location --retry 2 --connect-timeout 15 --max-time 180 \
+    "https://github.com/astral-sh/python-build-standalone/releases/download/$release/$archive" \
+    -o "$stage/python.tar.gz" || fail 'Could not download the private Python runtime. Check your internet connection and rerun setup.'
+  printf '%s  %s\n' "$checksum" "$stage/python.tar.gz" | sha256sum --check --status ||
+    fail 'The private Python download failed SHA-256 verification.'
+  mkdir -- "$stage/python"
+  tar -xzf "$stage/python.tar.gz" --strip-components=1 -C "$stage/python"
+  rm -- "$stage/python.tar.gz"
+  [[ $("$stage/python/bin/python3" --version) == "Python $version" ]] ||
+    fail 'The private Python runtime could not run. Use a compatible 64-bit glibc Linux distribution.'
+  printf '%s\n' "$archive" > "$stage/python/.archive"
+}
+
+# Keep Python's executable link within the app and point venv at its final base interpreter.
+# This runs after all pip and model setup, just before stage moves to runtime.
+relocate_service_venv() {
+  local environment=$1 interpreter
+  interpreter=$(realpath --relative-to="$environment/bin" "$stage/python/bin/python3")
+  ln -sfn -- "$interpreter" "$environment/bin/python3"
+  printf 'home = %s\ninclude-system-site-packages = false\n' "$runtime/python/bin" > "$environment/pyvenv.cfg"
+}
+
+# Build selected services before stopping the current app. Keep the system's Python environment out of setup.
+build_services() (
   local source=$1 staged_app=$stage/app
+  if [[ $vision_port == 0 && $commentary_port == 0 ]]; then return 0; fi
+  unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
+  stage_python
+  export PATH="$stage/python/bin:$PATH"
   if [[ $vision_port != 0 ]]; then
     mkdir -- "$stage/vision"
     python3 -m venv "$stage/vision/venv"
@@ -44,6 +95,7 @@ build_services() {
     "$stage/vision/venv/bin/python" -c 'import cv2, fastapi, uvicorn'
     cp -R -- "$source/vision/app" "$source/vision/main.py" "$stage/vision/"
     printf '%s\n' "$vision_port" > "$stage/vision/port"
+    relocate_service_venv "$stage/vision/venv"
   fi
   if [[ $commentary_port != 0 ]]; then
     mkdir -p -- "$stage/speech/kokoro" "$staged_app/scripts"
@@ -57,17 +109,10 @@ build_services() {
     cp -R -- "$source/commentary" "$staged_app/"
     cp -- "$source/scripts/synthesize-kokoro.py" "$staged_app/scripts/"
     printf '%s\n' "$commentary_port" > "$stage/speech/port"
+    relocate_service_venv "$stage/speech/piper-runtime"
+    relocate_service_venv "$stage/speech/kokoro/runtime"
   fi
-}
-
-# Verify Python and its bundled venv tooling before staging either optional service.
-check_service_requirements() {
-  if [[ $vision_port == 0 && $commentary_port == 0 ]]; then return 0; fi
-  if ! command -v python3 >/dev/null || ! python3 -c \
-    'import ensurepip, sys, venv; sys.exit(not ((3, 10) <= sys.version_info[:2] < (3, 14)))' >/dev/null 2>&1; then
-    fail 'Vision and commentary require Python 3.10–3.13 with venv. Install python3 and python3-venv, then rerun setup.'
-  fi
-}
+)
 
 # Explicit environment settings shared by the web and speech processes.
 speech_environment() {
