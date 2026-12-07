@@ -73,25 +73,45 @@ function Read-SetupChoice([string]$Label, [bool]$Default) {
     }
 }
 
-function Invoke-Docker([string[]]$DockerArgs) {
-    if ($Action -eq 'Install' -and (Test-Path -LiteralPath $installLog)) {
-        $ErrorActionPreference = 'Continue'
+# Run Docker Desktop commands with installer logging, returning stdout for callers that inspect it.
+# Retry only context file locks encountered before Docker reaches the daemon.
+function Invoke-Docker([string[]]$DockerArgs, [switch]$CaptureOutput) {
+    $logOutput = $Action -eq 'Install' -and (Test-Path -LiteralPath $installLog)
+    $ErrorActionPreference = 'Continue'
+    $maxAttempts = 5
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        $contextLocked = $false
+        $output = @()
         & $docker --context desktop-linux @DockerArgs 2>&1 | ForEach-Object {
             $line = "$_"
-            Add-Content -LiteralPath $installLog -Value $line
-            if ($showDetails) { Write-Host $line }
+            $captureLine = $CaptureOutput -and $_ -isnot [System.Management.Automation.ErrorRecord]
+            if ($line -match 'unable to resolve docker endpoint: context "desktop-linux".*meta\.json:.*being used by another process') {
+                $contextLocked = $true
+            }
+            if ($logOutput) { Add-Content -LiteralPath $installLog -Value $line }
+            if ($captureLine) { $output += $line }
+            elseif (-not $logOutput -or $showDetails) { Write-Host $line }
         }
-    } else {
-        & $docker --context desktop-linux @DockerArgs
-    }
-    if ($LASTEXITCODE -ne 0) {
         $code = $LASTEXITCODE
-        if ($Action -eq 'Install' -and (Test-Path -LiteralPath $installLog)) {
-            if (-not $showDetails) { Get-Content -LiteralPath $installLog -Tail 12 | Out-Host }
-            throw "Docker command failed (exit $code). Full log: $installLog"
-        }
-        throw "Docker command failed (exit $code). See the output above."
+        if ($code -eq 0) { return $output }
+        # Docker has not reached the daemon when context resolution fails.
+        if (-not $contextLocked -or $attempt -eq $maxAttempts) { break }
+        $message = "Docker Desktop's Linux context is temporarily locked. Retrying ($attempt/$($maxAttempts - 1))..."
+        if ($logOutput) { Add-Content -LiteralPath $installLog -Value $message }
+        Write-Host $message -ForegroundColor Yellow
+        Start-Sleep -Seconds ([math]::Pow(2, $attempt - 1))
     }
+
+    $failure = if ($contextLocked) {
+        'Docker Desktop still cannot read its Linux context file. Restart Docker Desktop, wait for the engine to start, and retry.'
+    } else {
+        "Docker command failed (exit $code)."
+    }
+    if ($logOutput) {
+        if (-not $showDetails) { Get-Content -LiteralPath $installLog -Tail 12 | Out-Host }
+        throw "$failure Full log: $installLog"
+    }
+    throw "$failure See the output above."
 }
 
 # Always use the installed project's name, volume names and persisted listener selection.
@@ -135,12 +155,16 @@ function Start-InstalledStack {
     Invoke-Compose $startArgs
 }
 
+# Start Docker Desktop if needed and wait until its Linux engine accepts commands.
 function Connect-DockerDesktop {
     Write-Host 'Checking Docker Desktop...'
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
     $desktopStarted = $false
     do {
-        $engine = & $docker --context desktop-linux info --format '{{.OSType}}' 2>$null
+        $engine = & {
+            $ErrorActionPreference = 'Continue'
+            & $docker --context desktop-linux info --format '{{.OSType}}' 2>$null
+        }
         if ($LASTEXITCODE -eq 0 -and $engine -eq 'linux') { return }
         if (-not $desktopStarted) {
             if (Get-Process 'Docker Desktop' -ErrorAction SilentlyContinue) {
@@ -523,8 +547,8 @@ try {
             }
         }
         if (-not (Test-Path -LiteralPath $envFile)) {
-            $existingVolumes = & $docker --context desktop-linux volume ls --format '{{.Name}}'
-            if ($LASTEXITCODE -ne 0) { throw 'Could not check for an existing Dart Scorator database.' }
+            # Recover the persisted settings before setup can change the database mode or filename.
+            $existingVolumes = Invoke-Docker @('volume', 'ls', '--format', '{{.Name}}') -CaptureOutput
             if ($existingVolumes -contains 'dartscorator-windows_dbdata' -or
                 $existingVolumes -contains 'dartscorator-windows_core-data') {
                 throw "An existing database volume was found. Restore $envFile before running setup."
