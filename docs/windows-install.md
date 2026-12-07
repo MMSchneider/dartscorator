@@ -8,6 +8,8 @@ Use the full source ZIP or the migration checkout on 64-bit Windows. The install
 
 The test installation includes browser scoring, tournaments, recorded audio and SQLite backups. It listens on the PC by default, with optional access for devices on the same local network.
 
+Open **DartScorator Native** from the desktop or Start menu to start the app and open the browser. In **Settings → General → Desktop startup**, choose separately whether to start at sign-in and whether to open fullscreen. Fullscreen uses Edge, Chrome or Firefox.
+
 The runtime is in `%LOCALAPPDATA%\DartScorator Native\runtime`. SQLite, settings, uploaded WAVs, backups and server logs are in `%LOCALAPPDATA%\DartScorator Native\data`. Both are separate from the Docker Desktop installation. Run these commands from the source folder:
 
 ```powershell
@@ -25,7 +27,7 @@ To update, finish active games, download an app backup in **Settings → Advance
 1. Install and start Docker Desktop for Windows. Complete its first-run setup and use Linux containers, typically through WSL 2. [Docker Desktop installation guide](https://docs.docker.com/desktop/setup/install/windows-install/)
 2. Download the Dart Scorator source ZIP or use your existing checkout. Extract the whole ZIP before running setup.
 3. Double-click **Install-DartScorator.cmd** in the top-level folder. The first run needs internet access to download the base images and build Dart Scorator.
-4. When setup finishes, it opens Dart Scorator at `http://127.0.0.1:8088/`. Use **Dart Scorator** in the Start menu to open it again. Docker Desktop runs the app in the background.
+4. When setup finishes, it opens Dart Scorator at `http://127.0.0.1:8088/`. Use **Dart Scorator** on the desktop or in the Start menu to start it again. The same two startup switches are under **Settings → General → Desktop startup**.
 
 The wizard lets you choose the web port, network access, whether to open the browser, and how much output to show. Run `.\Install-DartScorator.cmd -Yes` in PowerShell to use saved settings or defaults without prompts. Add `-Verbose` to stream Docker output. The full log is saved in `%LOCALAPPDATA%\DartScorator\install.log`.
 

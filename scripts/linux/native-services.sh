@@ -65,6 +65,24 @@ ensure_host_service_tools() {
   done
 }
 
+# Grant the installer account access to dialout devices and report when the login still has old groups.
+ensure_keypad_access() {
+  if [[ $keypad_port == 0 ]] || ! getent group dialout >/dev/null 2>&1; then return 0; fi
+  local install_user
+  install_user=$(id -un)
+  if [[ " $(id -nG "$install_user") " != *" dialout "* ]]; then
+    printf 'Adding %s to the dialout group with sudo for USB keypad access.\n' "$install_user"
+    if ! sudo usermod -aG dialout "$install_user"; then
+      printf 'USB keypad access requires dialout membership. Run sudo usermod -aG dialout %s as an administrator, then sign out and back in.\n' "$install_user" >&2
+      return 0
+    fi
+  fi
+  # A running bridge inherits the current session's groups even after usermod updates the account.
+  if [[ " $(id -nG) " != *" dialout "* ]]; then
+    printf 'To apply the dialout group, sign out and back in, then run bash install.sh --native stop followed by bash install.sh --native open. Include your --directory option if you used one.\n'
+  fi
+}
+
 # Stage the standalone bridge with its locked dependencies and verify that the native serial binding loads.
 build_keypad_service() (
   local source=$1 staged_node=$2 npm=$3 bridge=$stage/keyserver

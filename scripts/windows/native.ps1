@@ -34,7 +34,8 @@ param(
     [switch]$Speech,
     [ValidateRange(1024, 65535)]
     [int]$SpeechPort,
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [switch]$AutoStart
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,6 +44,13 @@ $runtime = Join-Path $install 'runtime'
 $stage = Join-Path $install 'stage'
 $previous = Join-Path $install 'previous'
 $data = Join-Path $install 'data'
+$desktopSettings = Join-Path $data 'update'
+$installedLauncher = Join-Path $runtime 'native.ps1'
+$desktopName = if ($install -eq (Join-Path $env:LOCALAPPDATA 'DartScorator Native')) { 'DartScorator Native' } else {
+    "DartScorator Native ($([IO.Path]::GetFileName($install)))"
+}
+. (Join-Path $PSScriptRoot 'desktop.ps1')
+if ($AutoStart -and -not (Test-DesktopFlag $desktopSettings 'desktop-autostart')) { return }
 $marker = Join-Path $install '.dartscorator-native'
 $portFile = Join-Path $data 'native-port.txt'
 $bindFile = Join-Path $data 'native-bind.txt'
@@ -456,7 +464,7 @@ function Build-NativeRuntime([string]$Source, [int]$BridgePort, [int]$CameraPort
     Copy-Item -LiteralPath (Join-Path $Source 'audio/packs'), (Join-Path $Source 'audio/library') -Destination (Join-Path $app 'audio') -Recurse
     Copy-Item -LiteralPath (Join-Path $Source 'docs/images') -Destination (Join-Path $app 'docs') -Recurse
     Copy-Item -LiteralPath (Join-Path $Source 'data/limited_dart_finishes_modified.json') -Destination (Join-Path $app 'data')
-    Copy-Item -LiteralPath $PSCommandPath, (Join-Path $PSScriptRoot 'lan.ps1') -Destination $stage
+    Copy-Item -LiteralPath $PSCommandPath, (Join-Path $PSScriptRoot 'lan.ps1'), (Join-Path $PSScriptRoot 'desktop.ps1') -Destination $stage
 
     $node = Join-Path $stage 'node\node.exe'
     $npm = Join-Path $stage 'node\node_modules\npm\bin\npm-cli.js'
@@ -515,6 +523,7 @@ try {
     if ($Action -in @('Stop', 'Remove')) {
         Stop-NativeApp
         if ($Action -eq 'Remove') {
+            Set-DesktopShortcuts $desktopName $installedLauncher '' -Remove
             foreach ($path in @($runtime, $stage, $previous)) { Clear-RuntimeDirectory $path }
             Write-Host "DartScorator Native removed. Data and backups are in $data"
         }
@@ -596,6 +605,8 @@ try {
             }
             Clear-RuntimeDirectory $previous
         } finally { Clear-RuntimeDirectory $stage }
+        Initialize-DesktopFlags $desktopSettings
+        Set-DesktopShortcuts $desktopName $installedLauncher (Join-Path $runtime 'app\favicon.ico') " -Directory `"$install`""
     } else {
         # A mode change only restarts the public listener so connected hardware keeps its service.
         $modeChanged = $bindAddress -ne $previousBind
@@ -616,7 +627,7 @@ try {
         }
     }
     Write-Host "DartScorator Native is ready at $url"
-    if (-not $NoBrowser) { Start-Process $url }
+    if (-not $NoBrowser) { Open-DesktopBrowser $url $desktopSettings }
 } finally {
     if ($locked) { $mutex.ReleaseMutex() }
     $mutex.Dispose()

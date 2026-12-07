@@ -155,25 +155,52 @@ test("ZIP restores live SQLite, sound files and settings, with an independent sa
 });
 
 test("legacy SQL uploads and stored ZIPs migrate using the existing safety backup workflow", async t => {
-  const { request, db, data } = await fixture(t);
+  const { root, request, db, data } = await fixture(t);
+  const vision = join(root, "uncalibrated-vision");
+  const priorVision = process.env.DARTS_VISION_DATA_DIR;
+  process.env.DARTS_VISION_DATA_DIR = vision;
+  t.after(() => {
+    if (priorVision === undefined) delete process.env.DARTS_VISION_DATA_DIR;
+    else process.env.DARTS_VISION_DATA_DIR = priorVision;
+  });
   const schema = (await readFile(join(__dirname, "../../sql/schema.sql"), "utf8"))
     .replace(/^CREATE TABLE (`\w+`) \(/gm, "DROP TABLE IF EXISTS $1;\nCREATE TABLE $1 (");
   const row = [73, "'Júlia 張 🎯 O\\'Neil \\\\ darts'", "''", ...Array(20).fill(0),
     "'2025-01-02 12:00:00'", "NULL", 0];
   const second = [74, "'Second player'", ...row.slice(2)];
-  const insert = "INSERT INTO `players` VALUES\n(" + row.join(",") + "),\n(" + second.join(",") + ");\n";
-  const dump = "-- Dart Scorator database backup\n" + schema.replace("/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE",
-    insert + "/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE");
-  const footer = "\n-- Dump completed on 2025-01-02 12:00:00\n";
+  // The legacy Docker backup adds MariaDB-specific session and transaction wrappers around the rows.
+  const insert = [
+    "SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;",
+    "LOCK TABLES `players` WRITE;",
+    "INSERT INTO `players` VALUES",
+    "(" + row.join(",") + "),",
+    "(" + second.join(",") + ");",
+    "UNLOCK TABLES;",
+    "COMMIT;",
+    "SET AUTOCOMMIT=@OLD_AUTOCOMMIT;",
+    "INSERT INTO `game_history` VALUES ('legacy-game','501','First to','Straight','Double',1,1,'2025-01-02 12:00:00','2025-01-02 12:01:00',60,73);",
+    "INSERT INTO `game_player_stats` VALUES (1,'legacy-game',73,501,180,1,100.00,1,100.000000,15,1,1,0,0,1,1,2,0,1,0,0,0),",
+    "(2,'legacy-game',74,401,140,1,0.00,0,80.000000,15,1,1,1,1,0,0,0,2,0,1,0,0);",
+  ].join("\n") + "\n";
+  const dump = "-- Dart Scorator database backup\n" +
+    "/*M!999999\\- enable the sandbox mode */\n" +
+    "/*M!100616 SET @OLD_NOTE_VERBOSITY=@@NOTE_VERBOSITY, NOTE_VERBOSITY=0 */;\n" +
+    schema.replace("/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE", insert + "/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE") +
+    "\n/*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;\n";
+  const footer = "-- Dump completed on 2025-01-02 12:00:00\n";
   db.exec("INSERT INTO players (name,email) VALUES ('Current player','')");
   assert.match((await upload(request, dump, "incomplete.sql", 400)).error, /incomplete/);
-  assert.match((await upload(request, dump + "DELETE FROM players;" + footer, "unexpected.sql", 400)).error, /unexpected SQL/);
+  assert.match((await upload(request, dump + "DELETE FROM players;\n" + footer, "unexpected.sql", 400)).error, /unexpected SQL/);
+  const unsafeDirective = dump.replace("NOTE_VERBOSITY=0", "NOTE_VERBOSITY=0, SQL_MODE='NO_BACKSLASH_ESCAPES'");
+  assert.match((await upload(request, unsafeDirective + footer, "unexpected-directive.sql", 400)).error, /unexpected SQL/);
   assert.equal(db.prepare("SELECT name FROM players").get().name, "Current player");
 
   const restored = await upload(request, dump + footer, "legacy.sql");
   assert.match(restored.notices[0], /Migrated the legacy SQL backup to SQLite/);
   assert.equal(db.prepare("SELECT name FROM players WHERE id = 73").get().name, "Júlia 張 🎯 O'Neil \\ darts");
   assert.equal(db.prepare("SELECT name FROM players WHERE id = 74").get().name, "Second player");
+  assert.deepEqual(db.prepare("SELECT game_won, game_lost FROM game_player_stats ORDER BY id").all()
+    .map(row => [row.game_won, row.game_lost]), [[2, 0], [0, 2]]);
   await command(request, "restore_stored", { file: restored.safety_backup });
   assert.equal(db.prepare("SELECT name FROM players").get().name, "Current player");
 
@@ -183,6 +210,10 @@ test("legacy SQL uploads and stored ZIPs migrate using the existing safety backu
   const zip = new ZipFile();
   zip.addBuffer(Buffer.from(dump + footer), "database.sql");
   zip.addBuffer(Buffer.from('{"_volume":37}'), "sound-settings.json");
+  const reference = Buffer.from([0xff, 0xd8, 0xff, 57]);
+  const visionConfig = JSON.stringify({ cameras: [{ calibration: { reference: "archive-camera.jpg" } }] });
+  zip.addBuffer(Buffer.from(JSON.stringify({ mail: null, slides: null, keypad: null, vision: visionConfig })), "app-settings.json");
+  zip.addBuffer(reference, "vision-references/archive-camera.jpg");
   const written = pipeline(zip.outputStream, createWriteStream(join(legacy, name)));
   zip.end();
   await written;
@@ -190,6 +221,8 @@ test("legacy SQL uploads and stored ZIPs migrate using the existing safety backu
   assert.match(migrated.safety_backup, /^before-restore-/);
   assert.equal(db.prepare("SELECT created_at FROM players WHERE id = 73").get().created_at, "2025-01-02 17:00:00");
   assert.equal(JSON.parse(await readFile(join(data, "sound_settings.json"), "utf8"))._volume, 37);
+  assert.equal(await readFile(join(vision, "config.json"), "utf8"), visionConfig);
+  assert.deepEqual(await readFile(join(vision, "references", "archive-camera.jpg")), reference);
 });
 
 test("raw SQLite restores database rows and rolls them back if companion publication fails", async t => {

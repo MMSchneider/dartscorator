@@ -27,17 +27,25 @@ import { copyFile, mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { CoreConfig } from "../configuration/core-config.js";
 import { HttpError } from "../server/http-error.js";
+import { desktopSettingsDirectory } from "../services/host-files.js";
 import { nameVoiceProvider } from "../services/player-name-tts.js";
 import { callerPacks } from "../services/sound-catalog.js";
 import { classicCaller, maxSoundBytes, migrateSoundLibrary, soundName, withSoundLibrary } from "../services/sound-library.js";
 import { maxAssetBytes, maxBackupBytes, maxSettingsBytes, referenceName, type ArchivePart, type ExtractedBackup } from "./archive.js";
 
-const settings = ["mail", "commentary", "slides", "display", "keypad", "desktop-autostart", "vision", "vision-ai"] as const;
+const desktopFlags = ["desktop-autostart", "desktop-fullscreen"] as const;
+const settings = ["mail", "commentary", "slides", "display", "keypad", ...desktopFlags, "vision", "vision-ai"] as const;
 type Setting = typeof settings[number];
 
 /** Portable setting files are text, and null records a setting using the installation default. */
 type SettingsFiles = Partial<Record<Setting, string | null>>;
 type Undo = (() => void)[];
+
+/** Return the installed flag path only when the host launcher provisioned its file. */
+function desktopFlagPath(directory: string, name: typeof desktopFlags[number]): string | null {
+  const path = join(directory, name);
+  return regularFile(path) ? path : null;
+}
 
 /** Allow real JSON objects, including the empty-array representation used by the legacy sound setting. */
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -48,7 +56,7 @@ function object(value: unknown): Record<string, unknown> | undefined {
 /** Resolve only installed destinations. An unavailable host capability is reported on restore. */
 function pathsFor(config: CoreConfig): Record<Setting, string | null> {
   const data = config.dataDirectory;
-  const autostart = join(data, "update", "desktop-autostart");
+  const desktop = desktopSettingsDirectory(data);
   const vision = process.env.DARTS_VISION_DATA_DIR;
   return {
     mail: join(data, "mail_settings.json"),
@@ -56,7 +64,8 @@ function pathsFor(config: CoreConfig): Record<Setting, string | null> {
     slides: join(data, "display_slides.json"),
     display: existsSync(join(data, "display")) ? join(data, "display", "display.conf") : null,
     keypad: join(data, "keypad.json"),
-    "desktop-autostart": regularFile(autostart) ? autostart : null,
+    "desktop-autostart": desktopFlagPath(desktop, "desktop-autostart"),
+    "desktop-fullscreen": desktopFlagPath(desktop, "desktop-fullscreen"),
     vision: vision ? resolve(vision, "config.json") : null,
     "vision-ai": vision ? resolve(vision, "ai-settings.json") : null,
   };
@@ -91,8 +100,8 @@ function validateSettings(input: unknown): { files: SettingsFiles; names: Set<st
       throw new HttpError(400, "Invalid saved setting in the backup.");
     }
     if (value === null) continue;
-    if (key === "desktop-autostart") {
-      if (value !== "0" && value !== "1") throw new HttpError(400, "Invalid desktop autostart setting in the backup.");
+    if (desktopFlags.some(flag => flag === key)) {
+      if (value !== "0" && value !== "1") throw new HttpError(400, "Invalid desktop startup setting in the backup.");
       continue;
     }
     if (key === "display") {
@@ -227,7 +236,7 @@ export function archiveAssets(snapshot: ExtractedBackup): ArchivePart[] {
   return parts;
 }
 
-/** Replace one setting via an atomic rename, preserving the autostart marker's host ownership. */
+/** Create missing asset directories and atomically replace files, preserving autostart marker ownership. */
 function publishSetting(path: string, data: Buffer | null, mode: number, inPlace = false): void {
   if (data === null) {
     if (regularFile(path)) unlinkSync(path);
@@ -238,6 +247,8 @@ function publishSetting(path: string, data: Buffer | null, mode: number, inPlace
     try { writeSync(file, data, 0, data.length, 0); } finally { closeSync(file); }
     return;
   }
+  // Camera reference directories may not exist on a fresh install that has never been calibrated.
+  mkdirSync(dirname(path), { recursive: true });
   const staged = join(dirname(path), ".backup-setting-" + randomUUID());
   try {
     writeFileSync(staged, data, { flag: "wx", mode });
@@ -298,15 +309,17 @@ export async function stageAssets(config: CoreConfig, snapshot: ExtractedBackup)
         vision: "The target has no Vision volume to apply the saved camera settings.",
         "vision-ai": "The target has no Vision volume to apply the saved camera settings.",
         "desktop-autostart": "The target has no desktop autostart setting to apply.",
+        "desktop-fullscreen": "The target has no desktop fullscreen setting to apply.",
       } as const;
       if (path === null) {
         if (value !== null && key in absent) notices.add(absent[key as keyof typeof absent]);
         continue;
       }
       if (key === "display" && value === null && existsSync(path)) value = "output=auto\nmode=auto\nrotation=normal\npointer=show\n";
-      if (key === "desktop-autostart" && value === null) continue;
+      const desktopFlag = desktopFlags.some(flag => flag === key);
+      if (desktopFlag && value === null) continue;
       const mode = key === "display" ? 0o664 : key === "vision" || key === "vision-ai" ? 0o644 : 0o600;
-      const changed = applySetting(path, value === null ? null : Buffer.from(value), mode, maxSettingsBytes, key === "desktop-autostart");
+      const changed = applySetting(path, value === null ? null : Buffer.from(value), mode, maxSettingsBytes, desktopFlag);
       if (changed && (key === "vision" || key === "vision-ai")) notices.add("Restart the Vision service to load the restored camera settings.");
       if (changed && key === "keypad") notices.add("If a USB keypad bridge is running, restart it to load the restored port.");
     }

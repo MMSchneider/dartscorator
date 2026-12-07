@@ -92,6 +92,14 @@ test("a fresh file installs the complete schema and opens every connection with 
 test("schema upgrades preserve IDs and roll back DDL on failure", async (t) => {
   const { file, open } = await fixture(t);
   const old = firstVersion(open, file);
+  addGame(old);
+  addGame(old, "DeletedGame");
+  old.exec(`
+    INSERT INTO game_player_stats VALUES
+      (17, 'FixtureGame', 42, 501, 180, 1, 10000, 1, 100000000, 15, 1, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0),
+      (31, 'DeletedGame', 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+    DELETE FROM game_player_stats WHERE id = 31;
+  `);
   old.exec("CREATE INDEX idx_game_history_tournament_end ON game_history (tournament_id)");
   assert.throws(() => open(file), /already exists/);
   assert.equal(old.prepare("PRAGMA user_version").get().user_version, 1);
@@ -105,6 +113,11 @@ test("schema upgrades preserve IDs and roll back DDL on failure", async (t) => {
   assert.equal(upgraded.prepare("INSERT INTO players (name, email) VALUES ('New', '')").run().lastInsertRowid, 43);
   assert.equal(upgraded.prepare("SELECT name FROM sqlite_schema WHERE name = 'idx_game_history_end'").get().name,
     "idx_game_history_end");
+  assert.equal(upgraded.prepare("SELECT game_won FROM game_player_stats WHERE id = 17").get().game_won, 1);
+  assert.equal(upgraded.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'game_player_stats'").get().seq, 31);
+  assert.throws(() => upgraded.exec("UPDATE game_player_stats SET game_lost = 128"), /CHECK constraint/);
+  upgraded.exec("DELETE FROM game_history WHERE game_id = 'FixtureGame'");
+  assert.equal(upgraded.prepare("SELECT id FROM game_player_stats WHERE id = 17").get(), undefined);
 });
 
 test("the receipt migration preserves the version 4 keypad queue and cursor", async (t) => {

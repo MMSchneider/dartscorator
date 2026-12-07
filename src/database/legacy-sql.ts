@@ -44,6 +44,14 @@ interface DumpTable {
 
 const legacyLimit = 64 * 1024 * 1024;
 const sandboxDirective = /^\/\*M!999999\\- enable the sandbox mode \*\/;?$/;
+/** MariaDB dump wrappers with no row data. They are recognized and discarded, never executed. */
+const mariaDbDumpWrappers = new Set([
+  "/*M!100616 SET @OLD_NOTE_VERBOSITY=@@NOTE_VERBOSITY, NOTE_VERBOSITY=0 */;",
+  "/*M!100616 SET NOTE_VERBOSITY=@OLD_NOTE_VERBOSITY */;",
+  "SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;",
+  "COMMIT;",
+  "SET AUTOCOMMIT=@OLD_AUTOCOMMIT;",
+]);
 const escapes = new Map(Object.entries({ "0": "\0", b: "\b", n: "\n", r: "\r", t: "\t", Z: "\x1a", "\\": "\\", "'": "'", '"': '"' }));
 
 /** Reject an unsupported dump construct without including uploaded data in the diagnostic. */
@@ -180,7 +188,7 @@ function readDump(text: string): DumpTable[] {
       }
       continue;
     }
-    if (/^LOCK TABLES `\w+` WRITE;$/.test(line) || line === "UNLOCK TABLES;" ||
+    if (mariaDbDumpWrappers.has(line) || /^LOCK TABLES `\w+` WRITE;$/.test(line) || line === "UNLOCK TABLES;" ||
         /^\/\*![0-9]+ ALTER TABLE `\w+` (?:DISABLE|ENABLE) KEYS \*\/;$/.test(line)) continue;
     badDump("an unexpected SQL statement or dump layout");
   }

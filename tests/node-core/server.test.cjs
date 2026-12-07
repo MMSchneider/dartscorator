@@ -21,7 +21,7 @@
 const assert = require("node:assert/strict");
 const { createHmac } = require("node:crypto");
 const { once } = require("node:events");
-const { mkdir, mkdtemp, rm, stat, writeFile } = require("node:fs/promises");
+const { mkdir, mkdtemp, readFile, rm, stat, writeFile } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
@@ -75,6 +75,31 @@ test("installed assets under .local are served while hidden request paths stay p
   for (const path of ["/%2eprivate.js", "/data/sounds/Fixture%2020%25.wav"]) {
     assert.equal((await request(path)).status, 403);
   }
+});
+
+test("desktop login and fullscreen update separate installed flags", async t => {
+  const data = await mkdtemp(join(tmpdir(), "dartscorator-desktop-flags-"));
+  t.after(() => rm(data, { recursive: true, force: true }));
+  const flags = join(data, "update");
+  await mkdir(flags);
+  const request = await serve(t, loadConfig({ DARTS_DATA_DIR: data }));
+  const route = "/api/desktop-autostart";
+  const save = values => request(route, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values),
+  });
+  assert.deepEqual(await request(route).then(response => response.json()), { available: false, enabled: false });
+  assert.equal((await save({ fullscreen: true })).status, 409);
+  await writeFile(join(flags, "desktop-autostart"), "0");
+  assert.deepEqual(await request("/php/desktop_autostart.php").then(response => response.json()), { available: true, enabled: false });
+  assert.equal((await save({ fullscreen: true })).status, 409);
+  await writeFile(join(flags, "desktop-fullscreen"), "0");
+  assert.deepEqual(await (await save({ fullscreen: true })).json(),
+    { available: true, enabled: false, fullscreenAvailable: true, fullscreen: true });
+  assert.deepEqual(await (await save({ enabled: true })).json(),
+    { available: true, enabled: true, fullscreenAvailable: true, fullscreen: true });
+  assert.equal((await save({ enabled: false, fullscreen: false })).status, 400);
+  assert.equal(await readFile(join(flags, "desktop-autostart"), "utf8"), "1");
+  assert.equal(await readFile(join(flags, "desktop-fullscreen"), "utf8"), "1");
 });
 
 test("name preview tokens expire and only match their session, name and voice", (t) => {

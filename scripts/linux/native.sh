@@ -263,7 +263,7 @@ build_runtime() {
   cp -R -- "$source/docs/images" "$staged_app/docs/"
   cp -- "$source/data/limited_dart_finishes_modified.json" "$staged_app/data/"
   cp -- "$source/dartscorator_commentary_rules.json" "$staged_app/"
-  cp -- "$script_directory/native.sh" "$script_directory/native-services.sh" "$stage/"
+  cp -- "$script_directory/native.sh" "$script_directory/native-services.sh" "$script_directory/desktop.cjs" "$stage/"
   (
     cd -- "$staged_app"
     export npm_config_update_notifier=false
@@ -327,6 +327,7 @@ case $action in
     else printf 'DartScorator Native is stopped.\n'; exit 1; fi ;;
   remove)
     stop_server
+    if [[ -f $runtime/desktop.cjs ]]; then "$node" "$runtime/desktop.cjs" remove "$root"; fi
     for path in "$runtime" "$stage" "$previous"; do clear_runtime "$path"; done
     printf 'DartScorator Native removed. Data and backups are in %s.\n' "$data" ;;
   open)
@@ -382,5 +383,7 @@ case $action in
       fail 'The new installation did not start.'
     fi
     clear_runtime "$previous"
+    ensure_keypad_access
+    "$node" "$runtime/desktop.cjs" install "$root"
     show_address ;;
 esac

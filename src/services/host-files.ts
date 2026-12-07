@@ -18,6 +18,12 @@
 
 import { closeSync, constants, ftruncateSync, openSync, writeFileSync } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+
+/** Desktop Docker installations use host-bound flags, while native and Pi installs keep them in app data. */
+export function desktopSettingsDirectory(dataDirectory: string): string {
+  return process.env.DARTS_DESKTOP_SETTINGS_DIR || join(dataDirectory, "update");
+}
 
 export async function accessibleFile(path: string, mode = constants.R_OK): Promise<boolean> {
   try {

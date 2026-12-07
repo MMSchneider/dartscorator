@@ -63,7 +63,7 @@ To replay or dry-run a snapshot without database access, use the same local moun
 
 In the Node.js app, open **Settings → Advanced → Database backup** and select the old Dart Scorator ZIP or SQL file. Restore detects full Dart Scorator MariaDB or MySQL dumps, validates and converts their data to SQLite, and creates a safety backup before replacing the current data. A legacy app ZIP also restores the settings and media it contains. The same workflow works for legacy backups already listed on the server.
 
-Automatic conversion supports full UTF-8 dumps up to 64 MiB with table definitions, UTC `TIMESTAMP` values and hex-encoded nonempty BLOBs. For `DATETIME` fields, restore defaults to the current app time zone for app dates and UTC for database dates. Set both original zones under **Time zones for older SQL backups** if the old installation used different values. Incomplete or unsupported dumps and ambiguous local timestamps stop the restore before the current data is replaced.
+Automatic conversion supports full UTF-8 dumps up to 64 MiB with table definitions, UTC `TIMESTAMP` values and hex-encoded nonempty BLOBs. It recognizes the MariaDB session and transaction wrappers used in legacy Docker app backups. For `DATETIME` fields, restore defaults to the current app time zone for app dates and UTC for database dates. Set both original zones under **Time zones for older SQL backups** if the old installation used different values. Incomplete or unsupported dumps and ambiguous local timestamps stop the restore before the current data is replaced.
 
 Use the isolated workflow below if automatic conversion rejects the backup or you need to resolve ambiguous times explicitly.
 

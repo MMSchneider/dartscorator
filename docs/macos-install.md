@@ -4,7 +4,7 @@
 2. Download and extract the Dart Scorator source ZIP, or use a checkout. Open Terminal in that folder.
 3. Run `bash install.sh`. The first build needs internet access. When the app is ready, setup opens it at `http://127.0.0.1:8088/`.
 
-For everyday use, run `bash install.sh --open` or visit the app address while Docker Desktop is running. Run `bash install.sh --stop` to stop the containers. Closing the browser leaves the app running.
+Open **DartScorator** from the desktop to start the app and open the browser, or run `bash install.sh --open`. **Settings → General → Desktop startup** lets you choose independently whether the app opens at sign-in and whether the launcher opens fullscreen. Fullscreen requires Chrome, Edge, Brave or Firefox. Regular windows open in your default browser. Run `bash install.sh --stop` to stop the containers. Closing the browser leaves the app running.
 
 The wizard lets you choose the web port, network access, whether to open the browser, and how much output to show. Use `bash install.sh --yes` to accept saved settings or defaults without prompts. Add `--verbose` to stream command output. The full log is saved as `install.log` in the installation folder.
 

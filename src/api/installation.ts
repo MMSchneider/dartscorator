@@ -27,17 +27,46 @@ import type { CoreConfig } from "../configuration/core-config.js";
 import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
 import { loadDisplaySlides, saveDisplaySlides } from "../services/display-slides.js";
-import { readHostText } from "../services/host-files.js";
+import { desktopSettingsDirectory, readHostText } from "../services/host-files.js";
 import { legacyTruthy, readJsonObject, smallJsonBody } from "./request-json.js";
 
 const slideRoutes = ["/api/display-slides", "/php/display_slides.php"];
 const autostartRoutes = ["/api/desktop-autostart", "/php/desktop_autostart.php"];
 
+/** Read a provisioned, writable launcher flag without following links or creating a host file. */
+async function desktopFlag(path: string): Promise<boolean | undefined> {
+  const available = await lstat(path).then(async stat => {
+    if (!stat.isFile()) return false;
+    await access(path, constants.W_OK);
+    return true;
+  }).catch(() => false);
+  if (!available) return undefined;
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const byte = Buffer.alloc(1);
+    const { bytesRead } = await file.read(byte, 0, byte.length, 0);
+    return bytesRead === 1 && byte[0] === 49;
+  } finally {
+    await file.close();
+  }
+}
+
 /** Register host and display routes, including the original PHP-compatible URLs. */
 export function installationRoutes(config: CoreConfig): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const hostFile = join(config.dataDirectory, "display", "host.txt");
-  const autostartFile = join(config.dataDirectory, "update", "desktop-autostart");
+  const desktopDirectory = desktopSettingsDirectory(config.dataDirectory);
+  const autostartFile = join(desktopDirectory, "desktop-autostart");
+  const fullscreenFile = join(desktopDirectory, "desktop-fullscreen");
+
+  /** Preserve the legacy response when only its login flag is provisioned. */
+  async function desktopSettings() {
+    const [enabled, fullscreen] = await Promise.all([desktopFlag(autostartFile), desktopFlag(fullscreenFile)]);
+    return {
+      available: enabled !== undefined, enabled: enabled ?? false,
+      ...(fullscreen === undefined ? {} : { fullscreenAvailable: true, fullscreen }),
+    };
+  }
 
   router.all(["/api/host-info", "/php/host_info.php"], async (_request, response) => {
     if (config.browser.desktopPlatform === "windows") {
@@ -73,45 +102,37 @@ export function installationRoutes(config: CoreConfig): Router {
     if (request.method === "GET" || request.method === "POST") return next();
     response.set("Allow", "GET, POST");
     throw new HttpError(405, "Method not allowed.");
-  }, async (request, response, next) => {
-    const available = await lstat(autostartFile).then(async (stat) => {
-      if (!stat.isFile()) return false;
-      await access(autostartFile, constants.W_OK);
-      return true;
-    }).catch(() => false);
-    if (available) return next();
-    if (request.method === "POST") throw new HttpError(409, "Desktop autostart is unavailable on this installation.");
-    response.json({ available: false, enabled: false });
   });
 
   router.get(autostartRoutes, async (_request, response) => {
     try {
-      const file = await open(autostartFile, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-      try {
-        const byte = Buffer.alloc(1);
-        const { bytesRead } = await file.read(byte, 0, byte.length, 0);
-        response.json({ available: true, enabled: bytesRead === 1 && byte[0] === 49 });
-      } finally {
-        await file.close();
-      }
+      response.json(await desktopSettings());
     } catch {
       throw new HttpError(500, "Could not read the desktop autostart setting.");
     }
   });
-  router.post(autostartRoutes, (request, _response, next) => {
+  router.post(autostartRoutes, async (request, _response, next) => {
+    const settings = await desktopSettings();
+    if (!settings.available && !settings.fullscreenAvailable) {
+      throw new HttpError(409, "Desktop autostart is unavailable on this installation.");
+    }
     if (request.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
       throw new HttpError(415, "Send a JSON setting.");
     }
     next();
   }, smallJsonBody, async (request, response) => {
-    const message = "Choose whether desktop autostart is enabled.";
-    const { enabled } = readJsonObject(request.body, message);
-    if (typeof enabled !== "boolean") throw new HttpError(400, message);
-    const file = await open(autostartFile, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0)).catch(() => {
+    const message = "Choose whether desktop autostart or fullscreen is enabled.";
+    const { enabled, fullscreen } = readJsonObject(request.body, message);
+    const changingFullscreen = fullscreen !== undefined;
+    const value = changingFullscreen ? fullscreen : enabled;
+    if (typeof value !== "boolean" || (changingFullscreen && enabled !== undefined)) throw new HttpError(400, message);
+    const path = changingFullscreen ? fullscreenFile : autostartFile;
+    if (await desktopFlag(path) === undefined) throw new HttpError(409, "This desktop setting is unavailable.");
+    const file = await open(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0)).catch(() => {
       throw new HttpError(500, "Could not open the desktop autostart setting.");
     });
     try {
-      const { bytesWritten } = await file.write(enabled ? "1" : "0", 0);
+      const { bytesWritten } = await file.write(value ? "1" : "0", 0);
       if (bytesWritten !== 1) throw new Error("Incomplete write");
       await file.sync();
     } catch {
@@ -119,7 +140,7 @@ export function installationRoutes(config: CoreConfig): Router {
     } finally {
       await file.close();
     }
-    response.json({ available: true, enabled });
+    response.json(await desktopSettings());
   });
   return router;
 }

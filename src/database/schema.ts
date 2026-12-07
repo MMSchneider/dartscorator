@@ -27,12 +27,14 @@ import { remoteKeyReceipts } from "./migrations/005-remote-key-receipts.js";
 import { tournamentBoardPublishers } from "./migrations/006-tournament-board-publishers.js";
 import { tournamentDisplayClaims } from "./migrations/007-tournament-display-claims.js";
 import { tournamentScoringClaims } from "./migrations/008-tournament-scoring-claims.js";
+import { gameResultCounters } from "./migrations/009-game-result-counters.js";
 import { writeTransaction } from "./transaction.js";
 
 export const APPLICATION_ID = 0x44415254; // DART
 const migrations = [
   initialSchema, accessIndexes, tournamentTokenKey, remoteKeysSchema,
   remoteKeyReceipts, tournamentBoardPublishers, tournamentDisplayClaims, tournamentScoringClaims,
+  gameResultCounters,
 ];
 export const SCHEMA_VERSION = migrations.length;
 

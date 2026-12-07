@@ -193,6 +193,13 @@ env_set KEYSERVER_PORT "$keyserver_port"
 env_set VISION_PORT "$vision_port"
 env_set DB_HOST_PORT "$db_port"
 env_set SMTP_PORT "$smtp_port"
+# Keep unattended kiosk and headless host startup. A desktop launcher handles normal sign-ins.
+if [[ $KIOSK == 0 ]] && { compgen -G '/usr/share/xsessions/*.desktop' >/dev/null ||
+    compgen -G '/usr/share/wayland-sessions/*.desktop' >/dev/null; }; then
+  env_set DARTSCORATOR_WEB_RESTART_POLICY on-failure
+else
+  env_set DARTSCORATOR_WEB_RESTART_POLICY unless-stopped
+fi
 if [ "$fresh_install" -eq 1 ]; then
   env_set DARTSCORATOR_SQLITE_MODE "${DARTSCORATOR_SQLITE_MODE:-fresh}"
 fi

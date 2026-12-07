@@ -18,7 +18,8 @@
 services:
   web:
     image: dartscorator-web:${DARTSCORATOR_DESKTOP_TAG:-windows}
-    restart: unless-stopped
+    # The per-user launcher controls starting the desktop app after a reboot.
+    restart: on-failure
     ports:
       - "${DARTSCORATOR_WINDOWS_BIND:-${WEB_BIND:-127.0.0.1}}:${DARTSCORATOR_WINDOWS_PORT:-${WEB_PORT:-8088}}:80"
     environment:
@@ -26,6 +27,7 @@ services:
       DARTSCORATOR_SQLITE_MODE: ${DARTSCORATOR_SQLITE_MODE:-legacy}
       DARTSCORATOR_SQLITE_FILE: ${DARTSCORATOR_SQLITE_FILE:-}
       DARTSCORATOR_DESKTOP_PLATFORM: ${DARTSCORATOR_DESKTOP_TAG:-windows}
+      DARTS_DESKTOP_SETTINGS_DIR: /var/lib/dartscorator/desktop
       # Use the same binding as the published port. The installer supplies only host-side IPv4 addresses.
       DARTSCORATOR_WINDOWS_BIND: ${DARTSCORATOR_WINDOWS_BIND:-${WEB_BIND:-127.0.0.1}}
       DARTSCORATOR_WINDOWS_LAN_IPS: ${DARTSCORATOR_WINDOWS_LAN_IPS:-}
@@ -35,6 +37,9 @@ services:
       - appdata:/var/www/html/data
       - core-data:/var/lib/dartscorator-core
       - sounds:/var/www/html/audio/events
+      # Mount only the two flags. The launcher and its browser data stay on the host.
+      - ./desktop-settings/desktop-autostart:/var/lib/dartscorator/desktop/desktop-autostart
+      - ./desktop-settings/desktop-fullscreen:/var/lib/dartscorator/desktop/desktop-fullscreen
     depends_on:
       tts-init:
         condition: service_completed_successfully

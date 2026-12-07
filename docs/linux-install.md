@@ -12,6 +12,8 @@ bash install.sh --native
 
 The core app includes browser scoring, tournaments, recorded audio and SQLite backups. Open `http://localhost:8089/` on the Linux machine. For another device on a trusted LAN, install with `--lan` and use the Linux machine's network address in the browser. Add `--port 8090` to choose another port. Setup remembers the network mode and port on upgrades. Use `--local-only` during setup to return to PC-only access.
 
+Open **DartScorator Native** from the desktop or applications menu to start the app and open the browser. **Settings → General → Desktop startup** has separate switches for opening the app at sign-in and opening it in fullscreen. Fullscreen uses an installed Chromium-based browser or Firefox. GNOME may ask you to allow launching the desktop shortcut.
+
 The installer stores its replaceable app and Node.js files in `${XDG_DATA_HOME:-$HOME/.local/share}/dartscorator-native/runtime`. The sibling `data` directory holds SQLite, settings, uploaded sounds, backups and `server.log`. Use `--directory PATH` for a separate installation and include the same option on its lifecycle commands.
 
 ```bash
@@ -33,7 +35,9 @@ Run setup as your normal user to add the USB bridge to a new or existing native 
 bash install.sh --native --usb-keypad
 ```
 
-Serial port discovery requires `udevadm`. On Debian-based systems, setup uses `sudo` to install the `udev` package if it is missing. In **Settings → Keypad**, choose the keypad's serial port, select **Use this port**, then press a key to check the connection. If the device belongs to the `dialout` group and the bridge reports permission denied, run `sudo usermod -aG dialout "$USER"`, sign out and back in, then run `bash install.sh --native stop` followed by `bash install.sh --native open`.
+Serial port discovery requires `udevadm`. On Debian-based systems, setup uses `sudo` to install the `udev` package if it is missing. On systems with a `dialout` group, setup uses `sudo` to add your account if needed. When setup reports a group change, sign out and back in, then run `bash install.sh --native stop` followed by `bash install.sh --native open`. If setup cannot use `sudo`, ask a system administrator to add your account to `dialout`.
+
+In **Settings → Keypad**, choose the keypad's serial port, select **Use this port**, then press a key to check the connection.
 
 The bridge starts and stops with the app, listens on loopback, and serves the browser through the app's normal address. Use `--keypad-port PORT` during setup to change its private port from 18081. Upgrades remember the port and keep the saved serial device in `data/keypad.json`. Check `data/keyserver.log` for bridge errors.
 
@@ -56,6 +60,8 @@ The `data` folder also holds Vision calibration, commentary settings and output,
 ### Restore an older backup
 
 In **Settings → Advanced → Database backup**, choose a Dart Scorator backup ZIP or SQL file. The app detects supported legacy MariaDB/MySQL backups, converts them to SQLite and creates a safety backup before replacing current data. A ZIP also restores the included settings and sound files. Under **Time zones for older SQL backups**, enter the original time zones if the old installation used different ones. See the [database migration guide](migration/database-migration-guide.md) for supported dumps and recovery options.
+
+After restoring a ZIP from Docker, select the local serial device in **Settings → Keypad**. The backup may contain a device path from inside the old container.
 
 ## Docker installation
 
@@ -84,9 +90,7 @@ The default view shows seven numbered stages. Choose verbose output in the wizar
 
 Installations and updates build one Docker image at a time and retry temporary DNS failures. This reduces peak resource and network usage. An uncached build can take longer because images build in sequence.
 
-On a desktop installation, open **DartScorator** from the desktop or applications menu. The launcher uses your default browser and starts fullscreen with Firefox and Chromium-based browsers. It uses a separate browser profile for the app. Close the window with **Alt+F4** to return to the desktop. For other default browsers, use their fullscreen shortcut after opening the launcher.
-
-Enable **Settings → General → Desktop startup** to open the app automatically when the installation account next signs in. This also works on Raspberry Pi OS Desktop installed with `--no-kiosk`. If the machine already signs in to the desktop automatically, the app opens after boot.
+On a desktop installation, open **DartScorator** from the desktop or applications menu. **Settings → General → Desktop startup** separately controls launching at sign-in and opening fullscreen. Firefox and Chromium-based browsers use a separate profile in fullscreen. Close the window with **Alt+F4** to return to the desktop. These preferences also work on Raspberry Pi OS Desktop installed with `--no-kiosk`.
 
 Setup also leaves existing Apache, MySQL and MariaDB host services alone on these computers. During a new interactive installation it asks for the web, hardware-keypad and Vision camera-service ports, checks whether each host port is already occupied, and suggests the next free port when necessary.
 

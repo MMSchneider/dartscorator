@@ -31,7 +31,8 @@ param(
     [switch]$NoBrowser,
     [switch]$Yes,
     [switch]$Quiet,
-    [switch]$FromShortcut
+    [switch]$FromShortcut,
+    [switch]$AutoStart
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,7 +54,9 @@ $visionPython = Join-Path $visionRuntime '.venv\Scripts\python.exe'
 $visionData = Join-Path $installDir 'vision-data'
 $visionLog = Join-Path $installDir 'vision-error.log'
 $installedScript = Join-Path $installDir 'dartscorator.ps1'
-$shortcutFile = Join-Path ([Environment]::GetFolderPath('Programs')) 'Dart Scorator.lnk'
+$desktopSettings = Join-Path $installDir 'desktop-settings'
+. (Join-Path $PSScriptRoot 'desktop.ps1')
+if ($AutoStart -and -not (Test-DesktopFlag $desktopSettings 'desktop-autostart')) { return }
 $installLog = Join-Path $installDir 'install.log'
 $showDetails = $PSBoundParameters.ContainsKey('Verbose') -and $PSBoundParameters['Verbose']
 
@@ -462,8 +465,10 @@ try {
             Invoke-Compose @('stop')
         } else {
             Invoke-Compose @('down', '--remove-orphans')
-            foreach ($file in @($shortcutFile, $composeFile, $sqliteComposeFile, $visionComposeFile, $nativeComposeFile, $keyserverComposeFile,
-                $keyserverProxyFile, $installedScript, (Join-Path $installDir 'lan.ps1'), (Join-Path $installDir 'favicon.ico'))) {
+            Set-DesktopShortcuts 'Dart Scorator' $installedScript '' -Remove
+            foreach ($file in @($composeFile, $sqliteComposeFile, $visionComposeFile, $nativeComposeFile, $keyserverComposeFile,
+                $keyserverProxyFile, $installedScript, (Join-Path $installDir 'lan.ps1'),
+                (Join-Path $installDir 'desktop.ps1'), (Join-Path $installDir 'favicon.ico'))) {
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
             }
             Write-Host 'Dart Scorator removed. Docker volumes and database credentials were kept for reinstallation.'
@@ -575,9 +580,10 @@ try {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'keyserver-proxy.conf') -Destination $keyserverProxyFile -Force
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'compose.keyserver.yml') -Destination $keyserverComposeFile -Force
         }
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'lan.ps1') -Destination $installDir -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'lan.ps1'), (Join-Path $PSScriptRoot 'desktop.ps1') -Destination $installDir -Force
         Copy-Item -LiteralPath $PSCommandPath -Destination $installedScript -Force
         Copy-Item -LiteralPath (Join-Path $source 'favicon.ico') -Destination $installDir -Force
+        Initialize-DesktopFlags $desktopSettings
     }
 
     if ($Action -eq 'Install') {
@@ -624,15 +630,10 @@ try {
         Write-Host 'Open Settings > Vision > Camera setup to check the cameras.'
     }
     if ($Action -eq 'Install') {
-        $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutFile)
-        $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$installedScript`" -Action Open -FromShortcut"
-        $shortcut.WorkingDirectory = $installDir
-        $shortcut.IconLocation = (Join-Path $installDir 'favicon.ico') + ',0'
-        $shortcut.Save()
+        Set-DesktopShortcuts 'Dart Scorator' $installedScript (Join-Path $installDir 'favicon.ico') ' -FromShortcut'
     }
     Write-Host "Dart Scorator is ready at $url"
-    if (-not $NoBrowser) { Start-Process $url }
+    if (-not $NoBrowser) { Open-DesktopBrowser $url $desktopSettings }
 } catch {
     if ($FromShortcut) {
         Write-Host $_.Exception.Message -ForegroundColor Red

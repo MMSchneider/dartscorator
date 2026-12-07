@@ -24,6 +24,7 @@ usage() {
     '--yes uses the saved settings or defaults and skips the setup wizard.'
 }
 action=install
+autostart=0
 details=auto
 wizard=1
 while [[ $# -gt 0 ]]; do
@@ -31,6 +32,10 @@ while [[ $# -gt 0 ]]; do
     --open|--stop|--uninstall)
       if [[ "$action" != install ]]; then usage >&2; exit 1; fi
       action="${1#--}" ;;
+    --autostart)
+      if [[ "$action" != install ]]; then usage >&2; exit 1; fi
+      action=open
+      autostart=1 ;;
     --verbose) details=yes ;;
     --quiet) details=no ;;
     --yes|--non-interactive) wizard=0 ;;
@@ -48,6 +53,9 @@ install_dir="${DARTSCORATOR_MACOS_INSTALL_DIR:-$HOME/Library/Application Support
 env_file="$install_dir/.env"
 compose_file="$install_dir/compose.yml"
 sqlite_compose_file="$install_dir/compose.sqlite.yml"
+desktop_settings="$install_dir/desktop-settings"
+. "$(dirname "$0")/desktop.sh"
+if [[ $autostart == 1 ]] && ! desktop_flag desktop-autostart; then exit 0; fi
 export DARTSCORATOR_DESKTOP_TAG=macos
 
 if [ "$action" = uninstall ] && [ ! -f "$compose_file" ]; then
@@ -69,6 +77,14 @@ compose() (
   if [[ -f "$sqlite_compose_file" ]]; then files+=(-f "$sqlite_compose_file"); fi
   docker_desktop compose --project-name dartscorator-macos --env-file "$env_file" "${files[@]}" "$@"
 )
+if [[ $action == open ]] && command -v docker >/dev/null && ! docker_desktop info >/dev/null 2>&1; then
+  if open -g -a Docker; then
+    for ((attempt=0; attempt<60; attempt++)); do
+      if docker_desktop info >/dev/null 2>&1; then break; fi
+      sleep 2
+    done
+  fi
+fi
 if ! command -v docker >/dev/null || ! docker_desktop info >/dev/null 2>&1; then
   printf '%s\n' 'Install and open Docker Desktop for Mac, finish its first-run prompts, then retry.' >&2
   exit 1
@@ -79,6 +95,7 @@ if [ "$action" = stop ]; then
 fi
 if [ "$action" = uninstall ]; then
   compose down --remove-orphans
+  configure_macos_desktop remove
   rm -f "$compose_file" "$sqlite_compose_file"
   echo 'Dart Scorator removed. Docker volumes and database credentials were kept for reinstallation.'
   exit 0
@@ -167,6 +184,7 @@ if [ "$action" = install ]; then
     rm -f "$sqlite_compose_file"
   fi
   cp "$root/scripts/desktop/compose.yml" "$compose_file"
+  prepare_desktop_flags
   progress 3/3 'Starting Dart Scorator and waiting for its services'
 else
   exec 3>&1
@@ -190,4 +208,5 @@ elif [[ "$status" != 200 || "$health" != *'"service":"dartscorator-core"'* || "$
   exit 1
 fi
 printf 'Dart Scorator is ready at %s\n' "$url" >&3
-if [[ "$launch" == yes ]]; then open "$url"; fi
+if [[ "$action" == install ]]; then configure_macos_desktop install; fi
+if [[ "$launch" == yes ]]; then open_macos_browser "$url"; fi
