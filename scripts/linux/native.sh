@@ -34,6 +34,8 @@ Usage: bash install.sh --native [install|open|stop|status|remove] [options]
   --local-only       Bind to this machine (install only, the fresh default)
   --vision           Install the camera service (includes private Python)
   --vision-port PORT Set the private Vision port (default 18083)
+  --usb-keypad       Install the USB Dartkeypad bridge
+  --keypad-port PORT Set the private keypad bridge port (default 18081)
   --commentary       Install local speech and commentary (includes private Python)
   --commentary-port PORT Set the private commentary port (default 18085)
 
@@ -49,6 +51,7 @@ requested_directory="${XDG_DATA_HOME:-$HOME/.local/share}/dartscorator-native"
 requested_port=
 requested_bind=
 requested_vision=
+requested_keypad=
 requested_commentary=
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -56,6 +59,8 @@ while [[ $# -gt 0 ]]; do
     --port) requested_port=${2:?--port requires a number}; shift ;;
     --vision) requested_vision=${requested_vision:-default} ;;
     --vision-port) requested_vision=${2:?--vision-port requires a number}; [[ $requested_vision != 0 ]] || fail 'Choose a Vision port from 1024 to 65535.'; shift ;;
+    --usb-keypad) requested_keypad=${requested_keypad:-default} ;;
+    --keypad-port) requested_keypad=${2:?--keypad-port requires a number}; [[ $requested_keypad != 0 ]] || fail 'Choose a keypad bridge port from 1024 to 65535.'; shift ;;
     --commentary) requested_commentary=${requested_commentary:-default} ;;
     --commentary-port) requested_commentary=${2:?--commentary-port requires a number}; [[ $requested_commentary != 0 ]] || fail 'Choose a commentary port from 1024 to 65535.'; shift ;;
     --lan|--local-only)
@@ -70,7 +75,7 @@ done
 
 [[ $(uname -s) == Linux ]] || fail 'This native installer requires Linux.'
 [[ $EUID -ne 0 ]] || fail 'Run the native installer as your normal user.'
-if [[ $action != install && -n $requested_port$requested_bind$requested_vision$requested_commentary ]]; then
+if [[ $action != install && -n $requested_port$requested_bind$requested_vision$requested_keypad$requested_commentary ]]; then
   fail 'Set network access, service options and ports during install.'
 fi
 for utility in realpath flock; do
@@ -162,10 +167,11 @@ stop_process() {
   return 1
 }
 
-# Drain the public listener first, then release the video and speech services before deleting their runtimes.
+# Drain the public listener first, then release the optional services before deleting their runtimes.
 stop_server() {
   local failure=0
   stop_process server "$node" "$entry" "$stop_file" 550 || failure=1
+  stop_process keyserver "$node" "$runtime/keyserver/keyserver.js" "$runtime/keyserver.stop" 50 || failure=1
   stop_process vision "$runtime/vision/venv/bin/python" "$runtime/vision/main.py" "$runtime/vision.stop" 150 || failure=1
   stop_process commentary "$node" "$app/commentary/server.js" "$runtime/commentary.stop" 1800 || failure=1
   return "$failure"
@@ -195,9 +201,12 @@ start_server() {
   [[ -x $node && -f $entry && -f $runtime/listener ]] || return 1
   read_listener && read_service_ports || return 1
   speech_environment
-  local vision_env=()
+  local vision_env=() keypad_env=()
   if [[ $vision_port != 0 ]]; then
     vision_env=(VISION_PROXY_PATH=/vision-api/ "DARTS_VISION_ENDPOINT=127.0.0.1:$vision_port" "DARTS_VISION_DATA_DIR=$data/vision")
+  fi
+  if [[ $keypad_port != 0 ]]; then
+    keypad_env=(KEYSERVER_PROXY_PATH=/keyserver-ws "DARTS_KEYSERVER_ENDPOINT=127.0.0.1:$keypad_port")
   fi
   start_services || return 1
   if ! running_pid >/dev/null; then rm -f -- "$stop_file" || return 1; fi
@@ -205,7 +214,7 @@ start_server() {
     DARTSCORATOR_PUBLIC_WEB=1 DARTSCORATOR_SQLITE_MODE=fresh DARTSCORATOR_AUTO_BACKUP=1 \
     "DARTSCORATOR_CORE_HOST=$bind" "DARTSCORATOR_CORE_PORT=$port" "DARTSCORATOR_APP_ROOT=$app" \
     "DARTSCORATOR_DB_PATH=$data/dartscorator.db" "DARTS_DATA_DIR=$data" "DARTS_SOUND_LIBRARY_DIR=$data/sounds" \
-    "DARTSCORATOR_STOP_REQUEST=$stop_file" "${speech_env[@]}" "${vision_env[@]}" || return 1
+    "DARTSCORATOR_STOP_REQUEST=$stop_file" "${speech_env[@]}" "${vision_env[@]}" "${keypad_env[@]}" || return 1
   pid=$service_pid
   deadline=$((SECONDS + 30))
   while ((SECONDS < deadline)); do
@@ -262,6 +271,7 @@ build_runtime() {
     "$staged_node" node_modules/typescript/bin/tsc -p tsconfig.json
     "$staged_node" "$npm" prune --cache "$stage/npm-cache" --omit=dev --ignore-scripts --no-audit --no-fund
   )
+  if [[ $keypad_port != 0 ]]; then build_keypad_service "$source" "$staged_node" "$npm"; fi
   rm -rf -- "$stage/npm-cache"
   build_services "$source"
 }
@@ -280,6 +290,7 @@ check_listener_port() {
 # Check private service ports as well as the public port before swapping the runtime.
 check_listener_ports() {
   check_listener_port "$bind" "$port" || return 1
+  if [[ $keypad_port != 0 ]]; then check_listener_port 127.0.0.1 "$keypad_port" || return 1; fi
   if [[ $vision_port != 0 ]]; then check_listener_port 127.0.0.1 "$vision_port" || return 1; fi
   if [[ $commentary_port != 0 ]]; then check_listener_port 127.0.0.1 "$commentary_port" || return 1; fi
 }
@@ -339,9 +350,11 @@ case $action in
     [[ -z $requested_port ]] || port=$requested_port
     [[ -z $requested_bind ]] || bind=$requested_bind
     case $requested_vision in '') ;; default) if [[ $vision_port == 0 ]]; then vision_port=18083; fi ;; *) vision_port=$requested_vision ;; esac
+    case $requested_keypad in '') ;; default) if [[ $keypad_port == 0 ]]; then keypad_port=18081; fi ;; *) keypad_port=$requested_keypad ;; esac
     case $requested_commentary in '') ;; default) if [[ $commentary_port == 0 ]]; then commentary_port=18085; fi ;; *) commentary_port=$requested_commentary ;; esac
     valid_port "$port" || fail 'Choose a port from 1024 to 65535.'
     validate_service_ports || fail 'Choose distinct service ports between 1024 and 65535.'
+    ensure_host_service_tools
     mkdir -p -- "$data"
     clear_runtime "$stage"
     mkdir -- "$stage"

@@ -14,13 +14,15 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-# Manage the optional per-user Vision and speech services for the native Linux installer.
+# Manage the optional per-user USB keypad, Vision and speech services for the native Linux installer.
 
 # Read saved private ports and mode markers from the selected runtime, including during rollback.
 read_service_ports() {
   vision_port=0
+  keypad_port=0
   commentary_port=0
   if [[ -f $runtime/vision/port ]]; then read -r vision_port < "$runtime/vision/port" || return 1; fi
+  if [[ -f $runtime/keyserver/port ]]; then read -r keypad_port < "$runtime/keyserver/port" || return 1; fi
   if [[ -f $runtime/speech/port ]]; then read -r commentary_port < "$runtime/speech/port" || return 1; fi
   validate_service_ports
 }
@@ -28,10 +30,53 @@ read_service_ports() {
 # Ensure all enabled listeners use distinct, usable TCP ports.
 validate_service_ports() {
   if [[ $vision_port != 0 ]]; then valid_port "$vision_port" && [[ $vision_port != "$port" ]] || return 1; fi
+  if [[ $keypad_port != 0 ]]; then
+    valid_port "$keypad_port" && [[ $keypad_port != "$port" && $keypad_port != "$vision_port" ]] || return 1
+  fi
   if [[ $commentary_port != 0 ]]; then
-    valid_port "$commentary_port" && [[ $commentary_port != "$port" && $commentary_port != "$vision_port" ]] || return 1
+    valid_port "$commentary_port" &&
+      [[ $commentary_port != "$port" && $commentary_port != "$vision_port" && $commentary_port != "$keypad_port" ]] || return 1
   fi
 }
+
+# Check the detached services' system PATH and install missing hardware utilities before replacing the runtime.
+ensure_host_service_tools() {
+  local PATH=/usr/bin:/bin utility instructions
+  local packages=() missing_tools=()
+  # Vision probes V4L2 capture nodes. SerialPort uses udevadm to enumerate USB serial devices.
+  if [[ $vision_port != 0 ]] && ! v4l2-ctl --version >/dev/null 2>&1; then
+    packages+=(v4l-utils)
+    missing_tools+=(v4l2-ctl)
+  fi
+  if [[ $keypad_port != 0 ]] && ! udevadm --version >/dev/null 2>&1; then
+    packages+=(udev)
+    missing_tools+=(udevadm)
+  fi
+  if ((${#packages[@]} == 0)); then return 0; fi
+
+  instructions="Install ${packages[*]} with your package manager (sudo apt install ${packages[*]} on Debian-based systems), then rerun setup as your normal user."
+  command -v apt-get >/dev/null && command -v sudo >/dev/null || fail "Hardware utilities are required. $instructions"
+  printf 'Installing hardware utilities with sudo (%s).\n' "${packages[*]}"
+  if ! sudo apt-get update || ! sudo apt-get install -y --no-install-recommends "${packages[@]}"; then
+    fail "Could not install hardware utilities. $instructions"
+  fi
+  for utility in "${missing_tools[@]}"; do
+    "$utility" --version >/dev/null 2>&1 || fail "$utility could not run. $instructions"
+  done
+}
+
+# Stage the standalone bridge with its locked dependencies and verify that the native serial binding loads.
+build_keypad_service() (
+  local source=$1 staged_node=$2 npm=$3 bridge=$stage/keyserver
+  mkdir -- "$bridge"
+  # Use the same platform-independent lockfile as the Windows native and Docker host installers.
+  cp -- "$source/scripts/windows/keyserver/"{package.json,package-lock.json} "$source/RP5/server/keyserver.js" "$bridge/"
+  cd -- "$bridge"
+  "$staged_node" "$npm" ci --cache "$stage/npm-cache" --omit=dev --ignore-scripts --no-audit --no-fund ||
+    fail 'Could not install the pinned keypad bridge dependencies.'
+  "$staged_node" -e 'require("serialport")' || fail 'Could not load the USB serial binding on this Linux architecture.'
+  printf '%s\n' "$keypad_port" > "$bridge/port"
+)
 
 # Stage the pinned CPython release for this machine. Reuse an already installed copy of the same archive.
 stage_python() {
@@ -126,6 +171,11 @@ speech_environment() {
 
 # Start the selected loopback services before exposing their proxies through the web app.
 start_services() {
+  if [[ $keypad_port != 0 ]]; then
+    start_process keyserver "$node" "$runtime/keyserver/keyserver.js" "$runtime/keyserver" \
+      KEYSERVER_HOST=127.0.0.1 "KEYSERVER_PORT=$keypad_port" "KEYSERVER_STOP_REQUEST=$runtime/keyserver.stop" \
+      "KEYPAD_SETTINGS_FILE=$data/keypad.json" || return 1
+  fi
   if [[ $vision_port != 0 ]]; then
     start_process vision "$runtime/vision/venv/bin/python" "$runtime/vision/main.py" "$runtime/vision" \
       "VISION_STOP_REQUEST=$runtime/vision.stop" VISION_HOST=127.0.0.1 "VISION_PORT=$vision_port" \
@@ -138,9 +188,21 @@ start_services() {
   fi
 }
 
-# Require healthy same-origin adapters on startup. A missing physical camera is allowed.
+# Require healthy same-origin adapters on startup. An unplugged keypad or camera is allowed.
 services_ready() {
   local base=$1
+  if [[ $keypad_port != 0 ]]; then
+    "$node" -e '
+      const socket = new WebSocket(process.argv[1]);
+      setTimeout(() => process.exit(1), 2000);
+      socket.onerror = () => process.exit(1);
+      socket.onmessage = ({ data }) => {
+        try {
+          if (JSON.parse(data).type === "keypad-status") process.exit(0);
+        } catch { process.exit(1); }
+      };
+    ' "${base/http:/ws:}/keyserver-ws" || return 1
+  fi
   if [[ $vision_port != 0 ]]; then
     curl --noproxy '*' -fsS --max-time 2 "$base/vision-api/health" 2>/dev/null | grep -q 'dartscorator-vision' || return 1
   fi

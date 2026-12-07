@@ -23,9 +23,23 @@ bash install.sh --native remove
 
 Run the same `install` command from an updated source package to upgrade. Finish active games and download an app ZIP from **Settings → Advanced** first. Setup builds the replacement before stopping the app and saves a verified SQLite snapshot in `data/upgrade-backups` before starting the new version. To move from a Docker SQLite installation, export an app ZIP from it and restore the ZIP in **Settings → Advanced** on the native app.
 
-`remove` stops the app and its optional services, then deletes their runtime. The data folder remains available for reinstall. For permanent removal, save any backups you want to keep, then delete the remaining installation directory separately. The Docker installer below also supports USB Dartkeypad, kiosk integration, and automatic startup on Linux.
+`remove` stops the app and its optional services, then deletes their runtime. The data folder remains available for reinstall. For permanent removal, save any backups you want to keep, then delete the remaining installation directory separately. The Docker installer below also supports kiosk integration and automatic startup on Linux.
+
+### Optional USB Dartkeypad
+
+Run setup as your normal user to add the USB bridge to a new or existing native installation:
+
+```bash
+bash install.sh --native --usb-keypad
+```
+
+Serial port discovery requires `udevadm`. On Debian-based systems, setup uses `sudo` to install the `udev` package if it is missing. In **Settings → Keypad**, choose the keypad's serial port, select **Use this port**, then press a key to check the connection. If the device belongs to the `dialout` group and the bridge reports permission denied, run `sudo usermod -aG dialout "$USER"`, sign out and back in, then run `bash install.sh --native stop` followed by `bash install.sh --native open`.
+
+The bridge starts and stops with the app, listens on loopback, and serves the browser through the app's normal address. Use `--keypad-port PORT` during setup to change its private port from 18081. Upgrades remember the port and keep the saved serial device in `data/keypad.json`. Check `data/keyserver.log` for bridge errors.
 
 ### Optional Vision and commentary
+
+Vision uses `v4l2-ctl` to discover USB cameras and read their supported settings. On Debian-based systems, setup uses `sudo` to install the `v4l-utils` package if the tool is missing.
 
 When you select Vision or commentary, setup downloads and verifies a pinned Python 3.13 runtime for your CPU architecture. It installs Python and the service dependencies in the app's per-user runtime. Commentary also downloads the Piper and Kokoro voice models. A compatible runtime is reused on upgrades and removed with `bash install.sh --native remove`. Run setup from the new extracted package as the same Linux user to add either service to an existing native installation.
 
@@ -33,7 +47,9 @@ When you select Vision or commentary, setup downloads and verifies a pinned Pyth
 bash install.sh --native --vision --commentary
 ```
 
-In the app, open **Settings → Vision → Camera setup** to configure your camera, and **Settings → Commentary** to choose a voice and enable commentary. The Linux user running Dart Scorator needs access to its camera device. Vision and commentary listen on loopback, and browsers reach both through the normal app address. The private ports default to 18083 and 18085. Use `--vision-port` and `--commentary-port` if those ports are in use. Setup remembers the selected services and their ports on upgrades.
+In the app, open **Settings → Vision → Camera setup** to configure your camera, and **Settings → Commentary** to choose a voice and enable commentary. Vision and commentary listen on loopback, and browsers reach both through the normal app address. The private ports default to 18083 and 18085. Use `--vision-port` and `--commentary-port` if those ports are in use. Setup remembers the selected services and their ports on upgrades.
+
+If Camera setup has no preview, run `v4l2-ctl --list-devices` and `v4l2-ctl --device /dev/video0 --info` as the Linux user running Dart Scorator, substituting your camera's capture node. If access is denied and the node belongs to the `video` group, run `sudo usermod -aG video "$USER"`, sign out and back in, then restart Dart Scorator with `bash install.sh --native stop` and `bash install.sh --native open`. If the device is accessible but Vision still has no frames, check `data/vision.log` in the installation directory for capture errors.
 
 The `data` folder also holds Vision calibration, commentary settings and output, and `vision.log` and `commentary.log`. The start, stop and remove commands manage both services with the app.
 
