@@ -26,6 +26,8 @@
   let visionEnabled = false;
   const $ = (id) => document.getElementById("v31-" + id);
   const { escape: esc, draw, polar, drawReferenceField } = window.VisionBoard;
+  const { hitName, offsetWords, throwEngine, trustWords, missingCoverage, ENGINES } = window.VisionText;
+  const { attach: attachZoom } = window.VisionZoom;
   const proxy = window.DartScoratorConfig?.visionProxyPath;
   const base = new URL(proxy || "/api/", location.href);
   if (!proxy) base.port = window.DartScoratorConfig?.visionPort || 8001;
@@ -46,7 +48,8 @@
     references: {}, selectedPoints: {}, showAI: {},
     events: [], settingsPreview: null, optimization: null, diagnostics: null, diagnosticMode: "calibration",
     savedSessions: [], comparison: null, algorithmComparison: null, calibrationComparison: null,
-    replayEvent: null, lastRefresh: 0, testMode: "review",
+    replayEvent: null, lastRefresh: 0, improveMode: "reviews",
+    calStep: {}, zoom: {}, fit: {}, zoomControl: null, reviews: null, reviewDrafts: null,
     placedDarts: { entries: [], current: null, proposals: null } };
   try { const saved = JSON.parse(sessionStorage.getItem("v31-placed-darts") || "null");
     if (saved && Array.isArray(saved.entries)) state.placedDarts = { ...state.placedDarts, entries: saved.entries, current: saved.current || null };
@@ -81,9 +84,21 @@
     }
   }
   async function task(button, work) {
-    if (button) { button.disabled = true; button.dataset.oldText = button.textContent; button.textContent = "Working…"; }
+    // Choice cards keep their markup while busy; plain buttons show "Working…".
+    const keepLabel = button?.hasAttribute("data-keep-label");
+    if (button) {
+      button.disabled = true;
+      if (keepLabel) button.classList.add("is-busy");
+      else { button.dataset.oldHtml = button.innerHTML; button.textContent = "Working…"; }
+    }
     try { await work(); } catch (error) { notice(error.message, "error"); }
-    finally { if (button) { button.disabled = false; button.textContent = button.dataset.oldText; } }
+    finally {
+      if (button?.isConnected) {
+        button.disabled = false;
+        button.classList.remove("is-busy");
+        if (!keepLabel) button.innerHTML = button.dataset.oldHtml;
+      }
+    }
   }
   function badge(camera) {
     const verification = camera.verification || {};
@@ -91,7 +106,8 @@
     if (camera.identity?.requires_confirmation || /identif/i.test(verification.reason || ""))
       return '<span class="vision31-status warning">Identification required</span>';
     if (verification.state === "verified") return '<span class="vision31-status verified">Verified</span>';
-    if (verification.state === "recalibration_required") return '<span class="vision31-status warning">Recalibration required</span>';
+    if (verification.state === "recalibration_required") return '<span class="vision31-status warning">Needs calibration</span>';
+    if (verification.state === "matching") return '<span class="vision31-status warning">Checking…</span>';
     return `<span class="vision31-status warning">${esc(verification.state || "Checking")}</span>`;
   }
   const button = (label, action, value = "", style = "outline-primary") =>
@@ -103,55 +119,115 @@
     state.tab = tab;
     if (tab !== "test") clearTestAudio();
     root.querySelectorAll("[data-v31-tab]").forEach((node) => node.setAttribute("aria-current", node.dataset.v31Tab === tab ? "page" : "false"));
-    ["overview", "cameras", "calibration", "test", "diagnostics"].forEach((name) => { $(name).hidden = name !== tab; });
+    ["overview", "cameras", "calibration", "test", "improve", "diagnostics"].forEach((name) => { $(name).hidden = name !== tab; });
     render();
     if (tab === "calibration") openCalibration().catch((error) => notice(error.message, "error"));
     else if ($("calibration-dialog").open) $("calibration-dialog").close();
     if (tab === "diagnostics") loadSessions().catch((error) => notice(error.message, "error"));
+    if (tab === "improve") loadReviews().catch((error) => notice(error.message, "error"));
   }
   async function refresh() {
     if (!visionEnabled) return;
-    const [cameras, ai, detection, geometry] = await Promise.all([
-      api("cameras"), api("ai"), api("detection"), state.geometry ? Promise.resolve(state.geometry) : api("geometry")]);
+    const [cameras, ai, detection, geometry, reviews] = await Promise.all([
+      api("cameras"), api("ai"), api("detection"), state.geometry ? Promise.resolve(state.geometry) : api("geometry"),
+      api("detection/reviews").catch(() => state.reviews)]);
     state.cameras = cameras.cameras;
     state.ai = ai;
     state.detection = detection;
     state.geometry = geometry;
+    state.reviews = reviews;
     state.lastRefresh = Date.now();
     render();
   }
   function render() {
     if (!visionEnabled || !state.geometry) return;
     ({ overview: renderOverview, cameras: renderCameras, calibration: renderCalibration,
-      test: renderTest, diagnostics: renderDiagnostics })[state.tab]();
+      test: renderTest, improve: renderImprove, diagnostics: renderDiagnostics })[state.tab]();
+  }
+  const isVerified = (camera) => camera.verification?.state === "verified";
+  const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  const engineChip = (kind) => `<span class="v31-engine v31-engine-${kind}" title="${esc(ENGINES[kind].detail)}">${esc(ENGINES[kind].label)}</span>`;
+  /** The single action that moves a camera one step closer to scoring. */
+  function nextCameraAction(camera) {
+    if (!camera.connected) return { label: "Fix connection", action: "goto-camera", style: "primary" };
+    if (camera.identity?.requires_confirmation || /identif/i.test(camera.verification?.reason || ""))
+      return { label: "Confirm camera", action: "goto-camera", style: "primary" };
+    if (!isVerified(camera)) return { label: "Calibrate", action: "calibrate-camera", style: "primary" };
+    return { label: "Calibrate again", action: "calibrate-camera", style: "outline-secondary" };
+  }
+  /** What OpenCV and the optional AI models do for calibration and dart detection right now. */
+  function engineSetup() {
+    const settings = state.ai?.settings || {}, models = state.ai?.models || [];
+    const modelState = (task) => {
+      const selected = models.find((item) => item.id === settings[`${task}_model`]);
+      if (selected) return selected.status === "ready" ? "ready" : selected.status;
+      return models.some((item) => item.task === task && item.installed) ? "not selected" : "not installed";
+    };
+    const aiOn = Boolean(settings.enabled), assisted = aiOn && settings.mode !== "opencv";
+    const status = { calibration: modelState("calibration"), tip: modelState("tip") };
+    const calibration = assisted && status.calibration === "ready"
+      ? { kind: "ai", text: "The AI model proposes the board points. OpenCV is the backup." }
+      : { kind: "opencv", text: assisted ? "OpenCV. The AI calibration model is not ready." : "OpenCV finds the board in the photo." };
+    let tip = { kind: "opencv", text: "OpenCV compares the empty board with the new photo to find the dart tip." };
+    if (assisted && status.tip !== "ready") tip = { kind: "opencv", text: "OpenCV. The AI dart-tip model is not ready." };
+    else if (assisted && settings.mode === "hybrid") tip = { kind: "hybrid", text: "OpenCV finds the dart and the AI model double-checks it." };
+    else if (assisted) tip = { kind: "ai", text: "The AI model finds the dart and OpenCV cross-checks it." };
+    else if (aiOn && settings.comparison && status.tip === "ready")
+      tip = { kind: "opencv", text: "OpenCV finds the dart. The AI model only compares and never changes the score." };
+    return { aiOn, status, calibration, tip };
+  }
+  const modelStatusWords = { ready: "Ready", "runtime missing": "Installed, runtime missing", "not installed": "Not installed",
+    "not selected": "Installed, not selected", "weights missing": "Weights missing" };
+  function setupSteps() {
+    const connected = state.cameras.filter((camera) => camera.connected), verified = connected.filter(isVerified);
+    const reviewed = state.reviews?.throws?.length || 0;
+    return [
+      { title: "Connect cameras", done: connected.length > 0, action: "goto-cameras", label: connected.length ? "Check cameras" : "Set up cameras",
+        text: connected.length ? `${connected.length} of ${state.cameras.length} connected` : "No camera connected yet" },
+      { title: "Calibrate the board", done: connected.length > 0 && verified.length === connected.length, action: "goto-calibration", label: "Calibrate",
+        text: connected.length ? `${verified.length} of ${connected.length} ready to score` : "Connect a camera first" },
+      { title: "Test and improve", done: reviewed >= 5, action: "goto-test", label: "Test throws",
+        text: reviewed ? `${plural(reviewed, "throw")} reviewed` : "Throw a few darts and check the results" },
+    ];
   }
   function renderOverview() {
     const latest = state.detection?.latest;
-    const models = state.ai?.models || [];
+    const engine = engineSetup(), steps = setupSteps(), next = steps.findIndex((step) => !step.done);
     $("overview").innerHTML = `
-      <p class="vision31-intro">A verified camera has a confirmed identity and a checked board calibration. Only verified cameras contribute to automatic scoring.</p>
-      <div class="vision31-grid">${state.cameras.map((camera) => `<article class="vision31-card">
-        <h4>Camera ${camera.id} ${badge(camera)}</h4><p>${esc(statusText(camera))}</p>
-        <p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · ${esc(camera.fps)} fps · ${esc(camera.device || "Automatic")}</p>
-        ${button("Set up", "goto-camera", camera.id)}</article>`).join("")}</div>
-      <div class="vision31-grid" style="margin-top:1rem"><article class="vision31-card"><h4>Recognition engine</h4>
-        <p>${esc(state.ai?.settings?.mode || "OpenCV")} · ${state.ai?.settings?.enabled ? "Local AI enabled" : "Local AI off"}</p>
-        <p class="vision31-small">Calibration: ${esc(state.ai?.settings?.calibration_model || "none")}<br>Tip: ${esc(state.ai?.settings?.tip_model || "none")}</p>
-        <p class="vision31-small">${models.filter((item) => item.installed).map((item) => `${esc(item.id)} ${esc(item.version)} · ${esc(item.status)}`).join("<br>") || "No local model weights installed."}</p>
-        ${button("Configure AI", "open-ai")}</article>
-      <article class="vision31-card"><h4>Detection</h4><p>${state.detection?.running ? "Running" : "Stopped"}</p><p>${esc(state.detection?.last_error || "No current service error")}</p>${button("Test recognition", "goto-test")}</article>
-      <article class="vision31-card"><h4>Latest throw</h4><p>${latest ? `${esc(latest.code)} · ${esc(latest.score)} points` : "No test throw yet"}</p><p>${latest ? esc(latest.decision) : "Start a test with an empty board."}</p>${button("Open diagnostics", "goto-diagnostics")}</article></div>
-      <div class="vision31-actions">${button("Set up cameras", "goto-cameras", "", "primary")}${button("Calibrate dartboard", "goto-calibration", "", "primary")}${button("Live scoring test", "goto-test")}</div>`;
+      <ol class="v31-guide" aria-label="Setup progress">${steps.map((step, index) => `<li class="v31-guide-step ${step.done ? "is-done" : ""} ${index === next ? "is-next" : ""}">
+        <span class="v31-guide-mark" aria-hidden="true">${step.done ? '<i class="fa-solid fa-check"></i>' : index + 1}</span>
+        <div><strong>${esc(step.title)}</strong><span>${esc(step.text)}</span></div>
+        ${button(step.label, step.action, "", index === next ? "primary" : "outline-secondary")}</li>`).join("")}</ol>
+      <h4 class="v31-section-title">Your cameras</h4>
+      <ul class="v31-camera-rows">${state.cameras.map((camera) => {
+        const action = nextCameraAction(camera);
+        return `<li><div><strong>Camera ${camera.id}</strong> ${badge(camera)}<span class="vision31-small">${esc(statusText(camera))}</span></div>
+          ${button(action.label, action.action, camera.id, action.style)}</li>`; }).join("")}</ul>
+      <section class="vision31-card v31-engine-card" aria-labelledby="v31-engine-title">
+        <div class="v31-card-head"><h4 id="v31-engine-title">How darts are recognised</h4>${button("Engine settings", "open-ai")}</div>
+        <p class="vision31-small">Two engines can work together. OpenCV is built in and always works. The AI model is an optional download.</p>
+        <div class="v31-engine-row"><div><strong>Board calibration</strong><span class="vision31-small">Finds the board in a still photo.</span></div>
+          <div>${engineChip(engine.calibration.kind)}<span>${esc(engine.calibration.text)}</span></div></div>
+        <div class="v31-engine-row"><div><strong>Dart detection</strong><span class="vision31-small">Finds each new dart tip.</span></div>
+          <div>${engineChip(engine.tip.kind)}<span>${esc(engine.tip.text)}</span></div></div>
+        <p class="vision31-small v31-engine-models">AI models: calibration ${esc(modelStatusWords[engine.status.calibration] || engine.status.calibration)} · dart tip ${esc(modelStatusWords[engine.status.tip] || engine.status.tip)}</p>
+      </section>
+      <div class="v31-overview-foot"><span>${state.detection?.running ? "Detection is running." : "Detection is stopped."} ${latest ? `Latest throw: ${esc(hitName(latest.code))}.` : "No test throw yet."}</span>
+        ${state.detection?.last_error ? `<span class="vision31-status warning">${esc(state.detection.last_error)}</span>` : ""}</div>`;
   }
   function renderCameras() {
-    $("cameras").innerHTML = `<h3>Camera setup</h3><p class="vision31-intro">Connect up to three cameras. Check each live view, rotate it until the numbered board is upright, and optimize the image before calibration. A camera with uncertain identity needs your confirmation.</p>
-      <div class="vision31-grid">${state.cameras.map((camera) => `<article class="vision31-card vision31-camera-card"><h4>Camera ${camera.id} ${badge(camera)}</h4>
+    $("cameras").innerHTML = `<div class="v31-page-head"><div><h3>Cameras</h3><p>Check each live view. The whole board should be visible with the 20 at the top.</p></div></div>
+      <div class="vision31-grid">${state.cameras.map((camera) => {
+        const next = nextCameraAction(camera), saved = state.savedCalibration[camera.id]?.geometry_signature;
+        return `<article class="vision31-card vision31-camera-card"><div class="v31-card-head"><h4>Camera ${camera.id}</h4>${badge(camera)}</div>
         ${camera.connected ? livePreview(camera.id, camera.display_zoom, camera.display_pan) : '<div class="vision31-preview-frame vision31-muted">Camera disconnected</div>'}
-        <p class="vision31-small">${esc(statusText(camera))}</p><p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · requested ${esc(camera.fps)} fps · measured ${esc(camera.measured_fps || "—")} fps</p>
-        ${state.savedCalibration[camera.id]?.geometry_signature?.rotation !== undefined && state.savedCalibration[camera.id].geometry_signature.rotation !== camera.rotation ? `<p class="vision31-status warning">Saved calibration used ${esc(state.savedCalibration[camera.id].geometry_signature.rotation)}°; current view uses ${esc(camera.rotation)}°.</p><div class="vision31-actions">${button("Restore saved orientation", "restore-orientation", camera.id)}</div>` : ""}
-        <div class="vision31-actions">${button("Settings", "camera-settings", camera.id)}${button("Auto orientation", "orientation", camera.id)}${button("Auto optimize", "optimize", camera.id)}${button("Snapshot", "snapshot", camera.id)}${button("Reconnect", "reconnect", camera.id)}</div>
-        ${camera.identity?.requires_confirmation ? `<div class="vision31-actions">${button("Confirm this camera", "confirm-identity", camera.id, "primary")}</div><p class="vision31-small">Compare the live picture with its saved reference before confirming.</p><img class="vision31-preview" src="${url(`${cam(camera.id)}/reference`)}" alt="Saved reference for camera ${camera.id}">` : ""}
-      </article>`).join("")}</div><details><summary>How camera identity works</summary><p>Each logical camera has its own UUID and calibration. The service checks hardware details and the board image together. If two devices cannot be distinguished reliably, confirm the live view before scoring.</p></details>`;
+        <p class="vision31-small">${esc(statusText(camera))}</p><p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · ${esc(camera.measured_fps || camera.fps)} fps</p>
+        ${saved?.rotation !== undefined && saved.rotation !== camera.rotation ? `<p class="vision31-status warning">The saved calibration used ${esc(saved.rotation)}°. The view now uses ${esc(camera.rotation)}°.</p><div class="vision31-actions">${button("Restore saved orientation", "restore-orientation", camera.id)}</div>` : ""}
+        <div class="vision31-actions">${camera.identity?.requires_confirmation ? button("Confirm this camera", "confirm-identity", camera.id, "primary") : button(next.label, next.action, camera.id, next.style)}${button("Settings", "camera-settings", camera.id)}
+          <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Auto orientation", "orientation", camera.id)}${button("Auto optimize", "optimize", camera.id)}${button("Snapshot", "snapshot", camera.id)}${button("Reconnect", "reconnect", camera.id)}</div></details></div>
+        ${camera.identity?.requires_confirmation ? `<p class="vision31-small">Compare the live picture with its saved reference before confirming.</p><img class="vision31-preview" src="${url(`${cam(camera.id)}/reference`)}" alt="Saved reference for camera ${camera.id}">` : ""}
+      </article>`; }).join("")}</div>
+      <details class="v31-help"><summary>How camera identity works</summary><p>Each camera has its own identity and calibration. If two devices cannot be told apart, confirm the live view before scoring.</p></details>`;
   }
   function currentDraft(id) { return state.draft[id] || state.cameras.find((item) => item.id === id)?.calibration || null; }
   function draftBody(id) {
@@ -178,37 +254,56 @@
   function reference(id) {
     return state.references[id] ??= { selected: 20, assigned: null };
   }
+  /** Points the user can move: the unfinished manual outline or the current draft. */
+  const editablePoints = (id) => state.manual?.id === id ? state.manual.points : state.draft[id]?.points;
+  /** Scoring grid, numbers and fit markers drawn over the frozen photo. Sizes are corrected by scaleOverlay once the SVG is in the page. */
   function overlay(id, width, height) {
     const draft = currentDraft(id), geo = state.geometry, ref = reference(id);
     const matrix = state.views[id]?.transforms?.board_to_image;
     const manual = state.manual?.id === id ? state.manual : null;
+    const marking = state.markField?.id === id;
+    // Until a fit exists the stored points are a placeholder, so draw nothing over the photo.
+    const fitted = Boolean(state.fit[id]);
     let grid = "";
-    if (matrix && !manual) {
+    if (matrix && !manual && fitted) {
       const project = (x, y) => matrixProject(matrix, x, y);
-      const highlight = drawReferenceField(geo, project, ref.selected);
-      const numbers = ref.assigned == null ? "" : geo.sector_order.map((sector, index) => {
+      const numbers = ref.assigned == null && derivedStep(id) < 3 ? "" : geo.sector_order.map((sector, index) => {
         const angle = index * geo.sector_angle_degrees;
         let [x, y] = project(...polar(geo.double_outer_radius_mm * 1.09, angle));
         const inset = Math.min(width, height) * .035;
         if (x < inset || x > width - inset || y < inset || y > height - inset)
           [x, y] = project(...polar((geo.triple_outer_radius_mm + geo.double_inner_radius_mm) / 2, angle));
-        return `<text class="v31-sector-number ${sector === ref.selected ? "selected" : ""}" x="${x}" y="${y}">${sector}</text>`;
+        return `<text class="v31-sector-number ${marking && sector === ref.selected ? "selected" : ""}" x="${x}" y="${y}">${sector}</text>`;
       }).join("");
-      grid = highlight + draw(geo, project, "", false, true) + numbers;
+      grid = (marking ? drawReferenceField(geo, project, ref.selected) : "") + draw(geo, project, "", false, true) + numbers;
     }
-    const selected = state.selectedPoints[id] ?? 0;
-    const points = manual?.points || draft?.points || [];
-    const marking = state.markField?.id === id;
+    const selected = state.selectedPoints[id];
+    const points = manual?.points || (fitted ? draft?.points : null) || [];
     const markers = points.map(([x, y], index) => `<g class="v31-fit-point ${index === selected && !manual ? "selected" : ""}">
-      <circle ${manual || marking ? "" : `data-point="${index}"`} cx="${x * width}" cy="${y * height}" r="7"><title>${esc(manual ? `Point ${index + 1}` : draft.point_labels?.[index] || `Point ${index + 1}`)}</title></circle>
-      <text x="${x * width + 10}" y="${y * height - 9}">${index + 1}</text></g>`).join("");
-    const predictions = state.showAI[id] && !manual ? draft?.ai_predictions || [] : [];
+      <circle ${marking ? "" : `data-point="${index}"`} data-r="11" cx="${x * width}" cy="${y * height}" r="11"><title>${esc(manual ? `Point ${index + 1}` : draft.point_labels?.[index] || `Point ${index + 1}`)}</title></circle>
+      <circle class="v31-fit-dot" data-r="1.8" cx="${x * width}" cy="${y * height}" r="1.8"/>
+      <text data-fs="14" x="${x * width}" y="${y * height}" dx="1.1em" dy="-.8em">${index + 1}</text></g>`).join("");
+    const predictions = state.showAI[id] && !manual && fitted ? draft?.ai_predictions || [] : [];
     const aiPoints = predictions.map((item) => {
       const keypoints = (item.keypoints || []).filter(({ x, y }) => x >= 0 && x <= width && y >= 0 && y <= height);
-      return `<circle class="v31-ai-center" cx="${item.x}" cy="${item.y}" r="8"><title>${esc(item.class)} · ${Math.round(item.confidence * 100)}%</title></circle>` +
-        keypoints.map((point) => `<circle class="v31-ai-keypoint ${point.confidence < .35 ? "low-confidence" : ""}" cx="${point.x}" cy="${point.y}" r="4"><title>${esc(item.class)} · ${esc(point.name)} · ${Math.round(point.confidence * 100)}%</title></circle>`).join("");
+      return `<circle class="v31-ai-center" data-r="8" cx="${item.x}" cy="${item.y}" r="8"><title>${esc(item.class)} · ${Math.round(item.confidence * 100)}%</title></circle>` +
+        keypoints.map((point) => `<circle class="v31-ai-keypoint ${point.confidence < .35 ? "low-confidence" : ""}" data-r="4" cx="${point.x}" cy="${point.y}" r="4"><title>${esc(item.class)} · ${esc(point.name)} · ${Math.round(point.confidence * 100)}%</title></circle>`).join("");
     }).join("");
-    return `<svg class="v31-edit-overlay" viewBox="0 0 ${width} ${height}" style="--sector-label-size:${Math.min(width, height) * .032}px" aria-label="Projected scoring grid, fitted points and optional AI predictions">${grid}${aiPoints}${markers}</svg>`;
+    return `<svg class="v31-edit-overlay" viewBox="0 0 ${width} ${height}" aria-label="Projected scoring grid, fitted points and optional AI predictions">${grid}${aiPoints}${markers}</svg>`;
+  }
+  /**
+   * Keep markers, labels and line widths a constant size in screen pixels.
+   * One screen pixel equals `unit` drawing units at the current zoom, so the data-r and data-fs
+   * values on the elements are screen pixels and the --k CSS variable scales line widths.
+   */
+  function scaleOverlay(svg, zoomScale) {
+    if (!svg) return;
+    const box = svg.viewBox.baseVal;
+    const unit = box.width / Math.max(svg.clientWidth || box.width, 1) / zoomScale;
+    svg.style.setProperty("--k", unit);
+    svg.style.setProperty("--sector-label-size", `${14 * unit}px`);
+    svg.querySelectorAll("[data-r]").forEach((node) => node.setAttribute("r", Number(node.dataset.r) * unit));
+    svg.querySelectorAll("[data-fs]").forEach((node) => { node.style.fontSize = `${Number(node.dataset.fs) * unit}px`; });
   }
   function rectifiedOverlay(view) {
     const matrix = view?.transforms?.board_to_rectified;
@@ -216,19 +311,53 @@
     const project = (x, y) => matrixProject(matrix, x, y);
     return `<svg viewBox="0 0 480 480" aria-label="Scoring wires in rectified board">${draw(state.geometry, project, "", false, true)}</svg>`;
   }
-  function qualitySummary(id) {
+  const CAL_STEPS = ["Photo", "Fit", "Numbers", "Save"];
+  const MANUAL_POINTS = [["Top", "the outer edge of the double ring at the top of the photo"],
+    ["Right", "the outer edge of the double ring on the right"], ["Bottom", "the outer edge of the double ring at the bottom"],
+    ["Left", "the outer edge of the double ring on the left"]];
+  /** Furthest wizard step the camera's data allows: 1 photo, 2 fit, 3 numbers, 4 save. */
+  function derivedStep(id) {
+    if (!state.capture[id]) return 1;
+    if (state.manual?.id === id || !state.fit[id] || !currentDraft(id)?.points?.length) return 2;
+    return currentDraft(id).orientation_confirmed ? 4 : 3;
+  }
+  /** Step shown to the user: the furthest allowed step, unless they went back on purpose. */
+  const activeStep = (id) => Math.min(state.calStep[id] ?? 4, derivedStep(id));
+  const followProgress = (id) => { delete state.calStep[id]; };
+  /** Plain-language alignment results; each failing check says how far off it is. */
+  function qualityHtml(id) {
     const quality = state.quality[id];
-    if (!quality) return "Alignment has not been checked yet.";
-    const checks = quality.checks || quality.issues || [];
-    const list = Array.isArray(checks) ? checks.filter((item) => item.ok === false) : [];
-    return `${quality.ok ? "Alignment passed." : "Review alignment before saving."} ${list.map((item) => `${item.label}: ${item.value} ${item.unit} (limit ${item.limit})`).join(" · ")}`;
+    if (!quality) return '<p class="vision31-small v31-busy">Checking the alignment…</p>';
+    const checks = Array.isArray(quality.checks) ? quality.checks : [];
+    return `<ul class="v31-checklist v31-results">${checks.map((item) => `<li class="${item.ok ? "is-ok" : "is-bad"}"><i class="fa-solid ${item.ok ? "fa-circle-check" : "fa-circle-xmark"}" aria-hidden="true"></i>
+      <span>${esc(item.label)}${item.ok ? "" : `<small>Off by ${esc(item.value)} ${esc(item.unit)} (allowed ${esc(item.limit)}). Move a point onto the wire or choose Snap to wires.</small>`}</span></li>`).join("")}</ul>
+      <p class="vision31-small">${quality.ok ? "Everything is within range." : esc(quality.reason || "Adjust the grid until every check passes.")}</p>`;
+  }
+  /** Results of the photo checks. Passing checks are listed only when `all` is set. */
+  function photoChecksHtml(id, all) {
+    const info = state.placement[id];
+    if (!info || info.frame_id !== state.capture[id]?.frame_id) return "";
+    if (info.pending) return '<p class="vision31-small v31-busy">Checking the photo…</p>';
+    if (info.error) return `<p class="vision31-small">${esc(info.error)}</p>`;
+    const rows = (info.checks || []).filter((item) => all || item.level !== "pass");
+    if (!rows.length) return all ? "" : '<p class="vision31-small v31-photo-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> The photo looks good.</p>';
+    return `<ul class="v31-checklist v31-results">${rows.map((item) => `<li class="is-${item.level === "pass" ? "ok" : item.level === "warn" ? "warn" : "bad"}">
+      <i class="fa-solid ${item.level === "pass" ? "fa-circle-check" : item.level === "warn" ? "fa-triangle-exclamation" : "fa-circle-xmark"}" aria-hidden="true"></i>
+      <span>${esc(item.label)}${item.level === "pass" ? "" : `<small>${esc(item.message)}</small>`}</span></li>`).join("")}</ul>`;
+  }
+  async function loadPlacement(id) {
+    const frameId = state.capture[id]?.frame_id;
+    if (!frameId) return;
+    state.placement[id] = { frame_id: frameId, pending: true };
+    try { state.placement[id] = { ...(await api(`${cam(id)}/calibration/placement?frame_id=${frameId}`)), frame_id: frameId }; }
+    catch (error) { state.placement[id] = { frame_id: frameId, error: error.message }; }
+    if ($("calibration-dialog").open && state.selectedCamera === id) renderCalibrationWorkspace();
   }
   function renderCalibration() {
-    if (!$("calibration").firstElementChild) {
-      $("calibration").innerHTML = `<h3>Calibrate the dartboard</h3>
-        <p class="vision31-intro">Capture an empty board and review the scoring grid for each camera.</p>
-        ${button("Open calibration", "open-calibration", "", "primary")}`;
-    }
+    $("calibration").innerHTML = `<div class="v31-page-head"><div><h3>Calibrate</h3><p>A short guided wizard for each camera: take a photo, fit the board, check the numbers, save.</p></div></div>
+      <ul class="v31-camera-rows">${state.cameras.map((camera) => `<li><div><strong>Camera ${camera.id}</strong> ${badge(camera)}<span class="vision31-small">${esc(statusText(camera))}</span></div>
+        ${camera.connected ? button(isVerified(camera) ? "Calibrate again" : "Calibrate", "calibrate-camera", camera.id, isVerified(camera) ? "outline-secondary" : "primary") : ""}</li>`).join("")}</ul>
+      <div class="vision31-actions">${button("Open the wizard", "open-calibration", "", "outline-secondary")}</div>`;
     if ($("calibration-dialog").open) renderCalibrationWorkspace();
   }
   async function openCalibration(id = state.selectedCamera) {
@@ -237,85 +366,177 @@
     const switched = id !== state.selectedCamera;
     if (switched) state.markField = null;
     state.selectedCamera = id;
-    renderCalibrationWorkspace();
     if (!dialog.open) dialog.showModal();
+    // Render after the dialog is visible: a hidden dialog has no size, which would reset a restored zoom.
+    renderCalibrationWorkspace();
     if (switched) dialog.querySelector('.vision31-camera-buttons [aria-pressed="true"]')?.focus();
     if (state.capture[id] && currentDraft(id)?.points?.length && !state.views[id]) await updateViews(id);
   }
-  function renderCalibrationWorkspace() {
-    const id = state.selectedCamera;
-    const capture = state.capture[id], draft = currentDraft(id), view = state.views[id];
-    const camera = state.cameras.find((item) => item.id === id);
-    const { original: source, width, height } = capture || {};
-    const ref = reference(id), marking = state.markField?.id === id;
+  /** How the current draft was produced, with the engine that made it. */
+  function fitSummary(id) {
+    const draft = currentDraft(id), how = state.fit[id];
+    const lines = { opencv: [engineChip("opencv"), "Fitted automatically with OpenCV."],
+      ai: [engineChip("ai"), "The AI model proposed these points."],
+      manual: [engineChip("manual"), "You placed these points by hand."],
+      saved: ["", "This is the calibration you saved earlier."],
+      tuned: ["", "This alignment was adjusted from your reviewed throws."] };
+    const [chip, text] = lines[how] || ["", "Review the grid on the photo."];
+    return `<p class="v31-fit-summary">${chip} <span>${text}</span></p>${draft?.fallback_reason ? `<p class="vision31-small">The AI model could not fit this photo (${esc(draft.fallback_reason)}), so OpenCV was used.</p>` : ""}`;
+  }
+  function stepPhotoTools(id) {
+    const capture = state.capture[id];
+    return `<h4>Take a photo of the empty board</h4>
+      <ul class="v31-checklist"><li><i class="fa-solid fa-circle" aria-hidden="true"></i><span>Remove all darts</span></li><li><i class="fa-solid fa-circle" aria-hidden="true"></i><span>Light the board evenly</span></li><li><i class="fa-solid fa-circle" aria-hidden="true"></i><span>Keep the whole double ring in view</span></li></ul>
+      <div class="vision31-actions">${button(capture ? "Retake photo" : "Take photo", "capture-one", id, "primary")}${capture ? button("Use this photo", "photo-ok", id) : ""}</div>
+      ${capture ? photoChecksHtml(id, true) : '<p class="vision31-small">The live picture is on the left. Frame the board, then take the photo.</p>'}`;
+  }
+  function stepFitTools(id) {
+    if (state.manual?.id === id) {
+      const placed = state.manual.points.length;
+      return `<h4>Place the 4 points</h4>
+        <ol class="v31-point-list">${MANUAL_POINTS.map(([name, text], index) => `<li class="${index < placed ? "is-done" : index === placed ? "is-current" : ""}">
+          <span class="v31-point-n">${index < placed ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : index + 1}</span><span><strong>${name}</strong> ${esc(text)}</span></li>`).join("")}</ol>
+        <p class="vision31-small">Zoom in with the mouse wheel, pinch or the + button, then click the wire. Drag a point to fine-tune it.</p>
+        <div class="vision31-actions">${button("Undo last point", "undo-manual", id)}${button("Cancel", "cancel-manual", id)}</div>`;
+    }
+    const engine = engineSetup(), settings = state.ai?.settings || {};
+    const aiReason = !settings.enabled ? "Turn on AI in Engine settings to use this."
+      : !settings.calibration_model ? "Choose a calibration model in Engine settings."
+        : engine.status.calibration !== "ready" ? `The calibration model is not ready (${modelStatusWords[engine.status.calibration] || engine.status.calibration}).` : "";
+    const methods = [
+      { action: "fit-opencv", kind: "opencv", title: "Automatic", text: "OpenCV looks for the board rings in the photo. This works for most cameras.", recommended: true },
+      { action: "fit-ai", kind: "ai", title: "AI assisted", text: aiReason || "A trained model proposes the board points. OpenCV steps in if it fails.", disabled: Boolean(aiReason) },
+      { action: "manual-fit", kind: "manual", title: "By hand", text: "Click 4 points on the outer double ring. Zoom in for a precise spot." },
+    ];
+    return `<h4>How should the board be fitted?</h4>${photoChecksHtml(id, false)}
+      <div class="v31-method-list">${methods.map((method) => `<button type="button" class="v31-method ${method.recommended ? "is-recommended" : ""}" data-action="${method.action}" data-value="${id}" data-keep-label ${method.disabled ? "disabled" : ""}>
+        <span class="v31-method-head">${engineChip(method.kind)}<strong>${method.title}</strong>${method.recommended ? "<em>Recommended</em>" : ""}</span><span>${esc(method.text)}</span></button>`).join("")}</div>`;
+  }
+  function adjustGridHtml(id, open) {
+    const draft = currentDraft(id), labels = draft?.point_labels || [];
+    return `<details class="v31-adjust" id="v31-adjust" ${open ? "open" : ""}><summary>Fine-tune the grid</summary>
+      <p class="vision31-small">Choose a point to zoom in on it. Drag it or press the arrow keys to move it onto the wire.</p>
+      <div class="v31-point-chips">${(draft?.points || []).map((_, index) => `<button type="button" class="btn btn-sm btn-${state.selectedPoints[id] === index ? "primary" : "outline-secondary"}" data-action="zoom-point" data-value="${index}" title="${esc(labels[index] || `Point ${index + 1}`)}" aria-label="Zoom to ${esc(labels[index] || `point ${index + 1}`)}">${index + 1}</button>`).join("")}</div>
+      <div class="vision31-actions">${button("Snap to wires", "refine-one", id)}${button("Undo move", "undo-edit", id)}</div></details>`;
+  }
+  function stepNumbersTools(id) {
+    const ref = reference(id);
+    if (state.markField?.id === id) {
+      return `<h4>Turn the grid</h4><p class="v31-lead">Pick a printed number you can read clearly in the photo, choose it here, then click inside its wedge.</p>
+        <label class="vision31-field">Printed number<select id="v31-reference-sector">${[...state.geometry.sector_order].sort((a, b) => a - b).map((sector) => `<option value="${sector}" ${sector === ref.selected ? "selected" : ""}>${sector}</option>`).join("")}</select></label>
+        <p class="vision31-small" id="v31-reference-help">The yellow wedge shows where the grid now places that number.</p>
+        <div class="vision31-actions">${button("Cancel", "mark-field", id)}</div>`;
+    }
+    return `<h4>Do the numbers match?</h4><p class="v31-lead">Compare the numbers drawn on the grid with the printed numbers on the board.</p>${fitSummary(id)}
+      <div class="v31-choice">${button("Yes, they match", "confirm-numbers", id, "primary")}${button("No, turn the grid", "mark-field", id)}</div>${adjustGridHtml(id, false)}`;
+  }
+  function stepSaveTools(id) {
+    if (state.quality[id]?.saved) {
+      const next = state.cameras.find((camera) => camera.id !== id && camera.connected && !isVerified(camera));
+      return `<div class="v31-done"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><h4>Camera ${id} is calibrated</h4><p>The calibration is saved and active.</p>
+        <div class="vision31-actions">${next ? button(`Calibrate Camera ${next.id}`, "select-calibration", next.id, "primary") : ""}${button("Test throws", "finish-calibration", "", next ? "outline-secondary" : "primary")}</div></div>`;
+    }
+    return `<h4>Check and save</h4>${fitSummary(id)}${qualityHtml(id)}
+      <div class="vision31-actions">${button("Save calibration", "save-one", id, "primary")}${button("Check again", "check-one", id)}${button("Preview flat board", "show-rectified", id)}</div>${adjustGridHtml(id, Boolean(state.quality[id] && !state.quality[id].ok))}`;
+  }
+  function moreToolsHtml(id) {
+    const predictions = currentDraft(id)?.ai_predictions || [];
+    return `<details class="v31-more-tools" id="v31-more-tools"><summary>More tools</summary>
+      <div class="vision31-actions">${button("Check photo quality", "placement", id)}${button("Load saved calibration", "load-saved", id)}</div>
+      <div class="vision31-actions">${button("Photo all cameras", "capture-all")}${button("Fit all photos", "fit-all")}${button("Check all", "check-all")}</div>
+      ${predictions.length ? `<label class="vision31-control-toggle"><input id="v31-show-ai" type="checkbox" ${state.showAI[id] ? "checked" : ""}> Show AI predictions (${predictions.length})</label>
+        <p class="vision31-small" id="v31-ai-legend" ${state.showAI[id] ? "" : "hidden"}>Orange rings are detection centers. Blue dots are keypoints. Dim dots have confidence below 35%.</p>` : ""}</details>`;
+  }
+  function wizardHeadHtml(id) {
+    const step = activeStep(id), reached = derivedStep(id);
+    return `<div class="v31-wiz-top"><h3 id="v31-calibration-title">Calibrate</h3>
+        <div class="vision31-camera-buttons" role="group" aria-label="Camera">${state.cameras.map((item) =>
+          `<button type="button" class="btn btn-${item.id === id ? "primary" : "outline-secondary"}" data-action="select-calibration" data-value="${item.id}" aria-pressed="${item.id === id}">${isVerified(item) ? '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> ' : ""}Camera ${item.id}</button>`).join("")}</div>
+        <div class="v31-wiz-actions">${document.fullscreenEnabled ? button("Full screen", "toggle-fullscreen", "", "outline-secondary") : ""}${button("Close", "close-calibration")}</div></div>
+      <ol class="v31-stepper" aria-label="Calibration steps">${CAL_STEPS.map((name, index) => {
+        const number = index + 1, goBack = number <= reached && number !== step;
+        return `<li class="${number === step ? "is-current" : number < step ? "is-done" : ""}"><button type="button" class="v31-step-btn" ${goBack ? `data-action="goto-step" data-value="${number}"` : "disabled"} ${number === step ? 'aria-current="step"' : ""}>
+          <span class="v31-step-n">${number < step ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : number}</span><span class="v31-step-t">${name}</span></button></li>`; }).join("")}</ol>`;
+  }
+  /** One short instruction shown over the photo so the user never has to look away from it. */
+  function calibrationBanner(id) {
     const manual = state.manual?.id === id ? state.manual : null;
-    const predictions = draft?.ai_predictions || [];
+    if (manual) return `<strong>Point ${manual.points.length + 1} of 4</strong> Click ${esc(MANUAL_POINTS[manual.points.length][1])}`;
+    if (state.markField?.id === id) return `<strong>Click inside the wedge</strong> of the printed number ${reference(id).selected}`;
+    if (state.quality[id]?.saved) return "<strong>Saved</strong> This camera is ready to score";
+    return `<strong>${["", "Empty the board", "Choose how to fit the board", "Do the numbers match?", "Check and save"][activeStep(id)]}</strong>`;
+  }
+  /** Build the photo stage once per camera and photo so zoom, pan and the image survive step changes. */
+  function buildCalibrationStage(id, key) {
+    state.zoomControl?.destroy();
+    state.zoomControl = null;
+    const workspace = $("calibration-workspace"), capture = state.capture[id], status = $("notice");
+    const camera = state.cameras.find((item) => item.id === id);
+    workspace.dataset.stage = key;
+    workspace.innerHTML = `<header class="vision31-calibration-head" id="v31-wizard-head"></header>
+      <div id="v31-calibration-notice" class="${status.className}" role="status" aria-live="polite" ${status.hidden ? "hidden" : ""}>${esc(status.textContent)}</div>
+      <div class="vision31-calibration-layout" id="v31-layout">
+        <div class="vision31-calibration-stage">
+          <div class="v31-viewport" id="v31-viewport">${capture
+            ? `<div class="vision31-photo v31-zoom-content" id="v31-original" style="--photo-ratio:${capture.width / capture.height}"><img src="${photo(capture.original)}" draggable="false" alt="Frozen Camera ${id} calibration photo">${overlay(id, capture.width, capture.height)}</div>`
+            : `<div class="v31-live">${camera?.connected ? `<img data-camera-frame="${id}" src="${frameUrl(id)}" alt="Live view of Camera ${id}">` : '<p class="vision31-muted">Camera disconnected</p>'}</div>`}</div>
+          <div class="v31-stage-banner" id="v31-banner" role="status" aria-live="polite"></div>
+          ${capture ? `<div class="v31-zoom-tools" id="v31-zoom-tools">
+            <button type="button" data-zoom="out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button><output id="v31-zoom-level">100%</output>
+            <button type="button" data-zoom="in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+            <button type="button" data-zoom="fit" aria-label="Fit photo to screen"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+            <button type="button" data-action="toggle-panel" aria-label="Show or hide the side panel"><i class="fa-solid fa-table-columns" aria-hidden="true"></i></button></div>
+            <p class="v31-zoom-hint">Scroll or pinch to zoom · drag to move</p>` : ""}
+        </div>
+        <aside class="vision31-calibration-tools" id="v31-tools" aria-label="Calibration steps"></aside>
+      </div>`;
+    if (!capture) return;
+    const content = $("original");
+    state.zoomControl = attachZoom($("viewport"), content, { max: 14, ignore: ".v31-fit-point", toolbar: $("zoom-tools"),
+      onChange: (view) => {
+        state.zoom[id] = view;
+        scaleOverlay(content.querySelector("svg"), view.scale);
+        $("zoom-level").textContent = `${Math.round(view.scale * 100)}%`;
+      } });
+    if (state.zoom[id]) state.zoomControl.setView(state.zoom[id]);
+    scaleOverlay(content.querySelector("svg"), state.zoom[id]?.scale || 1);
+  }
+  function renderCalibrationWorkspace() {
+    const id = state.selectedCamera, capture = state.capture[id];
     const workspace = $("calibration-workspace");
     const active = document.activeElement;
-    const focusedAction = workspace.contains(active) ? active.dataset.action : null;
-    const focusedId = workspace.contains(active) ? active.id : null;
-    const sidebarScroll = workspace.querySelector(".vision31-calibration-tools")?.scrollTop || 0;
-    const expanded = new Set([...workspace.querySelectorAll("details[open]")].map((item) => item.id));
-    const status = $("notice");
-    workspace.innerHTML = `
-      <header class="vision31-calibration-head">
-        <h3 id="v31-calibration-title">Calibrate the dartboard</h3>
-        <div class="vision31-camera-buttons" role="group" aria-label="Calibration camera">${state.cameras.map((item) =>
-          `<button type="button" class="btn btn-${item.id === id ? "primary" : "outline-primary"}" data-action="select-calibration" data-value="${item.id}" aria-pressed="${item.id === id}">Camera ${item.id}</button>`).join("")}</div>
-        ${button("Close", "close-calibration")}
-      </header>
-      <div id="v31-calibration-notice" class="${status.className}" role="status" aria-live="polite" ${status.hidden ? "hidden" : ""}>${esc(status.textContent)}</div>
-      <div class="vision31-calibration-layout">
-        <div class="vision31-calibration-stage">
-          <div class="vision31-photo" id="v31-original" ${source ? `style="--photo-ratio:${width / height}"` : ""}>
-            ${source ? `<img src="${photo(source)}" draggable="false" alt="Frozen Camera ${id} calibration photo">${overlay(id, width, height)}` :
-              '<p class="vision31-muted">Capture the empty board to begin.</p>'}
-          </div>
-        </div>
-        <aside class="vision31-calibration-tools" aria-label="Calibration controls">
-          <h4>Camera ${id} ${camera ? badge(camera) : ""}</h4>
-          ${capture ? `<p class="vision31-small">Frozen photo · ${width} × ${height}</p>` : ""}
-          <div class="vision31-actions">${button(capture ? "Retake photo" : "Capture photo", "capture-one", id, "primary")}${button("Auto fit", "fit-one", id)}
-            ${button("Rectified view", "show-rectified", id)}</div>
-          <label class="vision31-field">Printed reference number<select id="v31-reference-sector" ${view?.transforms && !manual ? "" : "disabled"}>
-            ${[...state.geometry.sector_order].sort((a, b) => a - b).map((sector) => `<option value="${sector}" ${sector === ref.selected ? "selected" : ""}>${sector}</option>`).join("")}</select></label>
-          <div class="vision31-actions">${button(marking ? "Cancel marking" : "Mark field in photo", "mark-field", id, marking ? "primary" : "outline-primary")}</div>
-          <p class="vision31-small" id="v31-reference-help">${esc(manual ? `Click the outer double wire at the ${["top", "right", "bottom", "left"][manual.points.length]}.` :
-            marking ? `Click inside the scoring field for printed number ${ref.selected}.` :
-            ref.assigned == null ? "Choose a printed number. The yellow wedge shows its position in the current grid. Mark the field to align the grid with the photo." :
-            `Reference ${ref.assigned} assigned. Compare the projected numbers with the board.`)}</p>
-          <label><input type="checkbox" id="v31-confirm-orientation" ${draft?.orientation_confirmed ? "checked" : ""}> I checked a printed sector number against the grid</label>
-          <div class="vision31-actions">${button("Check alignment", "check-one", id)}${button("Save calibration", "save-one", id, "primary")}</div>
-          <p id="v31-quality" class="vision31-small">${esc(qualitySummary(id))}</p>
-          ${predictions.length ? `<label><input id="v31-show-ai" type="checkbox" ${state.showAI[id] ? "checked" : ""}> Show AI predictions (${predictions.length})</label>
-            <p class="vision31-small" id="v31-ai-legend" ${state.showAI[id] ? "" : "hidden"}>Orange rings are detection centers. Blue dots are keypoints. Dim dots have confidence below 35%. Hover for names and confidence.</p>` : ""}
-          <details id="v31-calibration-fit" ${expanded.has("v31-calibration-fit") ? "open" : ""}><summary>Fit and edit points</summary>
-            <div class="vision31-actions">${button("Check placement", "placement", id)}${button("OpenCV fit", "fit-opencv", id)}${button("AI landmark fit", "fit-ai", id)}${button("Place points manually", "manual-fit", id)}${manual ? button("Cancel manual fit", "cancel-manual", id) : ""}
-              ${button("Refine wires", "refine-one", id)}${button("Undo edit", "undo-edit", id)}${button("Load saved", "load-saved", id)}</div>
-            ${draft?.points?.length ? `${select("point-index", draft.points.map((_, index) => [index, draft.point_labels?.[index] || `Point ${index + 1}`]), state.selectedPoints[id] ?? 0, "Reference point")}${button("Magnify point", "magnify", id)}
-              <p class="vision31-small">Drag a numbered point to its physical landmark. Click elsewhere on the photo to test scoring.</p>` : ""}
-            <details id="v31-calibration-coordinates" ${expanded.has("v31-calibration-coordinates") ? "open" : ""}><summary>Point coordinates</summary><pre>${draft?.points ? esc(JSON.stringify(draft.points, null, 2)) : "No draft"}</pre></details>
-          </details>
-          <details id="v31-calibration-all" ${expanded.has("v31-calibration-all") ? "open" : ""}><summary>All cameras</summary>
-            <div class="vision31-actions">${button("Capture all connected cameras", "capture-all")}${button("Auto fit all photos", "fit-all")}${button("Check all alignments", "check-all")}${button("Camera setup", "goto-cameras")}</div>
-          </details>
-        </aside>
-      </div>`;
-    workspace.querySelector(".vision31-calibration-tools").scrollTop = sidebarScroll;
-    const nextFocus = (focusedId && document.getElementById(focusedId)) ||
-      (focusedAction && [...workspace.querySelectorAll("[data-action]")].find((node) =>
-        node.dataset.action === focusedAction && (focusedAction !== "select-calibration" || Number(node.dataset.value) === id)));
-    if ($("calibration-dialog").open) nextFocus?.focus({ preventScroll: true });
+    const focus = workspace.contains(active) ? { action: active.dataset.action, value: active.dataset.value, id: active.id } : null;
+    const scroll = workspace.querySelector(".vision31-calibration-tools")?.scrollTop || 0;
+    const open = new Set([...workspace.querySelectorAll("details[open]")].map((item) => item.id));
+    const key = `${id}:${capture?.frame_id || "live"}`;
+    if (workspace.dataset.stage !== key || !$("viewport")) buildCalibrationStage(id, key);
+    else refreshCalibrationOverlay(id);
+    const step = activeStep(id);
+    $("wizard-head").innerHTML = wizardHeadHtml(id);
+    $("banner").innerHTML = calibrationBanner(id);
+    $("banner").classList.toggle("is-action", Boolean(state.manual?.id === id || state.markField?.id === id));
+    $("tools").innerHTML = (state.manual?.id === id ? stepFitTools(id) : [null, stepPhotoTools, stepFitTools, stepNumbersTools, stepSaveTools][step](id)) + moreToolsHtml(id);
+    $("tools").scrollTop = scroll;
+    $("tools").querySelectorAll("details").forEach((item) => { if (open.has(item.id)) item.open = true; });
+    const next = focus && ((focus.id && document.getElementById(focus.id)) ||
+      (focus.action && [...workspace.querySelectorAll("[data-action]")].find((node) => node.dataset.action === focus.action && node.dataset.value === focus.value)));
+    if ($("calibration-dialog").open) next?.focus({ preventScroll: true });
+    if (capture && state.placement[id]?.frame_id !== capture.frame_id) loadPlacement(id);
+    if (step === 4 && !state.quality[id] && !state.checking?.has(id)) {
+      (state.checking ??= new Set()).add(id);
+      checkOne(id).catch((error) => notice(error.message, "error")).finally(() => state.checking.delete(id));
+    }
   }
   function refreshCalibrationOverlay(id) {
     const overlayNode = $("original")?.querySelector("svg");
     if (overlayNode) {
       const { width, height } = state.capture[id];
       overlayNode.outerHTML = overlay(id, width, height);
+      scaleOverlay($("original").querySelector("svg"), state.zoom[id]?.scale || 1);
     }
   }
   async function showRectified(id) {
-    if (!state.capture[id]) throw new Error("Capture a frozen photo before opening the rectified view.");
+    if (!state.capture[id]) throw new Error("Take a photo of the empty board before opening the flat view.");
     const body = draftBody(id);
     const view = await api(`${cam(id)}/calibration/views`, "POST", body);
     if (!$("calibration-dialog").open || state.selectedCamera !== id ||
@@ -326,7 +547,8 @@
       <p class="vision31-small">Check the bull, triple and double wires. Click a field to test scoring.</p>
       ${button("Close rectified view", "close-dialog")}`);
   }
-  function boardMarkup(events = [], latest = null, target = null) {
+  /** The board with up to three test darts, an optional chosen spot and optional extra markup. Positions arrive in mm. */
+  function boardMarkup(events = [], latest = null, target = null, extra = "", className = "") {
     const geo = state.geometry;
     const r = geo.double_outer_radius_mm;
     const project = (x, y) => [250 + x * 210 / r, 250 + y * 210 / r];
@@ -337,13 +559,104 @@
     const markers = events.slice(-3).map((event, index) => {
       if (!Number.isFinite(event.board_x_mm) || !Number.isFinite(event.board_y_mm)) return "";
       const [x, y] = project(event.board_x_mm, event.board_y_mm);
-      return `<g><circle class="v31-marker" cx="${x}" cy="${y}" r="10" opacity="${event.decision === "reject" ? .4 : 1}"/><text x="${x}" y="${y + 1}" text-anchor="middle" dominant-baseline="middle">${index + 1}</text></g>`;
+      return `<g><circle class="v31-marker" data-r="10" cx="${x}" cy="${y}" r="10" opacity="${event.decision === "reject" ? .4 : 1}"/><text data-fs="12" x="${x}" y="${y + 1}" text-anchor="middle" dominant-baseline="middle">${index + 1}</text></g>`;
     }).join("");
-    const actual = target ? `<circle class="v31-actual-marker" cx="${project(target.x, target.y)[0]}" cy="${project(target.x, target.y)[1]}" r="9"/>` : "";
-    return `<svg class="vision31-board" viewBox="0 0 500 500" role="img" aria-label="Official dartboard; click to mark the actual dart position">${draw(geo, project, latest?.code || "", true, true)}${numbers}${markers}${actual}</svg>`;
+    const actual = target ? `<circle class="v31-actual-marker" data-r="9" cx="${project(target.x, target.y)[0]}" cy="${project(target.x, target.y)[1]}" r="9"/>` : "";
+    return `<svg class="vision31-board ${className}" viewBox="0 0 500 500" role="img" aria-label="Dartboard. Tap to choose a spot.">${draw(geo, project, latest?.code || "", true, true)}${numbers}${markers}${actual}${extra}</svg>`;
+  }
+  /** Wrap a board or photo in a frame that zooms and pans. Call enableBoardZoom on the container after inserting it. */
+  function zoomFrame(contentHtml, key) {
+    return `<div class="v31-board-zoom" data-board-zoom="${key}"><div class="v31-viewport v31-board-viewport"><div class="v31-zoom-content">${contentHtml}</div></div>
+      <div class="v31-zoom-tools"><button type="button" data-zoom="out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
+      <button type="button" data-zoom="in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+      <button type="button" data-zoom="fit" aria-label="Show everything"><i class="fa-solid fa-expand" aria-hidden="true"></i></button></div></div>`;
+  }
+  /** Attach zoom to every zoomable board in `scope`, restoring the view the user had before a re-render. */
+  function enableBoardZoom(scope) {
+    scope.querySelectorAll("[data-board-zoom]").forEach((node) => {
+      node._zoom?.destroy();
+      const key = node.dataset.boardZoom, content = node.querySelector(".v31-zoom-content");
+      node._zoom = attachZoom(node.querySelector(".v31-viewport"), content, { max: 8, toolbar: node.querySelector(".v31-zoom-tools"),
+        onChange: (view) => {
+          (state.boardViews ??= {})[key] = view;
+          content.style.setProperty("--zoom", view.scale);
+          scaleOverlay(content.querySelector("svg"), view.scale);
+        } });
+      if (state.boardViews?.[key]) node._zoom.setView(state.boardViews[key]);
+      scaleOverlay(content.querySelector("svg"), state.boardViews?.[key]?.scale || 1);
+    });
+  }
+  /** Move (or create) the chosen-spot marker on a board. Coordinates are in the board drawing's own units. */
+  function markBoard(board, x, y) {
+    let marker = board.querySelector(".v31-actual-marker");
+    if (!marker) {
+      marker = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      marker.setAttribute("class", "v31-actual-marker");
+      marker.dataset.r = "9";
+      board.append(marker);
+    }
+    marker.setAttribute("cx", x);
+    marker.setAttribute("cy", y);
+    scaleOverlay(board, state.boardViews?.[board.closest("[data-board-zoom]")?.dataset.boardZoom]?.scale || 1);
+  }
+  /** Camera thumbnails for the latest dart: the frozen photo of the throw, or the live view. */
+  function cameraThumbs(latest) {
+    return state.cameras.filter((camera) => camera.connected).map((camera) => {
+      const result = latest?.camera_results?.find((item) => item.camera_id === camera.id);
+      const after = latest?.diagnostics?.[String(camera.id)]?.after;
+      const found = result?.code ? `${esc(hitName(result.code))} ${engineChip(throwEngine(result).kind)}` : esc(result?.rejected ? "No dart found" : latest ? "Not seen" : "Live view");
+      return `<button type="button" class="v31-thumb" data-action="enlarge-camera" data-value="${camera.id}" aria-label="Enlarge the view of Camera ${camera.id}">
+        <img ${after ? "" : `data-camera-frame="${camera.id}"`} src="${after ? url(`detection/events/${latest.id}/diagnostics/${after}`) : frameUrl(camera.id)}" alt="">
+        <span class="v31-thumb-meta"><strong>Camera ${camera.id}</strong><span>${found}</span></span></button>`;
+    }).join("");
+  }
+  /** Collapsed numbers for the test session. Only throws the user confirmed or fixed count as ground truth. */
+  function sessionSummary() {
+    const reviewed = state.events.filter((event) => event.decision !== "pending");
+    const truth = reviewed.filter((event) => event.decision === "accept" || event.decision === "correct");
+    const actual = (event) => event.correction?.code || event.code;
+    const right = truth.filter((event) => event.code === actual(event)).length;
+    const perCamera = state.cameras.filter((camera) => camera.connected).map((camera) => {
+      const samples = truth.map((event) => ({ event, result: event.camera_results?.find((item) => item.camera_id === camera.id) })).filter((item) => item.result?.code);
+      return `<div><dt>Camera ${camera.id} right</dt><dd>${samples.length ? `${samples.filter(({ event, result }) => result.code === actual(event)).length} of ${samples.length}` : "No reviewed throws"}</dd></div>`;
+    }).join("");
+    const elapsed = state.events.map((event) => event.latency_ms).filter(Number.isFinite);
+    const paired = state.events.flatMap((event) => event.camera_results || []).filter((item) => Number.isFinite(item.tip_difference_px));
+    const agreed = paired.length ? `${Math.round(paired.filter((item) => item.tip_difference_px <= 28).length / paired.length * 100)}% of ${paired.length} checks` : "AI was not used";
+    return `<details class="v31-summary"><summary>Session summary</summary><dl class="v31-facts">
+      <div><dt>Throws detected</dt><dd>${state.events.length}</dd></div>
+      <div><dt>Final score right</dt><dd>${truth.length ? `${right} of ${truth.length} reviewed` : "No throws reviewed yet"}</dd></div>${perCamera}
+      <div><dt>OpenCV and AI agreed</dt><dd>${esc(agreed)}</dd></div>
+      <div><dt>Average recognition time</dt><dd>${elapsed.length ? `${Math.round(elapsed.reduce((a, b) => a + b, 0) / elapsed.length)} ms` : "Not measured"}</dd></div></dl>
+      <p class="vision31-small">Only throws you confirmed or fixed count as ground truth.</p></details>`;
+  }
+  /** The big result card: what was found, how sure the cameras are, which engine found it, and the review buttons. */
+  function testResultHtml(latest, darts, turnTotal, missDisabled) {
+    const running = Boolean(state.detection?.running);
+    const found = Boolean(latest?.code);
+    const trust = found ? trustWords(latest.confidence, latest.uncertain) : null;
+    const kinds = found ? [...new Set((latest.camera_results || []).filter((item) => item.code).map((item) => throwEngine(item).kind))] : [];
+    const reviewed = { accept: ["ok", "Confirmed"], correct: ["ok", `Fixed to ${hitName(latest?.correction?.code)}`], reject: ["bad", "Marked as no dart"] }[latest?.decision];
+    return `<p class="v31-eyebrow">${found ? (state.replayEvent ? "Saved throw" : "Latest dart") : running ? "Waiting for a throw…" : "Start detection to begin"}</p>
+      <div class="v31-result-name">${found ? esc(hitName(latest.code)) : "—"}</div>
+      <div class="v31-result-points">${found ? `${esc(latest.score)} points` : "&nbsp;"}</div>
+      ${found ? `<p class="v31-trust is-${trust.tone}">${esc(trust.text)}</p>
+        <p class="v31-found-with">Found with ${kinds.map(engineChip).join(" ")}</p>` : ""}
+      ${found && !state.replayEvent ? (latest.decision === "pending"
+        ? `<div class="v31-review" role="group" aria-label="Review this throw">
+            <button type="button" class="btn btn-success" data-action="accept" data-value="${latest.id}"><i class="fa-solid fa-check" aria-hidden="true"></i> That's right</button>
+            <button type="button" class="btn btn-outline-secondary" data-action="correct" data-value="${latest.id}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Fix it</button>
+            <button type="button" class="btn btn-outline-secondary" data-action="reject" data-value="${latest.id}"><i class="fa-solid fa-xmark" aria-hidden="true"></i> No dart there</button></div>
+          <p class="vision31-small">Check the board with your own eyes. Every answer helps the system learn how accurate each camera is.</p>`
+        : `<p class="v31-reviewed is-${reviewed?.[0] || "ok"}">${esc(reviewed?.[1] || "Reviewed")}</p>`) : ""}
+      ${state.replayEvent ? "" : `<div class="v31-turn"><div class="v31-turn-darts">${Array.from({ length: 3 }, (_, index) => {
+        const dart = darts[index];
+        return `<span class="v31-turn-dart ${dart ? "is-set" : ""}"><small>Dart ${index + 1}</small><strong>${dart ? esc(hitName(dart.code)) : "—"}</strong>${dart ? `<small>${esc(dart.score)}</small>` : ""}</span>`;
+      }).join("")}</div>
+        <p id="v31-turn-total" role="status">${darts.length === 3 ? "Turn total" : "Total so far"} <strong>${turnTotal}</strong>${darts.length === 3 ? ". Remove the darts, then start a new turn." : ""}</p>
+        <div class="vision31-actions"><button type="button" class="btn btn-outline-secondary btn-sm" data-action="record-miss" ${missDisabled ? "disabled" : ""}>Record a miss</button>${testAudioBlocked ? button("Enable announcements", "enable-test-audio") : ""}</div></div>`}`;
   }
   function renderTest() {
-    if (state.testMode === "refine") { renderPlacedDarts(); return; }
     const darts = state.detection?.test_darts || [];
     const currentEvents = new Map(state.events.filter((event) => event.turn_id === state.detection?.turn_id)
       .map((event) => [event.id, event]));
@@ -357,77 +670,121 @@
     const latest = state.replayEvent || [...darts].reverse().map((dart) => currentEvents.get(dart.id)).find(Boolean);
     const turnTotal = darts.reduce((sum, dart) => sum + dart.score, 0);
     const missDisabled = !state.detection?.running || state.detection.settings?.mode === "game" || darts.length >= 3 || testCommand;
-    const count = state.events.length;
-    const reviewed = state.events.filter((event) => event.decision !== "pending");
-    const groundTruth = reviewed.filter((event) => event.decision === "accept" || event.decision === "correct");
-    const actual = (event) => event.correction?.code || event.code;
-    const correct = groundTruth.filter((event) => event.code === actual(event)).length;
-    const cameraAccuracy = state.cameras.map((camera) => {
-      const samples = groundTruth.map((event) => ({ event, result: event.camera_results?.find((item) => item.camera_id === camera.id) })).filter((item) => item.result?.code);
-      return `Camera ${camera.id}: ${samples.length ? `${samples.filter(({ event, result }) => result.code === actual(event)).length}/${samples.length}` : "no verified throws"}`;
-    }).join(" · ");
-    const elapsed = state.events.map((event) => event.latency_ms).filter(Number.isFinite);
-    const paired = state.events.flatMap((event) => event.camera_results || []).filter((item) => Number.isFinite(item.tip_difference_px));
-    const aiAgreement = paired.length ? `${Math.round(paired.filter((item) => item.tip_difference_px <= 28).length / paired.length * 100)}% of ${paired.length} paired guesses` : "No paired AI/OpenCV guesses";
-    const multi = state.events.filter((event) => (event.camera_results || []).filter((item) => item.code).length >= 2);
-    const multiAgreement = multi.length ? `${Math.round(multi.filter((event) => new Set(event.camera_results.filter((item) => item.code).map((item) => item.code)).size === 1).length / multi.length * 100)}% of ${multi.length} multi-camera throws` : "No multi-camera throws";
-    const verified = state.cameras.filter((camera) => camera.verification?.state === "verified");
-    $("test").innerHTML = `<h3>Test scoring</h3><div class="vision31-actions">${button("Review live throws", "review-test", "", "primary")}${button("Improve calibration with placed darts", "placed-test")}</div><p class="vision31-intro">The large board shows the combined score from all verified cameras. Review that score once below. Camera cards show each camera's guess so you can see which view may need calibration. This test does not enter hits into an active game.</p>
-      <div class="vision31-actions">${button(state.detection?.running ? "Detection running" : "Start detection", "start-test", "", "primary")}${button("Stop", "stop-test")}${button("Reset test turn", "reset-test")}${button("Refresh throws", "refresh-events")}${button("Replay saved throw", "replay-test")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div>
-      ${state.replayEvent ? '<p class="vision31-status warning">Offline replay · saved throw</p>' : ""}
-      ${state.replayEvent ? "" : `<section class="vision31-card vision31-test-turn" aria-labelledby="v31-test-turn-title">
-        <h4 id="v31-test-turn-title">Test turn</h4>
-        <ol class="vision31-turn-darts">${Array.from({ length: 3 }, (_, index) => {
-          const dart = darts[index];
-          return `<li><span>Dart ${index + 1}</span><strong>${dart ? `${esc(dart.code)} · ${esc(dart.score)}` : "Waiting"}</strong>${dart?.manual ? "<small>Manually recorded</small>" : ""}</li>`;
-        }).join("")}</ol>
-        <p id="v31-turn-total" role="status"><strong>${darts.length === 3 ? "Turn total" : "Running total"} · ${turnTotal}</strong>${darts.length === 3 ? " · Clear the board, then reset for a new turn." : ""}</p>
-        <button type="button" class="btn btn-outline-primary" data-action="record-miss" ${missDisabled ? "disabled" : ""}>Record miss (0)</button>
-        ${testAudioBlocked ? button("Enable announcements", "enable-test-audio") : ""}
-      </section>`}
-      <div class="vision31-workspace"><article class="vision31-card"><h4>Combined position</h4>${boardMarkup(state.replayEvent ? [state.replayEvent] : boardDarts, latest?.correction || latest)}<p class="vision31-small">Click the board to test a position without recording a throw.</p></article>
-      <article class="vision31-card"><h4>Combined score to review</h4><p class="vision31-result">${latest?.code ? `${esc(latest.code)} · ${esc(latest.score)} points` : "Waiting for a throw"}</p>
-        <p>${latest ? `Confidence: ${esc(latest.confidence)} · Decision: ${esc(latest.decision)}` : "Only verified cameras contribute to this result."}</p>
-        ${latest?.uncertain ? '<p class="vision31-status warning">Near a wire: verify by eye</p>' : ""}
-        <div class="vision31-actions">${!state.replayEvent && latest?.decision === "pending" ? `${button("Score is right", "accept", latest.id, "primary")}${button("Choose actual hit", "correct", latest.id)}${button("No new dart", "reject", latest.id)}` : ""}</div><p class="vision31-small">These buttons review the combined result only. Use “Choose actual hit” when a dart was detected at the wrong location.</p>
-        <h4>Test statistics</h4><p>${count} detected · ${reviewed.filter((event) => event.decision === "accept").length} accepted · ${reviewed.filter((event) => event.decision === "correct").length} corrected · ${reviewed.filter((event) => event.decision === "reject").length} rejected</p>
-        <p class="vision31-small">${verified.length} verified camera${verified.length === 1 ? "" : "s"}. Accuracy needs a verified actual hit for each throw; predictions alone are not ground truth.</p>
-        <p class="vision31-small">Verified score accuracy: ${groundTruth.length ? `${Math.round(correct / groundTruth.length * 100)}% of ${groundTruth.length} reviewed throws` : "No reviewed ground truth"}<br>${esc(cameraAccuracy)}<br>AI/OpenCV tip agreement: ${esc(aiAgreement)}<br>Multi-camera score agreement: ${esc(multiAgreement)}<br>Average recognition latency: ${elapsed.length ? `${Math.round(elapsed.reduce((a, b) => a + b, 0) / elapsed.length)} ms` : "not measured"}</p>
-        <details><summary>How detection works</summary><p>The detector compares an empty-board reference with a settled frame, locates the new dart tip, projects each camera's point through its saved calibration, and fuses agreeing scores. Disputed or near-wire hits need your review.</p></details></article></div>
-      <h4 style="margin-top:1rem">What each camera saw</h4><p class="vision31-small">Compare these guesses with the actual hit. For calibration help, use the placed-dart test above; it asks for marked positions across the board.</p><div class="vision31-grid">${state.cameras.map((camera) => {
-        const result = latest?.camera_results?.find((item) => item.camera_id === camera.id);
-        const after = latest?.diagnostics?.[String(camera.id)]?.after;
-        return `<article class="vision31-card"><h4>Camera ${camera.id} ${badge(camera)}</h4>
-          <img class="vision31-preview" ${after ? "" : `data-camera-frame="${camera.id}"`} src="${after ? url(`detection/events/${latest.id}/diagnostics/${after}`) : frameUrl(camera.id)}" alt="Camera ${camera.id} ${after ? "frozen throw" : "live view"}">
-          <p>${result?.code ? `${esc(result.code)} · ${esc(result.score)} points` : esc(result?.rejected || "No tip located")}</p>
-          <p class="vision31-small">${result?.method ? `Method ${esc(result.method)} · quality ${Number(result.quality).toFixed(2)}` : ""}${result?.ai_confidence != null ? ` · AI confidence ${Number(result.ai_confidence).toFixed(2)}` : ""}<br>${result?.board_x_mm != null ? `Board ${esc(result.board_x_mm)}, ${esc(result.board_y_mm)} mm` : ""}</p>
-        </article>`; }).join("")}</div>
-      <div class="vision31-actions">${button("Open throw diagnostics", "throw-diagnostics", latest?.id || "")}${latest && !state.replayEvent ? button("Save to evaluation dataset", "save-evidence", latest.id) : ""}</div>
+    const running = Boolean(state.detection?.running), engine = engineSetup();
+    const reviewedCount = state.reviews?.throws?.length || 0;
+    $("test").innerHTML = `<div class="v31-page-head"><div><h3>Test throws</h3><p>Throw a dart and let it settle. Then confirm the result or fix it. Nothing here counts in a game.</p></div>
+        <p class="v31-engine-line">Dart detection ${engineChip(engine.tip.kind)} ${button("Change", "open-ai", "", "outline-secondary")}</p></div>
+      <div class="v31-toolbar">${running ? button("Stop detection", "stop-test", "", "outline-secondary") : button("Start detection", "start-test", "", "primary")}${button("New turn", "reset-test")}
+        <span class="v31-run-state ${running ? "is-running" : ""}">${running ? "Detection is running" : "Detection is stopped"}</span>
+        <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Replay a saved throw", "replay-test")}${button("Refresh", "refresh-events")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div></details></div>
+      ${state.replayEvent ? '<p class="vision31-status warning">Replaying a saved throw</p>' : ""}
+      <div class="v31-test-layout">
+        <section class="vision31-card v31-board-card" aria-labelledby="v31-board-title"><h4 id="v31-board-title">Where the cameras see the darts</h4>
+          ${boardMarkup(state.replayEvent ? [state.replayEvent] : boardDarts, latest?.correction || latest)}
+          <p class="vision31-small">Tap the board to see what a spot scores. Nothing is recorded.</p></section>
+        <section class="vision31-card v31-result-card">${testResultHtml(latest, darts, turnTotal, missDisabled)}</section>
+      </div>
+      ${reviewedCount ? `<p class="v31-cta"><span>${plural(reviewedCount, "throw")} reviewed. Use them to improve the alignment.</span>${button("Improve accuracy", "goto-improve", "", "primary")}</p>` : ""}
+      <section class="v31-camviews" aria-labelledby="v31-camviews-title"><h4 id="v31-camviews-title">What each camera saw</h4><div class="v31-thumbs">${cameraThumbs(latest)}</div></section>
+      ${sessionSummary()}
+      <details class="v31-help"><summary>How detection works</summary><p>The detector compares an empty-board photo with a settled frame, finds the new dart tip, projects each camera's point through its calibration and combines the cameras. Disputed or near-wire hits need your review.</p></details>
+      <div class="vision31-actions">${button("Throw diagnostics", "throw-diagnostics", latest?.id || "")}${latest && !state.replayEvent ? button("Save for evaluation", "save-evidence", latest.id) : ""}</div>
       <div id="v31-test-feedback"></div>`;
   }
+  /** Dots for reviewed throws on a board drawing: green when every camera was right, orange when one was wrong. */
+  function coverageDots(throws) {
+    const r = state.geometry.double_outer_radius_mm;
+    return throws.map((item) => `<circle class="v31-dot ${item.ok ? "is-ok" : "is-miss"}" data-r="7" cx="${250 + item.x * 210 / r}" cy="${250 + item.y * 210 / r}" r="7"/>`).join("");
+  }
+  /** Say in words how a camera tends to miss, without coordinates. */
+  function biasWords(item) {
+    if (item.mean_error_mm == null) return "No measured position yet. Choose Fix it and tap where a wrong dart landed, or review throws that several cameras saw.";
+    if (item.mean_error_mm < 1.5) return "Reads right on target.";
+    if (item.mean_error_mm < 3.5) return `Close: usually within about ${Math.round(item.mean_error_mm)} mm of the real hit.`;
+    if (Math.hypot(...item.bias_mm) >= item.mean_error_mm * .5) return `Usually reads ${offsetWords(...item.bias_mm)} of the real hit.`;
+    return `Misses by about ${Math.round(item.mean_error_mm)} mm in changing directions. Check focus, lighting and that the camera does not move.`;
+  }
+  /** Cards for the draft alignments the service proposed, with the camera that needs none called out. */
+  function draftCardsHtml(result, applyAction) {
+    if (!result) return "";
+    const cards = result.cameras.map((item) => `<article class="vision31-card v31-draft"><h4><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Camera ${item.camera_id}: a better alignment</h4>
+      <p>Average miss <strong>${item.before_error_mm} mm → ${item.after_error_mm} mm</strong> on the throws you marked.</p>
+      <p class="vision31-small">It is only a draft. Take a fresh empty-board photo and check it in the wizard before saving.</p>${button("Check it in the wizard", applyAction, item.camera_id, "primary")}</article>`).join("");
+    const accurate = (result.accurate || []).map((id) => `<p class="v31-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Camera ${id} is already accurate. No change needed.</p>`).join("");
+    const problems = result.errors.map((item) => `<p class="vision31-status warning">Camera ${item.camera_id}: ${esc(item.message)}</p>`).join("");
+    return `<div class="v31-drafts">${cards ? `<div class="vision31-grid">${cards}</div>` : ""}${accurate}${problems}${!cards && !accurate && !problems ? '<p class="vision31-small">Nothing to improve yet. Review a few more throws first.</p>' : ""}</div>`;
+  }
+  /** Open a proposed alignment in the wizard. The user still takes a fresh photo, checks the numbers and saves. */
+  function openDraftInWizard(id, proposal) {
+    state.draft[id] = { ...proposal, orientation_confirmed: false };
+    delete state.capture[id]; delete state.views[id]; delete state.quality[id];
+    state.fit[id] = "tuned";
+    followProgress(id);
+    state.selectedCamera = id;
+    setTab("calibration");
+    notice(`Camera ${id}: the new alignment is ready. Take a photo of the empty board, check the numbers, then save.`, "success");
+  }
+  async function loadReviews() {
+    state.reviews = await api("detection/reviews");
+    if (state.tab === "improve") renderImprove();
+  }
+  function renderImprove() {
+    if (state.improveMode === "placed") { renderPlacedDarts(); return; }
+    const summary = state.reviews;
+    if (!summary) { $("improve").innerHTML = '<p class="vision31-small v31-busy">Loading your reviewed throws…</p>'; return; }
+    const total = summary.throws.length, missing = missingCoverage(summary.throws);
+    const rows = state.cameras.filter((camera) => camera.connected).map((camera) => {
+      const item = summary.cameras.find((entry) => entry.camera_id === camera.id);
+      if (!item) return `<li class="v31-cam-row"><strong>Camera ${camera.id}</strong><small>No reviewed throws yet.</small></li>`;
+      const percent = Math.round(item.correct / item.samples * 100);
+      return `<li class="v31-cam-row"><div class="v31-cam-top"><strong>Camera ${camera.id}</strong><span>${item.correct} of ${item.samples} right</span></div>
+        <div class="v31-meter" role="img" aria-label="${percent}% right"><span style="width:${percent}%"></span></div><small>${esc(biasWords(item))}</small></li>`;
+    }).join("");
+    $("improve").innerHTML = `<div class="v31-page-head"><div><h3>Improve accuracy</h3><p>Confirm or fix throws on the Test throws page. DartScorator learns how far each camera is off and proposes a better alignment.</p></div></div>
+      <ol class="v31-how"><li>Throw darts and review each result</li><li>Create a better alignment</li><li>Check and save it in the wizard</li></ol>
+      <div class="v31-improve-layout">
+        <section class="vision31-card"><h4>Throws you reviewed</h4>
+          <div class="v31-coverage">${boardMarkup([], null, null, coverageDots(summary.throws), "is-static")}</div>
+          <p class="vision31-small v31-legend"><span class="v31-dot-key is-ok"></span> every camera right <span class="v31-dot-key is-miss"></span> a camera was wrong</p>
+          <p>${total ? `${plural(total, "throw")} reviewed.` : "No throws reviewed yet."}${total && missing.length ? ` Throw at the ${missing.join(", ")} of the board too.` : ""}</p></section>
+        <section class="vision31-card"><h4>How each camera did</h4><ul class="v31-cam-list">${rows || "<li><small>Connect and calibrate a camera first.</small></li>"}</ul>
+          ${summary.stale_samples ? `<p class="vision31-small">${plural(summary.stale_samples, "older answer")} ignored because that camera was recalibrated.</p>` : ""}</section>
+      </div>
+      <div class="vision31-actions"><button type="button" class="btn btn-primary" data-action="tune-from-reviews" ${total ? "" : "disabled"}>Create a better alignment</button>${button("Guided test with placed darts", "placed-test")}${total ? button("Clear my answers", "clear-reviews") : ""}</div>
+      ${draftCardsHtml(state.reviewDrafts, "apply-review-draft")}
+      <details class="v31-help"><summary>What does this change?</summary><p>Your answers shift each camera's board alignment by a small, safe amount. The AI models themselves are not retrained. Reviewed throws can also be saved for later evaluation with Save for evaluation on the Test throws page.</p></details>`;
+  }
+  const PLACEMENT_AREAS = ["top", "right", "bottom", "left", "center"];
   function renderPlacedDarts() {
-    const session = state.placedDarts;
-    const current = session.current;
+    const session = state.placedDarts, current = session.current, done = session.entries.length;
     const cameras = state.cameras.filter((camera) => camera.connected && camera.verification?.state === "verified");
+    const area = PLACEMENT_AREAS[done % PLACEMENT_AREAS.length];
+    const marked = current?.photos ? Object.values(current.photos).filter((item) => item.tip).length : 0;
+    const stage = !current?.target ? 1 : !current.photos ? 2 : 3;
     const photoCard = (camera) => {
       const sample = current?.photos?.[camera.id];
-      return `<article class="vision31-card"><h4>Camera ${camera.id} ${sample?.tip ? "· tip marked" : "· mark dart tip"}</h4>
-        ${sample ? `<div class="v31-tip-photo"><img data-placed-tip="${camera.id}" src="${url(`calibration/sessions/${sample.frame_id}/photo`)}" alt="Frozen Camera ${camera.id} dart photo">${sample.tip ? `<span class="v31-tip-marker" style="left:${sample.tip[0] / sample.width * 100}%;top:${sample.tip[1] / sample.height * 100}%"></span>` : ""}</div><p class="vision31-small">Click the point where the dart enters the board in this frozen photo. Click again to move the mark.</p>` : `<p class="vision31-muted">Capture the placed dart to see this camera's frozen photo.</p>`}</article>`;
+      return `<article class="vision31-card"><h4>Camera ${camera.id} ${sample?.tip ? '<span class="vision31-status verified">Tip marked</span>' : ""}</h4>
+        ${sample ? `${zoomFrame(`<div class="v31-tip-photo"><img data-placed-tip="${camera.id}" src="${url(`calibration/sessions/${sample.frame_id}/photo`)}" alt="Frozen Camera ${camera.id} photo of the dart">${sample.tip ? `<span class="v31-tip-marker" style="left:${sample.tip[0] / sample.width * 100}%;top:${sample.tip[1] / sample.height * 100}%"></span>` : ""}</div>`, `tip-${camera.id}`)}
+          <p class="vision31-small">Zoom in, then click where the dart tip meets the board. Click again to move the mark.</p>` : `<p class="vision31-muted">The photo appears here after you take the photos.</p>`}</article>`;
     };
-    const results = session.proposals;
-    $("test").innerHTML = `<h3>Improve calibration with placed darts</h3><div class="vision31-actions">${button("Review live throws", "review-test")}${button("Improve calibration with placed darts", "placed-test", "", "primary")}</div>
-      <p class="vision31-intro">Use five stationary darts at different locations: top, right, bottom, left and near the center. Place one dart at a time, mark its actual contact point on the front board, capture all cameras, and mark the tip in each frozen photo. Keep marks inside a field, away from wires. Remove each dart before the next placement.</p>
-      <div class="vision31-steps"><span class="vision31-step">1 · Place one dart</span><span class="vision31-step">2 · Mark actual hit on board</span><span class="vision31-step">3 · Capture and mark each camera tip</span><span class="vision31-step">4 · Repeat across the board</span><span class="vision31-step">5 · Review draft</span></div>
-      <p class="vision31-status">${session.entries.length} placement${session.entries.length === 1 ? "" : "s"} recorded · ${cameras.length} verified camera${cameras.length === 1 ? "" : "s"}</p>
-      <div class="vision31-workspace"><article class="vision31-card"><h4>Where the dart actually landed</h4>${boardMarkup([], null, current?.target)}<p class="vision31-small">Click the exact entry point on the board. The yellow dot is your mark. Choose a clear scoring field, not a wire.</p></article>
-        <article class="vision31-card"><h4>Current placement</h4><p>${current?.target ? `Actual hit: ${esc(current.target.code)} · ${current.target.x.toFixed(1)}, ${current.target.y.toFixed(1)} mm` : "Mark the actual hit on the board at left."}</p>
-          <p>Wait for the dart to stop moving before capturing. Keep it in place until every tip is marked.</p><div class="vision31-actions">${button("Capture all camera photos", "capture-placed", "", "primary")}${current ? button("Discard this placement", "discard-placed") : ""}</div>
-          ${current?.photos ? `<p class="vision31-small">${Object.values(current.photos).filter((item) => item.tip).length}/${cameras.length} camera tips marked</p><div class="vision31-actions">${button("Save this placement", "save-placed", "", "primary")}</div>` : ""}
-          <p class="vision31-small">Recommended next area: ${["top", "right", "bottom", "left", "center"][session.entries.length % 5]}. You can add more placements if a camera needs wider coverage.</p></article></div>
-      <h4 style="margin-top:1rem">Frozen camera photos</h4><div class="vision31-grid">${cameras.map(photoCard).join("")}</div>
-      <div class="vision31-actions">${button("Analyze marked positions", "analyze-placed", "", "primary")}${button("Start over", "reset-placed")}</div>
-      ${results ? `<div class="vision31-grid">${results.cameras.map((item) => `<article class="vision31-card"><h4>Camera ${item.camera_id} draft</h4><p>Marked-position error: ${item.before_error_mm} → ${item.after_error_mm} mm</p><p class="vision31-small">This is a fit to the same photos you marked. Check it on a new empty-board photo before saving.</p>${button("Open draft in calibration", "apply-placed", item.camera_id, "primary")}</article>`).join("")}</div>${results.errors.map((item) => `<p class="vision31-status warning">Camera ${item.camera_id}: ${esc(item.message)}</p>`).join("")}` : ""}
-      <p class="vision31-small">The analysis makes a bounded draft for each camera. It does not save calibration. Remove all darts, capture a fresh empty-board photo, check wire alignment and printed numbering, then save each camera.</p>`;
+    $("improve").innerHTML = `<div class="v31-page-head"><div><h3>Guided test with placed darts</h3><p>Stick one dart at a time in the board. The cameras' view of it is compared with where you say it is.</p></div>${button("Back", "improve-reviews", "", "outline-secondary")}</div>
+      <ol class="v31-place-progress" aria-label="Placements">${PLACEMENT_AREAS.map((name, index) => `<li class="${index < done ? "is-done" : index === done ? "is-current" : ""}"><span>${index < done ? '<i class="fa-solid fa-check" aria-hidden="true"></i>' : index + 1}</span>${name}</li>`).join("")}</ol>
+      <div class="v31-place-layout">
+        <section class="vision31-card"><h4>${stage === 1 ? "1 · Tap where the dart is stuck" : "Where you marked the dart"}</h4>
+          ${zoomFrame(boardMarkup([], null, current?.target), "placed")}
+          <p class="vision31-small">Tap the exact spot where the tip entered the board. Choose a clear field, not a wire.</p></section>
+        <section class="vision31-card"><h4>${["", "Place a dart", "Take the photos", "Mark the dart tips"][stage]}</h4>
+          ${stage === 1 ? `<p class="v31-lead">Stick a dart in the <strong>${area}</strong> of the board. Wait until it stops moving, then tap its spot on the board.</p>` : ""}
+          ${stage === 2 ? `<p class="v31-lead">You marked <strong>${esc(hitName(current.target.code))}</strong>. Keep the dart where it is and take the photos.</p>
+            <div class="vision31-actions">${button("Take photos with all cameras", "capture-placed", "", "primary")}${button("Discard", "discard-placed")}</div>` : ""}
+          ${stage === 3 ? `<p class="v31-lead">Click the dart tip in each photo below. <strong>${marked} of ${cameras.length}</strong> marked.</p>
+            <div class="vision31-actions">${marked === cameras.length ? button("Save this placement", "save-placed", "", "primary") : ""}${button("Discard", "discard-placed")}</div>` : ""}
+          <p class="vision31-small">${done < PLACEMENT_AREAS.length ? `${plural(done, "placement")} saved of at least ${PLACEMENT_AREAS.length}.` : `${plural(done, "placement")} saved. You can analyze now or add more.`} Remove each dart before the next one.</p></section>
+      </div>
+      ${stage === 3 ? `<div class="v31-tip-grid">${cameras.map(photoCard).join("")}</div>` : ""}
+      <div class="vision31-actions">${button("Analyze my placements", "analyze-placed", "", done >= PLACEMENT_AREAS.length ? "primary" : "outline-secondary")}${button("Start over", "reset-placed")}</div>
+      ${draftCardsHtml(session.proposals, "apply-placed")}`;
+    enableBoardZoom($("improve"));
   }
   function renderDiagnostics() {
     const session = state.diagnostics;
@@ -478,6 +835,8 @@
     state.savedCalibration[id] = structuredClone(result.calibration);
     state.draft[id].orientation_confirmed = false;
     resetReference(id);
+    state.fit[id] = "saved";
+    followProgress(id);
     delete state.quality[id];
     await updateViews(id);
   }
@@ -485,6 +844,9 @@
     const shot = await api(`${cam(id)}/calibration/capture`, "POST");
     state.capture[id] = shot;
     resetReference(id);
+    delete state.zoom[id];
+    delete state.placement[id];
+    followProgress(id);
     if (state.draft[id]) {
       delete state.draft[id].ai_predictions;
       delete state.draft[id].ai_used;
@@ -494,7 +856,7 @@
     delete state.quality[id];
     delete state.views[id];
     renderCalibration();
-    if (state.draft[id]?.points?.length) await updateViews(id);
+    if (state.draft[id]?.points?.length && state.fit[id]) await updateViews(id);
     return shot;
   }
   async function fitOne(id, method) {
@@ -503,14 +865,15 @@
     if (!state.capture[id]) await captureOne(id);
     const result = await api(`${cam(id)}/calibration/${method}?frame_id=${encodeURIComponent(state.capture[id].frame_id)}`, "POST");
     const proposal = result.proposal;
-    if (!proposal?.points?.length) throw new Error("No board proposal was produced. Improve lighting or use manual points.");
+    if (!proposal?.points?.length) throw new Error("No board proposal was produced. Improve the lighting or place the points by hand.");
     state.draft[id] = { ...proposal, orientation_confirmed: false };
     resetReference(id);
+    state.fit[id] = proposal.ai_used ? "ai" : "opencv";
+    followProgress(id);
     state.quality[id] = proposal.quality || null;
     await updateViews(id);
-    const fit = proposal.ai_used ? "AI landmark fit" : proposal.fallback_reason ? "OpenCV fallback" : "OpenCV fit";
-    const review = proposal.fallback_reason || "Review the wires and printed sector direction before saving.";
-    notice(`Camera ${id} · ${fit}. ${review}`, proposal.fallback_reason ? "info" : "success");
+    notice(proposal.fallback_reason ? `Camera ${id}: the AI model could not fit this photo, so OpenCV was used.`
+      : `Camera ${id}: board fitted with ${proposal.ai_used ? "the AI model" : "OpenCV"}.`, proposal.fallback_reason ? "info" : "success");
   }
   function resetReference(id) {
     reference(id).assigned = null;
@@ -525,20 +888,22 @@
   }
   async function saveOne(id) {
     const draft = draftBody(id);
-    if (!draft.frame_id) throw new Error("Capture a frozen empty-board photo before saving.");
-    if (!draft.orientation_confirmed) throw new Error("Check a printed sector number against the grid, then tick the confirmation.");
+    if (!draft.frame_id) throw new Error("Take an empty-board photo before saving.");
+    if (!draft.orientation_confirmed) throw new Error("Confirm that the numbers on the grid match the printed numbers first.");
     const quality = await checkOne(id);
-    if (!quality.ok) throw new Error(`Camera ${id}: ${quality.reason}. Adjust the draft or retake the photo.`);
+    if (!quality.ok) throw new Error(`Camera ${id}: ${quality.reason}. Adjust the grid or retake the photo.`);
     const result = await api(`${cam(id)}/calibration`, "PUT", draft);
     state.savedCalibration[id] = structuredClone(result.calibration);
-    state.draft[id] = { ...result.calibration, ai_predictions: state.draft[id]?.ai_predictions, orientation_confirmed: false };
+    state.draft[id] = { ...result.calibration, ai_predictions: state.draft[id]?.ai_predictions, orientation_confirmed: true };
+    state.quality[id] = { ...quality, saved: true };
     await refresh();
-    notice(`Camera ${id} calibration saved and activated.`, "success");
+    notice(`Camera ${id} is calibrated and ready.`, "success");
   }
   async function placement(id) {
     if (!state.capture[id]) await captureOne(id);
-    const result = await api(`${cam(id)}/calibration/placement?frame_id=${state.capture[id].frame_id}`);
-    state.placement[id] = result;
+    const frameId = state.capture[id].frame_id;
+    const result = await api(`${cam(id)}/calibration/placement?frame_id=${frameId}`);
+    state.placement[id] = { ...result, frame_id: frameId };
     openDialog(`<h3>Camera ${id} placement</h3><p>${result.ready ? "This view is ready for a first calibration fit." : "Improve the failing checks and retake the photo."}</p>
       <ul class="vision31-checks">${result.checks.map((check) => `<li><strong>${esc(check.label)} · ${esc(check.level)}</strong><br>${esc(check.message)}</li>`).join("")}</ul>
       <p>AI placement: ${esc(result.ai?.message || "No AI placement result")}</p>
@@ -681,72 +1046,47 @@
       <ul class="vision31-checks">${(result.before?.recommendations || []).map((item) => `<li><strong>${esc(item.problem)}</strong> · measured ${esc(item.measurement)}<br>${esc(item.action)} ${esc(item.tradeoff)}</li>`).join("")}</ul>
       <div class="vision31-actions">${result.token ? `${button("Keep", "keep-optimization", id, "primary")}${button("Revert", "revert-optimization", id)}` : button("Close", "close-dialog")}</div>`);
   }
-  async function aiSettings() {
-    const settings = state.ai.settings || {};
-    const models = state.ai.models || [];
-    const calibration = models.filter((item) => item.installed && item.task === "calibration");
-    let calibrationHelp = "";
-    if (!calibration.length) {
-      calibrationHelp = "No local calibration model is installed.";
-    } else if (calibration.every((item) => item.status === "runtime missing")) {
-      calibrationHelp = "Calibration weights are installed. The Vision container needs the OpenVINO runtime.";
-    }
-    const modelOptions = (taskName) => [["", "None"], ...models.filter((item) => item.installed && item.task === taskName)
-      .map((item) => [item.id, `${item.id} · ${item.status}`])];
-    openDialog(`<h3>Local AI settings</h3><p>Calibration AI proposes landmarks; dart-tip AI helps locate a new tip. OpenCV still works without a model. Confidence is the minimum model certainty accepted for a prediction.</p>
-      ${calibrationHelp ? `<p>${calibrationHelp} On a supported Linux host, run <code>bash scripts/pi/install-vision-ai.sh</code> from the app checkout.</p>` : ""}
-      <form id="v31-ai-form"><label><input type="checkbox" name="enabled" ${settings.enabled ? "checked" : ""}> Enable local AI</label><label><input type="checkbox" name="comparison" ${settings.comparison ? "checked" : ""}> Compare AI and OpenCV predictions</label>
-      ${select("mode", [["opencv", "OpenCV only"], ["hybrid", "Hybrid"], ["ai", "AI first"]], settings.mode, "Recognition mode")}
-      ${select("calibration_model", modelOptions("calibration"), settings.calibration_model, "Calibration model")}
-      ${select("tip_model", modelOptions("tip"), settings.tip_model, "Dart-tip model")}
-      <label class="vision31-field">Minimum AI confidence<input name="confidence" type="number" min="0.05" max="0.95" step="0.05" value="${esc(settings.confidence || .45)}"></label>
-      <div class="vision31-actions"><button class="btn btn-primary">Save AI settings</button>${button("Cancel", "close-dialog")}</div></form>`);
+  function aiSettings() {
+    const settings = state.ai.settings || {}, models = state.ai.models || [], engine = engineSetup();
+    const installed = (task) => models.filter((item) => item.installed && item.task === task);
+    const modelOptions = (task) => [["", "None"], ...installed(task).map((item) => [item.id, `${item.id} · ${modelStatusWords[item.status] || item.status}`])];
+    const hasModel = installed("calibration").length + installed("tip").length > 0;
+    const runtimeMissing = models.some((item) => item.installed && item.status === "runtime missing");
+    const modes = [
+      ["opencv", "OpenCV only", "Classic image processing. Works everywhere and needs no download."],
+      ["hybrid", "OpenCV + AI check", "OpenCV finds the dart and the AI model double-checks it. If they disagree, OpenCV wins and you see a warning."],
+      ["ai", "AI first", "The AI model finds the dart and OpenCV only cross-checks. If the AI sees nothing, no dart is reported."]];
+    const hasTip = installed("tip").length > 0, current = settings.mode || "opencv";
+    openDialog(`<h3>Engine settings</h3><p class="v31-lead">OpenCV is built in and always works. An AI model is optional and helps in two places: finding the board in a photo and finding a dart tip.</p>
+      ${!hasModel ? `<p class="v31-callout">No AI model is installed. The options below that need one are switched off. Install the optional models with <code>bash scripts/pi/install-vision-ai.sh</code> on Linux, or follow the Vision install guide.</p>`
+        : runtimeMissing ? '<p class="v31-callout">The models are installed but the OpenVINO runtime is missing, so they cannot run yet.</p>' : ""}
+      <form id="v31-ai-form" class="v31-ai-form">
+        <fieldset><legend>Dart detection</legend>${modes.map(([value, title, text]) => `<label class="v31-mode">
+          <input type="radio" name="mode" value="${value}" ${current === value ? "checked" : ""} ${value !== "opencv" && !hasTip && current !== value ? "disabled" : ""}>
+          <span class="v31-mode-body"><span class="v31-mode-head">${engineChip(value === "opencv" ? "opencv" : value)}<strong>${title}</strong></span><span>${text}</span></span></label>`).join("")}
+          <label class="vision31-control-toggle"><input type="checkbox" name="comparison" ${settings.comparison ? "checked" : ""} ${hasTip ? "" : "disabled"}> Also run the AI quietly to compare. It never changes the score. Only used with OpenCV only.</label></fieldset>
+        <fieldset><legend>AI models</legend>
+          ${select("calibration_model", modelOptions("calibration"), settings.calibration_model, `Board calibration model · ${modelStatusWords[engine.status.calibration] || engine.status.calibration}`)}
+          ${select("tip_model", modelOptions("tip"), settings.tip_model, `Dart-tip model · ${modelStatusWords[engine.status.tip] || engine.status.tip}`)}
+          <label class="vision31-field">How sure the AI must be: <output id="v31-ai-confidence-out">${Math.round((settings.confidence || .45) * 100)}%</output>
+            <input name="confidence" type="range" min="0.05" max="0.95" step="0.05" value="${esc(settings.confidence || .45)}"></label>
+          <p class="vision31-small">A higher value reports fewer false darts but may miss real ones.</p></fieldset>
+        <div class="vision31-actions"><button class="btn btn-primary">Save</button>${button("Cancel", "close-dialog")}</div></form>`);
   }
-  function openPrecisionEditor(id, index) {
-    const source = state.capture[id]?.original;
-    if (!source) throw new Error("Capture a frozen photo before editing a point.");
-    const draft = state.draft[id];
-    if (!draft?.points?.[index]) throw new Error("Choose a placed reference point.");
-    state.precision = { id, index, zoom: 4, center: [...draft.points[index]], original: structuredClone(draft.points) };
-    openDialog(`<h3>Adjust ${esc(draft.point_labels?.[index] || `point ${index + 1}`)}</h3>
-      <p>Use the crosshair to place this landmark on the physical wire. Click the crop or use arrow keys for one-pixel steps. This edits only the selected point.</p>
-      <canvas id="v31-precision-canvas" width="640" height="440" tabindex="0" aria-label="Magnified camera image; click or use arrow keys to move the selected landmark" style="width:100%;max-height:65vh;object-fit:contain;background:#080c11;cursor:crosshair"></canvas>
-      <div class="vision31-actions"><label class="vision31-field">Zoom <input id="v31-precision-zoom" type="range" min="2" max="10" step="1" value="4"></label>
-      <span id="v31-precision-position"></span>${button("Done", "precision-done", id, "primary")}${button("Undo", "precision-undo", id)}${button("Cancel", "precision-cancel", id)}</div>`);
-    const image = new Image();
-    image.onload = () => { if (state.precision?.id === id) { state.precision.image = image; drawPrecision(); $("precision-canvas").focus(); } };
-    image.src = photo(source);
-  }
-  function drawPrecision() {
-    const edit = state.precision;
-    const canvas = $("precision-canvas");
-    if (!edit?.image || !canvas) return;
-    const { image, zoom, center } = edit;
-    const context = canvas.getContext("2d");
-    const sourceWidth = image.naturalWidth / zoom;
-    const sourceHeight = image.naturalHeight / zoom;
-    const left = Math.max(0, Math.min(image.naturalWidth - sourceWidth, center[0] * image.naturalWidth - sourceWidth / 2));
-    const top = Math.max(0, Math.min(image.naturalHeight - sourceHeight, center[1] * image.naturalHeight - sourceHeight / 2));
-    edit.crop = { left, top, sourceWidth, sourceHeight };
-    context.drawImage(image, left, top, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
-    const [x, y] = state.draft[edit.id].points[edit.index];
-    const px = (x * image.naturalWidth - left) / sourceWidth * canvas.width;
-    const py = (y * image.naturalHeight - top) / sourceHeight * canvas.height;
-    context.lineWidth = 2; context.strokeStyle = "#ffcc40";
-    context.beginPath(); context.moveTo(px - 20, py); context.lineTo(px + 20, py);
-    context.moveTo(px, py - 20); context.lineTo(px, py + 20); context.stroke();
-    $("precision-position").textContent = `${Math.round(x * image.naturalWidth)}, ${Math.round(y * image.naturalHeight)} px`;
-  }
-  let precisionTimer = null;
-  function movePrecision(x, y) {
-    const edit = state.precision;
-    if (!edit) return;
-    state.draft[edit.id].points[edit.index] = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
-    state.draft[edit.id].orientation_confirmed = false;
-    delete state.quality[edit.id];
-    drawPrecision();
-    clearTimeout(precisionTimer);
-    precisionTimer = setTimeout(() => updateViews(edit.id).catch((error) => notice(error.message, "error")), 250);
+  /** Move the selected calibration point by whole image pixels, then refresh the projected grid once typing stops. */
+  let nudgeTimer = null;
+  function nudgePoint(id, index, dx, dy) {
+    const points = editablePoints(id), capture = state.capture[id];
+    if (!points?.[index] || !capture) return;
+    const [x, y] = points[index];
+    points[index] = [Math.max(0, Math.min(1, x + dx / capture.width)), Math.max(0, Math.min(1, y + dy / capture.height))];
+    if (state.manual?.id === id) { refreshCalibrationOverlay(id); return; }
+    state.draft[id].orientation_confirmed = false;
+    state.draft[id].points = [...points];
+    delete state.quality[id];
+    refreshCalibrationOverlay(id);
+    clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(() => updateViews(id).catch((error) => notice(error.message, "error")), 300);
   }
   function diagnosticPanels(id, frameId) {
     const source = (stage) => url(`${cam(id)}/calibration/sessions/${frameId}/stage/${stage}`);
@@ -767,7 +1107,7 @@
       { title: "3 · Edge contrast", url: source("edges"), explanation: "Real Canny edges show visible wires and printed detail." },
       { title: "4 · Sharpness detail", url: source("sharpness"), explanation: "Laplacian magnitude highlights fine edge detail." },
       { title: "5 · High-frequency noise", url: source("noise"), explanation: "Residual from local blur highlights noise and fine texture." },
-      { title: "6 · Optimized preview", reason: "No optimized image belongs to this frozen capture. Run Auto optimize in Camera setup to compare a reversible trial." },
+      { title: "6 · Optimized preview", reason: "No optimized image belongs to this frozen capture. Run Auto optimize on the Cameras page to compare a reversible trial." },
     ];
   }
   async function captureDiagnostics(id) {
@@ -802,7 +1142,7 @@
       { title: "3 · Motion mask", url: source("mask"), reason: "No mask recorded." },
       { title: "4 · AI tip", url: source("ai"), reason: "No AI tip prediction was recorded for this camera." },
       { title: "5 · OpenCV estimate", url: source("opencv"), reason: "No OpenCV tip estimate was recorded for this camera." },
-      { title: "6 · Final fused result", url: source("final"), reason: `${event.code || "No score"} · ${event.confidence || "uncertain"}. This camera did not contribute a final tip.` },
+      { title: "6 · Final fused result", url: source("final"), reason: `${hitName(event.code) || "No score"} · ${event.confidence || "uncertain"}. This camera did not contribute a final tip.` },
     ] };
     setTab("diagnostics");
   }
@@ -841,7 +1181,7 @@
         testAudioBlocked = true;
         testAudioQueue.unshift(announcement);
         finish();
-        if (state.tab === "test" && state.testMode === "review") renderTest();
+        if (state.tab === "test") renderTest();
       });
     };
     if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
@@ -857,7 +1197,7 @@
   function announceTestDarts(status, live) {
     const darts = status.test_darts || [];
     const audible = announcedTurn !== null && live && status.running && state.tab === "test" &&
-      state.testMode === "review" && !state.replayEvent && !document.hidden;
+      !state.replayEvent && !document.hidden;
     if (status.turn_id !== announcedTurn) {
       clearTestAudio();
       announcedTurn = status.turn_id;
@@ -890,7 +1230,7 @@
       state.events = events.events;
       state.detection = status;
       announceTestDarts(status, true);
-      if (state.tab === "test" && state.testMode === "review" && (force || changed)) renderTest();
+      if (state.tab === "test" && (force || changed)) renderTest();
     })();
     try { return await eventsRequest; } finally { eventsRequest = null; }
   }
@@ -911,7 +1251,7 @@
       throw error;
     } finally {
       testCommand = false;
-      if (state.tab === "test" && state.testMode === "review") renderTest();
+      if (state.tab === "test") renderTest();
     }
   }
   async function handleAction(action, value, buttonNode) {
@@ -919,6 +1259,27 @@
     switch (action) {
       case "goto-camera": state.selectedCamera = id; setTab("cameras"); break;
       case "goto-cameras": setTab("cameras"); break;
+      case "calibrate-camera": state.selectedCamera = id; setTab("calibration"); break;
+      case "goto-improve": setTab("improve"); break;
+      case "improve-reviews": state.improveMode = "reviews"; renderImprove(); break;
+      case "photo-ok": followProgress(state.selectedCamera); renderCalibration(); break;
+      case "goto-step": state.calStep[state.selectedCamera] = Number(value); state.markField = null; renderCalibration(); break;
+      case "confirm-numbers": {
+        const target = state.selectedCamera;
+        state.draft[target] = { ...currentDraft(target), orientation_confirmed: true };
+        followProgress(target); renderCalibration(); break;
+      }
+      case "finish-calibration": $("calibration-dialog").close(); setTab("test"); await updateEvents(); break;
+      case "toggle-fullscreen":
+        if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); break;
+      case "toggle-panel": $("layout")?.classList.toggle("is-wide"); break;
+      case "zoom-point": {
+        const target = state.selectedCamera, index = Number(value), point = currentDraft(target)?.points?.[index];
+        if (!point) break;
+        state.selectedPoints[target] = index;
+        state.zoomControl?.zoomToPoint(point[0], point[1], 6);
+        refreshCalibrationOverlay(target); renderCalibrationWorkspace(); break;
+      }
       case "goto-calibration": setTab("calibration"); break;
       case "open-calibration": await openCalibration(); break;
       case "close-calibration": $("calibration-dialog").close(); break;
@@ -955,7 +1316,7 @@
           const ready = await waitForCamera(id);
           state.settingsPreview = null;
           closeDialog(false);
-          notice(ready ? "Camera controls saved. The live picture is ready." : "Controls saved, but the camera is still reconnecting. Check its status in Camera setup.", ready ? "success" : "error");
+          notice(ready ? "Camera controls saved. The live picture is ready." : "Controls saved, but the camera is still reconnecting. Check its status on the Cameras page.", ready ? "success" : "error");
           refresh().catch((error) => notice(error.message, "error"));
         } finally { clearDialogBusy(); }
         break;
@@ -992,7 +1353,7 @@
         for (const camera of state.cameras.filter((item) => item.connected)) {
           try { await captureOne(camera.id); } catch (problem) { errors.push(`Camera ${camera.id}: ${problem.message}`); }
         }
-        notice(errors.length ? errors.join(" ") : "Frozen photos captured for connected cameras.", errors.length ? "error" : "success"); break;
+        notice(errors.length ? errors.join(" ") : "Photos taken with every connected camera.", errors.length ? "error" : "success"); break;
       }
       case "fit-one": await fitOne(id); break;
       case "fit-opencv": await fitOne(id, "auto"); break;
@@ -1001,8 +1362,9 @@
         if (!state.capture[id]) await captureOne(id);
         if (state.markField?.id === id) state.markField = null;
         state.manual = { id, points: [] };
+        followProgress(id);
         renderCalibration();
-        notice("Click the double-ring outer wire at top, right, bottom, then left. You can adjust the markers afterward.");
+        notice("");
         break;
       }
       case "cancel-manual": state.manual = null; renderCalibration(); break;
@@ -1019,27 +1381,14 @@
       case "check-all": for (const camera of state.cameras.filter((item) => state.draft[item.id])) await checkOne(camera.id); break;
       case "save-one": await saveOne(id); break;
       case "placement": await placement(id); break;
-      case "magnify": openPrecisionEditor(id, state.selectedPoints[id] ?? 0); break;
-      case "precision-done": {
-        if (state.precision) state.draft[id]._undo = state.precision.original;
-        state.precision = null; closeDialog(); await updateViews(id); break;
-      }
-      case "precision-undo": {
-        if (!state.precision) break;
-        state.draft[id].points = structuredClone(state.precision.original);
-        drawPrecision(); await updateViews(id); break;
-      }
-      case "precision-cancel": {
-        if (state.precision) state.draft[id].points = structuredClone(state.precision.original);
-        state.precision = null; closeDialog(); await updateViews(id); break;
-      }
+      case "undo-manual": state.manual?.points.pop(); renderCalibration(); break;
       case "mark-field": {
         if (state.markField?.id === id) {
           if (state.markField.pending) break;
           state.markField = null;
         } else {
           if (!state.capture[id] || !state.views[id]?.transforms || state.manual?.id === id)
-            throw new Error("Capture and fit the board first.");
+            throw new Error("Take a photo and fit the board first.");
           state.markField = { id };
         }
         notice("");
@@ -1070,7 +1419,7 @@
         if (!sessions.length) throw new Error("No reviewed throw has been saved yet. Accept, correct, or reject a test throw first.");
         state.savedThrows = sessions;
         openDialog(`<h3>Replay a saved throw</h3><p>Inspect a previously reviewed result and its frozen camera images.</p>
-          <div class="vision31-actions">${select("saved-throw", sessions.map((item) => [item.id, `${new Date(item.timestamp * 1000).toLocaleString()} · ${item.code || "No score"} · ${item.decision}`]), sessions[0].id, "Throw")}
+          <div class="vision31-actions">${select("saved-throw", sessions.map((item) => [item.id, `${new Date(item.timestamp * 1000).toLocaleString()} · ${hitName(item.code) || "No score"} · ${item.decision}`]), sessions[0].id, "Throw")}
           ${button("Replay", "select-replay", "", "primary")}${button("Cancel", "close-dialog")}</div>`); break;
       }
       case "select-replay": {
@@ -1079,17 +1428,37 @@
         clearTestAudio(); closeDialog(); renderTest(); break;
       }
       case "live-test": state.replayEvent = null; renderTest(); break;
-      case "review-test": state.testMode = "review"; renderTest(); break;
       case "placed-test":
         if (state.detection?.running) { await api("detection/stop", "POST"); state.detection.running = false; }
         clearTestAudio();
-        state.testMode = "refine"; renderTest();
-        notice("Live detection paused. Place one dart and mark its actual position."); break;
+        state.improveMode = "placed"; renderImprove();
+        notice("Live detection paused. Place one dart and tap its spot on the board."); break;
+      case "tune-from-reviews": {
+        state.reviewDrafts = await api("detection/reviews/tune", "POST", undefined, 20000);
+        renderImprove();
+        notice(state.reviewDrafts.cameras.length ? "Better alignments are ready. Check each one in the wizard." : "No change was proposed. Details are below.", state.reviewDrafts.cameras.length ? "success" : "info"); break;
+      }
+      case "clear-reviews": state.reviews = await api("detection/reviews", "DELETE"); state.reviewDrafts = null; renderImprove(); notice("Your reviewed throws were cleared."); break;
+      case "apply-review-draft": {
+        const candidate = state.reviewDrafts?.cameras.find((item) => item.camera_id === id);
+        if (!candidate) throw new Error("Create the alignment again before opening it.");
+        openDraftInWizard(id, candidate.proposal); break;
+      }
+      case "enlarge-camera": {
+        const latest = state.replayEvent || state.detection?.latest;
+        const result = latest?.camera_results?.find((item) => item.camera_id === id);
+        const after = latest?.diagnostics?.[String(id)]?.after;
+        const engine = result?.code ? throwEngine(result) : null;
+        openDialog(`<h3>Camera ${id}</h3>
+          ${after ? `<img class="vision31-preview" src="${url(`detection/events/${latest.id}/diagnostics/${after}`)}" alt="Camera ${id} photo of the throw">` : livePreview(id)}
+          ${result?.code ? `<p><strong>${esc(hitName(result.code))}</strong> ${engineChip(engine.kind)}</p><p class="vision31-small">${esc(engine.note)}</p>` : `<p class="vision31-small">${esc(result?.rejected || "This camera has no result for the latest dart.")}</p>`}
+          <div class="vision31-actions">${button("Close", "close-dialog")}</div>`); break;
+      }
       case "capture-placed": {
         const current = state.placedDarts.current;
-        if (!current?.target) throw new Error("Mark the actual hit on the large board first.");
+        if (!current?.target) throw new Error("Tap the dart's spot on the board first.");
         const cameras = state.cameras.filter((camera) => camera.connected && camera.verification?.state === "verified");
-        if (!cameras.length) throw new Error("At least one verified camera is needed. Complete camera setup first.");
+        if (!cameras.length) throw new Error("At least one verified camera is needed. Calibrate a camera first.");
         current.photos = {};
         const problems = [];
         for (const camera of cameras) {
@@ -1097,45 +1466,43 @@
             current.photos[camera.id] = { frame_id: shot.frame_id }; }
           catch (error) { problems.push(`Camera ${camera.id}: ${error.message}`); }
         }
-        storePlacedDarts(); renderTest();
-        notice(problems.length ? `Some photos failed. ${problems.join(" ")}` : "Frozen photos captured. Mark the dart tip in every photo.", problems.length ? "error" : "success"); break;
+        storePlacedDarts(); renderImprove();
+        notice(problems.length ? `Some photos failed. ${problems.join(" ")}` : "Photos taken. Click the dart tip in every photo.", problems.length ? "error" : "success"); break;
       }
-      case "discard-placed": state.placedDarts.current = null; storePlacedDarts(); renderTest(); break;
+      case "discard-placed": state.placedDarts.current = null; storePlacedDarts(); renderImprove(); break;
       case "save-placed": {
         const current = state.placedDarts.current;
         const cameras = state.cameras.filter((camera) => camera.connected && camera.verification?.state === "verified");
         if (!current?.photos || cameras.some((camera) => !current.photos[camera.id]?.tip))
-          throw new Error("Mark the dart tip in each verified camera photo first.");
+          throw new Error("Click the dart tip in each camera photo first.");
         state.placedDarts.entries.push(current); state.placedDarts.current = null; state.placedDarts.proposals = null;
-        storePlacedDarts(); renderTest(); notice("Placement recorded. Remove this dart, then place one in a different part of the board.", "success"); break;
+        storePlacedDarts(); renderImprove(); notice("Saved. Remove this dart, then stick the next one in a different part of the board.", "success"); break;
       }
-      case "reset-placed": state.placedDarts = { entries: [], current: null, proposals: null }; storePlacedDarts(); renderTest(); break;
+      case "reset-placed": state.placedDarts = { entries: [], current: null, proposals: null }; storePlacedDarts(); renderImprove(); break;
       case "analyze-placed": {
-        if (state.placedDarts.entries.length < 5) throw new Error("Record at least five placements across top, right, bottom, left and center first.");
+        if (state.placedDarts.entries.length < 5) throw new Error("Save at least five placements across the top, right, bottom, left and center first.");
         const samples = state.placedDarts.entries.flatMap((entry) => Object.entries(entry.photos).map(([camera_id, item]) => ({
           camera_id: Number(camera_id), frame_id: item.frame_id, tip_x_px: item.tip[0], tip_y_px: item.tip[1],
           board_x_mm: entry.target.x, board_y_mm: entry.target.y })));
         state.placedDarts.proposals = await api("calibration/placed-darts/refine", "POST", { samples }, 20000);
-        renderTest(); notice(state.placedDarts.proposals.cameras.length ? "Drafts ready. Review each camera result below." : "No safe draft found. Check the marked tips and board positions.", state.placedDarts.proposals.cameras.length ? "success" : "error"); break;
+        renderImprove(); notice(state.placedDarts.proposals.cameras.length ? "Better alignments are ready. Check each one in the wizard." : "No safe change was found. Check the marked tips and spots.", state.placedDarts.proposals.cameras.length ? "success" : "error"); break;
       }
       case "apply-placed": {
         const candidate = state.placedDarts.proposals?.cameras.find((item) => item.camera_id === id);
-        if (!candidate) throw new Error("Analyze the marked positions again before opening a draft.");
-        state.draft[id] = { ...candidate.proposal, orientation_confirmed: false };
-        delete state.capture[id]; delete state.views[id]; delete state.quality[id];
-        state.selectedCamera = id; setTab("calibration");
-        notice(`Camera ${id} draft opened. Remove all darts, capture a new empty-board photo, check alignment and printed numbering, then save.`, "success"); break;
+        if (!candidate) throw new Error("Analyze your placements again before opening the draft.");
+        openDraftInWizard(id, candidate.proposal); break;
       }
-      case "accept": case "reject": await api(`detection/events/${value}`, "POST", { action }); await updateEvents(true); break;
-      case "correct": openDialog(`<h3>Choose the actual hit</h3><p>Click the dart's entry point on this front-facing board. The corrected score will be saved as test ground truth.</p>${boardMarkup()}<form id="v31-correct-form" data-event="${value}"><label class="vision31-field">X (mm)<input name="board_x_mm" type="number" step="0.1" required></label><label class="vision31-field">Y (mm)<input name="board_y_mm" type="number" step="0.1" required></label><div class="vision31-actions"><button class="btn btn-primary">Save actual hit</button>${button("Cancel", "close-dialog")}</div></form>`); break;
-      case "tune": {
-        if (!value) throw new Error("Throw a dart before tuning.");
-        const reviews = [...root.querySelectorAll(".v31-camera-review")];
-        const good = reviews.filter((item) => item.value === "correct").map((item) => Number(item.dataset.camera));
-        const wrong = reviews.filter((item) => item.value === "wrong").map((item) => Number(item.dataset.camera));
-        const result = await api("detection/tune", "POST", { reviews: [{ event_id: value, correct_camera_ids: good, adjust_camera_ids: wrong }] });
-        $("test-feedback").innerHTML = `<pre>${esc(JSON.stringify(result, null, 2))}</pre>`; break;
-      }
+      case "accept": case "reject":
+        await api(`detection/events/${value}`, "POST", { action });
+        await loadReviews().catch(() => {}); await updateEvents(true); break;
+      case "correct":
+        delete state.boardViews?.correct;
+        openDialog(`<h3>Where did the dart land?</h3><p class="v31-lead">Tap the spot where the tip entered the board. Zoom in for close calls.</p>
+          ${zoomFrame(boardMarkup(), "correct")}
+          <form id="v31-correct-form" data-event="${value}"><input type="hidden" name="board_x_mm"><input type="hidden" name="board_y_mm">
+            <p class="v31-pick" id="v31-pick" role="status">Tap the board to choose a spot.</p>
+            <div class="vision31-actions"><button class="btn btn-primary" disabled>Save</button>${button("Cancel", "close-dialog")}</div></form>`);
+        enableBoardZoom($("dialog-body")); break;
       case "save-evidence": await api(`detection/events/${value}/save`, "POST"); notice("Frozen throw and camera evidence saved for evaluation.", "success"); break;
       case "capture-diagnostics": await captureDiagnostics(id); break;
       case "diag-calibration": state.diagnosticMode = "calibration"; renderDiagnostics(); break;
@@ -1176,33 +1543,25 @@
     }
   }
   root.addEventListener("click", (event) => {
-    if (event.target.id === "v31-precision-canvas" && state.precision?.crop) {
-      const canvas = event.target;
-      const rect = canvas.getBoundingClientRect();
-      const sx = (event.clientX - rect.left) / rect.width;
-      const sy = (event.clientY - rect.top) / rect.height;
-      const { left, top, sourceWidth, sourceHeight } = state.precision.crop;
-      movePrecision((left + sx * sourceWidth) / state.precision.image.naturalWidth,
-        (top + sy * sourceHeight) / state.precision.image.naturalHeight);
-      return;
-    }
     const action = event.target.closest("[data-action]");
     if (action) {
       event.preventDefault();
       task(action, () => handleAction(action.dataset.action, action.dataset.value, action));
       return;
     }
+    const placing = state.tab === "improve" && state.improveMode === "placed";
     const tipPhoto = event.target.closest("img[data-placed-tip]");
-    if (tipPhoto && state.testMode === "refine") {
+    if (tipPhoto && placing) {
       const sample = state.placedDarts.current?.photos?.[tipPhoto.dataset.placedTip];
       if (!sample || !tipPhoto.naturalWidth) return;
       const rect = tipPhoto.getBoundingClientRect();
       sample.width = tipPhoto.naturalWidth; sample.height = tipPhoto.naturalHeight;
       sample.tip = [(event.clientX - rect.left) / rect.width * sample.width,
         (event.clientY - rect.top) / rect.height * sample.height];
-      storePlacedDarts(); renderTest(); return;
+      storePlacedDarts(); renderImprove(); return;
     }
     const board = event.target.closest(".vision31-board");
+    if (board && board.classList.contains("is-static")) return;
     if (board) {
       const point = board.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
       const local = point.matrixTransform(board.getScreenCTM().inverse());
@@ -1210,20 +1569,25 @@
       const radius = state.geometry.double_outer_radius_mm;
       task(null, async () => {
         const x_mm = (x - 250) * radius / 210, y_mm = (y - 250) * radius / 210;
-        const score = await api("board/score", "POST", { x_mm, y_mm, tolerance_mm: state.testMode === "refine" ? 3 : 1 });
-        if (state.testMode === "refine" && !board.closest("dialog")) {
-          if (score.uncertain || Math.hypot(x_mm, y_mm) > radius) throw new Error("Choose a point inside a scoring field, away from a wire.");
+        const inDialog = Boolean(board.closest("dialog"));
+        const score = await api("board/score", "POST", { x_mm, y_mm, tolerance_mm: placing && !inDialog ? 3 : 1 });
+        if (placing && !inDialog) {
+          if (score.uncertain || Math.hypot(x_mm, y_mm) > radius) throw new Error("Tap a spot inside a scoring field, away from a wire.");
           state.placedDarts.current = { target: { x: x_mm, y: y_mm, code: score.code }, photos: null };
-          storePlacedDarts(); renderTest(); notice(`Actual hit marked as ${score.code}. Capture the stationary dart photos.`, "success");
-        } else if (board.closest("dialog")) {
-          const form = $("correct-form"); form.elements.board_x_mm.value = x_mm.toFixed(1);
+          storePlacedDarts(); renderImprove(); notice(`Marked ${hitName(score.code)}. Now take the photos with the dart still in the board.`, "success");
+        } else if (inDialog) {
+          const form = $("correct-form");
+          form.elements.board_x_mm.value = x_mm.toFixed(1);
           form.elements.board_y_mm.value = y_mm.toFixed(1);
-          notice(`Actual hit chosen: ${score.code}. Save the correction.`, "success");
-        } else notice(`Manual test: ${score.code} · ${score.score} points${score.uncertain ? " · near a wire" : ""}. No throw was recorded.`, "success");
+          form.querySelector("button.btn-primary").disabled = false;
+          $("pick").innerHTML = `You chose <strong>${esc(hitName(score.code))}</strong> · ${esc(score.score)} points${score.uncertain ? ". It is close to a wire." : ""}`;
+          markBoard(board, x, y);
+        } else notice(`${hitName(score.code)} · ${score.score} points${score.uncertain ? " · close to a wire" : ""}. Nothing was recorded.`, "success");
       });
       return;
     }
     const original = event.target.closest("#v31-original");
+    if (original && event.target.closest(".v31-fit-point") && !state.markField) return;
     if (original && state.manual?.id === state.selectedCamera) {
       const image = original.querySelector("img");
       if (!image) return;
@@ -1239,7 +1603,9 @@
         state.draft[manual.id] = { points: manual.points, source_points_mm: [[0,-170],[170,0],[0,170],[-170,0]],
           point_labels: ["Top double", "Right double", "Bottom double", "Left double"], tolerance_mm: 1,
           orientation_confirmed: false };
-        task(null, async () => { await updateViews(manual.id); notice("Manual draft placed. Mark a printed reference number, then check alignment.", "success"); });
+        state.fit[manual.id] = "manual";
+        followProgress(manual.id);
+        task(null, async () => { await updateViews(manual.id); notice("All 4 points are placed. Check that the numbers on the grid match the printed numbers.", "success"); });
       } else { renderCalibration(); }
       return;
     }
@@ -1267,8 +1633,9 @@
         state.draft[id] = { ...state.draft[id], ...result.proposal, orientation_confirmed: true };
         reference(id).assigned = sector;
         state.quality[id] = result.quality;
+        followProgress(id);
         await updateViews(id);
-        notice(`Camera ${id}: ${sector} reference field placed. Check the highlighted grid against printed numbers.`, "success");
+        notice(`Camera ${id}: the grid was turned to match the printed ${sector}. Check the result and save.`, "success");
       });
       return;
     }
@@ -1286,7 +1653,7 @@
         const result = await api(`${cam(id)}/score`, "POST", { x: cameraImage ? x * width : x,
           y: cameraImage ? y * height : y, width, height, space: cameraImage ? "camera" : "rectified",
           points: currentDraft(id).points, source_points_mm: currentDraft(id).source_points_mm });
-        notice(`Camera ${id} test: ${result.code} · ${result.score} points${result.uncertain ? " · near a wire" : ""}. No throw was recorded.`, "success");
+        notice(`Camera ${id}: ${hitName(result.code)} · ${result.score} points${result.uncertain ? " · close to a wire" : ""}. Nothing was recorded.`, "success");
       });
     }
   });
@@ -1295,10 +1662,6 @@
       queueHardwarePreview(event.target.name, event.target.type === "checkbox" ? Number(event.target.checked) : Number(event.target.value));
       return;
     }
-    if (event.target.id === "v31-precision-zoom" && state.precision) {
-      state.precision.zoom = Number(event.target.value);
-      drawPrecision(); return;
-    }
     if (event.target.id === "v31-diag-camera") {
       state.selectedCamera = Number(event.target.value);
       render();
@@ -1306,23 +1669,12 @@
     if (event.target.id === "v31-reference-sector") {
       const id = state.selectedCamera, ref = reference(id);
       ref.selected = Number(event.target.value);
-      if (state.markField?.id === id)
-        $("reference-help").textContent = `Click inside the scoring field for printed number ${ref.selected}.`;
       refreshCalibrationOverlay(id);
-    }
-    if (event.target.matches('#v31-calibration-workspace [name="point-index"]')) {
-      state.selectedPoints[state.selectedCamera] = Number(event.target.value);
-      refreshCalibrationOverlay(state.selectedCamera);
     }
     if (event.target.id === "v31-show-ai") {
       state.showAI[state.selectedCamera] = event.target.checked;
       $("ai-legend").hidden = !event.target.checked;
       refreshCalibrationOverlay(state.selectedCamera);
-    }
-    if (event.target.id === "v31-confirm-orientation") {
-      const id = state.selectedCamera;
-      if (!state.draft[id]) state.draft[id] = structuredClone(currentDraft(id) || {});
-      state.draft[id].orientation_confirmed = event.target.checked;
     }
   });
   root.addEventListener("input", (event) => {
@@ -1340,17 +1692,20 @@
       $("zoom-value").textContent = `${Number(form.elements.display_zoom.value).toFixed(1)}×`;
       return;
     }
-    if (event.target.id === "v31-precision-zoom" && state.precision) {
-      state.precision.zoom = Number(event.target.value); drawPrecision();
+    if (event.target.name === "confidence" && event.target.closest("#v31-ai-form")) {
+      $("ai-confidence-out").textContent = `${Math.round(Number(event.target.value) * 100)}%`;
     }
   });
   root.addEventListener("keydown", (event) => {
-    if (!state.precision || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    if (!$("calibration-dialog").open || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key) ||
+      /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+    const id = state.selectedCamera, index = state.selectedPoints[id];
+    if (index === undefined || !editablePoints(id)?.[index]) return;
     event.preventDefault();
-    const edit = state.precision, [x, y] = state.draft[edit.id].points[edit.index];
-    const step = event.shiftKey ? 5 : 1;
-    movePrecision(x + (event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0) / edit.image.naturalWidth,
-      y + (event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0) / edit.image.naturalHeight);
+    // One pixel steps are too coarse at high zoom, so scale them with the zoom level.
+    const step = (event.shiftKey ? 5 : 1) / Math.max(1, (state.zoom[id]?.scale || 1) / 2);
+    nudgePoint(id, index, (event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0),
+      (event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0));
   });
   root.addEventListener("submit", (event) => {
     const form = event.target;
@@ -1369,18 +1724,20 @@
           await api(cam(id), "PUT", changes, 15000);
           const ready = changes.device === "disabled" ? true : await waitForCamera(id);
           closeDialog(false);
-          notice(ready ? `Camera ${id} settings saved. Check calibration again.` : `Settings saved, but Camera ${id} is still reconnecting. Check its status in Camera setup.`, ready ? "success" : "error");
+          notice(ready ? `Camera ${id} settings saved. Check calibration again.` : `Settings saved, but Camera ${id} is still reconnecting. Check its status on the Cameras page.`, ready ? "success" : "error");
           refresh().catch((error) => notice(error.message, "error"));
         } finally { clearDialogBusy(); }
       } else if (form.id === "v31-ai-form") {
-        const names = ["enabled", "comparison", "mode", "calibration_model", "tip_model", "confidence"];
+        const names = ["comparison", "mode", "calibration_model", "tip_model", "confidence"];
         const values = Object.fromEntries(names.map((name) => [name, form.elements[name].type === "checkbox" ? form.elements[name].checked : form.elements[name].value]));
         values.confidence = Number(values.confidence);
-        await api("ai", "PUT", values); closeDialog(); await refresh(); notice("AI settings saved. New tests use this mode.", "success");
+        // AI is on exactly when something uses it, so there is no separate master switch to forget.
+        values.enabled = values.mode !== "opencv" || values.comparison;
+        await api("ai", "PUT", values); closeDialog(); await refresh(); notice("Engine settings saved. New tests use them.", "success");
       } else if (form.id === "v31-correct-form") {
         const correction = { board_x_mm: Number(form.elements.board_x_mm.value), board_y_mm: Number(form.elements.board_y_mm.value) };
         await api(`detection/events/${form.dataset.event}`, "POST", { action: "correct", correction });
-        closeDialog(); await updateEvents(true);
+        closeDialog(); await loadReviews().catch(() => {}); await updateEvents(true);
       }
     });
   });
@@ -1389,16 +1746,14 @@
     const marker = event.target.closest(".v31-edit-overlay circle[data-point]");
     if (!marker) return;
     const id = state.selectedCamera;
-    const draft = state.draft[id];
-    if (!draft) return;
+    const points = editablePoints(id);
+    if (!points) return;
     drag = { id, index: Number(marker.dataset.point), svg: marker.ownerSVGElement,
-      before: structuredClone(draft.points), pointerId: event.pointerId };
+      before: structuredClone(points), pointerId: event.pointerId };
     state.selectedPoints[id] = drag.index;
     drag.svg.querySelector(".v31-fit-point.selected")?.classList.remove("selected");
     marker.parentElement.classList.add("selected");
-    const selector = $("calibration-workspace").querySelector('[name="point-index"]');
-    if (selector) selector.value = drag.index;
-    marker.setPointerCapture(event.pointerId);
+    try { marker.setPointerCapture(event.pointerId); } catch (_) { /* The pointer may already be gone. */ }
     event.preventDefault();
   });
   root.addEventListener("pointermove", (event) => {
@@ -1408,17 +1763,19 @@
     const box = drag.svg.viewBox.baseVal;
     const x = Math.max(0, Math.min(1, local.x / box.width));
     const y = Math.max(0, Math.min(1, local.y / box.height));
-    state.draft[drag.id].points[drag.index] = [x, y];
-    const marker = drag.svg.querySelector(`circle[data-point="${drag.index}"]`);
-    marker.setAttribute("cx", x * box.width); marker.setAttribute("cy", y * box.height);
-    marker.nextElementSibling.setAttribute("x", x * box.width + 10);
-    marker.nextElementSibling.setAttribute("y", y * box.height - 9);
+    editablePoints(drag.id)[drag.index] = [x, y];
+    const group = drag.svg.querySelector(`circle[data-point="${drag.index}"]`).parentElement;
+    group.querySelectorAll("circle").forEach((node) => { node.setAttribute("cx", x * box.width); node.setAttribute("cy", y * box.height); });
+    group.querySelector("text").setAttribute("x", x * box.width);
+    group.querySelector("text").setAttribute("y", y * box.height);
   });
   root.addEventListener("pointerup", (event) => {
     if (drag?.pointerId !== event.pointerId) return;
     const { id, before, index } = drag; drag = null;
-    if (before[index].every((value, axis) => value === state.draft[id].points[index][axis])) return;
-    state.draft[id].points = [...state.draft[id].points];
+    const points = editablePoints(id);
+    if (before[index].every((value, axis) => value === points[index][axis])) return;
+    if (state.manual?.id === id) return;
+    state.draft[id].points = [...points];
     state.draft[id]._undo = before;
     state.draft[id].orientation_confirmed = false;
     delete state.quality[id];
@@ -1426,13 +1783,17 @@
   });
   root.addEventListener("pointercancel", (event) => {
     if (drag?.pointerId !== event.pointerId) return;
-    const { id, before } = drag; drag = null;
-    state.draft[id].points = before;
+    const { id, before, index } = drag; drag = null;
+    editablePoints(id)[index] = before[index];
     refreshCalibrationOverlay(id);
   });
   $("calibration-dialog").addEventListener("close", () => {
     if ($("calibration-dialog").open) return;
     state.markField = null;
+    state.zoomControl?.destroy();
+    state.zoomControl = null;
+    $("calibration-workspace").dataset.stage = "";
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     if (state.tab === "calibration") $("calibration").querySelector("button")?.focus();
   });
   root.querySelectorAll("[data-v31-tab]").forEach((node) => node.addEventListener("click", () => setTab(node.dataset.v31Tab)));
@@ -1496,12 +1857,6 @@
   $("refresh").addEventListener("click", (event) => task(event.currentTarget, refresh));
   $("dialog").addEventListener("cancel", (event) => {
     event.preventDefault(); task(null, async () => {
-      if (state.precision) {
-        const edit = state.precision;
-        state.draft[edit.id].points = structuredClone(edit.original);
-        state.precision = null;
-        closeDialog(); await updateViews(edit.id); return;
-      }
       await cancelPreview();
       if (state.optimization?.token) await api(`${cam(state.optimization.id)}/settings/cancel`, "POST", { token: state.optimization.token });
       state.optimization = null; closeDialog();
@@ -1509,7 +1864,7 @@
   });
   setInterval(() => {
     if (!visionEnabled || document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
-    if (state.tab === "test" && state.testMode === "review" && !testCommand)
+    if (state.tab === "test" && !testCommand)
       updateEvents().catch((error) => notice(error.message, "error"));
   }, 1000);
   setInterval(() => {
@@ -1526,6 +1881,8 @@
     try { const result = await api(`${cam(id)}/calibration`); if (result.calibration?.points?.length) {
       state.savedCalibration[id] = structuredClone(result.calibration);
       state.draft[id] ??= { ...result.calibration, orientation_confirmed: false };
+      // A verified camera already has a real fit. Otherwise the stored points are only the factory placeholder.
+      if (isVerified(state.cameras.find((camera) => camera.id === id) || {})) state.fit[id] ??= "saved";
     } }
     catch (_) { /* Unconnected cameras can still appear in Overview. */ }
   })).then(render)).catch((error) => { powerStatus.textContent = error.message; notice(error.message, "error"); });

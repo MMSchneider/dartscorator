@@ -203,16 +203,14 @@ Player names and remarks about poor throws are opt-in. **General** also lets ind
 
 ## Vision camera setup and scoring tests
 
-Vision is experimental. Supported Linux installations include Vision. Windows setup offers Vision as an option. Use the normal scoring controls for matches and **Live scoring test** to evaluate camera recognition on its own. Local OpenCV processing works without model downloads. Optional AI models can assist calibration and tip detection. [Camera installation](vision-install.md) · [Optional AI models](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data)
+Vision is experimental. Supported Linux installations include Vision. Windows setup offers Vision as an option. Use the normal scoring controls for matches and **Test throws** to evaluate camera recognition on its own. Local OpenCV processing works without model downloads. Optional AI models can assist calibration and dart detection, and every result shows whether OpenCV, the AI model or both found it. [Camera installation](vision-install.md) · [Optional AI models](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data)
 
-1. Connect the cameras, light the board evenly and remove all darts. Open **Settings → Vision** and turn on **Vision enabled**. In **Camera setup**, check that each camera sees the whole board in the correct orientation.
-2. Open **Calibration**, select a camera and capture a clear board image. Fit the board automatically or place reference points by hand, mark a visible printed number and check the overlay against the wires. Save after the checks pass. Repeat for each camera and check for **Verified** status.
-3. In **Live scoring test**, start detection with an empty board. Throw one dart and wait for it to settle. Compare the combined score and each camera's guess against the physical board. Select **Score is right**, **Choose actual hit** or **No new dart** to review a proposal.
-4. Use **Record miss (0)** for a dart that missed the board. Clear the board before selecting **Reset test turn**. If estimates repeatedly land in the wrong segment, check the calibration or use **Improve calibration with placed darts**. **Diagnostics** shows camera and detection evidence.
+1. Connect the cameras, light the board evenly and remove all darts. Open **Settings → Vision** and turn on **Vision enabled**. **Overview** shows what to do next. In **Cameras**, check that each camera sees the whole board in the correct orientation.
+2. Open **Calibrate**. A full-screen wizard guides each camera through four steps: take a photo of the empty board, fit the board (automatically, with an AI model or by hand), check that the grid numbers match the printed numbers, then check and save. Zoom in for precise points. Repeat for each camera and check for **Verified** status.
+3. In **Test throws**, start detection with an empty board. Throw one dart and wait for it to settle. Compare the result, such as **Triple 20**, and each camera's guess against the physical board. Select **That's right**, **Fix it** (tap where the dart landed) or **No dart there** to review it.
+4. Use **Record a miss** for a dart that missed the board. Clear the board before selecting **New turn**. Reviewed throws feed **Improve accuracy**, which shows how each camera tends to miss and creates a better alignment for you to check and save. **Diagnostics** shows camera and detection evidence.
 
-![Vision Live scoring test in simulation showing the test visit, dartboard and combined score review](images/vision.png)
-
-Clicking the test board checks a position without recording a throw. The workspace leaves active game scores untouched. [Detailed calibration guide](vision-calibration.md)
+Tapping the test board shows what a spot scores without recording a throw. The workspace leaves active game scores untouched. [Detailed calibration guide](vision-calibration.md)
 
 ## Tournaments
 
@@ -350,7 +348,7 @@ Finish games before restoring. The app creates a safety backup first. Older ZIP 
 | The TV is waiting or shows the wrong match | Check its display selection and keep the matching scoring page open. A display alone does not run a game. |
 | There is no sound | Check volume, selected event sounds and output in **Settings → Sounds**. Tap the browser once to allow audio. For TV sound, also enable **Also play on the display**. |
 | Score calls play but commentary is quiet | Check that commentary is enabled for the match, generate a voice preview and verify **Playback locations**. With **Use cached clips only**, prepare the phrases for the selected voice first. |
-| Vision cannot start detection | Open **Camera setup**, check the view and verify calibration with a clear board. For physical cameras, check the [camera setup for your platform](vision-install.md). |
+| Vision cannot start detection | Open **Cameras**, check the view and calibrate each camera with a clear board. For physical cameras, check the [camera setup for your platform](vision-install.md). |
 | A tournament has no playable match | Check it has been started, your board is free and the preceding matches have finished. |
 | No automatic backup is listed | Leave the host running, then check **Settings → Advanced**. The [installation guide](install.md#check-that-backups-work) includes the service check for the person maintaining the host. |
 

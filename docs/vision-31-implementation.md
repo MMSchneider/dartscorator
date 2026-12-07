@@ -16,6 +16,8 @@ The Vision page has Overview, Camera setup, Calibration, Live scoring test, and 
 
 Calibration capture samples eight full-resolution frames from the running camera worker. Accepted raw and lens-corrected/oriented frames are saved as PNG files under `/data/calibration-sessions/<id>/`, with timestamp, identity, capture settings, and quality measurements. The frozen corrected frame feeds all calibration proposals and diagnostics. Offline comparison reads these persisted sessions without reopening a camera. Reviewed or explicitly saved throw evidence is under `/data/datasets/`.
 
+Reviewed test throws improve camera alignment without retraining any model. `DetectionManager` keeps a bounded list of per-camera samples from throws the user accepted or corrected, tagged with the camera's verification token so a recalibrated or replaced camera's old answers are ignored. A corrected throw gives every camera the user's board position. An accepted throw gives a camera a reference position only when at least two other cameras agreed on the field and the spot, because the fused position is otherwise one camera's own reading. `GET /api/detection/reviews` summarizes right/wrong counts and measured offsets, `POST /api/detection/reviews/tune` reuses `propose_camera_tuning` for a bounded similarity correction, and `DELETE /api/detection/reviews` clears the list. The browser words offsets as directions, not coordinates, and opens a proposal as an unsaved draft in the calibration wizard.
+
 The Pi deployment used an isolated Git worktree to build both images before switching the running containers. Existing `/data` volumes were preserved.
 
 ## Model choices

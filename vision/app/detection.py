@@ -46,6 +46,11 @@ DEFAULT_SETTINGS = {
     "mode": "preview",
 }
 TEST_DART_LIMIT = 3
+# A camera needs this many reviewed throws, spread over the board, before a correction is proposed.
+MIN_REVIEWS_PER_CAMERA = 5
+# A camera whose every reviewed throw landed this close to the true spot needs no correction.
+ACCURATE_ERROR_MM = 3.0
+REVIEW_SAMPLE_LIMIT = 150
 
 
 def decode_jpeg(payload: bytes | None) -> np.ndarray | None:
@@ -205,6 +210,9 @@ class DetectionManager:
         self._motion_started: float | None = None
         self._last_event: dict[str, Any] | None = None
         self._history: deque[dict[str, Any]] = deque(maxlen=20)
+        # Per-camera observations from throws the user accepted or corrected.
+        # They outlive the 20-throw history so a tuning session can span a whole evening.
+        self._reviews: deque[dict[str, Any]] = deque(maxlen=REVIEW_SAMPLE_LIMIT)
         self._subscribers: set[Any] = set()
         self._frames_processed = 0
         self._last_motion = 0.0
@@ -415,9 +423,118 @@ class DetectionManager:
                 reviewed["correction"] = correction
             self._persist_dataset(reviewed)
             event.update(reviewed)
+            if action in {"accept", "correct"}:
+                self._remember_review(event, action)
             if action == "reject":
                 self._test_darts = [dart for dart in self._test_darts if dart["id"] != event_id]
             return reviewed
+
+    def _remember_review(self, event: dict[str, Any], action: str) -> None:
+        """Keep each camera's tip next to what the user confirmed. Caller holds the lock.
+
+        A corrected throw gives every camera the true board position. An accepted
+        throw only confirms the score. The fused position is one camera's own
+        reading, so it would grade a camera against itself. A camera therefore
+        gets a reference position from an accepted throw only when at least two
+        other cameras agreed on the field and on the spot; otherwise the sample
+        counts for right/wrong but has no measured position.
+        """
+        correction = event.get("correction")
+        corrected = action == "correct" and bool(correction)
+        actual = correction["code"] if corrected else event.get("code")
+        shown = ([correction["board_x_mm"], correction["board_y_mm"]] if corrected
+                 else [event.get("board_x_mm"), event.get("board_y_mm")])
+        if None in shown:
+            return
+        results = [item for item in event.get("camera_results", [])
+                   if "code" in item and item.get("image_size") and item.get("tip")]
+        tokens = self._event_tokens.get(event["id"], {})
+        for result in results:
+            if result["camera_id"] not in tokens:
+                continue
+            truth = shown if corrected else None
+            if not corrected and not event.get("uncertain"):
+                others = [item for item in results if item["camera_id"] != result["camera_id"] and item["code"] == actual]
+                if len(others) >= 2:
+                    positions = np.array([[item["board_x_mm"], item["board_y_mm"]] for item in others])
+                    if np.linalg.norm(positions[:, None] - positions, axis=2).max() <= 8:
+                        truth = np.median(positions, axis=0).tolist()
+            self._reviews.append({
+                "event_id": event["id"], "camera_id": result["camera_id"], "tip": result["tip"],
+                "image_size": result["image_size"], "truth": truth, "event_position": shown,
+                "actual_code": actual, "camera_code": result["code"],
+                "camera_position": [result["board_x_mm"], result["board_y_mm"]],
+                "source": action, "token": tokens[result["camera_id"]],
+            })
+
+    def _current_reviews(self) -> list[dict[str, Any]]:
+        """Reviews whose camera still has the identity and calibration it had at the throw."""
+        return [item for item in self._reviews if self.cameras.verification.token(item["camera_id"]) == item["token"]]
+
+    def review_summary(self) -> dict:
+        """Describe how well each camera matched the throws the user reviewed.
+
+        `samples` and `correct` count every reviewed throw. `measured` counts the
+        throws that also had a reference position, and only those feed the error
+        and `bias_mm` (camera position minus reference, in board millimetres; the
+        browser turns it into words, so users never see raw coordinates).
+        """
+        with self._lock:
+            current = self._current_reviews()
+            stale = len(self._reviews) - len(current)
+            cameras = []
+            for camera_id in (1, 2, 3):
+                items = [item for item in current if item["camera_id"] == camera_id]
+                if not items:
+                    continue
+                measured = [item for item in items if item["truth"] is not None]
+                entry = {"camera_id": camera_id, "samples": len(items), "measured": len(measured),
+                         "correct": sum(item["camera_code"] == item["actual_code"] for item in items),
+                         "mean_error_mm": None, "bias_mm": None}
+                if measured:
+                    offsets = np.array([[item["camera_position"][0] - item["truth"][0],
+                                         item["camera_position"][1] - item["truth"][1]] for item in measured])
+                    entry["mean_error_mm"] = round(float(np.linalg.norm(offsets, axis=1).mean()), 2)
+                    entry["bias_mm"] = [round(float(value), 2) for value in offsets.mean(axis=0)]
+                cameras.append(entry)
+            throws = {}
+            for item in current:
+                entry = throws.setdefault(item["event_id"], {"x": item["event_position"][0], "y": item["event_position"][1],
+                                                              "code": item["actual_code"], "source": item["source"], "ok": True})
+                entry["ok"] = entry["ok"] and item["camera_code"] == item["actual_code"]
+            return {"cameras": cameras, "throws": list(throws.values()), "stale_samples": stale,
+                    "minimum_per_camera": MIN_REVIEWS_PER_CAMERA}
+
+    def tune_from_reviews(self) -> dict:
+        """Propose a bounded alignment correction per camera from throws with a reference position."""
+        with self._lock:
+            current = [item for item in self._current_reviews() if item["truth"] is not None]
+        proposals, errors, accurate = [], [], []
+        for camera_id in (1, 2, 3):
+            items = [item for item in current if item["camera_id"] == camera_id]
+            if not items:
+                continue
+            if len(items) < MIN_REVIEWS_PER_CAMERA:
+                errors.append({"camera_id": camera_id, "message":
+                               f"Only {len(items)} of {MIN_REVIEWS_PER_CAMERA} throws have a known position. "
+                               "Choose Fix it and tap where the dart landed, or review throws that several cameras saw."})
+                continue
+            miss = [np.linalg.norm(np.subtract(item["camera_position"], item["truth"])) for item in items]
+            if max(miss) <= ACCURATE_ERROR_MM:
+                accurate.append(camera_id)
+                continue
+            observations = [{"event_id": item["event_id"], "tip": item["tip"], "image_size": item["image_size"],
+                             "target": item["truth"]} for item in items]
+            try:
+                proposals.append(propose_camera_tuning(camera_id, observations, self.config.calibration(camera_id)))
+            except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+                errors.append({"camera_id": camera_id, "message": str(exc)})
+        return {"cameras": proposals, "errors": errors, "accurate": accurate}
+
+    def clear_reviews(self) -> dict:
+        with self._lock:
+            self._reviews.clear()
+        return self.review_summary()
 
     def _run(self) -> None:
         """Keep the detector alive and expose worker exceptions to the UI."""

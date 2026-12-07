@@ -53,6 +53,7 @@ node tests/js/connect_four_test.js
 node tests/js/commentary_test.js
 node tests/js/commentary_worker_test.js
 node tests/js/audio_queue_test.js
+node tests/js/vision_text_test.js
 ```
 
 The PHP suite uses its own `darts_test` database. See the test runner and local database permissions if it cannot create that database.

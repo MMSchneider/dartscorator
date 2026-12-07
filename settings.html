@@ -460,9 +460,10 @@
             </header>
             <nav class="vision31-nav" aria-label="Vision sections">
               <button type="button" data-v31-tab="overview" aria-current="page">Overview</button>
-              <button type="button" data-v31-tab="cameras">Camera setup</button>
-              <button type="button" data-v31-tab="calibration">Calibration</button>
-              <button type="button" data-v31-tab="test">Live scoring test</button>
+              <button type="button" data-v31-tab="cameras">Cameras</button>
+              <button type="button" data-v31-tab="calibration">Calibrate</button>
+              <button type="button" data-v31-tab="test">Test throws</button>
+              <button type="button" data-v31-tab="improve">Improve accuracy</button>
               <button type="button" data-v31-tab="diagnostics">Diagnostics</button>
             </nav>
             <div class="vision31-notice" id="v31-notice" role="status" aria-live="polite" hidden></div>
@@ -470,6 +471,7 @@
             <div id="v31-cameras" class="vision31-pane" hidden></div>
             <div id="v31-calibration" class="vision31-pane" hidden></div>
             <div id="v31-test" class="vision31-pane" hidden></div>
+            <div id="v31-improve" class="vision31-pane" hidden></div>
             <div id="v31-diagnostics" class="vision31-pane" hidden></div>
             <dialog id="v31-calibration-dialog" class="vision31-dialog vision31-calibration-dialog" aria-labelledby="v31-calibration-title">
               <div id="v31-calibration-workspace"></div>
@@ -549,6 +551,8 @@
     <script src="./js/slideSettings.js"></script>
     <script src="./js/keypadSettings.js"></script>
     <script src="./js/visionBoard.js"></script>
+    <script src="./js/vision31Text.js"></script>
+    <script src="./js/vision31Zoom.js"></script>
     <script src="./js/vision31.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
