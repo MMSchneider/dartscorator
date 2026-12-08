@@ -30,11 +30,12 @@ import { HttpError } from "../server/http-error.js";
 import { desktopSettingsDirectory } from "../services/host-files.js";
 import { nameVoiceProvider } from "../services/player-name-tts.js";
 import { callerPacks } from "../services/sound-catalog.js";
+import { uiPreferencesFile, normalizeUiPreferences } from "../services/ui-preferences.js";
 import { classicCaller, maxSoundBytes, migrateSoundLibrary, soundName, withSoundLibrary } from "../services/sound-library.js";
 import { maxAssetBytes, maxBackupBytes, maxSettingsBytes, referenceName, type ArchivePart, type ExtractedBackup } from "./archive.js";
 
 const desktopFlags = ["desktop-autostart", "desktop-fullscreen"] as const;
-const settings = ["mail", "commentary", "slides", "display", "keypad", ...desktopFlags, "vision", "vision-ai"] as const;
+const settings = ["mail", "commentary", "slides", "display", "keypad", "ui", ...desktopFlags, "vision", "vision-ai"] as const;
 type Setting = typeof settings[number];
 
 /** Portable setting files are text, and null records a setting using the installation default. */
@@ -64,6 +65,7 @@ function pathsFor(config: CoreConfig): Record<Setting, string | null> {
     slides: join(data, "display_slides.json"),
     display: existsSync(join(data, "display")) ? join(data, "display", "display.conf") : null,
     keypad: join(data, "keypad.json"),
+    ui: join(data, uiPreferencesFile),
     "desktop-autostart": desktopFlagPath(desktop, "desktop-autostart"),
     "desktop-fullscreen": desktopFlagPath(desktop, "desktop-fullscreen"),
     vision: vision ? resolve(vision, "config.json") : null,
@@ -116,6 +118,9 @@ function validateSettings(input: unknown): { files: SettingsFiles; names: Set<st
     if (key === "keypad" && (typeof json.port !== "string" ||
         !/^(?:|COM[0-9]+|\/(?:host\/)?dev\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*|serial\/by-id\/[A-Za-z0-9_-][A-Za-z0-9._:+-]*))$/i.test(json.port))) {
       throw new HttpError(400, "Invalid keypad settings in the backup.");
+    }
+    if (key === "ui" && Object.keys(normalizeUiPreferences(json)).length !== Object.keys(json).length) {
+      throw new HttpError(400, "Invalid browser preference defaults in the backup.");
     }
     if (key !== "vision") continue;
     if (!Array.isArray(json.cameras) || json.cameras.length > 3) throw new HttpError(400, "Invalid camera settings in the backup.");

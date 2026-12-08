@@ -28,9 +28,11 @@ import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
 import { loadDisplaySlides, saveDisplaySlides } from "../services/display-slides.js";
 import { desktopSettingsDirectory, readHostText } from "../services/host-files.js";
+import { loadUiPreferences, saveUiPreferences } from "../services/ui-preferences.js";
 import { legacyTruthy, readJsonObject, smallJsonBody } from "./request-json.js";
 
 const slideRoutes = ["/api/display-slides", "/php/display_slides.php"];
+const preferenceRoutes = ["/api/ui-preferences", "/php/ui_preferences.php"];
 const autostartRoutes = ["/api/desktop-autostart", "/php/desktop_autostart.php"];
 
 /** Read a provisioned, writable launcher flag without following links or creating a host file. */
@@ -96,6 +98,25 @@ export function installationRoutes(config: CoreConfig): Router {
   router.all(slideRoutes, async (request, response) => {
     if (request.method !== "GET") throw new HttpError(405, "Use GET or POST");
     response.json(await loadDisplaySlides(config.dataDirectory));
+  });
+
+  // Defaults for browser-local preferences. `?format=js` lets pages read them before their first paint.
+  router.post(preferenceRoutes, smallJsonBody, async (request, response) => {
+    const saved = await saveUiPreferences(config.dataDirectory, readJsonObject(request.body)).catch(() => {
+      log("error", "ui-preferences-write-failed");
+      throw new HttpError(500, "Cannot store the preferences (no write permission for the data folder)");
+    });
+    if (!saved) throw new HttpError(400, "Send a valid scale, language, theme or date format.");
+    response.json(saved);
+  });
+  router.all(preferenceRoutes, async (request, response) => {
+    if (request.method !== "GET") throw new HttpError(405, "Use GET or POST");
+    const preferences = await loadUiPreferences(config.dataDirectory);
+    if (request.query.format === "js") {
+      response.type("application/javascript").send(`window.DartScoratorServerPreferences = Object.freeze(${JSON.stringify(preferences)});`);
+      return;
+    }
+    response.json(preferences);
   });
 
   router.all(autostartRoutes, (request, response, next) => {

@@ -20,9 +20,11 @@
   "use strict";
 
   const storageKey = "dartscorator-ui-language";
-  let language = "en";
+  const preferences = window.DartScoratorPreferences;
+  let language = preferences?.defaults.language === "de" ? "de" : "en";
   try {
-    if (localStorage.getItem(storageKey) === "de") language = "de";
+    const own = localStorage.getItem(storageKey);
+    if (own === "de" || own === "en") language = own;
   } catch (_) { /* English is available without browser storage. */ }
 
   const catalog = language === "de" ? window.DartScoratorGerman : null;
@@ -83,6 +85,7 @@
         document.getElementById("app-language-status").textContent = text("This browser could not save the language.");
         return;
       }
+      preferences?.save("language", selector.value);
       location.reload();
     });
   }

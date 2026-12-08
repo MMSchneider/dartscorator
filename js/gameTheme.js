@@ -16,18 +16,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// The scoreboard layout is a browser preference, independent of saved games.
+// The scoreboard layout is a browser preference, independent of saved games. A browser that never chose one uses
+// the server default (see browserPreferences.js) and otherwise layout 2.
 window.DartScoratorGameTheme = {
   get() {
     const saved = localStorage.getItem("selectedTheme");
-    if (saved === "3") return 3;
-    if (saved !== "2") localStorage.setItem("selectedTheme", "2");
-    return 2;
+    if (saved === "3" || saved === "2") return Number(saved);
+    return window.DartScoratorPreferences?.defaults.theme === 3 ? 3 : 2;
   },
 
   set(value) {
     const theme = Number(value) === 3 ? 3 : 2;
     localStorage.setItem("selectedTheme", String(theme));
+    window.DartScoratorPreferences?.save("theme", theme);
     return theme;
   },
 };

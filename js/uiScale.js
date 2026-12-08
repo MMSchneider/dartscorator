@@ -17,18 +17,20 @@
  */
 
 // Per-browser display scale for the app pages. Apply in the head to avoid a size jump after load.
+// A browser without its own choice starts from the server default (see browserPreferences.js).
 (function () {
   "use strict";
   const KEY = "dartscorator-ui-scale";
   const MIN = 80;
   const MAX = 180;
   const STEP = 10;
+  const preferences = window.DartScoratorPreferences;
   const normalize = (value) => {
     const number = Number(value);
     return Number.isFinite(number) ? Math.max(MIN, Math.min(MAX, Math.round(number / STEP) * STEP)) : 100;
   };
-  let value = 100;
-  try { value = normalize(localStorage.getItem(KEY) || 100); } catch (_) { /* Storage may be unavailable. */ }
+  let value = normalize(preferences?.defaults.scale || 100);
+  try { value = normalize(localStorage.getItem(KEY) || value); } catch (_) { /* Storage may be unavailable. */ }
 
   function updateLayout() {
     const root = document.documentElement;
@@ -48,6 +50,7 @@
     updateLayout();
     if (save) {
       try { localStorage.setItem(KEY, String(value)); } catch (_) { /* Keep the setting for this page. */ }
+      preferences?.save("scale", value);
     }
     document.querySelectorAll("[data-ui-scale-value]").forEach((output) => { output.textContent = `${value}%`; });
     const slider = document.getElementById("ui-scale-range");

@@ -96,6 +96,8 @@ test("ZIP restores live SQLite, sound files and settings, with an independent sa
   await writeFile(join(data, "sound_settings.json"), '{"_volume":54}');
   await writeFile(join(data, "mail_settings.json"), '{"smtp_host":"backup.example.test","smtp_password":"fixture-secret"}');
   await writeFile(join(data, "display_slides.json"), '{"home":{"on":true}}');
+  const preferences = '{"scale":130,"language":"de","theme":3,"dateFormat":"browser"}';
+  await writeFile(join(data, "ui_preferences.json"), preferences);
   db.exec("INSERT INTO players (id, name, email) VALUES (10, 'Saved player', '')");
   db.exec("INSERT INTO tournaments (id,name,format,admin_pin_hash,settings) VALUES (3,'Fixture Cup','single_elim','','{}')");
   db.exec("INSERT INTO tournament_players VALUES (3,10,1,NULL,NULL)");
@@ -112,6 +114,7 @@ test("ZIP restores live SQLite, sound files and settings, with an independent sa
   await rm(join(library, "First.wav"));
   await writeFile(join(library, "Extra.wav"), wav);
   await writeFile(join(data, "mail_settings.json"), '{}');
+  await writeFile(join(data, "ui_preferences.json"), '{"scale":80}');
   await writeFile(reference, Buffer.from([0xff, 0xd8, 0xff, 11]));
   const restored = await upload(request, bytes, "fixture.zip");
   assert.match(restored.safety_backup, /^before-restore-/);
@@ -122,6 +125,7 @@ test("ZIP restores live SQLite, sound files and settings, with an independent sa
   assert.deepEqual(await readFile(join(library, "First.wav")), wav);
   assert.deepEqual(await readFile(reference), originalImage);
   assert.match(await readFile(join(data, "mail_settings.json"), "utf8"), /fixture-secret/);
+  assert.equal(await readFile(join(data, "ui_preferences.json"), "utf8"), preferences);
   await command(request, "restore_stored", { file: restored.safety_backup });
   assert.equal(db.prepare("SELECT name FROM players").get().name, "Changed player");
   assert.deepEqual(await readdir(library), ["Extra.wav"]);

@@ -226,6 +226,11 @@ start_server() {
     keypad_env=(KEYSERVER_PROXY_PATH=/keyserver-ws "DARTS_KEYSERVER_ENDPOINT=127.0.0.1:$keypad_port")
   fi
   start_services || return 1
+  # The speaker volume lives in the sound card and returns to the system default after a reboot.
+  # Reapply the saved level before the app starts. A missing mixer must not block startup.
+  if ! running_pid >/dev/null && [[ -f $app/dist/core/src/services/restore-mixer-volume.js ]]; then
+    DARTS_DATA_DIR=$data "$node" "$app/dist/core/src/services/restore-mixer-volume.js" 2>> "$data/mixer.log" || true
+  fi
   if ! running_pid >/dev/null; then rm -f -- "$stop_file" || return 1; fi
   start_process server "$node" "$entry" "$app" \
     DARTSCORATOR_PUBLIC_WEB=1 DARTSCORATOR_SQLITE_MODE=fresh DARTSCORATOR_AUTO_BACKUP=1 \

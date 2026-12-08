@@ -36,7 +36,7 @@
   let data = null;
   let filtered = [];
   let shown = PAGE_SIZE;
-  let dateMode = localStorage.getItem("dateFormat") || "german";
+  let dateMode = localStorage.getItem("dateFormat") || window.DartScoratorPreferences?.defaults.dateFormat || "german";
 
   const escapeHtml = (text) =>
     String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -461,6 +461,7 @@
   els.date.addEventListener("change", () => {
     dateMode = els.date.value;
     localStorage.setItem("dateFormat", dateMode);
+    window.DartScoratorPreferences?.save("dateFormat", dateMode);
     renderKpis();
     renderTournaments();
     renderList();

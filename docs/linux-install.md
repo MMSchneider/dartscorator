@@ -55,7 +55,7 @@ In the app, open **Settings → Vision → Camera setup** to configure your came
 
 If Camera setup has no preview, run `v4l2-ctl --list-devices` and `v4l2-ctl --device /dev/video0 --info` as the Linux user running Dart Scorator, substituting your camera's capture node. If access is denied and the node belongs to the `video` group, run `sudo usermod -aG video "$USER"`, sign out and back in, then restart Dart Scorator with `bash install.sh --native stop` and `bash install.sh --native open`. If the device is accessible but Vision still has no frames, check `data/vision.log` in the installation directory for capture errors.
 
-The `data` folder also holds Vision calibration, commentary settings and output, and `vision.log` and `commentary.log`. The start, stop and remove commands manage both services with the app.
+The data folder also holds Vision calibration, commentary settings and output, and `vision.log` and `commentary.log`. The start, stop and remove commands manage both services with the app. On start, the app reapplies the saved speaker volume to the sound card (`amixer`, when installed), because the card returns to the system default after a reboot.
 
 ### Optional Vision AI models
 
