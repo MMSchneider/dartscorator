@@ -19,7 +19,7 @@ Choose how they work together under **Overview → Engine settings**. **OpenCV o
 
 1. Connect up to three supported USB cameras. Empty the board, light it evenly and check on **Cameras** that each preview includes the entire double ring with the 20 at the top.
 2. Open a camera's **Settings** to adjust its capture mode, resolution, frame rate, rotation or flips. **More** holds **Auto orientation**, **Auto optimize**, **Snapshot** and **Reconnect**. Apply orientation and lens changes before calibrating.
-3. If asked to **Confirm this camera**, compare its live image with the saved reference. Identical cameras can be difficult to distinguish after a USB port change.
+3. If a camera shows **Identification required**, open **Cameras** (or the camera's **Settings**) and read the notice. Compare the live image with the saved view, then choose **Yes, this is camera N**. Cameras of the same model often report the same USB ID, so after a reboot or a move to another USB port Vision cannot tell them apart on its own. It also keeps trying to match the saved view while the board is clear. Plugging each camera into the same port every time avoids the question.
 
 Vision remembers each camera's hardware details, USB position and board view. A **Verified** camera is eligible for recognition. If a camera needs identification or recalibration, check its framing and focus, confirm the assignment if prompted, and calibrate again.
 

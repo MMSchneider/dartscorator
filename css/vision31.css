@@ -158,6 +158,11 @@
 .v31-camera-rows li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem 1rem; border: 1px solid #344151; border-radius: 12px; background: #1c2530; }
 .v31-camera-rows li > div { display: grid; gap: .15rem; min-width: 0; }
 .v31-camera-rows .vision31-small { color: #aebdd0; }
+.v31-identify { display: grid; gap: .5rem; margin: .75rem 0; padding: .85rem 1rem; border: 1px solid #9c6f32; border-radius: 12px; background: #2b2518; grid-column: 1 / -1; }
+.v31-identify strong { color: #ffd18a; font-size: 1.05rem; }
+.v31-identify p { margin: 0; color: #e7edf6; }
+.v31-identify .btn { justify-self: start; min-height: 2.75rem; }
+@media (max-width: 560px) { .v31-identify .btn { justify-self: stretch; } }
 .v31-engine-card { margin-top: 1.25rem; }
 .v31-engine-row { display: grid; grid-template-columns: minmax(10rem, 1fr) 2fr; gap: .5rem 1rem; align-items: center; padding: .65rem 0; border-top: 1px solid #344151; }
 .v31-engine-row > div:first-child { display: grid; gap: .1rem; }

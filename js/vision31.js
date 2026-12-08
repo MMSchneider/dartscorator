@@ -100,10 +100,21 @@
       }
     }
   }
+  /** A connected camera that Vision cannot assign to its saved profile on its own, so the user must confirm it. */
+  const needsIdentification = (camera) => camera.connected &&
+    Boolean(camera.identity?.requires_confirmation || camera.verification?.state === "identification_required" ||
+      /identif/i.test(camera.verification?.reason || ""));
+  /** Explains why a camera must be identified and offers the confirmation, in the camera cards and the settings dialog. */
+  const identifyNotice = (camera) => `<div class="v31-identify" role="alert">
+    <strong><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Which camera is this?</strong>
+    <p>${esc(camera.verification?.reason || "This camera has to be identified before it can score.")}</p>
+    <p class="vision31-small">Compare the live picture with the saved view of this camera. If the board looks the same, confirm it.</p>
+    <img class="vision31-preview" src="${url(`${cam(camera.id)}/reference`)}" alt="Saved view of camera ${camera.id}">
+    ${button(`Yes, this is camera ${camera.id}`, "confirm-identity", camera.id, "primary")}</div>`;
   function badge(camera) {
     const verification = camera.verification || {};
     if (!camera.connected) return '<span class="vision31-status warning">Disconnected</span>';
-    if (camera.identity?.requires_confirmation || /identif/i.test(verification.reason || ""))
+    if (needsIdentification(camera))
       return '<span class="vision31-status warning">Identification required</span>';
     if (verification.state === "verified") return '<span class="vision31-status verified">Verified</span>';
     if (verification.state === "recalibration_required") return '<span class="vision31-status warning">Needs calibration</span>';
@@ -150,7 +161,7 @@
   /** The single action that moves a camera one step closer to scoring. */
   function nextCameraAction(camera) {
     if (!camera.connected) return { label: "Fix connection", action: "goto-camera", style: "primary" };
-    if (camera.identity?.requires_confirmation || /identif/i.test(camera.verification?.reason || ""))
+    if (needsIdentification(camera))
       return { label: "Confirm camera", action: "goto-camera", style: "primary" };
     if (!isVerified(camera)) return { label: "Calibrate", action: "calibrate-camera", style: "primary" };
     return { label: "Calibrate again", action: "calibrate-camera", style: "outline-secondary" };
@@ -180,10 +191,14 @@
     "not selected": "Installed, not selected", "weights missing": "Weights missing" };
   function setupSteps() {
     const connected = state.cameras.filter((camera) => camera.connected), verified = connected.filter(isVerified);
+    const unidentified = connected.filter(needsIdentification);
     const reviewed = state.reviews?.throws?.length || 0;
     return [
-      { title: "Connect cameras", done: connected.length > 0, action: "goto-cameras", label: connected.length ? "Check cameras" : "Set up cameras",
-        text: connected.length ? `${connected.length} of ${state.cameras.length} connected` : "No camera connected yet" },
+      unidentified.length
+        ? { title: "Connect cameras", done: false, action: "goto-cameras", label: "Identify cameras",
+            text: `${unidentified.map((camera) => `Camera ${camera.id}`).join(", ")} must be identified` }
+        : { title: "Connect cameras", done: connected.length > 0, action: "goto-cameras", label: connected.length ? "Check cameras" : "Set up cameras",
+            text: connected.length ? `${connected.length} of ${state.cameras.length} connected` : "No camera connected yet" },
       { title: "Calibrate the board", done: connected.length > 0 && verified.length === connected.length, action: "goto-calibration", label: "Calibrate",
         text: connected.length ? `${verified.length} of ${connected.length} ready to score` : "Connect a camera first" },
       { title: "Test and improve", done: reviewed >= 5, action: "goto-test", label: "Test throws",
@@ -221,13 +236,12 @@
         const next = nextCameraAction(camera), saved = state.savedCalibration[camera.id]?.geometry_signature;
         return `<article class="vision31-card vision31-camera-card"><div class="v31-card-head"><h4>Camera ${camera.id}</h4>${badge(camera)}</div>
         ${camera.connected ? livePreview(camera.id, camera.display_zoom, camera.display_pan) : '<div class="vision31-preview-frame vision31-muted">Camera disconnected</div>'}
-        <p class="vision31-small">${esc(statusText(camera))}</p><p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · ${esc(camera.measured_fps || camera.fps)} fps</p>
+        ${needsIdentification(camera) ? identifyNotice(camera) : `<p class="vision31-small">${esc(statusText(camera))}</p>`}<p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · ${esc(camera.measured_fps || camera.fps)} fps</p>
         ${saved?.rotation !== undefined && saved.rotation !== camera.rotation ? `<p class="vision31-status warning">The saved calibration used ${esc(saved.rotation)}°. The view now uses ${esc(camera.rotation)}°.</p><div class="vision31-actions">${button("Restore saved orientation", "restore-orientation", camera.id)}</div>` : ""}
-        <div class="vision31-actions">${camera.identity?.requires_confirmation ? button("Confirm this camera", "confirm-identity", camera.id, "primary") : button(next.label, next.action, camera.id, next.style)}${button("Settings", "camera-settings", camera.id)}
+        <div class="vision31-actions">${needsIdentification(camera) ? "" : button(next.label, next.action, camera.id, next.style)}${button("Settings", "camera-settings", camera.id)}
           <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Auto orientation", "orientation", camera.id)}${button("Auto optimize", "optimize", camera.id)}${button("Snapshot", "snapshot", camera.id)}${button("Reconnect", "reconnect", camera.id)}</div></details></div>
-        ${camera.identity?.requires_confirmation ? `<p class="vision31-small">Compare the live picture with its saved reference before confirming.</p><img class="vision31-preview" src="${url(`${cam(camera.id)}/reference`)}" alt="Saved reference for camera ${camera.id}">` : ""}
       </article>`; }).join("")}</div>
-      <details class="v31-help"><summary>How camera identity works</summary><p>Each camera has its own identity and calibration. If two devices cannot be told apart, confirm the live view before scoring.</p></details>`;
+      <details class="v31-help"><summary>How camera identity works</summary><p>Each camera has its own identity and calibration. Cameras of the same model often report the same USB ID, so Vision also uses the USB port and the saved board view. After a reboot or when a camera moves to another port, Vision asks you to confirm which camera is which. Look at the live picture, compare it with the saved view and confirm. Plugging each camera into the same port every time avoids the question.</p></details>`;
   }
   function currentDraft(id) { return state.draft[id] || state.cameras.find((item) => item.id === id)?.calibration || null; }
   function draftBody(id) {
@@ -923,7 +937,7 @@
     const options = modes.flatMap((item) => (item.fps?.length ? item.fps : [camera.fps]).map((fps) => [
       `${item.pixel_format}|${item.width}|${item.height}|${fps}`,
       `${item.width} × ${item.height} · ${fps} fps · ${item.pixel_format}`]));
-    openDialog(`<h3>Camera ${id} settings</h3><p class="vision31-muted">Choose a supported capture mode. Rotation and flips affect calibration and scoring together; check the board again after changing them.</p>
+    openDialog(`<h3>Camera ${id} settings</h3>${needsIdentification(camera) ? identifyNotice(camera) : ""}<p class="vision31-muted">Choose a supported capture mode. Rotation and flips affect calibration and scoring together; check the board again after changing them.</p>
       ${livePreview(id, camera.display_zoom, camera.display_pan, `Camera ${id} settings preview`, "v31-settings-preview")}
       <form id="v31-camera-form" data-camera="${id}">
       ${select("device", [["auto", "Automatic assignment"], ["disabled", "Disabled"], ...(inventory.devices || []).map((item) => [
@@ -1337,7 +1351,7 @@
       case "optimize": await optimize(id); break;
       case "keep-optimization": await api(cam(id), "PUT", { preview_token: state.optimization.token }); state.optimization = null; closeDialog(); await refresh(); notice("Optimized control kept. Check calibration again.", "success"); break;
       case "revert-optimization": await api(`${cam(id)}/settings/cancel`, "POST", { token: state.optimization.token }); state.optimization = null; closeDialog(); notice("Camera setting reverted."); break;
-      case "confirm-identity": await api(`${cam(id)}/identity/confirm`, "POST", { device_path: state.cameras.find((item) => item.id === id).device }); await refresh(); notice(`Camera ${id} identity confirmed. Calibration still needs independent validation.`, "success"); break;
+      case "confirm-identity": await api(`${cam(id)}/identity/confirm`, "POST", { device_path: state.cameras.find((item) => item.id === id).device }); await refresh(); if ($("dialog").open) closeDialog(); notice(`Camera ${id} identity confirmed. Calibration still needs independent validation.`, "success"); break;
       case "snapshot": { const shot = await api(`${cam(id)}/snapshot`, "POST"); window.open(url(shot.url.replace(/^\/api\//, "")), "_blank", "noopener"); break; }
       case "reconnect": await api(`${cam(id)}/reconnect`, "POST"); await refresh(); break;
       case "restore-orientation": {

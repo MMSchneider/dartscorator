@@ -34,6 +34,15 @@ def decode(payload):
     return cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_COLOR) if payload else None
 
 
+# Reasons that only the user can resolve by confirming the camera from its live preview. The camera is also still
+# matched automatically from its saved board view while the board is clear, so both texts say how to wait for that.
+AMBIGUOUS_CAMERA_REASON = ("This camera looks identical to another one and its USB port changed, so it cannot be "
+                           "recognized automatically. Clear the board to try matching its view, or confirm which camera this is.")
+UNKNOWN_CAMERA_REASON = ("This camera does not match the one saved for this slot. Clear the board to try matching its "
+                         "view, or confirm which camera this is.")
+IDENTIFICATION_REASONS = frozenset({AMBIGUOUS_CAMERA_REASON, UNKNOWN_CAMERA_REASON})
+
+
 class VerificationManager:
     def __init__(self, cameras, config):
         self.cameras = cameras
@@ -81,7 +90,8 @@ class VerificationManager:
                 return True, "Camera matched to its saved board view"
             if profile.get("topology") == physical_key(device):
                 return True, "Camera returned to its saved USB port"
-        return False, "Looking for the camera's saved board view. Clear the board and wait."
+            return False, AMBIGUOUS_CAMERA_REASON
+        return False, UNKNOWN_CAMERA_REASON
 
     def status(self, camera_id):
         with self._lock:
@@ -143,7 +153,8 @@ class VerificationManager:
             calibration = settings["calibration"]
             reference = self._reference(camera_id)
         if not identified:
-            state = {"state": "identification_required" if settings["identity"].get("requires_confirmation") else "matching", "reason": reason}
+            needs_identification = settings["identity"].get("requires_confirmation") or reason in IDENTIFICATION_REASONS
+            state = {"state": "identification_required" if needs_identification else "matching", "reason": reason}
         elif not calibration.get("reference"):
             state = {"state": "recalibration_required", "reason": "Save a verified calibration and reference image"}
         elif calibration.get("reference_identity") != fingerprint(device):
