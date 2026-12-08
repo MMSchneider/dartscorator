@@ -22,28 +22,55 @@ import math
 import cv2
 import numpy as np
 
-from .calibration import auto_calibration
+from .calibration import auto_calibration, refine_proposal
 from .calibration_capture import sharpness
+from .geometry import DOUBLE_OUTER_RADIUS_MM, homography_from_normalized_points
 
 
 EDGE_MARGIN = .02
 EDGE_NAMES = ("left", "right", "top", "bottom")
+RING_SAMPLES = 90
 
 
-def ring_outline(center, axes, angle_degrees: float, width: int, height: int, points: int = 90) -> list[list[float]]:
-    """Sample the detected outer scoring ring as `[x, y, near_edge]` with x and y as fractions of the image.
+def ellipse_ring(ellipse: dict, samples: int = RING_SAMPLES) -> np.ndarray:
+    """Sample a rough `{center, axes, angle}` ellipse (OpenCV convention) as pixel points."""
+    angle = math.radians(ellipse["angle"])
+    half_a, half_b = ellipse["axes"][0] / 2, ellipse["axes"][1] / 2
+    theta = np.linspace(0, 2 * math.pi, samples, endpoint=False)
+    along, across = half_a * np.cos(theta), half_b * np.sin(theta)
+    return np.stack([ellipse["center"][0] + along * math.cos(angle) - across * math.sin(angle),
+                     ellipse["center"][1] + along * math.sin(angle) + across * math.cos(angle)], axis=1)
+
+
+def fitted_ring(frame: np.ndarray, rough: dict) -> np.ndarray | None:
+    """Sample the outer double ring from the real automatic board fit, as pixel points, or None when the fit fails.
+
+    The rough ellipse of `auto_calibration` often latches onto the board surround or a shadow and is far larger than the
+    scoring area, which made well-framed boards look cut off. The refined fit is the one calibration uses.
+    """
+    height, width = frame.shape[:2]
+    try:
+        fit = refine_proposal(frame, rough)
+        matrix = homography_from_normalized_points(fit["points"], width, height, fit.get("source_points_mm"))[0]
+    except (ValueError, cv2.error, np.linalg.LinAlgError):
+        return None
+    theta = np.linspace(0, 2 * math.pi, RING_SAMPLES, endpoint=False)
+    board = np.stack([DOUBLE_OUTER_RADIUS_MM * np.cos(theta), DOUBLE_OUTER_RADIUS_MM * np.sin(theta), np.ones_like(theta)])
+    projected = matrix @ board
+    if not np.isfinite(projected).all() or np.any(np.abs(projected[2]) < 1e-9):
+        return None
+    return (projected[:2] / projected[2]).T
+
+
+def ring_outline(points: np.ndarray, width: int, height: int) -> list[list[float]]:
+    """Return the ring as `[x, y, near_edge]` with x and y as fractions of the image.
 
     `near_edge` is 1 where the ring lies closer than EDGE_MARGIN to an image edge or beyond it, so the page can mark
     exactly where the board is cut off. Coordinates may fall outside 0..1 when the ring leaves the picture.
     """
-    angle = math.radians(angle_degrees)
-    half_a, half_b = axes[0] / 2, axes[1] / 2
     outline = []
-    for index in range(points):
-        theta = 2 * math.pi * index / points
-        along, across = half_a * math.cos(theta), half_b * math.sin(theta)
-        x = (center[0] + along * math.cos(angle) - across * math.sin(angle)) / width
-        y = (center[1] + along * math.sin(angle) + across * math.cos(angle)) / height
+    for x_px, y_px in points:
+        x, y = float(x_px) / width, float(y_px) / height
         near = x < EDGE_MARGIN or x > 1 - EDGE_MARGIN or y < EDGE_MARGIN or y > 1 - EDGE_MARGIN
         outline.append([round(x, 4), round(y, 4), 1 if near else 0])
     return outline
@@ -56,7 +83,8 @@ def sides_text(sides: list[str]) -> str:
 
 def assess_placement(frame: np.ndarray) -> dict:
     """Check one clear-board frame and return `ready`, per-check results and, once the board outline was found,
-    `framing`: the sampled ring outline and the image sides it is too close to (see ring_outline)."""
+    `framing`: the sampled outer ring and the image sides it is too close to (see ring_outline). The ring comes from
+    the refined board fit when that succeeds, else from the rough ellipse."""
     height, width = frame.shape[:2]
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     brightness = float(np.median(gray))
@@ -74,22 +102,21 @@ def assess_placement(frame: np.ndarray) -> dict:
         "The board is too dark or washed out. Adjust the light or exposure and retake the view."
         if brightness < 40 or brightness > 220 else "The image brightness is usable.")
     try:
-        ellipse = auto_calibration(frame)["ellipse"]
-        cx, cy = ellipse["center"]
-        axis_a, axis_b = ellipse["axes"]
-        angle = math.radians(ellipse["angle"])
-        x_radius = math.hypot(axis_a * math.cos(angle), axis_b * math.sin(angle)) / 2
-        y_radius = math.hypot(axis_a * math.sin(angle), axis_b * math.cos(angle)) / 2
-        margins = [(cx - x_radius) / width, (width - cx - x_radius) / width,
-                   (cy - y_radius) / height, (height - cy - y_radius) / height]
+        rough = auto_calibration(frame)
+        ring = fitted_ring(frame, rough)
+        if ring is None:
+            ring = ellipse_ring(rough["ellipse"])
+        margins = [float(ring[:, 0].min()) / width, 1 - float(ring[:, 0].max()) / width,
+                   float(ring[:, 1].min()) / height, 1 - float(ring[:, 1].max()) / height]
         edge = min(margins)
         sides = [name for name, margin in zip(EDGE_NAMES, margins) if margin < EDGE_MARGIN]
         where = f" at the {sides_text(sides)} of the image (marked on the photo)" if sides else ""
-        framing = {"outline": ring_outline((cx, cy), (axis_a, axis_b), ellipse["angle"], width, height), "sides": sides}
+        framing = {"outline": ring_outline(ring, width, height), "sides": sides}
         add("Board in view", "fail" if edge < -.08 else "warn" if edge < EDGE_MARGIN else "pass",
             f"A scoring ring appears outside the image{where}. Aim the camera toward the board and retake."
             if edge < -.08 else f"A scoring ring is near an image edge{where}. Move the camera back or re-aim it if possible."
             if edge < EDGE_MARGIN else "The scoring ring is visible with room around it.")
+        axis_a, axis_b = cv2.fitEllipse(ring.astype(np.float32))[1]
         ratio = min(axis_a, axis_b) / max(axis_a, axis_b)
         add("Viewing angle", "warn" if ratio < .38 else "pass",
             "The board is very narrow from this angle. Move the camera closer to a front-facing position if possible."
