@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist/core",
+    "strict": true,
+    "noEmitOnError": true,
+    "allowJs": true,
+    "sourceMap": true
+  },
+  "include": ["src/**/*.ts", "src/database/legacy-*.cjs", "js/finishes.js"]
+}

@@ -1,42 +1,66 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/** Save the installed desktop launcher's login and browser preferences independently. */
 (() => {
   "use strict";
 
-  const toggle = document.getElementById("desktop-autostart");
-  if (!toggle) return;
-  const status = document.getElementById("desktop-autostart-status");
-  let enabled = false;
+  const controls = [
+    { id: "desktop-autostart", key: "enabled", available: "available" },
+    { id: "desktop-fullscreen", key: "fullscreen", available: "fullscreenAvailable" },
+  ].map(control => ({ ...control, input: document.getElementById(control.id),
+    status: document.getElementById(control.id + "-status") })).filter(control => control.input);
 
+  /** Read or update the launch flags through the same-origin Settings API. */
   async function request(options) {
-    const response = await fetch("./php/desktop_autostart.php", { cache: "no-store", ...options });
+    const response = await window.DartScoratorApi.request("desktop-autostart", { cache: "no-store", ...options });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "The setting could not be saved.");
     return result;
   }
 
-  request().then((result) => {
-    toggle.checked = enabled = result.enabled;
-    toggle.disabled = !result.available;
-    status.textContent = result.available ? "" : "Available on Linux desktop installations with kiosk mode off.";
-  }).catch(() => {
-    status.textContent = "Could not load the desktop autostart setting.";
-  });
-
-  toggle.addEventListener("change", async () => {
-    toggle.disabled = true;
-    status.textContent = "Saving…";
-    try {
-      const result = await request({
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: toggle.checked })
+  if (!controls.length) return;
+  request().then(result => {
+    for (const { input, status, key, available } of controls) {
+      input.checked = Boolean(result[key]);
+      input.disabled = !result[available];
+      status.textContent = result[available] ? "" : "Requires a supported desktop launcher. Run the current installer on the host.";
+      input.addEventListener("change", async () => {
+        const desired = input.checked;
+        input.disabled = true;
+        status.textContent = "Saving…";
+        try {
+          const saved = await request({
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ [key]: desired })
+          });
+          input.checked = Boolean(saved[key]);
+          status.textContent = "Saved.";
+        } catch (error) {
+          input.checked = !desired;
+          status.textContent = error.message;
+        } finally {
+          input.disabled = false;
+        }
       });
-      toggle.checked = enabled = result.enabled;
-      status.textContent = enabled ? "Enabled for the next desktop sign-in." : "Desktop autostart is off.";
-    } catch (error) {
-      toggle.checked = enabled;
-      status.textContent = error.message;
-    } finally {
-      toggle.disabled = false;
     }
+  }).catch(() => {
+    for (const { status } of controls) status.textContent = "Could not load this desktop setting.";
   });
 })();

@@ -1,3 +1,22 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/** Verify commentary queue behavior using an isolated speech adapter and cache. */
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -5,25 +24,26 @@ const path = require("node:path");
 const { once } = require("node:events");
 const { setTimeout: delay } = require("node:timers/promises");
 
+/** Exercise job priority, voice separation, retries, expiry and restart persistence. */
 async function run() {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "dartscorator-worker-"));
-  const provider = path.join(workspace, "fixture-tts");
+  const provider = path.join(workspace, "fixture-tts.cjs");
   const fixtureVoices = [
     { id: "en_US-ryan-high", language: "en", provider: "piper", model: "piper-en", revision: "fixture", available: true },
     { id: "de_DE-thorsten-high", language: "de", provider: "piper", model: "piper-de", revision: "fixture", available: true },
     { id: "af_heart", language: "en", provider: "kokoro", model: "kokoro-en", revision: "fixture", available: true },
   ];
   const wav = path.resolve(__dirname, "../../audio/packs/classic/scores/60.wav");
-  await fs.writeFile(provider, "#!/usr/bin/env node\n" + [
+  await fs.writeFile(provider, [
     'const fs = require("node:fs");',
     "if (process.argv.includes('--voices')) return console.log(" + JSON.stringify(JSON.stringify(fixtureVoices)) + ");",
     "const { text } = JSON.parse(fs.readFileSync(0));",
     "if (text === 'Fail generation') { console.error('Fixture failure'); process.exit(1); }",
     "setTimeout(() => process.stdout.write(fs.readFileSync(" + JSON.stringify(wav) + ")), /^(Slow|Queue|Expire)/.test(text) ? 550 : 0);",
-  ].join("\n"), { mode: 0o755 });
+  ].join("\n"));
   await fs.mkdir(path.join(workspace, "commentary"));
   process.env.DARTS_COMMENTARY_DATA = workspace;
-  process.env.DARTS_COMMENTARY_PHP = provider;
+  process.env.DARTS_COMMENTARY_TTS_ENTRY = provider;
   const modulePath = require.resolve("../../commentary/server.js");
   let service = require(modulePath).server;
   try {
@@ -118,11 +138,7 @@ async function run() {
   }
 }
 
-if (process.platform === "win32") {
-  console.log("Run the commentary worker fixture in the Linux Docker image.");
-} else {
-  run().then(() => console.log("Commentary worker queue, failures, voice isolation and persistence passed")).catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
-}
+run().then(() => console.log("Commentary worker queue, failures, voice isolation and persistence passed")).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

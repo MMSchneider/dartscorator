@@ -1,10 +1,27 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Slides tab part of the Display settings: which slides the displays show, in which order and for how many seconds - for the
 // display of a single game and for the displays of a tournament. Stored by php/display_slides.php, used by js/displayGame.js and
 // js/displayTournament.js.
 (function () {
   "use strict";
 
-  const API = "./php/display_slides.php";
   const root = document.getElementById("slide-settings");
   if (!root) return;
 
@@ -81,7 +98,7 @@
   let messageTimer = null;
 
   async function request(body) {
-    const response = await fetch(API, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+    const response = await window.DartScoratorApi.request("display-slides", body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
     const json = await response.json().catch(() => ({}));
     if (!response.ok || json.error) throw new Error(json.error || `Server error ${response.status}`);
     return json;

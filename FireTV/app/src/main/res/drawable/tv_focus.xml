@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape><solid android:color="#214A59"/><corners android:radius="8dp"/><stroke android:width="3dp" android:color="#18D1B2"/><padding android:left="12dp" android:right="12dp" android:top="6dp" android:bottom="6dp"/></shape>

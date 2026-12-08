@@ -1,3 +1,22 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/** Serve the commentary library and queue audio synthesis and cached WAV delivery. */
 "use strict";
 
 const http = require("node:http");
@@ -60,6 +79,7 @@ const jobs = new Map();
 const keyJobs = new Map();
 let recentMatches = new Map();
 let active = 0;
+let stopping = false;
 let preparationPaused = false;
 let preparing = 0;
 let loadRetry;
@@ -116,13 +136,16 @@ async function getConfig() {
   return value;
 }
 
+/** Invoke the bundled Node speech adapter at low priority, with byte and time limits. */
 function runProvider(args, input, limit, timeout) {
   return new Promise((resolve, reject) => {
-    const runner = process.env.DARTS_COMMENTARY_PHP || "php";
-    const command = [path.join(root, "scripts", "commentary-tts.php"), ...args];
+    const runner = process.execPath;
+    const entry = process.env.DARTS_COMMENTARY_TTS_ENTRY ||
+      path.join(root, "dist", "core", "src", "services", "commentary-tts.js");
+    const command = [entry, ...args];
     const child = spawn(process.platform === "win32" ? runner : "nice",
       process.platform === "win32" ? command : ["-n", "10", runner, ...command],
-      { stdio: ["pipe", "pipe", "pipe"] });
+      { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let length = 0;
     let errors = "";
     const chunks = [];
@@ -214,7 +237,9 @@ function pruneJobs(now = Date.now()) {
   for (const [id, match] of recentMatches) if (now - match.time > 60 * 60 * 1000) recentMatches.delete(id);
 }
 
+/** Run ready jobs up to the configured worker limit while the service accepts work. */
 function pump(settings) {
+  if (stopping) return;
   pruneJobs();
   const underLoad = settings.deferWhenBusy && os.loadavg()[0] >= os.availableParallelism();
   while (active < settings.workers) {
@@ -507,11 +532,28 @@ server.requestTimeout = 15000;
 server.headersTimeout = 10000;
 
 if (require.main === module) {
+  /** Prepare the private cache and start the standalone service on loopback. */
   async function start() {
     await fs.mkdir(cache, { recursive: true, mode: 0o700 });
     const leftover = (await fs.readdir(cache)).filter((name) => /^\.[a-f0-9-]{36}\.tmp$/.test(name));
     await Promise.all(leftover.map((name) => fs.unlink(path.join(cache, name)).catch(() => {})));
     server.listen(Number(process.env.DARTS_COMMENTARY_PORT || 8096), "127.0.0.1");
+    const request = process.env.DARTS_COMMENTARY_STOP_REQUEST;
+    if (request) {
+      // The Windows launcher drains the public listener first. Let active jobs finish their
+      // bounded synthesis and cache writes before the launcher replaces the runtime.
+      const watcher = setInterval(async () => {
+        const pid = await fs.readFile(request, "utf8").catch(() => "");
+        if (stopping || pid.trim() !== String(process.pid)) return;
+        stopping = true;
+        clearInterval(watcher);
+        clearTimeout(loadRetry);
+        server.close();
+        const deadline = setTimeout(() => server.closeAllConnections(), 5000);
+        deadline.unref();
+      }, 250);
+      watcher.unref();
+    }
   }
   start().catch((error) => { console.error(error.message); process.exitCode = 1; });
 }

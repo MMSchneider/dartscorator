@@ -1,16 +1,36 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Per-browser display scale for the app pages. Apply in the head to avoid a size jump after load.
+// A browser without its own choice starts from the server default (see browserPreferences.js).
 (function () {
   "use strict";
   const KEY = "dartscorator-ui-scale";
   const MIN = 80;
   const MAX = 180;
   const STEP = 10;
+  const preferences = window.DartScoratorPreferences;
   const normalize = (value) => {
     const number = Number(value);
     return Number.isFinite(number) ? Math.max(MIN, Math.min(MAX, Math.round(number / STEP) * STEP)) : 100;
   };
-  let value = 100;
-  try { value = normalize(localStorage.getItem(KEY) || 100); } catch (_) { /* Storage may be unavailable. */ }
+  let value = normalize(preferences?.defaults.scale || 100);
+  try { value = normalize(localStorage.getItem(KEY) || value); } catch (_) { /* Storage may be unavailable. */ }
 
   function updateLayout() {
     const root = document.documentElement;
@@ -30,6 +50,7 @@
     updateLayout();
     if (save) {
       try { localStorage.setItem(KEY, String(value)); } catch (_) { /* Keep the setting for this page. */ }
+      preferences?.save("scale", value);
     }
     document.querySelectorAll("[data-ui-scale-value]").forEach((output) => { output.textContent = `${value}%`; });
     const slider = document.getElementById("ui-scale-range");

@@ -1,11 +1,27 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Shows a blocking "update running" notice on every open page while the Pi installs a software update
 // (php/update.php reports state "updating"). The app restarts during the update, so a failing request while the
 // notice is shown means "restarting" - the notice stays until the server answers again with another state.
 (function () {
   "use strict";
 
-  const script = document.currentScript;
-  const API = new URL("../php/update.php?action=status", script ? script.src : location.href).href;
   const POLL_MS = 5000;
 
   let box = null;
@@ -53,7 +69,7 @@
 
   async function poll() {
     try {
-      const response = await fetch(API, { cache: "no-store" });
+      const response = await window.DartScoratorApi.request("update?action=status", { cache: "no-store" });
       if (!response.ok) throw new Error("status " + response.status);
       const status = await response.json();
       if (status && status.state === "updating") {

@@ -1,0 +1,83 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+.app-message {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  margin: auto;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  overflow: auto;
+  border: 1px solid var(--border, #4a5260);
+  border-radius: 12px;
+  background: var(--surface, #171b22);
+  color: var(--text, #e8eaed);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 45%);
+}
+
+.app-message::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.app-message-overlay {
+  background: rgb(0 0 0 / 65%);
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: grid;
+  place-items: center;
+}
+
+.app-message-overlay .app-message {
+  display: block;
+  position: static;
+}
+
+.app-message p {
+  margin: 0 0 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.app-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .5rem;
+}
+
+.app-message-button {
+  min-height: 44px;
+  padding: .5rem 1rem;
+  border: 1px solid var(--border, #4a5260);
+  border-radius: 8px;
+  background: var(--surface-2, #1f242d);
+  color: var(--text, #e8eaed);
+  font: inherit;
+  cursor: pointer;
+}
+
+.app-message-primary {
+  border-color: #3974cc;
+  background: #245eb4;
+  color: #fff;
+}
+
+.app-message-button:focus-visible {
+  outline: 2px solid var(--accent, #8cb9ff);
+  outline-offset: 2px;
+}

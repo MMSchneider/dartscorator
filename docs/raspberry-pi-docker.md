@@ -82,9 +82,9 @@ The Pi 3 is slow at building. Your PC builds the ARM images (Docker Desktop incl
 powershell -ExecutionPolicy Bypass -File scripts/build-pi-images.ps1 -PiHost <user>@dartscorator.local
 ```
 
-This builds the three images for `linux/arm64`, copies `docker-compose.pi.yml` to `~/dartscorator/docker-compose.yml` and `.env.pi.example` to `~/dartscorator/.env.example` on the Pi, and loads the images there. The first run takes several minutes; later runs are faster.
+This builds the Node web image and keypad bridge for `linux/arm64`, copies the Compose files and `.env.example` to `~/dartscorator` on the Pi, and loads the images there. Use `-Legacy` when you need to rebuild a retained MariaDB deployment.
 
-The transfer script covers web, database and keypad. Build and transfer Vision from the same revision as well, because the Pi Compose file starts it as part of the stack:
+Build and transfer Vision from the same revision so the Pi stack can start the camera service:
 
 ```powershell
 docker buildx build --platform linux/arm64 -f vision/Dockerfile -t dartscorator-vision:pi --load .
@@ -105,9 +105,9 @@ The working folder on the Pi is `~/dartscorator`.
 sudo apt install -y git
 git clone <repository-url> ~/dartscorator
 cd ~/dartscorator
-cp .env.pi.example .env
-echo "COMPOSE_FILE=docker-compose.pi.yml" >> .env
-docker compose build
+bash scripts/init-db-env.sh .env .env.pi.example
+printf '\nCOMPOSE_FILE=docker-compose.pi.yml:docker-compose.sqlite.yml\nDARTSCORATOR_SQLITE_MODE=fresh\n' >> .env
+docker compose build web vision keyserver
 ```
 
 `COMPOSE_FILE` makes every `docker compose` command use the Pi file, so the commands below work unchanged. On a Pi 3 the build takes 10-20 minutes.
@@ -124,7 +124,9 @@ nano .env
 
 Set at least:
 
-- `DB_ROOT_PASSWORD` and `DB_PASSWORD`: choose your own passwords. They are only used when the database is created for the first time; changing them later does not change an existing database.
+- `COMPOSE_FILE`: use `docker-compose.yml:docker-compose.sqlite.yml` if you transferred the images from a PC. Use `docker-compose.pi.yml:docker-compose.sqlite.yml` from a source checkout.
+- `DARTSCORATOR_SQLITE_MODE=fresh` for an empty installation. Use `imported` after installing a verified SQLite import.
+- `DB_ROOT_PASSWORD` and `DB_PASSWORD`: keep these nonempty for the shared Compose configuration. The SQLite web service does not connect to MariaDB.
 - `SMTP_*`, `SMTP_FROM_EMAIL`, `ADMIN_EMAIL`: optional defaults for the statistics e-mails. Easier: leave them empty and enter the mail server in the app under Settings → Mail (it overrides these values).
 - `WEB_PORT`: browser port, normally `80`.
 - `KEYSERVER_PORT`: hardware-keypad WebSocket port, normally `8080`.
@@ -137,15 +139,19 @@ Keep `.env` private: it holds passwords and is excluded from git.
 
 ```bash
 cd ~/dartscorator
-docker compose up -d
+docker compose up -d --wait web vision keyserver
 docker compose ps
 ```
 
-Wait until `db` is `healthy` (about 30-60 s on a Pi 3 the first time). Then open `http://dartscorator.local/` (or `http://<ip-of-the-pi>/`) in a browser.
+When `web` is healthy, open `http://dartscorator.local/` (or `http://<ip-of-the-pi>/`) in a browser.
 
 The database starts **empty** (schema only). Add the players in the app, or import existing data (next step).
 
 ## 6. Import existing data (optional)
+
+For the Node deployment, convert the old MariaDB data before switching the web service. Keep the existing installation active until you have a verified SQLite file. [Database migration guide](migration/database-migration-guide.md) · [SQLite cutover instructions](migration/sqlite-storage.md#opt-in-on-docker)
+
+### Restore to a retained MariaDB deployment
 
 Take a dump from the old system. On the old Pi (classic install):
 
@@ -262,6 +268,6 @@ Start over with an empty database (**deletes all data**): `docker compose down -
 | `keyserver` does not start | `docker compose logs keyserver`; rebuild it with `docker compose up -d --build keyserver` |
 | Keypad connected, but nothing in the browser | Open Settings → Keypad, refresh the device list, select the port and use the key test; also check `docker compose logs -f keyserver` |
 | Pi gets slow or containers are killed | Out of memory: increase swap (step 1.5), close other programs, check with `free -m` and `docker stats` |
-| Mail is not sent | Settings → Mail → **Send test e-mail** shows the error of the mail server. Values saved there override `SMTP_*` in `.env`; check `docker compose logs web` |
+| Mail is not sent | Use **Settings → Mail → Send test e-mail** to check the connection, encryption and credentials. Saved values override `SMTP_*` in `.env`. |
 
 Changing values in `.env` needs `docker compose up -d` to take effect.

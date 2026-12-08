@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # Host side of the "Software update" buttons in the settings page. Started as root by dartscorator-update.service
 # when the web app writes a request ("check" or "install") into the shared folder.
 #
@@ -63,8 +79,10 @@ do_check() {
   while IFS= read -r channel_branch; do
     [ -n "$channel_branch" ] || continue
     channel_branch="${channel_branch#origin/}"
-    channels+=("channel=$channel_branch|Vision preview")
-  done < <(git_ for-each-ref --sort=refname --format='%(refname:short)' 'refs/remotes/origin/feature/vision-*')
+    # origin/HEAD is only a pointer and main is already listed first
+    case "$channel_branch" in origin|HEAD|main) continue ;; esac
+    channels+=("channel=$channel_branch|Preview branch")
+  done < <(git_ for-each-ref --sort=refname --format='%(refname:short)' 'refs/remotes/origin/*')
   if [ "$branch" = HEAD ]; then
     local current_release
     current_release="$(git_ describe --tags --exact-match --match 'v*' HEAD 2>/dev/null || true)"
@@ -116,10 +134,10 @@ case "$action" in
     ;;
   install-branch:*)
     target_branch="${action#install-branch:}"
-    case "$target_branch" in
-      main|feature/vision-*) ;;
-      *) write_status error "Invalid update channel '$target_branch'"; exit 0 ;;
-    esac
+    if [[ ! "$target_branch" =~ ^[0-9A-Za-z][0-9A-Za-z._/-]{0,99}$ || "$target_branch" == *..* || "$target_branch" == *// ]]; then
+      write_status error "Invalid update channel '$target_branch'"
+      exit 0
+    fi
     if ! git_ rev-parse --verify -q "origin/$target_branch" >/dev/null; then
       write_status error "Update channel '$target_branch' does not exist on GitHub"
     else

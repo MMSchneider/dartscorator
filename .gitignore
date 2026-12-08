@@ -1,6 +1,7 @@
 # Runtime logs
 logs/
 dist/docker/
+dist/core/
 
 # Secrets (see php/config_smtp.example.php)
 php/config_smtp.php
@@ -50,3 +51,5 @@ vision/.venv/
 vision/data/
 vision/**/__pycache__/
 vision/**/*.py[cod]
+
+tests/regression/__pycache__/

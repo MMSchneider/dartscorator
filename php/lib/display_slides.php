@@ -1,4 +1,22 @@
 <?php
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Which slides the displays show, in which order and for how long (Settings > Display > Slides).
 // Two profiles: the displays of a tournament (top level of the settings) and the display of a single game (key "game").
 // Stored in data/display_slides.json; js/displayTournament.js and js/displayGame.js read it, js/slideSettings.js edits it.

@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Phone / tablet keypad (keypad.html): sends the key characters of the Dartkeypad to the game and shows the
 // current player. Keys go to php/remote_keys.php, the game page (js/keyserverConnect.js) picks them up.
 // The status comes from php/live_state.php, the same long-polled state that feeds the beamer display.
@@ -9,7 +27,8 @@
 
   const channel = window.DartScoratorChannel;
   const KEY_URL = "./php/remote_keys.php" + channel.param("?");
-  const LIVE_URL = "./php/live_state.php";
+  const PRESS_TIMEOUT_MS = 5000;
+  const PRESS_RETRY_WINDOW_MS = 15000;
   const STALE_SECONDS = 120; // the game page refreshes the state every 30 s
   const app = document.getElementById("app");
   const els = {
@@ -49,7 +68,7 @@
   let lastPressAt = 0;
   let sendChain = Promise.resolve();
   let noticeTimer = null;
-  let seenEvents = null; // null until the first state arrived, so old events are not announced
+  const readLiveEvents = window.DartScoratorLiveEvents.create();
 
   // Keys --------------------------------------------------------------------
   const numbers = document.getElementById("numbers");
@@ -124,21 +143,61 @@
     if (duration) noticeTimer = setTimeout(() => (els.notice.hidden = true), duration);
   }
 
-  // Sent one after the other so "Double" always arrives before the number that follows it
+  /** Confirm the running relay deduplicates press IDs before replaying an uncertain request. */
+  async function relayAllowsRetry() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2000);
+    try {
+      const response = await fetch(KEY_URL, { method: "HEAD", cache: "no-store", signal: controller.signal });
+      return response.ok && response.headers.get("X-Dart-Scorator-Keypad-Idempotency") === "1";
+    } catch (error) {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  /** Bound one press attempt so a stalled reply cannot hold the input queue indefinitely. */
+  async function postPress(options) {
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), PRESS_TIMEOUT_MS);
+    try {
+      return await fetch(KEY_URL, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(deadline);
+    }
+  }
+
+  /** Send in input order so the multiplier arrives before the number that uses it. */
   function send(key) {
+    const token = pairing?.token;
     sendChain = sendChain
       .then(async () => {
+        // A key queued for a pairing stays with that pairing even if the request has to wait.
+        if (token !== pairing?.token || (channel.board && !token)) return;
         const body = new FormData();
         body.append("action", "press");
         body.append("key", key);
-        const response = await fetch(KEY_URL, { method: "POST", body, headers: pairing ? { "X-Keypad-Token": pairing.token } : {} });
-        if (response.status === 403 && pairing) {
+        const random = globalThis.crypto?.getRandomValues(new Uint8Array(16));
+        if (random) body.append("press_id", Array.from(random, value => value.toString(16).padStart(2, "0")).join(""));
+        const options = { method: "POST", body, headers: token ? { "X-Keypad-Token": token } : {} };
+        const started = performance.now();
+        const response = await postPress(options).catch(async (error) => {
+          // A lost response may follow a committed press. Reuse its ID and original pairing once.
+          if (!random || !await relayAllowsRetry() || performance.now() - started >= PRESS_RETRY_WINDOW_MS || token !== pairing?.token) {
+            throw error;
+          }
+          return postPress(options);
+        });
+        if (token !== pairing?.token) return;
+        if (response.status === 403 && token) {
           pairingLost("This keypad is not paired with the board any more. Pair it again with the QR code of the board.");
           return;
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
       })
       .catch(() => {
+        if (token !== pairing?.token) return;
         setConnection("offline", "Offline");
         showNotice(t("Key not sent - check the connection"), "bad", 4000);
       });
@@ -366,14 +425,14 @@
     els.context.dataset.kind = pairing ? "board" : "game";
   }
 
-  async function getJson(url) {
-    const response = await fetch(url, { cache: "no-store" });
+  async function getLiveState() {
+    const response = await window.DartScoratorApi.request("live-state", { cache: "no-store" });
     if (!response.ok) throw new Error(`Server error ${response.status}`);
     return response.json();
   }
 
   async function loadOptions() {
-    const [main, list] = await Promise.all([getJson(LIVE_URL).catch(() => null), api(null, "action=list").catch(() => ({ tournaments: [] }))]);
+    const [main, list] = await Promise.all([getLiveState().catch(() => null), api(null, "action=list").catch(() => ({ tournaments: [] }))]);
     const running = (list.tournaments || []).filter((t) => t.status === "running");
     const tournaments = await Promise.all(
       running.map(async (t) => {
@@ -579,24 +638,18 @@
     announce(state);
   }
 
+  /** Display new scorer messages once and keep the game-over notice visible until leaving the game. */
   function announce(state) {
-    const events = state.events || [];
-    if (seenEvents === null) {
-      seenEvents = new Set(events.map((e) => e.id));
-    } else {
-      events
-        .filter((e) => !seenEvents.has(e.id))
-        .forEach((event) => {
-          seenEvents.add(event.id);
-          const known = EVENT_TEXT[event.type];
-          const text = known ? t(known[0]) : event.type === "message"
-            ? t(event.message_key || event.text || "", event.message_values)
-            : "";
-          if (!text) return;
-          const who = event.player && known ? `${event.player}: ` : "";
-          showNotice(who + text, known ? known[1] : "");
-        });
-    }
+    const { events } = readLiveEvents(state);
+    events.forEach(event => {
+      const known = EVENT_TEXT[event.type];
+      const text = known ? t(known[0]) : event.type === "message"
+        ? t(event.message_key || event.text || "", event.message_values)
+        : "";
+      if (!text) return;
+      const who = event.player && known ? `${event.player}: ` : "";
+      showNotice(who + text, known ? known[1] : "");
+    });
     if (state.finished && state.winner) {
       showNotice(t("{player} wins the game - press OK for a new game", { player: state.winner }), "good", 0);
     }
@@ -608,21 +661,20 @@
       (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
     );
 
+  /** Follow the game's live score and retain its version across interrupted reads. */
   async function pollState() {
     let since = null;
     for (;;) {
       try {
-        const response = await fetch(
-          since === null ? LIVE_URL + channel.param("?") : `${LIVE_URL}?since=${since}${channel.param("&")}`,
-          { cache: "no-store" }
+        const state = await window.DartScoratorApi.requestJson(
+          since === null ? "live-state" + channel.param("?") : `live-state?since=${since}${channel.param("&")}`,
+          20000
         );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const state = await response.json();
         since = state.version ?? 0;
         renderState(state);
       } catch (error) {
         setConnection("offline", "Offline");
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        await window.DartScoratorApi.waitForReconnect(2000);
       }
     }
   }

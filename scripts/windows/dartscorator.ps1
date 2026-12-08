@@ -1,26 +1,48 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 #Requires -Version 5.1
+# Install, open, stop, remove or update Dart Scorator and its optional hardware adapters.
 [CmdletBinding()]
 param(
-    [ValidateSet('Install', 'Open', 'Stop', 'Remove')]
+    [ValidateSet('Install', 'Open', 'Stop', 'Remove', 'Update')]
     [string]$Action = 'Install',
+    [string]$Branch,
     [ValidateRange(1024, 65535)]
     [int]$Port,
     [switch]$Lan,
     [switch]$LocalOnly,
     [switch]$VisionSimulation,
     [switch]$VisionCameras,
+    [switch]$VisionAi,
     [switch]$UsbKeypad,
+    [switch]$All,
     [switch]$InstallNode,
     [switch]$NoBrowser,
     [switch]$Yes,
     [switch]$Quiet,
-    [switch]$FromShortcut
+    [switch]$FromShortcut,
+    [switch]$AutoStart
 )
 
 $ErrorActionPreference = 'Stop'
 $installDir = Join-Path $env:LOCALAPPDATA 'DartScorator'
 $envFile = Join-Path $installDir '.env'
 $composeFile = Join-Path $installDir 'compose.yml'
+$sqliteComposeFile = Join-Path $installDir 'compose.sqlite.yml'
 $visionComposeFile = Join-Path $installDir 'compose.vision.yml'
 $nativeComposeFile = Join-Path $installDir 'compose.vision-native.yml'
 $keyserverComposeFile = Join-Path $installDir 'compose.keyserver.yml'
@@ -35,7 +57,9 @@ $visionPython = Join-Path $visionRuntime '.venv\Scripts\python.exe'
 $visionData = Join-Path $installDir 'vision-data'
 $visionLog = Join-Path $installDir 'vision-error.log'
 $installedScript = Join-Path $installDir 'dartscorator.ps1'
-$shortcutFile = Join-Path ([Environment]::GetFolderPath('Programs')) 'Dart Scorator.lnk'
+$desktopSettings = Join-Path $installDir 'desktop-settings'
+. (Join-Path $PSScriptRoot 'desktop.ps1')
+if ($AutoStart -and -not (Test-DesktopFlag $desktopSettings 'desktop-autostart')) { return }
 $installLog = Join-Path $installDir 'install.log'
 $showDetails = $PSBoundParameters.ContainsKey('Verbose') -and $PSBoundParameters['Verbose']
 
@@ -91,6 +115,7 @@ function Invoke-Docker([string[]]$DockerArgs, [switch]$CaptureOutput) {
     throw "$failure See the output above."
 }
 
+# Always use the installed project's name, volume names and persisted listener selection.
 function Invoke-Compose([string[]]$ComposeArgs) {
     $files = @('-f', $composeFile)
     if (Test-Path -LiteralPath $nativeComposeFile) {
@@ -99,7 +124,36 @@ function Invoke-Compose([string[]]$ComposeArgs) {
         $files += @('-f', $visionComposeFile)
     }
     if (Test-Path -LiteralPath $keyserverComposeFile) { $files += @('-f', $keyserverComposeFile) }
+    if (Test-Path -LiteralPath $sqliteComposeFile) { $files += @('-f', $sqliteComposeFile) }
     Invoke-Docker (@('compose', '--project-name', 'dartscorator-windows', '--env-file', $envFile) + $files + $ComposeArgs)
+}
+
+# Read installed settings before building images, including the SQLite mode and private database filename.
+function Read-InstallSettings([string]$Path) {
+    $settings = @{}
+    if (Test-Path -LiteralPath $Path) {
+        foreach ($line in Get-Content -LiteralPath $Path) {
+            if ($line -match '^(DARTSCORATOR_WINDOWS_\w+|DARTSCORATOR_SQLITE_MODE|DARTSCORATOR_SQLITE_FILE)=(.*)$') {
+                $settings[$Matches[1]] = $Matches[2]
+            }
+        }
+    }
+    return $settings
+}
+
+# Keep the legacy services available for rollback and start only the active web and optional camera services.
+function Start-InstalledStack {
+    $startArgs = @('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '600')
+    if (Test-Path -LiteralPath $sqliteComposeFile) {
+        $startArgs += 'web'
+        if ((Test-Path -LiteralPath $visionComposeFile) -and -not (Test-Path -LiteralPath $nativeComposeFile)) {
+            $startArgs += 'vision'
+        }
+        Invoke-Compose $startArgs
+        Invoke-Compose @('stop', 'backup', 'db')
+        return
+    }
+    Invoke-Compose $startArgs
 }
 
 function Connect-DockerDesktop {
@@ -137,16 +191,17 @@ function New-DatabasePassword {
     }
 }
 
-function Build-Images([string]$Source) {
+# Build the selected listener from a clean staging context that excludes installed credentials and data.
+function Build-Images([string]$Source, [string]$SqliteMode) {
     # Stage the web assets and schema without local database dumps, runtime data or SMTP credentials.
     $tempParent = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
     $context = Join-Path $tempParent ('DartScorator-build-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $context | Out-Null
     try {
-        foreach ($dir in @('audio', 'commentary', 'css', 'images', 'js', 'public', 'vendor')) {
+        foreach ($dir in @('audio', 'commentary', 'css', 'images', 'js', 'public', 'src', 'vendor')) {
             Copy-Item -LiteralPath (Join-Path $Source $dir) -Destination $context -Recurse
         }
-        foreach ($dir in @('data', 'docker', 'docker/db', 'docs', 'php', 'scripts', 'sql')) {
+        foreach ($dir in @('data', 'docker', 'docker/db', 'docker/node', 'docs', 'php', 'scripts', 'sql')) {
             New-Item -ItemType Directory -Path (Join-Path $context $dir) | Out-Null
         }
         Get-ChildItem -LiteralPath (Join-Path $Source 'php') |
@@ -157,7 +212,8 @@ function Build-Images([string]$Source) {
             'docker/config.prod.php', 'docker/config_smtp.prod.php', 'docker/seed-sounds.sh',
             'docker/install-tts.sh', 'docker/install-piper.sh', 'docker/install-kokoro.sh',
             'docker/db/Dockerfile', 'scripts/database-auto-backup.php', 'scripts/restore-mixer-volume.php',
-            'scripts/synthesize-kokoro.py', 'scripts/commentary-tts.php', 'docker/run-web.sh', 'dartscorator_commentary_rules.json',
+            'scripts/synthesize-kokoro.py', 'docker/run-web.sh', 'dartscorator_commentary_rules.json',
+            'docker/node/web.conf', 'docker/node/sqlite-web.conf', 'package.json', 'package-lock.json', 'tsconfig.json',
             'sql/schema.sql', '.dockerignore', 'favicon.ico', 'settings.js', 'VERSION'
         )) {
             Copy-Item -LiteralPath (Join-Path $Source $file) -Destination (Join-Path $context $file)
@@ -165,10 +221,15 @@ function Build-Images([string]$Source) {
         Copy-Item -Path (Join-Path $Source '*.html') -Destination $context
         Copy-Item -LiteralPath (Join-Path $Source 'docs/images') -Destination (Join-Path $context 'docs') -Recurse
 
-        Invoke-Docker @('build', '--target', 'prod', '-f', (Join-Path $context 'docker/Dockerfile'),
-            '-t', 'dartscorator-web:windows', $context)
-        Invoke-Docker @('build', '-f', (Join-Path $context 'docker/db/Dockerfile'),
-            '-t', 'dartscorator-db:windows', $context)
+        if ($SqliteMode -in @('fresh', 'imported')) {
+            Invoke-Docker @('build', '--target', 'sqlite', '-f', (Join-Path $context 'docker/Dockerfile'),
+                '-t', 'dartscorator-web:windows-sqlite', $context)
+        } else {
+            Invoke-Docker @('build', '--target', 'prod', '-f', (Join-Path $context 'docker/Dockerfile'),
+                '-t', 'dartscorator-web:windows', $context)
+            Invoke-Docker @('build', '-f', (Join-Path $context 'docker/db/Dockerfile'),
+                '-t', 'dartscorator-db:windows', $context)
+        }
         if ($VisionSimulation) {
             foreach ($dir in @('vision', 'vision/tools')) {
                 New-Item -ItemType Directory -Path (Join-Path $context $dir) | Out-Null
@@ -188,6 +249,70 @@ function Build-Images([string]$Source) {
         if ($resolvedContext -eq $context) {
             Remove-Item -LiteralPath $resolvedContext -Recurse -Force
         }
+    }
+}
+
+# Record which commit and branch this installation was built from, so Update can look for newer changes on GitHub.
+# The updater passes both explicitly; otherwise a Git checkout or the COMMIT file of a GitHub archive is used.
+function Save-BuildInfo([string]$Source) {
+    $infoFile = Join-Path $installDir 'build-info.txt'
+    $commit = $env:DARTSCORATOR_SOURCE_COMMIT
+    $branchName = $env:DARTSCORATOR_SOURCE_BRANCH
+    if (-not $commit -and (Test-Path -LiteralPath (Join-Path $Source '.git')) -and (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+        try {
+            $commit = ([string](& git.exe -C $Source rev-parse HEAD 2>$null)).Trim()
+            if (-not $branchName) { $branchName = ([string](& git.exe -C $Source symbolic-ref --short -q HEAD 2>$null)).Trim() }
+        } catch { $commit = '' }
+    }
+    $commitFile = Join-Path $Source 'COMMIT'
+    if (-not $commit -and (Test-Path -LiteralPath $commitFile)) { $commit = (Get-Content -LiteralPath $commitFile -Raw).Trim() }
+    if ($commit -cnotmatch '^[0-9a-f]{40}$') {
+        if (Test-Path -LiteralPath $infoFile) { Remove-Item -LiteralPath $infoFile }
+        return
+    }
+    $lines = @("commit=$commit")
+    if ($branchName -match '^[0-9A-Za-z][0-9A-Za-z._/-]{0,99}$') { $lines += "branch=$branchName" }
+    Set-Content -LiteralPath $infoFile -Value $lines -Encoding ascii
+}
+
+# Download the newest commit of a GitHub branch and rerun its installer. Saved options and data are kept.
+function Invoke-SourceUpdate {
+    $repository = 'MMSchneider/dartscorator'
+    $infoFile = Join-Path $installDir 'build-info.txt'
+    $saved = @{}
+    if (Test-Path -LiteralPath $infoFile) {
+        foreach ($line in Get-Content -LiteralPath $infoFile) { if ($line -match '^(commit|branch)=(.+)$') { $saved[$Matches[1]] = $Matches[2] } }
+    }
+    $name = if ($Branch) { $Branch } elseif ($saved.branch) { $saved.branch } else { 'main' }
+    if ($name -notmatch '^[0-9A-Za-z][0-9A-Za-z._/-]{0,99}$' -or $name.Contains('..') -or $name.Contains('//') -or
+        $name.EndsWith('/') -or $name.EndsWith('.lock')) { throw "Invalid branch name '$name'." }
+    if (-not (Test-Path -LiteralPath $composeFile)) { throw 'Dart Scorator is not installed. Run Install-DartScorator.cmd from the extracted source folder.' }
+    $ProgressPreference = 'SilentlyContinue'
+    $headers = @{ 'User-Agent' = 'dartscorator-updater'; Accept = 'application/vnd.github+json' }
+    Write-Host "Checking GitHub for the newest changes on $name" -ForegroundColor Cyan
+    $commit = (Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/git/ref/heads/$name" -Headers $headers -TimeoutSec 30).object.sha
+    if ($commit -cnotmatch '^[0-9a-f]{40}$') { throw 'GitHub returned an unexpected commit id.' }
+    if ($saved.commit -eq $commit -and $saved.branch -eq $name) {
+        Write-Host "Dart Scorator is already up to date ($($commit.Substring(0, 7)) on $name)."
+        return
+    }
+    $work = Join-Path ([IO.Path]::GetTempPath()) "dartscorator-update-$($commit.Substring(0, 12))"
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+    New-Item -ItemType Directory -Path "$work\source" | Out-Null
+    try {
+        Write-Host "Downloading $($commit.Substring(0, 7)) from $name" -ForegroundColor Cyan
+        Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/$repository/tar.gz/$commit" -OutFile "$work\source.tar.gz" -TimeoutSec 600
+        & (Join-Path $env:SystemRoot 'System32\tar.exe') -xzf "$work\source.tar.gz" --strip-components=1 -C "$work\source"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the source archive.' }
+        $installer = Join-Path $work 'source\scripts\windows\dartscorator.ps1'
+        if (-not (Test-Path -LiteralPath $installer)) { throw "$name has no Windows installer, so it cannot be installed here." }
+        $env:DARTSCORATOR_SOURCE_COMMIT = $commit
+        $env:DARTSCORATOR_SOURCE_BRANCH = $name
+        & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $installer -Action Install -Yes -NoBrowser
+        if ($LASTEXITCODE -ne 0) { throw 'The updated installer failed. Your data was not changed by the download.' }
+    } finally {
+        Remove-Item Env:\DARTSCORATOR_SOURCE_COMMIT, Env:\DARTSCORATOR_SOURCE_BRANCH -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -323,6 +448,13 @@ function Install-NativeVision([string]$Source) {
     }
     & $visionPython -m pip install --only-binary=:all: -r (Join-Path $Source 'vision/requirements-windows.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the Windows Vision dependencies.' }
+    if ($VisionAi) {
+        # OpenVINO publishes Windows wheels for x64 only. Models live in the persistent vision data directory.
+        & $visionPython -m pip install --only-binary=:all: -r (Join-Path $Source 'vision/requirements-ai.txt')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not install the Vision AI runtime. It requires 64-bit Intel/AMD Windows.' }
+        & $visionPython (Join-Path $Source 'vision/tools/install_throwvision_models.py') both --root (Join-Path $visionData 'models')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not download the Vision AI models. Check your internet connection and rerun setup.' }
+    }
     Copy-Item -LiteralPath (Join-Path $Source 'vision/main.py'), (Join-Path $Source 'vision/app') -Destination $visionRuntime -Recurse -Force
 }
 
@@ -350,7 +482,25 @@ function Start-NativeVision([int]$VisionPort) {
 }
 
 try {
+    if ($Action -eq 'Update') {
+        Invoke-SourceUpdate
+        return
+    }
     if ($Lan -and $LocalOnly) { throw 'Choose either -Lan or -LocalOnly.' }
+    # -All selects every module (commentary is part of the Docker image) and LAN access. -LocalOnly still applies.
+    if ($All) {
+        if ($Action -ne 'Install') { throw 'Set modules and network access during Install.' }
+        $UsbKeypad = $true
+        $VisionCameras = $true
+        $VisionAi = $true
+        $InstallNode = $true
+        if (-not $LocalOnly) { $Lan = $true }
+    }
+    if ($VisionAi) {
+        if ($Action -ne 'Install') { throw 'Set up Vision AI during Install.' }
+        if ($VisionSimulation) { throw 'Vision AI needs real cameras. Use -VisionCameras instead of -VisionSimulation.' }
+        $VisionCameras = $true
+    }
     if ($Action -eq 'Install' -and (Test-Path -LiteralPath $keyserverComposeFile)) { $UsbKeypad = $true }
     if ($VisionSimulation -and $VisionCameras) { throw 'Choose either -VisionSimulation or -VisionCameras.' }
     if ($Action -eq 'Install' -and -not ($VisionSimulation -or $VisionCameras)) {
@@ -388,6 +538,9 @@ try {
             if (-not $VisionCameras) { $VisionSimulation = Read-SetupChoice 'Install Vision with simulated cameras' $false }
         }
         if (-not $UsbKeypad) { $UsbKeypad = Read-SetupChoice 'Install USB Dartkeypad bridge (requires Node.js)' $false }
+        if ($VisionCameras -and -not $VisionAi) {
+            $VisionAi = Read-SetupChoice 'Install Vision AI runtime and camera models (64-bit Intel/AMD Windows)' $false
+        }
         if (-not $NoBrowser) { $NoBrowser = -not (Read-SetupChoice 'Open the browser when setup finishes' $true) }
         if (-not $Quiet -and -not $showDetails) { $showDetails = Read-SetupChoice 'Show detailed command output' $false }
         Write-Host "`nReview setup" -ForegroundColor Cyan
@@ -395,6 +548,7 @@ try {
         Write-Host "  Allow network devices: $Lan"
         $visionMode = if ($VisionCameras) { 'Windows cameras' } elseif ($VisionSimulation) { 'Simulation' } else { 'Off' }
         Write-Host "  Vision: $visionMode"
+        Write-Host "  Vision AI models: $VisionAi"
         Write-Host "  USB Dartkeypad bridge: $UsbKeypad"
         Write-Host "  Open browser: $(-not $NoBrowser)"
         Write-Host "  Verbose output: $showDetails"
@@ -428,14 +582,35 @@ try {
             Invoke-Compose @('stop')
         } else {
             Invoke-Compose @('down', '--remove-orphans')
-            foreach ($file in @($shortcutFile, $composeFile, $visionComposeFile, $nativeComposeFile, $keyserverComposeFile,
-                $keyserverProxyFile, $installedScript, (Join-Path $installDir 'favicon.ico'))) {
+            Set-DesktopShortcuts 'Dart Scorator' $installedScript '' -Remove
+            foreach ($file in @($composeFile, $sqliteComposeFile, $visionComposeFile, $nativeComposeFile, $keyserverComposeFile,
+                $keyserverProxyFile, $installedScript, (Join-Path $installDir 'lan.ps1'),
+                (Join-Path $installDir 'desktop.ps1'), (Join-Path $installDir 'favicon.ico'))) {
                 if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
             }
             Write-Host 'Dart Scorator removed. Docker volumes and database credentials were kept for reinstallation.'
         }
         return
     }
+
+    $config = Read-InstallSettings $envFile
+    if (-not (Test-Path -LiteralPath $envFile)) {
+        if ($Action -ne 'Install') { throw "The installation is missing $envFile." }
+        $config = @{
+            DARTSCORATOR_WINDOWS_DB_PASSWORD = New-DatabasePassword
+            DARTSCORATOR_WINDOWS_ROOT_PASSWORD = New-DatabasePassword
+            DARTSCORATOR_WINDOWS_PORT = '8088'
+            DARTSCORATOR_WINDOWS_BIND = '127.0.0.1'
+            DARTSCORATOR_SQLITE_MODE = 'fresh'
+        }
+        if ($env:DARTSCORATOR_SQLITE_MODE) { $config.DARTSCORATOR_SQLITE_MODE = $env:DARTSCORATOR_SQLITE_MODE }
+        if ($env:DARTSCORATOR_SQLITE_FILE) { $config.DARTSCORATOR_SQLITE_FILE = $env:DARTSCORATOR_SQLITE_FILE }
+    }
+    $sqliteMode = $config.DARTSCORATOR_SQLITE_MODE
+    if ($sqliteMode -and $sqliteMode -cnotin @('legacy', 'fresh', 'imported')) {
+        throw 'DARTSCORATOR_SQLITE_MODE must be legacy, fresh or imported.'
+    }
+    $useSqliteListener = $sqliteMode -in @('fresh', 'imported')
 
     if ($Action -eq 'Install') {
         $source = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
@@ -466,7 +641,8 @@ try {
         }
         if (-not (Test-Path -LiteralPath $envFile)) {
             $existingVolumes = Invoke-Docker @('volume', 'ls', '--format', '{{.Name}}') -CaptureOutput
-            if ($existingVolumes -contains 'dartscorator-windows_dbdata') {
+            if ($existingVolumes -contains 'dartscorator-windows_dbdata' -or
+                $existingVolumes -contains 'dartscorator-windows_core-data') {
                 throw "An existing database volume was found. Restore $envFile before running setup."
             }
         }
@@ -475,24 +651,9 @@ try {
         Add-Content -LiteralPath $installLog -Value "`nDart Scorator setup $(Get-Date -Format o)"
         Write-Host '[2/4] Building Docker images. This can take several minutes' -ForegroundColor Cyan
         Invoke-Docker @('compose', 'version')
-        Build-Images $source
+        Build-Images $source $sqliteMode
         if ($VisionCameras) { Install-NativeVision $source }
         if ($UsbKeypad) { Install-Keyserver $source $keypadTools }
-    }
-
-    $config = @{}
-    if (Test-Path -LiteralPath $envFile) {
-        foreach ($line in Get-Content -LiteralPath $envFile) {
-            if ($line -match '^(DARTSCORATOR_WINDOWS_\w+)=(.*)$') { $config[$Matches[1]] = $Matches[2] }
-        }
-    } else {
-        if ($Action -ne 'Install') { throw "The installation is missing $envFile." }
-        $config = @{
-            DARTSCORATOR_WINDOWS_DB_PASSWORD = New-DatabasePassword
-            DARTSCORATOR_WINDOWS_ROOT_PASSWORD = New-DatabasePassword
-            DARTSCORATOR_WINDOWS_PORT = '8088'
-            DARTSCORATOR_WINDOWS_BIND = '127.0.0.1'
-        }
     }
 
     if ($Action -eq 'Install') {
@@ -508,10 +669,16 @@ try {
                 $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT -eq $config.DARTSCORATOR_WINDOWS_PORT)) {
             $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT = if ($config.DARTSCORATOR_WINDOWS_PORT -eq '18080') { '18081' } else { '18080' }
         }
+        if ($useSqliteListener) { $config.DARTSCORATOR_SQLITE_WEB_IMAGE = 'dartscorator-web:windows-sqlite' }
         $config.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } |
             Set-Content -LiteralPath "$envFile.tmp" -Encoding ascii
         Move-Item -LiteralPath "$envFile.tmp" -Destination $envFile -Force
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../desktop/compose.yml') -Destination $composeFile -Force
+        if ($useSqliteListener) {
+            Copy-Item -LiteralPath (Join-Path $source 'docker-compose.sqlite.yml') -Destination $sqliteComposeFile -Force
+        } elseif (Test-Path -LiteralPath $sqliteComposeFile) {
+            Remove-Item -LiteralPath $sqliteComposeFile
+        }
         if ($VisionSimulation) {
             if (Test-Path -LiteralPath $nativeComposeFile) {
                 Stop-InstalledProcesses 'python.exe' $visionEntry
@@ -529,8 +696,11 @@ try {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'keyserver-proxy.conf') -Destination $keyserverProxyFile -Force
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'compose.keyserver.yml') -Destination $keyserverComposeFile -Force
         }
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'lan.ps1'), (Join-Path $PSScriptRoot 'desktop.ps1') -Destination $installDir -Force
         Copy-Item -LiteralPath $PSCommandPath -Destination $installedScript -Force
+        Save-BuildInfo $source
         Copy-Item -LiteralPath (Join-Path $source 'favicon.ico') -Destination $installDir -Force
+        Initialize-DesktopFlags $desktopSettings
     }
 
     if ($Action -eq 'Install') {
@@ -542,9 +712,29 @@ try {
     $keyserverInstalled = Test-Path -LiteralPath $keyserverComposeFile
     if ($nativeVision) { Start-NativeVision $config.DARTSCORATOR_WINDOWS_VISION_PORT }
     if ($keyserverInstalled) { Start-Keyserver $config.DARTSCORATOR_WINDOWS_KEYSERVER_PORT }
-    Invoke-Compose @('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '600')
+    # Refresh the host addresses on every launch without saving them in the installation's .env file.
+    $previousLanIPs = $env:DARTSCORATOR_WINDOWS_LAN_IPS
+    try {
+        $env:DARTSCORATOR_WINDOWS_LAN_IPS = if ($config.DARTSCORATOR_WINDOWS_BIND -eq '0.0.0.0') {
+            . (Join-Path $PSScriptRoot 'lan.ps1')
+            (Get-LanIPv4Addresses) -join ','
+        } else { '' }
+        Start-InstalledStack
+    } finally {
+        $env:DARTSCORATOR_WINDOWS_LAN_IPS = $previousLanIPs
+    }
     $url = "http://127.0.0.1:$($config.DARTSCORATOR_WINDOWS_PORT)/"
-    Invoke-WebRequest -Uri "${url}php/load_settings.php" -UseBasicParsing -TimeoutSec 10 | Out-Null
+    # Compose checks the active settings reader. Confirm the published port reaches the same core.
+    try {
+        $health = Invoke-RestMethod -Uri "${url}api/health" -TimeoutSec 10
+        if ($health.service -ne 'dartscorator-core' -or $health.status -ne 'ok') {
+            throw 'Dart Scorator did not report a healthy core on the published port.'
+        }
+    } catch {
+        # A previous image can still be opened before it is rebuilt by the installer.
+        if ($Action -ne 'Open' -or -not $_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 404) { throw }
+        Invoke-WebRequest -Uri "${url}php/load_settings.php" -UseBasicParsing -TimeoutSec 10 | Out-Null
+    }
     if ($keyserverInstalled) {
         Test-Keyserver $config.DARTSCORATOR_WINDOWS_PORT
         Write-Host 'Open Settings > Keypad to select and test the USB Dartkeypad.'
@@ -555,17 +745,13 @@ try {
             throw 'The Vision service did not report the configured camera mode.'
         }
         Write-Host 'Open Settings > Vision > Camera setup to check the cameras.'
+        if ($VisionAi) { Write-Host 'Enable the installed models in Settings > Vision > AI Settings.' }
     }
     if ($Action -eq 'Install') {
-        $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutFile)
-        $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$installedScript`" -Action Open -FromShortcut"
-        $shortcut.WorkingDirectory = $installDir
-        $shortcut.IconLocation = (Join-Path $installDir 'favicon.ico') + ',0'
-        $shortcut.Save()
+        Set-DesktopShortcuts 'Dart Scorator' $installedScript (Join-Path $installDir 'favicon.ico') ' -FromShortcut'
     }
     Write-Host "Dart Scorator is ready at $url"
-    if (-not $NoBrowser) { Start-Process $url }
+    if (-not $NoBrowser) { Open-DesktopBrowser $url $desktopSettings }
 } catch {
     if ($FromShortcut) {
         Write-Host $_.Exception.Message -ForegroundColor Red

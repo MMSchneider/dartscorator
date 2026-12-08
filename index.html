@@ -1,8 +1,14 @@
 <!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <html lang="en" data-bs-theme="dark">
   <head>
+    <script src="./js/appApi.js"></script>
+    <link rel="stylesheet" href="./css/appMessages.css" />
+    <script src="./js/appMessages.js"></script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script src="./php/ui_preferences.php?format=js"></script>
+    <script src="./js/browserPreferences.js"></script>
     <script src="./js/uiScale.js"></script>
     <script src="./js/powerMenu.js"></script>
     <title>Dart Scorator - Mike Schneider 2024</title>
@@ -506,6 +512,9 @@
             <a href="gameStats.html" class="btn btn-outline-primary me-auto" id="players-stats-link">
               <i class="fas fa-chart-line me-2"></i>Statistics
             </a>
+            <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#statsMailModal">
+              <i class="fas fa-envelope me-2"></i>E-mail statistics
+            </button>
             <button type="button" class="btn btn-success" id="players-add-button">
               <i class="fas fa-user-plus me-2"></i>New Player
             </button>

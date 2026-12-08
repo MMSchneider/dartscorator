@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Tournament tab of the start page: list of tournaments and the setup wizard (modal):
 //   1 Basics  2 Players and seeding  3 Tournament match rules per round  4 Review (bracket preview) -> create
 // The draw itself is made by the server (php/tournament.php, action "preview" / "create"), so what is shown is what is created.
@@ -671,7 +689,7 @@
       history.replaceState(null, "", `index.html?edit=${id}#tournament`);
       open(data);
     } catch (error) {
-      alert(error.message);
+      await window.DartScoratorMessages.notice(error.message);
       back();
     }
   }

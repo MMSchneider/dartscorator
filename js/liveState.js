@@ -1,34 +1,62 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Publishes the state of the running game for the beamer display (display.html).
 // The state is posted to php/live_state.php after every change; display pages read it from there.
-let liveEventCounter = 0;
+let lastLiveEventId = 0;
+let livePublicationSequence = 0;
+const liveEventSource = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+/** Recent cues with their enqueue time and optional lifetime, both in milliseconds. */
 const liveEvents = [];
 let livePushTimer = null;
 
-// Notable moments (180, bust, leg won, ...) and status messages, shown as animations on the display
+/** Queue a display cue and remember its age and optional expiry using the scorer's monotonic clock. */
 function addLiveEvent(type, text, playerName, extra) {
   if (type === "audio_reset" || type === "commentary_stop") {
     // A display that missed an update should receive the replacement cues only.
     for (let i = liveEvents.length - 1; i >= 0; i--) {
-      const eventType = liveEvents[i].type;
+      const eventType = liveEvents[i].event.type;
       if (["commentary_sound", "commentary_stop"].includes(eventType) ||
           (type === "audio_reset" && ["sound", "audio_reset"].includes(eventType))) liveEvents.splice(i, 1);
     }
   }
-  liveEvents.push(
-    Object.assign(
-      {
-        id: Date.now() * 100 + (liveEventCounter++ % 100),
-        type,
-        text: text || "",
-        player: playerName || "",
-      },
-      extra
-    )
-  );
+  const wallTime = Date.now();
+  // Keep the numeric ID format for older receivers while keeping IDs unique within this page.
+  lastLiveEventId = Math.max(wallTime * 100, lastLiveEventId + 1);
+  const event = { id: lastLiveEventId, type, text: text || "", player: playerName || "", ...extra };
+  const lifetime = Number.isFinite(event.expiresAt) ? event.expiresAt - wallTime : null;
+  liveEvents.push({ event, queuedAt: performance.now(), lifetime });
   if (liveEvents.length > 20) liveEvents.shift();
   pushLiveState();
 }
 
+/** Serialize cue ages and remaining lifetimes in milliseconds at publication time. */
+function displayEvents() {
+  const now = performance.now();
+  return liveEvents.map(({ event, queuedAt, lifetime }) => {
+    const age = Math.round(now - queuedAt);
+    const cue = { ...event, age_ms: age };
+    if (lifetime !== null) cue.expires_in_ms = lifetime - age;
+    return cue;
+  });
+}
+
+/** Build the current scoreboard and cues for a live update or a page-exit beacon. */
 function buildLiveState(active = true) {
   const players = (gameData.players || []).map((player, index) => {
     const card = player.playerCard[player.playerCard.length - 1];
@@ -108,28 +136,62 @@ function buildLiveState(active = true) {
       })(),
     },
     players,
-    events: liveEvents,
+    event_source: liveEventSource,
+    events: displayEvents(),
   };
   // Connect Four adds the matrix and the mode of the keypad (js/connectFourGame.js)
   return typeof gameData.decorateLiveState === "function" ? gameData.decorateLiveState(state) : state;
 }
 
-function pushLiveState() {
-  clearTimeout(livePushTimer);
-  livePushTimer = setTimeout(() => {
-    if (window.DartScoratorGameEnded) return; // a deleted game must not reappear on the display
-    if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
+/** Keep a replaced tournament scorer's timers and page-exit beacon from sending fresh snapshots. */
+function canPublishLiveState() {
+  const match = window.DartScoratorMatchMode;
+  return !window.DartScoratorGameEnded && (!match?.active || (match.data && !match.blocked))
+    && typeof gameData !== "undefined" && gameData && gameData.players;
+}
+
+/** Number both fetches and exit beacons in the same order within the scorer's current claim. */
+function liveStateEndpoint() {
+  const channel = DartScoratorChannel.param("?");
+  const scorer = window.DartScoratorMatch ? `&scorer=${encodeURIComponent(window.DartScoratorDevice.id)}` : "";
+  const claim = window.DartScoratorMatchMode?.data?.display_claim;
+  const sequence = ++livePublicationSequence;
+  const order = claim ? `&display_claim=${encodeURIComponent(claim)}&sequence=${sequence}` : "";
+  return "live-state" + channel + scorer + order;
+}
+
+/** Send the latest scoreboard after a delay and retry a transient publication failure once. */
+function scheduleLivePush(delayMs, retry) {
+  livePushTimer = setTimeout(async () => {
+    livePushTimer = null;
+    if (!canPublishLiveState()) return;
+    const endpoint = liveStateEndpoint();
+    const sequence = livePublicationSequence;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
     try {
-      fetch("./php/live_state.php" + DartScoratorChannel.param("?"), {
+      const response = await window.DartScoratorApi.request(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildLiveState()),
-        keepalive: true,
-      }).catch(() => {});
-    } catch (error) {
-      console.error("Could not publish the live state:", error);
+        signal: controller.signal,
+      });
+      // An old claim or superseded sequence cannot be repaired by submitting it again.
+      if (response.status < 500) return;
+    } catch {
+      // A connection error or expired deadline can leave the display on the previous score.
+    } finally {
+      clearTimeout(timeout);
     }
-  }, 120);
+    // Let newer changes publish on their own timer. A retry builds the current state and gets its own sequence.
+    if (retry && sequence === livePublicationSequence && livePushTimer === null) scheduleLivePush(1000, false);
+  }, delayMs);
+}
+
+/** Debounce scoreboard updates triggered by a single change in the game. */
+function pushLiveState() {
+  clearTimeout(livePushTimer);
+  scheduleLivePush(120, true);
 }
 
 // Keep the state fresh while nothing happens. Leaving game.html for the main
@@ -138,10 +200,9 @@ function pushLiveState() {
 setInterval(pushLiveState, 30000);
 window.addEventListener("pagehide", () => {
   window.stopGameCommentary?.();
-  if (window.DartScoratorGameEnded) return;
-  if (typeof gameData === "undefined" || !gameData || !gameData.players) return;
+  if (!canPublishLiveState()) return;
   navigator.sendBeacon(
-    "./php/live_state.php" + DartScoratorChannel.param("?"),
+    window.DartScoratorApi.beaconUrl(liveStateEndpoint()),
     new Blob([JSON.stringify(buildLiveState(!gameData.gameFinished))], {
       type: "application/json",
     })

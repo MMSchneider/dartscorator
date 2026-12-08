@@ -1,5 +1,23 @@
-// The scoring page of a tournament match (game.html?t=1&m=3&board=2, see js/channel.js). The page does not own the match, it holds
-// it for a while: the server gives it to one device at a time (a claim that has to be renewed every 15 seconds).
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Opens and renews the claim for a tournament scoring page (game.html?t=1&m=3&board=2, see js/channel.js).
+// The server issues a new claim when a page opens the match, even on the same device.
 //
 //   start()          claim the match; shows who holds it when it is taken (the admin may take it over with the PIN)
 //   heartbeat        renews the claim; when another device took the match over, this page stops scoring
@@ -18,6 +36,7 @@
   const device = window.DartScoratorDevice;
   const hubUrl = `board.html?t=${match.tournament}&board=${match.board}`;
   const tokenKey = `dartscorator.tournament.${match.tournament}.token`;
+  const claimKey = `dartscorator.tournament.${match.key}.scoringClaim`;
   let timer = null;
   let overlayEl = null;
 
@@ -30,11 +49,14 @@
     }
   };
 
+  /** Send a tournament action with the device and this page's claim, if issued by the server. */
   async function call(body, admin = false, keepalive = false) {
     const response = await fetch(API, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(admin ? { "X-Admin-Token": adminToken() } : {}) },
-      body: JSON.stringify({ id: match.tournament, match_id: match.match, client_id: device.id, ...body }),
+      body: JSON.stringify({
+        id: match.tournament, match_id: match.match, client_id: device.id, display_claim: mode.data?.display_claim, ...body,
+      }),
       cache: "no-store",
       keepalive,
     });
@@ -113,6 +135,7 @@
             force
           );
           mode.data = data;
+          if (data.display_claim) localStorage.setItem(claimKey, data.display_claim);
           hideOverlay();
           timer = setInterval(heartbeat, HEARTBEAT_MS);
           decorate(data);
@@ -160,30 +183,60 @@
   }
 
   // ---------- heartbeat ----------
-  async function heartbeat() {
+  /** Renew the page's lease and reconcile its browser marker after another tab changes it. */
+  async function heartbeat(reconcileBrowserClaim = false) {
+    const observed = reconcileBrowserClaim ? localStorage.getItem(claimKey) : null;
     try {
       const answer = await call({ action: "heartbeat" });
-      if (answer.finished) lost("This match is finished", "The result is already stored on the server.", "fa-flag-checkered");
+      if (answer.finished) {
+        lost("This match is finished", "The result is already stored on the server.", "fa-flag-checkered");
+      } else if (reconcileBrowserClaim && !mode.blocked && localStorage.getItem(claimKey) === observed) {
+        // A delayed claim response can update local storage out of order. The server decides which page won.
+        localStorage.setItem(claimKey, mode.data.display_claim);
+      }
     } catch (error) {
       // no connection: keep trying, the match is only lost when the server says so
       if (error.status === 409 || error.status === 404) {
         const holder = error.data && error.data.claim_label;
-        lost("Match taken over", holder ? `"${holder}" is scoring this match now. Nothing more is saved from this device.` : "Another device is scoring this match now. Nothing more is saved from this device.");
+        lost("Match taken over", holder ? `"${holder}" is scoring this match now.` : "This page no longer holds the match.");
       }
     }
   }
 
+  /** Block input and saving once the server reports that this page lost the claim. */
   function lost(title, text, icon = "fa-right-left") {
-    if (mode.finished) return;
+    if (mode.finished || mode.blocked) return;
     mode.blocked = true;
     clearInterval(timer);
     overlay({ icon, title, text, actions: [{ ...backAction, primary: true }] });
   }
 
+  window.addEventListener("activegame-conflict", (event) => {
+    // Checkpoint version conflicts have a status. Ownership failures are returned as an HTTP error.
+    if (event.detail?.error && !event.detail.status) lost("Match taken over", "This page no longer holds the match.");
+  });
+
+  /** Protect this match's shared browser checkpoint when a different tab on the same device opens it. */
+  function canSave() {
+    const claim = mode.data?.display_claim;
+    return !mode.blocked && (!claim || localStorage.getItem(claimKey) === claim);
+  }
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === claimKey && !mode.blocked && mode.data?.display_claim && !canSave()) heartbeat(true);
+  });
+  window.addEventListener("pagehide", () => {
+    if (mode.finished && mode.data?.display_claim && canSave()) localStorage.removeItem(claimKey);
+  });
+
   // ---------- finishing and leaving ----------
+  /** Capture the page claim with the result so automatic retries use the original claim. */
   const finishRequest = () => ({
     endpoint: API,
-    extra: { action: "finish_match", id: match.tournament, match_id: match.match, client_id: device.id },
+    extra: {
+      action: "finish_match", id: match.tournament, match_id: match.match,
+      client_id: device.id, display_claim: mode.data?.display_claim,
+    },
   });
 
   function markFinished() {
@@ -191,6 +244,7 @@
     clearInterval(timer);
   }
 
+  /** Release the page's claim before returning to the board. */
   async function leave() {
     clearInterval(timer);
     if (!mode.finished && !mode.blocked) {
@@ -238,5 +292,5 @@
     // labels OK "Back to the board" for the game of a match)
   }
 
-  Object.assign(mode, { start, finishRequest, markFinished, leave, hubUrl });
+  Object.assign(mode, { start, finishRequest, markFinished, leave, canSave, hubUrl });
 })();

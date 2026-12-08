@@ -1,7 +1,24 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Display tab of the settings page: resolution and rotation of the monitor on the Raspberry Pi kiosk.
 // The backend is php/display.php; the Pi applies the choice with xrandr and restarts the kiosk browser.
 (function () {
-  const API = "./php/display.php";
   const root = document.getElementById("display-controls");
   const messageBox = document.getElementById("display-message");
   let state = null;
@@ -26,7 +43,7 @@
 
   async function request(data) {
     const options = data ? { method: "POST", body: data } : {};
-    const response = await fetch(`${API}${data ? "" : "?action=get"}`, options);
+    const response = await window.DartScoratorApi.request(`display${data ? "" : "?action=get"}`, options);
     const text = await response.text();
     let json;
     try {
@@ -171,7 +188,7 @@
 
   root.addEventListener("click", async (event) => {
     if (!event.target.closest("#display-apply")) return;
-    if (!confirm("Apply the display settings now? The kiosk display will restart and may go black briefly.")) {
+    if (!await window.DartScoratorMessages.confirm("Apply the display settings now? The kiosk display will restart and may go black briefly.", "Apply")) {
       return;
     }
     const data = new FormData();

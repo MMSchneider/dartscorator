@@ -12,7 +12,7 @@ If your download includes `images.tar`, follow the [offline instructions](#offli
    docker compose up -d --wait
    ```
 
-3. Open `http://127.0.0.1:8088/`. The first run generates database passwords and initializes the database. The Compose file pins both images to the release version.
+3. Open `http://127.0.0.1:8088/`. The first run initializes a private SQLite database. The Compose file pins the Node web image to the release version.
 
 The official install requires no GitHub account or `docker login`. If GHCR reports `denied` or `unauthorized`, report the release version and failing image to the maintainer. GHCR package visibility is managed separately from the public source repository and release ZIP.
 
@@ -35,13 +35,37 @@ During installation, `tts-init` downloads Piper and Kokoro with their models to 
 
 ## Backups and updates
 
-Database records, player-name audio, settings and uploaded sounds live in named Docker volumes. Automatic and manual ZIP backups include the database, saved app settings including commentary rules, and custom WAV files. Finish active games and download a backup from **Settings → Advanced** before upgrading. Read the release notes, then replace `compose.yaml` in the existing installation folder with the file from the new release. Run:
+Database records, player-name audio, settings and uploaded sounds live in named Docker volumes. Automatic and manual ZIP backups include the database, saved app settings including commentary rules, and custom WAV files. Finish active games and download a backup from **Settings → Advanced** before upgrading.
+
+For an existing SQLite release, replace `compose.yaml` in the same project folder with the new file and keep its existing `.env`. Run:
 
 ```sh
 docker compose pull
 docker compose up -d --wait
 ```
 
-The service names and Compose project name stay the same so Compose reuses the volumes. If an update changes the database schema, follow that release's rollback instructions and keep a copy of your pre-update backup. The initialization script applies the schema only to an empty database.
+For an existing MariaDB release, use the included transitional manifest in the same project folder:
 
-Use `docker compose stop` to pause the app or `docker compose down` to remove the containers and keep the data. Keep the generated credential volumes together with the database volume. The app's database backup can also be restored into a fresh installation with newly generated credentials. Use `docker compose ps -a` and `docker compose logs init db web backup` to diagnose startup issues.
+```sh
+docker compose -f compose.legacy.yaml pull
+docker compose -f compose.legacy.yaml up -d --wait
+```
+
+Pause scoring and administration, download a legacy app ZIP, then export and verify the SQLite import. Keep the MariaDB and credential volumes. With the transitional web service running in legacy mode, stage the verified import from a private host path. These commands use the default SQLite filename. [Database migration guide](https://github.com/MMSchneider/dartscorator/blob/main/docs/migration/database-migration-guide.md)
+
+```sh
+docker compose -f compose.legacy.yaml cp /private/migration/import.db web:/tmp/import.db
+docker compose -f compose.legacy.yaml exec -T web chmod 0600 /tmp/import.db
+docker compose -f compose.legacy.yaml exec -T web chown www-data:www-data /tmp/import.db
+docker compose -f compose.legacy.yaml exec -T web runuser -u www-data -- node /opt/dartscorator/core/dist/core/src/database/cli.js restore /tmp/import.db /var/lib/dartscorator-core/installed.db
+docker compose -f compose.legacy.yaml exec -T web rm /tmp/import.db
+docker compose -f compose.legacy.yaml stop
+```
+
+Set `DARTSCORATOR_SQLITE_MODE=imported` in the same project folder's `.env`, then run `docker compose pull` and `docker compose up -d --wait`. Confirm the roster, game history and settings on the same URL before resuming play. [Installed SQLite instructions](https://github.com/MMSchneider/dartscorator/blob/main/docs/migration/sqlite-storage.md#opt-in-on-docker)
+
+To roll back the web listener with a compatible transitional image, keep the same SQLite mode and filename. Run `docker compose -f compose.legacy.yaml up -d --wait --no-deps web`. The transitional listener reads the same SQLite data, including games recorded after the switch. Use `docker compose up -d --wait` to return to the Node listener.
+
+The Compose project and volume names stay compatible. Keep a pre-update ZIP for recovery across schema upgrades.
+
+Use `docker compose stop` to pause the app or `docker compose down` to remove its containers and keep the data. Use `docker compose ps -a` and `docker compose logs sqlite-check web tts-init` to diagnose SQLite startup. Use the same `-f compose.legacy.yaml` option for maintenance commands on a transitional MariaDB installation.

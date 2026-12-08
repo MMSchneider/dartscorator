@@ -1,4 +1,6 @@
 * text=auto eol=lf
+# git archive and GitHub source archives replace this with the commit id, so installs from a ZIP know their source.
+COMMIT export-subst
 *.wav binary
 *.mp3 binary
 *.png binary

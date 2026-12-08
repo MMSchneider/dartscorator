@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # Updates Dart Scorator on the Pi: backs up the database, pulls the latest code, rebuilds and restarts.
 #   bash scripts/pi/update-pi.sh [--no-backup]
 #   dartscorator-update [--no-backup]        (same thing, installed by setup-updates.sh)
@@ -17,13 +33,26 @@ else
   AS_OWNER=()
 fi
 if docker info >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(sudo docker); fi
+# shellcheck source=scripts/pi/compose-lifecycle.sh
+. scripts/pi/compose-lifecycle.sh
 
-if [ "$BACKUP" -eq 1 ] && "${DOCKER[@]}" compose ps --status running --services 2>/dev/null | grep -qx db; then
-  mkdir -p "$HOME_DIR/dartscorator-backups"
-  file="$HOME_DIR/dartscorator-backups/backup-$(date +%F-%H%M).sql"
-  echo "==> Backing up the database to $file"
-  "${DOCKER[@]}" compose exec -T db sh -c 'mariadb-dump --single-transaction --routines --triggers -udart -p"$MARIADB_PASSWORD" darts' > "$file"
-  if [ "$(id -u)" -eq 0 ]; then chown -R "$OWNER": "$HOME_DIR/dartscorator-backups"; fi
+if [ "$BACKUP" -eq 1 ]; then
+  running_services="$("${DOCKER[@]}" compose ps --status running --services)"
+  case "$(pi_active_database_mode "$running_services" "${DOCKER[@]}")" in
+    fresh|imported)
+      pi_backup_sqlite "${DOCKER[@]}"
+      ;;
+    legacy)
+      if grep -qx db <<<"$running_services"; then
+        mkdir -p "$HOME_DIR/dartscorator-backups"
+        file="$HOME_DIR/dartscorator-backups/backup-$(date +%F-%H%M).sql"
+        echo "==> Backing up the database to $file"
+        "${DOCKER[@]}" compose exec -T db sh -c 'mariadb-dump --single-transaction --routines --triggers -udart -p"$MARIADB_PASSWORD" darts' > "$file"
+        if [ "$(id -u)" -eq 0 ]; then chown -R "$OWNER": "$HOME_DIR/dartscorator-backups"; fi
+      fi
+      ;;
+    *) echo "Could not identify the active Dart Scorator database." >&2; exit 1 ;;
+  esac
 fi
 
 if [ -n "${DARTSCORATOR_TARGET_BRANCH:-}" ]; then
@@ -56,7 +85,7 @@ bash scripts/pi/setup-updates.sh --prepare --user "$OWNER"
 echo "==> Rebuilding images"
 bash scripts/pi/build-images.sh "${DOCKER[@]}"
 echo "==> Restarting with the rebuilt images"
-"${DOCKER[@]}" compose up -d --no-build
+pi_start_compose "${DOCKER[@]}"
 "${DOCKER[@]}" image prune -f >/dev/null
 
 # The app stores its state in data/ (live state, keypad keys, the secret for the tournament admin tokens): make sure the web server may write there

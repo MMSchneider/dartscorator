@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
@@ -156,10 +174,52 @@ function displayCommentaryPriority() {
   assert.deepEqual(display.track(), ["audio/score.wav", remark, "audio/next-turn.wav"]);
 }
 
+/** Check handoff, replay, and the relative playback budget with independent scorer and display clocks. */
+function displayCueOrdering() {
+  const reader = fixture("liveDisplayEvents.js").run("window.DartScoratorLiveEvents.create()");
+  const initial = { event_source: "first", updated_at: 1700000000, events: [{ id: 170000000000000 }] };
+  assert.equal(reader(initial, initial.updated_at).events.length, 0);
+  const lowerId = 169999994000000;
+  const newCue = { id: lowerId, type: "sound", text: "audio/new-scorer.wav", age_ms: 10 };
+  const changed = { ...initial, event_source: "replacement", events: [newCue, newCue] };
+  const handoff = reader(changed, initial.updated_at + 1);
+  assert.equal(handoff.sourceChanged, true);
+  assert.equal(handoff.events.length, 1);
+  assert.equal(handoff.events[0].age_ms, 1010);
+  assert.equal(reader(changed, initial.updated_at + 1).events.length, 0);
+  assert.equal(reader({ ...changed, events: [{ ...newCue, id: lowerId - 1 }] }).events.length, 0);
+  assert.equal(reader(initial, initial.updated_at + 1).events.length, 0);
+
+  const otherBoard = fixture("liveDisplayEvents.js").run("window.DartScoratorLiveEvents.create()");
+  otherBoard({ ...changed, events: [] });
+  assert.equal(otherBoard(changed).events.length, 1);
+  const legacy = fixture("liveDisplayEvents.js").run("window.DartScoratorLiveEvents.create()");
+  const legacyCue = { id: 170000000000001 };
+  legacy({ game_id: "one", events: [legacyCue] });
+  assert.equal(legacy({ game_id: "two", events: [legacyCue] }).events.length, 0);
+
+  const display = fixture("displayAudio.js");
+  const audio = display.run("window.DartScoratorDisplayAudio");
+  audio.play(handoff.events[0], "1");
+  assert.deepEqual(display.track(), ["audio/new-scorer.wav"]);
+  display.played[0].audio.finish();
+  const expired = reader({ ...changed, events: [{ ...newCue, id: lowerId + 1 }] }, initial.updated_at + 10);
+  audio.play(expired.events[0], "1");
+  assert.equal(display.track().length, 1);
+  const { events: [remark] } = reader({ ...changed, events: [{
+    id: lowerId + 2, type: "commentary_sound", text: "commentary-api/audio/" + "a".repeat(64) + ".wav",
+    age_ms: 10, expiresAt: display.now() - 60000, expires_in_ms: 1200,
+  }] }, initial.updated_at + 1);
+  assert.equal(remark.expires_in_ms, 200);
+  audio.play(remark, "1");
+  assert.equal(display.track().length, 2);
+}
+
 gameAudio().then(gameCommentaryPriority).then(() => {
   displayAudio();
   displayCommentaryPriority();
-  console.log("Audio interruption, queue expiry, and independent display boards passed");
+  displayCueOrdering();
+  console.log("Audio interruption, queue expiry, independent boards, and scorer clock skew passed");
 }).catch((error) => {
   console.error(error);
   process.exitCode = 1;

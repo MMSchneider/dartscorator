@@ -1,10 +1,27 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Beamer display: shows the live state of the running game (published by game.html through
 // php/live_state.php). No input, everything animates itself. Needs no framework.
 (function () {
   "use strict";
   const t = (source, values) => window.DartScoratorLanguage?.text(source, values) ?? source;
 
-  const POLL_URL = "php/live_state.php";
   const channel = window.DartScoratorChannel;
   // the display of all boards of a tournament is drawn by js/displayTournament.js
   if (channel.allBoards) return;
@@ -20,13 +37,12 @@
   // the slides of the display (js/displayGame.js) read the running game from here
   window.DartScoratorLiveState = () => state;
   let version = -1;
-  let lastEventId = null;
+  const readLiveEvents = window.DartScoratorLiveEvents.create();
   let gameId = null;
   let cards = [];
 
   const esc = (text) =>
     String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   /* ---------- clock ---------- */
   function tickClock() {
@@ -37,14 +53,11 @@
   tickClock();
   setInterval(tickClock, 1000);
 
-  /* ---------- live state (long polling) ---------- */
+  /** Refresh the board from its last received version and recover after an interrupted request. */
   async function poll() {
     for (;;) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 25000);
       try {
-        const response = await fetch(`${POLL_URL}?since=${version}${channel.param("&")}`, { signal: controller.signal, cache: "no-store" });
-        const data = await response.json();
+        const data = await window.DartScoratorApi.requestJson(`live-state?since=${version}${channel.param("&")}`, 20000);
         linkDot.classList.add("ok");
         if (data.version !== version) {
           version = data.version;
@@ -52,9 +65,7 @@
         }
       } catch (error) {
         linkDot.classList.remove("ok");
-        await sleep(2000);
-      } finally {
-        clearTimeout(timer);
+        await window.DartScoratorApi.waitForReconnect(2000);
       }
     }
   }
@@ -255,19 +266,11 @@
   if (window.ResizeObserver) new ResizeObserver(fitBoard).observe(board);
 
   /* ---------- events: overlays, bust stamp, banner ---------- */
+  /** Discard the previous scorer's queued audio, then handle cues from the current snapshot. */
   function handleEvents(data) {
-    const events = data.events || [];
-    if (lastEventId === null) {
-      // first state after loading the page: do not replay old events
-      lastEventId = events.length ? events[events.length - 1].id : 0;
-      return;
-    }
-    events
-      .filter((event) => event.id > lastEventId)
-      .forEach((event) => {
-        lastEventId = Math.max(lastEventId, event.id);
-        onEvent(event, data);
-      });
+    const { events, sourceChanged } = readLiveEvents(data);
+    if (sourceChanged) window.DartScoratorDisplayAudio.stop();
+    events.forEach(event => onEvent(event, data));
   }
 
   const OVERLAYS = {

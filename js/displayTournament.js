@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Display of a tournament (display.html?t=<id>[&board=<n>]):
 //
 //   ?t=1            all boards: slides in turn - the live scores of every board (a tile per board), bracket, standings (round robin, groups,
@@ -38,13 +56,13 @@
   let stats = null; // answer of php/tournament.php?action=stats
   let statsVersion = null;
   let statsRequest = null;
-  // the same defaults as php/lib/display_slides.php, used until the settings are loaded
+  // the same defaults as the slide settings endpoint, used until the settings are loaded
   let config = {
     order: ["live", "bracket", "table", "highlights", "stats"],
     slides: { live: { on: true, seconds: 40 }, bracket: { on: true, seconds: 12 }, table: { on: true, seconds: 8 }, highlights: { on: true, seconds: 10 }, stats: { on: true, seconds: 12 }, final: { on: true, seconds: 15 } },
     board_mode: "idle",
   };
-  const eventSeen = {};
+  const boardEventReaders = new Map();
 
   // ---------------------------------------------------------------- helpers
   function roundName(m) {
@@ -386,7 +404,7 @@
 
   async function loadConfig() {
     try {
-      const response = await fetch("php/display_slides.php", { cache: "no-store" });
+      const response = await window.DartScoratorApi.request("display-slides", { cache: "no-store" });
       if (!response.ok) return;
       const json = await response.json();
       if (JSON.stringify(json) !== JSON.stringify(config)) {
@@ -422,22 +440,18 @@
 
   // 180s and won legs of the boards, as a banner
   const EVENT_TEXT = { score_180: "180!", leg_win: "wins the leg", set_win: "wins the set" };
+  /** Read cues independently for each board and stop queued audio only for the board that changed scorer. */
   function announceLive() {
     Object.entries(live.boards).forEach(([n, st]) => {
-      const events = st.events || [];
-      if (eventSeen[n] === undefined) {
-        eventSeen[n] = events.length ? events[events.length - 1].id : 0;
-        return;
-      }
-      events
-        .filter((e) => e.id > eventSeen[n])
-        .forEach((e) => {
-          eventSeen[n] = Math.max(eventSeen[n], e.id);
-          if (["sound", "commentary_sound"].includes(e.type)) window.DartScoratorDisplayAudio?.play(e, n);
-          if (e.type === "commentary_stop") window.DartScoratorDisplayAudio?.stopCommentary(n);
-          if (e.type === "audio_reset") window.DartScoratorDisplayAudio?.stop(n);
-          if (EVENT_TEXT[e.type] && e.player) banner(`Board ${n} · ${e.player} ${EVENT_TEXT[e.type]}`, 5000);
-        });
+      if (!boardEventReaders.has(n)) boardEventReaders.set(n, window.DartScoratorLiveEvents.create());
+      const { events, sourceChanged } = boardEventReaders.get(n)(st, live.server_time);
+      if (sourceChanged) window.DartScoratorDisplayAudio?.stop(n);
+      events.forEach(e => {
+        if (["sound", "commentary_sound"].includes(e.type)) window.DartScoratorDisplayAudio?.play(e, n);
+        if (e.type === "commentary_stop") window.DartScoratorDisplayAudio?.stopCommentary(n);
+        if (e.type === "audio_reset") window.DartScoratorDisplayAudio?.stop(n);
+        if (EVENT_TEXT[e.type] && e.player) banner(`Board ${n} · ${e.player} ${EVENT_TEXT[e.type]}`, 5000);
+      });
     });
   }
 
@@ -469,47 +483,40 @@
     else if (view) renderView(view);
   }
 
+  /** Refresh the tournament draw independently of its live board snapshots. */
   async function pollTournament() {
     for (;;) {
       try {
-        const response = await fetch(`php/tournament.php?action=get&id=${tid}${data ? `&since=${data.tournament.version}` : ""}`, { cache: "no-store" });
-        if (response.ok) {
-          const json = await response.json();
-          if (!json.unchanged) {
-            data = json;
-            onData();
-          }
-          $("link-dot").classList.add("ok");
-        } else if (response.status === 404) {
-          setInfo('<span class="chip"><b>This tournament does not exist (any more)</b></span>');
+        const url = `php/tournament.php?action=get&id=${tid}${data ? `&since=${data.tournament.version}` : ""}`;
+        const json = await window.DartScoratorApi.readJson(options => fetch(url, options), 10000);
+        if (!json.unchanged) {
+          data = json;
+          onData();
         }
+        $("link-dot").classList.add("ok");
       } catch (error) {
+        if (error.status === 404) setInfo('<span class="chip"><b>This tournament does not exist (any more)</b></span>');
         $("link-dot").classList.remove("ok");
       }
       await sleep(3000);
     }
   }
 
+  /** Keep the all-board display live while the separate draw request catches up. */
   async function pollLive() {
     let version = -1;
     for (;;) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 25000);
       try {
-        const response = await fetch(`php/live_state.php?tournament=${tid}&since=${version}`, { signal: controller.signal, cache: "no-store" });
-        const json = await response.json();
+        const json = await window.DartScoratorApi.requestJson(`live-state?tournament=${tid}&since=${version}`, 20000);
         if (json.version !== version) {
           version = json.version;
           live = json;
-          if (data) {
-            announceLive();
-            if (view === "boards") renderBoards();
-          }
+          // Establish the audio baseline even when the draw request is still in flight.
+          announceLive();
+          if (data && view === "boards") renderBoards();
         }
       } catch (error) {
-        await sleep(2000);
-      } finally {
-        clearTimeout(timer);
+        await window.DartScoratorApi.waitForReconnect(2000);
       }
     }
   }

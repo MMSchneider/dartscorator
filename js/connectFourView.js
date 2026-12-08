@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // The playing field of Connect Four Darts (game.html): players, the matrix, the prompt for the next key and the on-screen keypad.
 // Nothing here has rules: it draws the state of ConnectFourGame (js/connectFourGame.js). The matrix is never clicked - the keys of the
 // keypad (hardware, phone or this on-screen keypad) are the only input; the badges on the fields are the numbers of the keys.

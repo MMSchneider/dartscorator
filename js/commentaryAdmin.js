@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 (function () {
   "use strict";
 
@@ -363,8 +381,8 @@
     if (!file || file.size > 900000) throw new Error("Choose a JSON library under 900 KB.");
     await save({ library: rules.validate(JSON.parse((await file.text()).replace(/^\uFEFF/, ""))) });
   }));
-  $("reset").addEventListener("click", () => {
-    if (window.confirm("Replace your commentary library with the supplied rules?")) run(() => save({ restore: true }));
+  $("reset").addEventListener("click", async () => {
+    if (await window.DartScoratorMessages.confirm("Replace your commentary library with the supplied rules?", "Restore defaults")) run(() => save({ restore: true }));
   });
 
   async function showCache() {
@@ -416,8 +434,8 @@
   document.getElementById("cache-tab").addEventListener("shown.bs.tab", refreshCache);
   $("refresh").addEventListener("click", refreshCache);
   for (const [button, scope] of [["clear", "all"], ["clear-voice", "voice"], ["clear-unused", "unused"]]) {
-    $(button).addEventListener("click", () => {
-      if (window.confirm("Delete the selected generated commentary clips?")) run(async () => {
+    $(button).addEventListener("click", async () => {
+      if (await window.DartScoratorMessages.confirm("Delete the selected generated commentary clips?", "Delete")) run(async () => {
         await request("clear", { method: "POST", data: { scope, voice: config.settings.voice } });
         const audio = $("cache-audio");
         audio.removeAttribute("src");

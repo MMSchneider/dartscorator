@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Slides of the display of a single game (display.html, no tournament): the scoreboard (js/display.js) is one slide, the others
 // are the highlights and statistics of the running game, the head to head of its players and the records of the club.
 // Which slides, in which order and for how long: Settings > Display > Slides (php/display_slides.php, "game" profile).
@@ -18,7 +36,7 @@
   const RECORDS_URL = "php/display_records.php";
   const RECORDS_MAX_AGE = 45000;
 
-  // the same defaults as php/lib/display_slides.php, used until the settings are loaded
+  // the same defaults as the slide settings endpoint, used until the settings are loaded
   let config = {
     order: ["live", "highlights", "stats", "versus", "records"],
     slides: { live: { on: true, seconds: 60 }, highlights: { on: true, seconds: 10 }, stats: { on: true, seconds: 12 }, versus: { on: true, seconds: 10 }, records: { on: true, seconds: 10 } },
@@ -246,7 +264,7 @@
 
   async function loadConfig() {
     try {
-      const response = await fetch("php/display_slides.php", { cache: "no-store" });
+      const response = await window.DartScoratorApi.request("display-slides", { cache: "no-store" });
       if (!response.ok) return;
       const json = (await response.json()).game;
       if (json && JSON.stringify(json) !== JSON.stringify(config)) {

@@ -1,5 +1,23 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Sounds tab: select a caller pack and assign event sounds from the pack or shared library.
-// The backend is php/sounds.php; the game plays the selection through playEventSound() in js/game.js.
+// Both installation modes use the same sound settings URL and event playback in js/game.js.
 (function () {
   const API = "./php/sounds.php";
   const container = document.getElementById("sound-events");
@@ -353,7 +371,7 @@
   }
 
   async function remove(file) {
-    if (!confirm(`Delete ${file}?`)) return;
+    if (!await window.DartScoratorMessages.confirm("Delete {file}?", "Delete", { file })) return;
     const data = new FormData();
     data.append("file", file);
     try {

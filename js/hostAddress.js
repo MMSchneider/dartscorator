@@ -1,19 +1,33 @@
-// Addresses and QR codes that other devices can use. The kiosk browser on the Pi opens the app as http://localhost, which a phone
-// cannot use, so the LAN address of the Pi comes from php/host_info.php (published by the kiosk session, see scripts/pi/kiosk-session.sh).
-// Used by the "Phone Keypad" dialog (js/keypadQr.js) and by the boards of a tournament (js/board.js, js/tournament.js).
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Build LAN links and QR codes for keypads and displays. The Pi kiosk and Windows launcher publish host
+// addresses so pages opened on loopback can still generate links that work on other devices.
 (function () {
   "use strict";
 
   const isLocalHost = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname);
-  let infoPromise = null;
 
+  /** Read the latest published addresses when opening a dialog, including after a network change. */
   function hostInfo() {
-    if (!infoPromise) {
-      infoPromise = fetch("./php/host_info.php", { cache: "no-store" })
-        .then((response) => (response.ok ? response.json() : { hostname: "", ips: [] }))
-        .catch(() => ({ hostname: "", ips: [] })); // not on the Pi: the address of this page is used
-    }
-    return infoPromise;
+    return window.DartScoratorApi.request("host-info", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : { hostname: "", ips: [] }))
+      .catch(() => ({ hostname: "", ips: [] }));
   }
 
   /**
@@ -34,6 +48,7 @@
     return urls.length === 0 ? { urls: [own], warning: true } : { urls, warning: false };
   }
 
+  /** Render a QR code for the selected address, with the cell size in pixels. */
   function drawQr(element, text, cellSize = 6) {
     const qr = qrcode(0, "M");
     qr.addData(text);
@@ -41,6 +56,7 @@
     element.innerHTML = qr.createSvgTag({ cellSize, margin: 24, scalable: true });
   }
 
+  /** Copy an address, including on HTTP origins where the clipboard API can be unavailable. */
   async function copy(text) {
     try {
       await navigator.clipboard.writeText(text);

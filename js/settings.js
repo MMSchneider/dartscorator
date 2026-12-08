@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Version 18.2: Fixed Missing addDragAndDropHandlers Function
 
 import {
@@ -171,7 +189,7 @@ document.addEventListener("DOMContentLoaded", async function () {
           renderPlayersList(storedPlayers, addToSelectedPlayers);
         } else {
           console.error("Failed to delete player.", result.error);
-          if (result.error) alert(result.error);
+          if (result.error) await window.DartScoratorMessages.notice(result.error);
         }
       } catch (err) {
         console.error("Error deleting player:", err);
@@ -185,14 +203,14 @@ document.addEventListener("DOMContentLoaded", async function () {
 
   function addToSelectedPlayers(index) {
     if (selectedPlayers.length >= 6)
-      return alert("You can only select up to 6 players!");
+      return window.DartScoratorMessages.notice("You can only select up to 6 players!");
     const player = storedPlayers[index];
     if (!selectedPlayers.some((p) => p.id === player.id)) {
       selectedPlayers.push(player);
       renderSelectedPlayersList();
       saveSelectedPlayers(); // Update the database
     } else {
-      alert("Player is already selected!");
+      window.DartScoratorMessages.notice("Player is already selected!");
     }
   }
 
@@ -618,7 +636,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       saved = await save;
     }
     if (!saved && !(await saveSettings())) {
-      window.alert("Could not save the game settings. Please try again.");
+      await window.DartScoratorMessages.notice("Could not save the game settings. Please try again.");
       return;
     }
     window.DartScoratorActiveGame.startNewGame();

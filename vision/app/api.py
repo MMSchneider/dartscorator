@@ -1,3 +1,19 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """FastAPI REST and MJPEG interface for Dart Scorator Vision."""
 from __future__ import annotations
 
@@ -210,7 +226,7 @@ def update_vision(request: VisionSwitch) -> dict:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_methods=["GET", "PUT", "POST", "OPTIONS"],
+    allow_methods=["GET", "PUT", "POST", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -1031,6 +1047,24 @@ def detection_tune(request: TuneRequest) -> dict:
         return detection.tune_proposals([review.model_dump() for review in request.reviews])
     except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/detection/reviews")
+def detection_reviews() -> dict:
+    """How each camera compares with the throws the user accepted or corrected."""
+    return detection.review_summary()
+
+
+@app.post("/api/detection/reviews/tune")
+def detection_reviews_tune() -> dict:
+    """Draft camera alignments from reviewed throws. Nothing is saved until the user calibrates."""
+    return {**detection.tune_from_reviews(),
+            "note": "Drafts only. Capture an empty-board photo, check the wires and numbers, then save each camera."}
+
+
+@app.delete("/api/detection/reviews")
+def detection_reviews_clear() -> dict:
+    return detection.clear_reviews()
 
 
 class PlacedDartSample(BaseModel):

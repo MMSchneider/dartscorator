@@ -1,3 +1,23 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Read and populate the home page's match settings and register changes for saving.
+
 export async function validateLegs(gameSettings, saveSettings) {
   const legsInput = document.getElementById("legs");
   const legsValue = parseInt(legsInput.value, 10);
@@ -110,6 +130,7 @@ export function applyGameTypeUI() {
   document.getElementById("rules-group").classList.toggle("d-none", ["connect4", "cricket", "around"].includes(type));
 }
 
+/** Load the game form from either fresh defaults or saved database settings. */
 export function populateFormFields(gameSettings) {
   fillConnectSelects();
   // The server answers with snake_case keys, or camelCase defaults on a new installation
@@ -122,7 +143,9 @@ export function populateFormFields(gameSettings) {
   set("checkout-rule", pick("checkout_rule", "checkoutRule"));
   set("sets", gameSettings.sets);
   set("legs", gameSettings.legs);
-  set("game-format", pick("game_format", "gameFormat"));
+  // Match the form's canonical values even when older settings use title case.
+  const format = String(pick("game_format", "gameFormat") ?? "").trim().toLowerCase();
+  set("game-format", format === "best of" ? "Best of" : "First to");
   showConnectConfig(pick("connect_config", "connectConfig"));
   showCricketConfig(pick("cricket_config", "cricketConfig"));
   const around = pick("around_config", "aroundConfig");

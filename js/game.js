@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 //import { GameData } from "./GameData.js";
 // Ensure GameData is available
 if (typeof GameData === "undefined") {
@@ -924,13 +942,14 @@ function localSpeechClip(language) {
 document.addEventListener("DOMContentLoaded", () => {
   const logo = document.getElementById("titleLogoLink");
   if (!logo) return;
-  logo.addEventListener("click", (event) => {
+  logo.addEventListener("click", async (event) => {
     const running = gameData && !gameData.gameFinished && gameData.currentSnapshotIndex > 0;
-    if (
-      running &&
-      !confirm("Return to the main screen? Your running game will be saved and can be resumed.")
-    ) {
-      event.preventDefault();
+    if (!running || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (await window.DartScoratorMessages.confirm(
+      "Return to the main screen? Your running game will be saved and can be resumed.", "Return to main screen"
+    )) {
+      location.assign(logo.href);
     }
   });
 });

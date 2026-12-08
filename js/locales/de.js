@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 window.DartScoratorGerman = Object.freeze({
   "App language": "App-Sprache",
   "Interface language": "Sprache der Benutzeroberfläche",
@@ -204,8 +222,10 @@ window.DartScoratorGerman = Object.freeze({
   "Apply": "Anwenden",
   "Reset": "Zurücksetzen",
   "Desktop startup": "Desktop-Start",
-  "Open DartScorator fullscreen at sign-in": "Dart Scorator bei der Anmeldung im Vollbild öffnen",
-  "Starts the app in the default browser when the installation account signs in to the Linux desktop.": "Öffnet die App im Standardbrowser, wenn sich das Installationskonto am Linux-Desktop anmeldet.",
+  "Start DartScorator at sign-in": "DartScorator bei der Anmeldung starten",
+  "Starts the app and opens the browser when the installation account signs in.": "Startet die App und öffnet den Browser, wenn sich das Installationskonto anmeldet.",
+  "Open in fullscreen (kiosk)": "Im Vollbild öffnen (Kiosk)",
+  "Applies the next time the desktop launcher opens the app.": "Gilt beim nächsten Öffnen der App über den Desktop-Starter.",
   "Beamer display": "Beamer-Anzeige",
   "Live scoreboard": "Live-Spielstand",
   "Read-only view of the running game with animations and a ticker, for a beamer or TV (for example on a Fire TV Stick). Open this address on that device:": "Anzeige des laufenden Spiels mit Animationen und Ticker für Beamer und Fernseher. Öffne diese Adresse auf dem Anzeigegerät:",
@@ -277,6 +297,8 @@ window.DartScoratorGerman = Object.freeze({
   "Create and download": "Erstellen und herunterladen",
   "Restore backup": "Sicherung wiederherstellen",
   "ZIP backups restore the database, sound library, and the settings they contain. Older SQL backups restore the database. Finish any running game first. The app creates a safety backup automatically.": "ZIP-Sicherungen stellen Datenbank, Tonbibliothek und enthaltene Einstellungen wieder her. Ältere SQL-Sicherungen stellen die Datenbank wieder her. Beende vorher laufende Spiele. Die App erstellt automatisch eine Sicherheitssicherung.",
+  "ZIP backups restore the database, sound library, and included settings. A SQLite file restores the database. Convert older SQL backups with the migration tool. Finish any running game first.": "ZIP-Sicherungen stellen Datenbank, Tonbibliothek und enthaltene Einstellungen wieder her. Eine SQLite-Datei stellt die Datenbank wieder her. Wandle ältere SQL-Sicherungen mit dem Migrationswerkzeug um. Beende vorher laufende Spiele.",
+  "Legacy backup": "Ältere Sicherung",
   "Restore": "Wiederherstellen",
   "Recent backups": "Letzte Sicherungen",
   "The system keeps eight daily automatic backups. Any listed backup can be downloaded or restored directly.": "Das System behält acht automatische Tagessicherungen. Du kannst jede Sicherung in der Liste herunterladen oder direkt wiederherstellen.",
@@ -779,5 +801,28 @@ window.DartScoratorGerman = Object.freeze({
   "The speaker of the device that runs the app": "Lautsprecher des Geräts, auf dem die App läuft",
   "This only affects the device speaker.": "Betrifft nur den Gerätelautsprecher.",
   "Hardware output level of the host device": "Hardware-Ausgangspegel des Hosts",
-  "The host did not respond to the last request": "Der Host hat nicht auf die letzte Anfrage geantwortet."
+  "The host did not respond to the last request": "Der Host hat nicht auf die letzte Anfrage geantwortet.",
+  "Confirmation": "Bestätigung",
+  "Message": "Meldung",
+  "Return to main screen": "Zurück zur Startseite",
+  "Return to the main screen? Your running game will be saved and can be resumed.": "Zur Startseite zurückkehren? Dein laufendes Spiel wird gespeichert und kann fortgesetzt werden.",
+  "You can only select up to 6 players!": "Du kannst höchstens sechs Spieler auswählen.",
+  "Player is already selected!": "Dieser Spieler ist bereits ausgewählt.",
+  "Could not save the game settings. Please try again.": "Die Spieleinstellungen konnten nicht gespeichert werden. Versuche es erneut.",
+  "Restore {name}? This replaces the current database, sound library, and any settings included in the backup. A safety backup will be created first.": "{name} wiederherstellen? Die aktuelle Datenbank, die Soundbibliothek und die in der Sicherung enthaltenen Einstellungen werden ersetzt. Zuerst wird eine Sicherheitskopie erstellt.",
+  "Restore {name}? This replaces the current database. A safety backup will be created first.": "{name} wiederherstellen? Die aktuelle Datenbank wird ersetzt. Zuerst wird eine Sicherheitskopie erstellt.",
+  "Apply the display settings now? The kiosk display will restart and may go black briefly.": "Anzeigeeinstellungen jetzt übernehmen? Die Kiosk-Anzeige startet neu und kann kurz schwarz werden.",
+  "Delete the settings saved here and use the default of this installation again?": "Die hier gespeicherten Einstellungen löschen und wieder die Vorgaben dieser Installation verwenden?",
+  "Delete {file}?": "{file} löschen?",
+  "Replace your commentary library with the supplied rules?": "Deine Kommentarbibliothek durch die mitgelieferten Regeln ersetzen?",
+  "Delete the selected generated commentary clips?": "Die ausgewählten erzeugten Kommentardateien löschen?",
+  "Restore defaults": "Standardwerte wiederherstellen",
+  "Restore": "Wiederherstellen",
+  "Delete": "Löschen",
+  "Apply": "Übernehmen",
+  "Install": "Installieren",
+  "Restart": "Neu starten",
+  "Install {release} now? The app will restart. Keep the Linux system switched on during the update.": "{release} jetzt installieren? Die App startet neu. Lass das Linux-System während des Updates eingeschaltet.",
+  "Use the latest changes from {branch}? Preview changes can be unfinished. The app will restart.": "Die neuesten Änderungen von {branch} verwenden? Änderungen in der Vorschau können noch unvollständig sein. Die App startet neu.",
+  "Install the update now? The app restarts and is not available for a while. Do not switch the Linux system off.": "Das Update jetzt installieren? Die App startet neu und ist kurzzeitig nicht verfügbar. Schalte das Linux-System nicht aus."
 });

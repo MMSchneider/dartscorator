@@ -1,7 +1,24 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // Software update panel of the settings page (General tab): install published versions or preview changes.
 // The backend is php/update.php; the work is done on the Linux host (scripts/pi/update-service.sh).
 (function () {
-  const API = "./php/update.php";
   const NO_ANSWER_MS = 60000;
   const FRESH_MESSAGE_MS = 10 * 60000;
   const root = document.getElementById("update-controls");
@@ -29,7 +46,7 @@
       options.method = "POST";
       options.body = data;
     }
-    const response = await fetch(`${API}${action ? "" : "?action=status"}`, options);
+    const response = await window.DartScoratorApi.request(`update${action ? "" : "?action=status"}`, options);
     const text = await response.text();
     let json;
     try {
@@ -90,7 +107,8 @@
       try {
         const [release, installed] = await Promise.all([
           readJson(`https://api.github.com/repos/${repository}/releases/latest`),
-          readJson("./php/version.php").catch(() => ({})),
+          window.DartScoratorApi.request("version", { signal: AbortSignal.timeout(10000) })
+            .then((response) => response.ok ? response.json() : {}).catch(() => ({})),
         ]);
         const latestVersion = versionOf(release.tag_name);
         const currentVersion = versionOf(`v${installed.version}`);
@@ -119,17 +137,13 @@
     });
   }
 
-  if (window.DartScoratorConfig?.desktopPlatform === "windows") {
-    showWindowsUpdates();
-    return;
-  }
-
   function latestRelease() {
     return (state.releases || []).filter((release) => versionOf(release.tag))
       .sort((a, b) => compareVersions(versionOf(b.tag), versionOf(a.tag)))[0];
   }
 
   function installedLabel() {
+    if (state.source === "github") return escapeHtml(state.current && state.current !== "unknown" ? state.current : "Unknown commit");
     if (state.current_release) return `Version ${escapeHtml(versionOf(state.current_release) || state.current_release)}`;
     if (state.branch && state.branch !== "detached") return `Preview (${escapeHtml(state.branch)})`;
     return state.app_version ? `Version ${escapeHtml(state.app_version)}` : "Unknown version";
@@ -138,11 +152,17 @@
   function render() {
     if (!state) return;
     if (!state.available) {
+      // Windows installations without a built-in updater point to the manual installer download.
+      if (window.DartScoratorConfig?.desktopPlatform === "windows") {
+        showWindowsUpdates();
+        return;
+      }
       root.innerHTML = `<p class="panel-hint mb-0">Use the installer or Docker instructions for your installation to update DartScorator.</p>`;
       window.DartScoratorLanguage?.localizeMarkup(root);
       return;
     }
 
+    const github = state.source === "github";
     const isBusy = busy();
     const latest = latestRelease();
     const latestVersion = latest && versionOf(latest.tag);
@@ -152,7 +172,9 @@
     let status = localError ? `<div class="alert alert-danger">${escapeHtml(localError)}</div>` : "";
     status += `<div class="update-version-grid">
       <div><div class="panel-hint mb-0">Installed</div><div class="settings-row-title">${installedLabel()}</div></div>
-      <div><div class="panel-hint mb-0">Newest published version</div><div class="settings-row-title">${latestVersion ? `Version ${escapeHtml(latestVersion)}` : "Check for updates"}</div></div>
+      <div><div class="panel-hint mb-0">${github ? "Newest change on this branch" : "Newest published version"}</div><div class="settings-row-title">${
+        github ? escapeHtml(state.remote || "Check for updates") : latestVersion ? `Version ${escapeHtml(latestVersion)}` : "Check for updates"
+      }</div></div>
     </div>`;
     if (isBusy) {
       const message = waitingSince !== null && state.state !== "updating" ? "" : state.message;
@@ -168,7 +190,9 @@
       if (state.message && isFresh(state.time)) {
         status += `<div class="alert alert-success">${escapeHtml(state.message)}</div>`;
       }
-      if (onBranch) status += `<p class="panel-hint">This installation follows new changes on ${escapeHtml(state.branch)}. Published versions are recommended for normal use.</p>`;
+      if (onBranch) status += `<p class="panel-hint">${github
+        ? `This installation follows the ${escapeHtml(state.branch)} branch on GitHub. It may contain unfinished changes.`
+        : `This installation follows new changes on ${escapeHtml(state.branch)}. Published versions are recommended for normal use.`}</p>`;
       if (newerRelease) status += `<div class="alert alert-info">Version ${escapeHtml(latestVersion)} is ready to install.</div>`;
       else if (latestVersion && currentVersion === latestVersion) status += `<div class="alert alert-success">You have the newest published version.</div>`;
       else if (onBranch && state.behind > 0) status += `<div class="alert alert-info">${state.behind} new change${state.behind === 1 ? "" : "s"} available for this branch.</div>`;
@@ -197,10 +221,12 @@
       return `<option value="${escapeHtml(channel.branch)}"${selected}>${escapeHtml(channel.label)} · ${escapeHtml(channel.branch)}</option>`;
     }).join("");
     const previewCount = !onBranch && state.main_behind > 0 ? ` ${state.main_behind} newer change${state.main_behind === 1 ? " is" : "s are"} available on main.` : "";
-    const channelControls = channels ? `<div class="update-advanced-option"><label for="channel-select" class="settings-row-title">Try the latest changes (preview)</label><p class="panel-hint mb-2">Changes on main can be used before the next version is published.${previewCount} They may be unfinished. To return, install a published version above.</p><div class="update-advanced-actions"><select class="form-select" id="channel-select">${channels}</select><button type="button" class="btn btn-outline-warning" id="channel-install" ${canInstall ? "" : "disabled"}>Use selected preview</button></div></div>` : "";
+    const channelControls = !channels ? "" : github
+      ? `<div class="update-advanced-option"><label for="channel-select" class="settings-row-title">Install another branch</label><p class="panel-hint mb-2">Choose any branch on GitHub to install its newest changes. They may be unfinished. Your data is kept and a database backup is saved first.</p><div class="update-advanced-actions"><select class="form-select" id="channel-select">${channels}</select><button type="button" class="btn btn-outline-warning" id="channel-install" ${canInstall ? "" : "disabled"}>Install selected branch</button></div></div>`
+      : `<div class="update-advanced-option"><label for="channel-select" class="settings-row-title">Try the latest changes (preview)</label><p class="panel-hint mb-2">Changes on main can be used before the next version is published.${previewCount} They may be unfinished. To return, install a published version above.</p><div class="update-advanced-actions"><select class="form-select" id="channel-select">${channels}</select><button type="button" class="btn btn-outline-warning" id="channel-install" ${canInstall ? "" : "disabled"}>Use selected preview</button></div></div>`;
     root.innerHTML = `${status}<div class="update-main-actions"><button type="button" class="btn btn-outline-primary" id="update-check" ${isBusy ? "disabled" : ""}><i class="fas fa-rotate me-2"></i>Check for updates</button>${primary}</div>
-      <p class="panel-hint mt-2 mb-0">Only published versions appear above. New code becomes available here after a release.</p>
-      <details class="update-advanced mt-3" ${advancedOpen ? "open" : ""}><summary>Other versions and preview changes</summary>${releaseControls}${channelControls}</details>`;
+      <p class="panel-hint mt-2 mb-0">${github ? "Updates come straight from GitHub, so they are available before a version is published." : "Only published versions appear above. New code becomes available here after a release."}</p>
+      <details class="update-advanced mt-3" ${advancedOpen || github ? "open" : ""}><summary>${github ? "Other branches" : "Other versions and preview changes"}</summary>${releaseControls}${channelControls}</details>`;
     window.DartScoratorLanguage?.localizeMarkup(root);
   }
 
@@ -247,14 +273,14 @@
   }
 
   async function startRelease(release) {
-    if (!release || !confirm(`Install ${release} now? The app will restart. Keep the Linux system switched on during the update.`)) return;
+    if (!release || !await window.DartScoratorMessages.confirm("Install {release} now? The app will restart. Keep the Linux system switched on during the update.", "Install", { release })) return;
     localError = "";
     try {
       const data = new FormData();
       data.append("target", "app");
       data.append("action", "install-release");
       data.append("release", release);
-      const response = await fetch(API, { method: "POST", body: data });
+      const response = await window.DartScoratorApi.request("update", { method: "POST", body: data });
       const json = await response.json();
       if (!response.ok || json.error) throw new Error(json.error || `Server error ${response.status}`);
       waitingSince = state ? state.time : "";
@@ -266,14 +292,14 @@
 
   async function startChannel() {
     const branch = document.getElementById("channel-select")?.value;
-    if (!branch || !confirm(`Use the latest changes from ${branch}? Preview changes can be unfinished. The app will restart.`)) return;
+    if (!branch || !await window.DartScoratorMessages.confirm("Use the latest changes from {branch}? Preview changes can be unfinished. The app will restart.", "Install", { branch })) return;
     localError = "";
     try {
       const data = new FormData();
       data.append("target", "app");
       data.append("action", "install-branch");
       data.append("branch", branch);
-      const response = await fetch(API, { method: "POST", body: data });
+      const response = await window.DartScoratorApi.request("update", { method: "POST", body: data });
       const json = await response.json();
       if (!response.ok || json.error) throw new Error(json.error || `Server error ${response.status}`);
       waitingSince = state ? state.time : "";
@@ -287,13 +313,13 @@
     if (event.target.matches(".update-advanced")) advancedOpen = event.target.open;
   }, true);
 
-  root.addEventListener("click", (event) => {
+  root.addEventListener("click", async (event) => {
     if (event.target.closest("#update-check")) {
       start("check");
     } else if (event.target.closest("#update-install")) {
       if (
-        confirm(
-          "Install the update now? The app restarts and is not available for a while. Do not switch the Linux system off."
+        await window.DartScoratorMessages.confirm(
+          "Install the update now? The app restarts and is not available for a while. Do not switch the Linux system off.", "Install"
         )
       ) {
         start("install");

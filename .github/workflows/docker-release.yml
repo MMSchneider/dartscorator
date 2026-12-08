@@ -64,6 +64,7 @@ jobs:
           mkdir "$RUNNER_TEMP/docker-smoke"
           unzip "$RUNNER_TEMP/docker-release/$docker_zip" -d "$RUNNER_TEMP/docker-smoke"
           docker compose -f "$RUNNER_TEMP/docker-smoke/compose.yaml" config --quiet
+          docker compose -f "$RUNNER_TEMP/docker-smoke/compose.legacy.yaml" config --quiet
 
       - name: Enable arm64 builds
         if: steps.prepare.outputs.build == 'true'
@@ -79,9 +80,24 @@ jobs:
         if: steps.prepare.outputs.build == 'true'
         run: |
           set -euo pipefail
-          docker buildx build --platform linux/amd64 --load -f docker/Dockerfile --target prod -t "$RELEASE_IMAGE-web:$RELEASE_VERSION" .
+          docker buildx build --platform linux/amd64 --load -f docker/Dockerfile --target sqlite -t "$RELEASE_IMAGE-web:$RELEASE_VERSION" .
+          docker buildx build --platform linux/amd64 --load -f docker/Dockerfile --target prod -t "$RELEASE_IMAGE-web:$RELEASE_VERSION-legacy" .
           docker buildx build --platform linux/amd64 --load -f docker/db/Dockerfile -t "$RELEASE_IMAGE-db:$RELEASE_VERSION" .
           bash scripts/smoke-docker-release.sh "$RUNNER_TEMP/docker-smoke"
+          DARTSCORATOR_SMOKE_SKIP_TTS=1 bash scripts/smoke-docker-release.sh "$RUNNER_TEMP/docker-smoke" --legacy
+
+      - name: Rehearse the packaged MariaDB to SQLite upgrade
+        if: steps.prepare.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 --load -f tools/mariadb-import/Dockerfile -t dartscorator-release-import:test .
+          python3 -m venv "$RUNNER_TEMP/release-regression"
+          python="$RUNNER_TEMP/release-regression/bin/python"
+          "$python" -m pip install -r tests/regression/requirements.txt
+          "$python" -m playwright install --with-deps chromium
+          "$python" -u tests/regression/release_cutover.py \
+            "$RUNNER_TEMP/docker-release/dartscorator-docker-$RELEASE_VERSION.zip" \
+            --importer-image dartscorator-release-import:test
 
       - name: Show container logs on failure
         if: failure()
@@ -103,17 +119,17 @@ jobs:
             --label "org.opencontainers.image.version=$RELEASE_VERSION"
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)"
           )
-          docker buildx build "${common[@]}" -f docker/Dockerfile --target prod -t "$RELEASE_IMAGE-web:$RELEASE_VERSION" .
+          docker buildx build "${common[@]}" -f docker/Dockerfile --target sqlite -t "$RELEASE_IMAGE-web:$RELEASE_VERSION" .
+          docker buildx build "${common[@]}" -f docker/Dockerfile --target prod -t "$RELEASE_IMAGE-web:$RELEASE_VERSION-legacy" .
           docker buildx build "${common[@]}" -f docker/db/Dockerfile -t "$RELEASE_IMAGE-db:$RELEASE_VERSION" .
 
-      - name: Verify both release images can be pulled anonymously
+      - name: Verify release images can be pulled anonymously
         run: |
           set -euo pipefail
           anonymous_config="$(mktemp -d)"
           # An empty GHCR auth entry avoids falling back to a credential helper.
           printf '%s\n' '{"auths":{"ghcr.io":{}}}' > "$anonymous_config/config.json"
-          for component in web db; do
-            image="$RELEASE_IMAGE-$component:$RELEASE_VERSION"
+          for image in "$RELEASE_IMAGE-web:$RELEASE_VERSION" "$RELEASE_IMAGE-web:$RELEASE_VERSION-legacy" "$RELEASE_IMAGE-db:$RELEASE_VERSION"; do
             if ! docker --config "$anonymous_config" pull --platform linux/amd64 "$image"; then
               echo "::error::Anonymous pull failed for $image. Check that the GHCR package is public and the release tag exists."
               exit 1

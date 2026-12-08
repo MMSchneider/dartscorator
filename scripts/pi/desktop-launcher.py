@@ -1,4 +1,20 @@
 #!/usr/bin/env python3
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """Install or open the DartScorator launcher for a Linux desktop session."""
 
 import configparser
@@ -9,7 +25,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import build_opener, ProxyHandler
@@ -23,6 +38,15 @@ CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 FILENAME = "dartscorator.desktop"
 MANAGED = "X-DartScorator-Launcher=true"
 AUTOSTART_STATE = Path("/var/lib/dartscorator/update/desktop-autostart")
+FULLSCREEN_STATE = AUTOSTART_STATE.with_name("desktop-fullscreen")
+
+
+def flag_enabled(path):
+    """Read the flag shared with the web process, including older files with a trailing newline."""
+    try:
+        return path.read_text(encoding="ascii").startswith("1")
+    except OSError:
+        return False
 
 
 def desktop_directory():
@@ -52,7 +76,7 @@ def configure_launcher(remove=False):
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=DartScorator\n"
-        "Comment=Open DartScorator in fullscreen\n"
+        "Comment=Open DartScorator\n"
         f"Exec={desktop_argument(sys.executable)} {desktop_argument(Path(__file__).resolve())}\n"
         f"Icon={ROOT / 'images/dartscorator_icon.png'}\n"
         "Terminal=false\n"
@@ -63,8 +87,9 @@ def configure_launcher(remove=False):
     if has_desktop:
         entries.append(desktop / FILENAME)
     startup_entry = CONFIG_HOME / "autostart" / FILENAME
-    if remove and AUTOSTART_STATE.exists():
-        AUTOSTART_STATE.unlink(missing_ok=True)
+    if remove:
+        for flag in (AUTOSTART_STATE, FULLSCREEN_STATE):
+            flag.unlink(missing_ok=True)
     if remove or AUTOSTART_STATE.parent.is_dir():
         entries.append(startup_entry)
     for entry in entries:
@@ -78,12 +103,15 @@ def configure_launcher(remove=False):
         contents = data
         if entry == startup_entry:
             contents = data.replace("\nIcon=", " --autostart\nIcon=", 1)
-            try:
-                with AUTOSTART_STATE.open("x", encoding="ascii") as state:
-                    state.write("0")
-            except FileExistsError:
-                pass
-            AUTOSTART_STATE.chmod(0o664)
+            # An existing launcher always opened fullscreen before the setting was separated.
+            was_installed = AUTOSTART_STATE.is_file()
+            for flag, default in ((AUTOSTART_STATE, "0"), (FULLSCREEN_STATE, "1" if was_installed else "0")):
+                try:
+                    with flag.open("x", encoding="ascii") as state:
+                        state.write(default)
+                except FileExistsError:
+                    pass
+                flag.chmod(0o664)
         entry.write_text(contents, encoding="utf-8")
         if entry.parent == desktop:
             entry.chmod(0o755)
@@ -156,7 +184,22 @@ def default_browser():
 
 
 def open_app():
-    launch = fullscreen_command(*default_browser())
+    """Open the selected desktop browser mode, retaining the dedicated browser profile in fullscreen."""
+    opener = build_opener(ProxyHandler({}))
+    try:
+        with opener.open(app_url(), timeout=3):
+            pass
+    except (OSError, URLError):
+        subprocess.run(["bash", "-c", '''
+            for ((attempt=0; attempt<30; attempt++)); do
+                if docker info >/dev/null 2>&1; then break; fi
+                sleep 1
+            done
+            source "$1"
+            pi_start_compose docker
+        ''', "desktop-launcher",
+                        str(Path(__file__).with_name("compose-lifecycle.sh"))], cwd=ROOT, check=True)
+    launch = fullscreen_command(*default_browser()) if flag_enabled(FULLSCREEN_STATE) else None
     if not launch:
         os.execlp("xdg-open", "xdg-open", app_url())
     command, profile = launch
@@ -170,25 +213,9 @@ def open_app():
 
 
 def desktop_autostart():
-    # A desktop session can start before Docker has brought the web service up.
-    opener = build_opener(ProxyHandler({}))
-    url = app_url()
-    deadline = time.monotonic() + 120
-    while time.monotonic() < deadline:
-        try:
-            if AUTOSTART_STATE.read_text(encoding="ascii") != "1":
-                return
-        except FileNotFoundError:
-            return
-        try:
-            with opener.open(url, timeout=3):
-                pass
-        except (OSError, URLError):
-            time.sleep(2)
-        else:
-            if AUTOSTART_STATE.is_file() and AUTOSTART_STATE.read_text(encoding="ascii") == "1":
-                open_app()
-            return
+    """Start and open the desktop app only when the login flag is enabled."""
+    if flag_enabled(AUTOSTART_STATE):
+        open_app()
 
 
 if __name__ == "__main__":

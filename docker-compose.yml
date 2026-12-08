@@ -1,3 +1,20 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+# Development deployment with a mounted source checkout, a test SMTP server and optional devices.
 services:
   web:
     image: dartscorator-web:dev
@@ -9,19 +26,33 @@ services:
       - "${WEB_PORT:-80}:80"
     environment:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env, see docs/development.md}
+      DARTSCORATOR_SQLITE_MODE: ${DARTSCORATOR_SQLITE_MODE:-legacy}
+      DARTSCORATOR_SQLITE_FILE: ${DARTSCORATOR_SQLITE_FILE:-}
       VISION_PORT: ${VISION_PORT:-8001}
       DARTS_VISION_DATA_DIR: /run/dartscorator-vision
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_SECURE: none
+      SMTP_FROM_EMAIL: dartscorator@dartscorator.test
+      SMTP_FROM_NAME: Dart Scorator (local)
+      ADMIN_EMAIL: dev@dartscorator.test
     volumes:
       - tts:/opt/dartscorator/tts:ro
       - .:/var/www/html
       - ./docker/config.php:/var/www/html/php/config.php:ro
       - ./docker/config_smtp.php:/var/www/html/php/config_smtp.php:ro
       - visiondata:/run/dartscorator-vision
+      - core-data:/var/lib/dartscorator-core
     depends_on:
       tts-init:
         condition: service_completed_successfully
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "/opt/dartscorator/core/dist/core/src/server/web-health.js"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   tts-init:
     image: dartscorator-web:dev
@@ -97,3 +128,4 @@ volumes:
   tts:
   dbdata:
   visiondata:
+  core-data:

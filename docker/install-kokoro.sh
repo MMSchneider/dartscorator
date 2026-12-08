@@ -1,7 +1,24 @@
 #!/bin/sh
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 set -eu
 
-root=/opt/dartscorator/tts/kokoro
+# Install Kokoro and its verified voice models in Docker or a native staging directory.
+root=${DARTS_TTS_ROOT:-/opt/dartscorator/tts}/kokoro
 version=0.6.1
 runtime="$root/venv-$version"
 assets=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1
@@ -9,11 +26,12 @@ mkdir -p "$root"
 
 if [ ! -x "$runtime/bin/python" ] || [ ! -f "$runtime/.ready" ]; then
     python3 -m venv "$runtime"
-    "$runtime/bin/pip" install --disable-pip-version-check --only-binary=:all: "kokoro-onnx==$version"
+    "$runtime/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: "kokoro-onnx==$version"
     touch "$runtime/.ready"
 fi
 ln -sfn "venv-$version" "$root/runtime"
 
+# Reuse a model only when its checksum matches and publish a new copy after verification.
 download() (
     file="$1"
     digest="$2"

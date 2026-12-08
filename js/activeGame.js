@@ -1,3 +1,21 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 (function () {
   "use strict";
 
@@ -102,9 +120,9 @@
     return state;
   }
 
+  /** Save the current game locally and queue the server checkpoint while the scorer can still play. */
   function save(gameData) {
-    // the game was deleted on another device: it must not come back
-    if (window.DartScoratorGameEnded) return false;
+    if (window.DartScoratorGameEnded || window.DartScoratorMatchMode?.canSave?.() === false) return false;
     if (
       !gameData ||
       !gameData.gameId ||
@@ -169,22 +187,26 @@
     return true;
   }
 
+  /** Clear both checkpoints when called by the active scoring page. */
   function clear() {
+    if (window.DartScoratorMatchMode?.canSave?.() === false) return;
     localStorage.removeItem(STORAGE_KEY);
     sync()?.remove();
     renderHome();
     window.dispatchEvent(new Event("activegamechange"));
   }
 
-  // The game ended on another device: forget the local copy
+  /** Forget the local copy after a server-observed end, provided this tab still owns the local checkpoint. */
   function dropLocal() {
+    if (window.DartScoratorMatchMode?.canSave?.() === false) return;
     localStorage.removeItem(STORAGE_KEY);
     renderHome();
     window.dispatchEvent(new Event("activegamechange"));
   }
 
-  // A game that another device saved on the server replaces the local copy (js/activeGameSync.js)
+  /** Adopt the server copy on the active page and notify readers of the local checkpoint. */
   function adopt(saved) {
+    if (window.DartScoratorMatchMode?.canSave?.() === false) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
     } catch (error) {
@@ -255,7 +277,7 @@
   // End the game without starting another: the start page returns to Start Game and the display to its waiting screen
   function discard() {
     clear();
-    fetch("./php/live_state.php", {
+    window.DartScoratorApi.request("live-state", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ active: false, players: [] }),

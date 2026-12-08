@@ -1,0 +1,61 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Covers the server-side defaults for browser-local preferences and their script form used by page heads.
+const assert = require("node:assert/strict");
+const { once } = require("node:events");
+const { mkdtemp, readFile, rm } = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const test = require("node:test");
+const { loadConfig } = require("../../dist/core/src/configuration/core-config.js");
+const { createApp } = require("../../dist/core/src/server/app.js");
+const { normalizeUiPreferences } = require("../../dist/core/src/services/ui-preferences.js");
+
+test("preferences keep only valid, recognized values", () => {
+  assert.deepEqual(normalizeUiPreferences({ scale: "134", language: "de", theme: "3", dateFormat: "browser", extra: 1 }),
+    { scale: 130, language: "de", theme: 3, dateFormat: "browser" });
+  assert.deepEqual(normalizeUiPreferences({ scale: 500, theme: 5, language: "fr", dateFormat: "x" }), { scale: 180 });
+  assert.deepEqual(normalizeUiPreferences({ scale: "", theme: null }), {});
+  assert.deepEqual(normalizeUiPreferences("nonsense"), {});
+});
+
+test("saved preferences merge, persist and are served as JSON and as a page script", async t => {
+  const data = await mkdtemp(join(tmpdir(), "dartscorator-preferences-"));
+  const server = createApp(loadConfig({ DARTS_DATA_DIR: data })).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await rm(data, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = body => fetch(`${base}/php/ui_preferences.php`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+  assert.deepEqual(await (await fetch(`${base}/api/ui-preferences`)).json(), {});
+  assert.equal((await post({ scale: 140 })).status, 200);
+  assert.equal((await post({ language: "de", theme: 3 })).status, 200);
+  assert.equal((await post({ language: "fr", unknown: true })).status, 400);
+  const saved = { scale: 140, language: "de", theme: 3 };
+  assert.deepEqual(await (await fetch(`${base}/api/ui-preferences`)).json(), saved);
+  assert.deepEqual(JSON.parse(await readFile(join(data, "ui_preferences.json"), "utf8")), saved);
+
+  const script = await fetch(`${base}/php/ui_preferences.php?format=js`);
+  assert.match(script.headers.get("content-type"), /javascript/);
+  assert.equal(await script.text(), `window.DartScoratorServerPreferences = Object.freeze(${JSON.stringify(saved)});`);
+  assert.equal((await fetch(`${base}/api/ui-preferences`, { method: "DELETE" })).status, 405);
+});
