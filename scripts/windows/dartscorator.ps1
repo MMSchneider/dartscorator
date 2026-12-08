@@ -15,11 +15,12 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #Requires -Version 5.1
-# Install, open, stop or remove Dart Scorator and its optional hardware adapters.
+# Install, open, stop, remove or update Dart Scorator and its optional hardware adapters.
 [CmdletBinding()]
 param(
-    [ValidateSet('Install', 'Open', 'Stop', 'Remove')]
+    [ValidateSet('Install', 'Open', 'Stop', 'Remove', 'Update')]
     [string]$Action = 'Install',
+    [string]$Branch,
     [ValidateRange(1024, 65535)]
     [int]$Port,
     [switch]$Lan,
@@ -251,6 +252,70 @@ function Build-Images([string]$Source, [string]$SqliteMode) {
     }
 }
 
+# Record which commit and branch this installation was built from, so Update can look for newer changes on GitHub.
+# The updater passes both explicitly; otherwise a Git checkout or the COMMIT file of a GitHub archive is used.
+function Save-BuildInfo([string]$Source) {
+    $infoFile = Join-Path $installDir 'build-info.txt'
+    $commit = $env:DARTSCORATOR_SOURCE_COMMIT
+    $branchName = $env:DARTSCORATOR_SOURCE_BRANCH
+    if (-not $commit -and (Test-Path -LiteralPath (Join-Path $Source '.git')) -and (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+        try {
+            $commit = ([string](& git.exe -C $Source rev-parse HEAD 2>$null)).Trim()
+            if (-not $branchName) { $branchName = ([string](& git.exe -C $Source symbolic-ref --short -q HEAD 2>$null)).Trim() }
+        } catch { $commit = '' }
+    }
+    $commitFile = Join-Path $Source 'COMMIT'
+    if (-not $commit -and (Test-Path -LiteralPath $commitFile)) { $commit = (Get-Content -LiteralPath $commitFile -Raw).Trim() }
+    if ($commit -cnotmatch '^[0-9a-f]{40}$') {
+        if (Test-Path -LiteralPath $infoFile) { Remove-Item -LiteralPath $infoFile }
+        return
+    }
+    $lines = @("commit=$commit")
+    if ($branchName -match '^[0-9A-Za-z][0-9A-Za-z._/-]{0,99}$') { $lines += "branch=$branchName" }
+    Set-Content -LiteralPath $infoFile -Value $lines -Encoding ascii
+}
+
+# Download the newest commit of a GitHub branch and rerun its installer. Saved options and data are kept.
+function Invoke-SourceUpdate {
+    $repository = 'MMSchneider/dartscorator'
+    $infoFile = Join-Path $installDir 'build-info.txt'
+    $saved = @{}
+    if (Test-Path -LiteralPath $infoFile) {
+        foreach ($line in Get-Content -LiteralPath $infoFile) { if ($line -match '^(commit|branch)=(.+)$') { $saved[$Matches[1]] = $Matches[2] } }
+    }
+    $name = if ($Branch) { $Branch } elseif ($saved.branch) { $saved.branch } else { 'main' }
+    if ($name -notmatch '^[0-9A-Za-z][0-9A-Za-z._/-]{0,99}$' -or $name.Contains('..') -or $name.Contains('//') -or
+        $name.EndsWith('/') -or $name.EndsWith('.lock')) { throw "Invalid branch name '$name'." }
+    if (-not (Test-Path -LiteralPath $composeFile)) { throw 'Dart Scorator is not installed. Run Install-DartScorator.cmd from the extracted source folder.' }
+    $ProgressPreference = 'SilentlyContinue'
+    $headers = @{ 'User-Agent' = 'dartscorator-updater'; Accept = 'application/vnd.github+json' }
+    Write-Host "Checking GitHub for the newest changes on $name" -ForegroundColor Cyan
+    $commit = (Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/git/ref/heads/$name" -Headers $headers -TimeoutSec 30).object.sha
+    if ($commit -cnotmatch '^[0-9a-f]{40}$') { throw 'GitHub returned an unexpected commit id.' }
+    if ($saved.commit -eq $commit -and $saved.branch -eq $name) {
+        Write-Host "Dart Scorator is already up to date ($($commit.Substring(0, 7)) on $name)."
+        return
+    }
+    $work = Join-Path ([IO.Path]::GetTempPath()) "dartscorator-update-$($commit.Substring(0, 12))"
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+    New-Item -ItemType Directory -Path "$work\source" | Out-Null
+    try {
+        Write-Host "Downloading $($commit.Substring(0, 7)) from $name" -ForegroundColor Cyan
+        Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/$repository/tar.gz/$commit" -OutFile "$work\source.tar.gz" -TimeoutSec 600
+        & (Join-Path $env:SystemRoot 'System32\tar.exe') -xzf "$work\source.tar.gz" --strip-components=1 -C "$work\source"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not unpack the source archive.' }
+        $installer = Join-Path $work 'source\scripts\windows\dartscorator.ps1'
+        if (-not (Test-Path -LiteralPath $installer)) { throw "$name has no Windows installer, so it cannot be installed here." }
+        $env:DARTSCORATOR_SOURCE_COMMIT = $commit
+        $env:DARTSCORATOR_SOURCE_BRANCH = $name
+        & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $installer -Action Install -Yes -NoBrowser
+        if ($LASTEXITCODE -ne 0) { throw 'The updated installer failed. Your data was not changed by the download.' }
+    } finally {
+        Remove-Item Env:\DARTSCORATOR_SOURCE_COMMIT, Env:\DARTSCORATOR_SOURCE_BRANCH -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Get-InstalledProcesses([string]$Executable, [string]$Script) {
     Get-CimInstance Win32_Process -Filter "Name = '$Executable'" | Where-Object {
         $_.CommandLine -and $_.CommandLine.Contains('"' + $Script + '"')
@@ -417,6 +482,10 @@ function Start-NativeVision([int]$VisionPort) {
 }
 
 try {
+    if ($Action -eq 'Update') {
+        Invoke-SourceUpdate
+        return
+    }
     if ($Lan -and $LocalOnly) { throw 'Choose either -Lan or -LocalOnly.' }
     # -All selects every module (commentary is part of the Docker image) and LAN access. -LocalOnly still applies.
     if ($All) {
@@ -629,6 +698,7 @@ try {
         }
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'lan.ps1'), (Join-Path $PSScriptRoot 'desktop.ps1') -Destination $installDir -Force
         Copy-Item -LiteralPath $PSCommandPath -Destination $installedScript -Force
+        Save-BuildInfo $source
         Copy-Item -LiteralPath (Join-Path $source 'favicon.ico') -Destination $installDir -Force
         Initialize-DesktopFlags $desktopSettings
     }

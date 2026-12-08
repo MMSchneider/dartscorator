@@ -20,7 +20,7 @@
 
 import { homedir } from "node:os";
 import { isIPv4 } from "node:net";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 /** Values the app exposes in its browser configuration script. */
 export interface BrowserConfig {
@@ -47,6 +47,8 @@ export interface CoreConfig {
   sqliteMode: string | undefined;
   /** Addresses from the Windows installer, listed in the order they should appear in the QR dialog. */
   windowsLanIPs: readonly string[];
+  /** Installation folder of a Docker-free native app, which enables self-update from GitHub. */
+  nativeInstallRoot?: string;
   browser: BrowserConfig;
 }
 
@@ -92,6 +94,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
     databaseFile: databasePath(env),
     sqliteMode: env.DARTSCORATOR_SQLITE_MODE,
     windowsLanIPs,
+    ...(env.DARTSCORATOR_NATIVE_ROOT && isAbsolute(env.DARTSCORATOR_NATIVE_ROOT) && {
+      nativeInstallRoot: resolve(env.DARTSCORATOR_NATIVE_ROOT),
+    }),
     browser: {
       keyserverPort: parsePort(env.KEYSERVER_PORT) ?? 8080,
       visionPort: parsePort(env.VISION_PORT) ?? 8001,

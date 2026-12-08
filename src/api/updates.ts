@@ -25,6 +25,8 @@ import { Router } from "express";
 import type { CoreConfig } from "../configuration/core-config.js";
 import { HttpError } from "../server/http-error.js";
 import { accessibleFile, readHostText, writeHostText } from "../services/host-files.js";
+import { validBranchName } from "../updates/github-source.js";
+import { NativeUpdater } from "../updates/native-updater.js";
 import { formFields, queryField, smallFormBody } from "./request-form.js";
 
 const requestActions = new Set(["check", "install", "reboot", "install-release", "install-branch"]);
@@ -34,6 +36,7 @@ const busyTimeout = 2 * 60 * 60 * 1000;
 function parseStatus(text: string) {
   const strings = {
     state: "unknown", message: "", time: "", branch: "", current: "", remote: "", app_version: "", current_release: "",
+    source: "",
   };
   const numbers = { behind: 0, ahead: 0, main_behind: 0, reboot_required: 0, available_updates: 0 };
   const commits: string[] = [];
@@ -75,8 +78,11 @@ async function updateState(request: string, status: string, log: string) {
   return { ...state, log_tail: lines.slice(-15).join("\n") };
 }
 
-/** Read updater status and accept supported commands where an installed host updater is available. */
-export function updateRoutes(config: CoreConfig): Router {
+/**
+ * Read updater status and accept supported commands. Docker installations hand commands to the host updater
+ * through the shared folder. Native installations update themselves through {@link NativeUpdater}.
+ */
+export function updateRoutes(config: CoreConfig, nativeUpdater = createNativeUpdater(config)): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const dir = join(config.dataDirectory, "update");
   router.all(["/api/update", "/php/update.php"], smallFormBody, async (request, response) => {
@@ -85,6 +91,7 @@ export function updateRoutes(config: CoreConfig): Router {
     const target = form.get("target") ?? queryField(request, "target") ?? "app";
     if (target !== "app" && target !== "os") throw new HttpError(400, "Unknown update target");
     const operatingSystem = target === "os";
+    const native = operatingSystem ? undefined : nativeUpdater;
     const requestFile = join(dir, operatingSystem ? "os-request" : "request");
     const statusFile = join(dir, operatingSystem ? "os-status.txt" : "status.txt");
     const logFile = join(dir, operatingSystem ? "os-update.log" : "update.log");
@@ -94,7 +101,9 @@ export function updateRoutes(config: CoreConfig): Router {
     if (action === "reboot" && !operatingSystem) {
       throw new HttpError(400, "Reboot is only available for operating-system updates");
     }
+    await native?.finalize();
     const state = await updateState(requestFile, statusFile, logFile);
+    if (native) state.available = true;
     if (action === "status") {
       response.json(state);
       return;
@@ -115,7 +124,10 @@ export function updateRoutes(config: CoreConfig): Router {
       if (action === "install-release" && !/^v[0-9][0-9A-Za-z._-]*$/.test(release)) {
         throw new HttpError(400, "Invalid release");
       }
-      if (action === "install-branch" && !/^(?:main|feature\/vision-[0-9A-Za-z._/-]+)$/.test(branch)) {
+      if (action === "install-release" && native) {
+        throw new HttpError(400, "Published versions cannot be selected here. Use the preview branches to install new changes");
+      }
+      if (action === "install-branch" && !validBranchName(branch)) {
         throw new HttpError(400, "Invalid update channel");
       }
       if (action === "install" && (state.state !== "idle" || state.behind < 1)) {
@@ -128,6 +140,15 @@ export function updateRoutes(config: CoreConfig): Router {
     }
     const command = action === "install-release" ? `install-release:${release}`
       : action === "install-branch" ? `install-branch:${branch}` : action;
+    if (native) {
+      try {
+        await native.begin(command);
+      } catch (error) {
+        throw new HttpError(409, error instanceof Error ? error.message : "The update could not be started");
+      }
+      response.json({ ok: true });
+      return;
+    }
     try {
       writeHostText(requestFile, command + "\n");
     } catch {
@@ -136,4 +157,12 @@ export function updateRoutes(config: CoreConfig): Router {
     response.json({ ok: true });
   });
   return router;
+}
+
+/** Create the self-updater of a native installation, or none for Docker and development runs. */
+function createNativeUpdater(config: CoreConfig): NativeUpdater | undefined {
+  if (!config.nativeInstallRoot) return undefined;
+  return new NativeUpdater({
+    installRoot: config.nativeInstallRoot, appRoot: config.appRoot, updateDirectory: join(config.dataDirectory, "update"),
+  });
 }

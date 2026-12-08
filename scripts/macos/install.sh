@@ -19,19 +19,23 @@
 set -euo pipefail
 
 usage() {
-  printf '%s\n' 'Usage: bash install.sh [--open | --stop | --uninstall] [--yes] [--verbose | --quiet]' \
+  printf '%s\n' 'Usage: bash install.sh [--open | --stop | --uninstall | --update [--branch NAME]] [--yes] [--verbose | --quiet]' \
     'With no action flag, install using Docker Desktop.' \
+    '--update downloads the newest commit of a GitHub branch (default: the installed branch, else main),' \
+    '  then reinstalls it with the saved settings. Data and credentials are kept.' \
     '--yes uses the saved settings or defaults and skips the setup wizard.'
 }
 action=install
 autostart=0
 details=auto
 wizard=1
+branch_option=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --open|--stop|--uninstall)
+    --open|--stop|--uninstall|--update)
       if [[ "$action" != install ]]; then usage >&2; exit 1; fi
       action="${1#--}" ;;
+    --branch) branch_option="${2:?--branch needs a name}"; shift ;;
     --autostart)
       if [[ "$action" != install ]]; then usage >&2; exit 1; fi
       action=open
@@ -57,6 +61,61 @@ desktop_settings="$install_dir/desktop-settings"
 . "$(dirname "$0")/desktop.sh"
 if [[ $autostart == 1 ]] && ! desktop_flag desktop-autostart; then exit 0; fi
 export DARTSCORATOR_DESKTOP_TAG=macos
+
+if [[ -n $branch_option && $action != update ]]; then usage >&2; exit 1; fi
+
+# Record which commit and branch this installation was built from, so --update can look for newer changes.
+# The updater passes both explicitly; otherwise a Git checkout or the COMMIT file of a GitHub archive is used.
+save_build_info() {
+  local commit=${DARTSCORATOR_SOURCE_COMMIT:-} branch=${DARTSCORATOR_SOURCE_BRANCH:-}
+  if [[ -z $commit && -e "$root/.git" ]] && command -v git >/dev/null; then
+    commit="$(git -C "$root" rev-parse HEAD 2>/dev/null || true)"
+    branch="${branch:-$(git -C "$root" symbolic-ref --short -q HEAD 2>/dev/null || true)}"
+  fi
+  if [[ -z $commit && -f "$root/COMMIT" ]]; then commit="$(tr -d '\r\n' < "$root/COMMIT")"; fi
+  if [[ ! $commit =~ ^[0-9a-f]{40}$ ]]; then rm -f "$install_dir/build-info.txt"; return 0; fi
+  {
+    printf 'commit=%s\n' "$commit"
+    if [[ $branch =~ ^[0-9A-Za-z][0-9A-Za-z._/-]{0,99}$ ]]; then printf 'branch=%s\n' "$branch"; fi
+  } >"$install_dir/build-info.txt"
+}
+
+# Download the newest commit of a GitHub branch and rerun its installer. Saved settings and data are kept.
+update_from_github() {
+  local repository=MMSchneider/dartscorator info="$install_dir/build-info.txt" saved_commit="" saved_branch="" name commit
+  if [[ -f "$info" ]]; then
+    saved_commit="$(sed -n 's/^commit=//p' "$info" | head -n 1)"
+    saved_branch="$(sed -n 's/^branch=//p' "$info" | head -n 1)"
+  fi
+  name="${branch_option:-${saved_branch:-main}}"
+  if [[ ! $name =~ ^[0-9A-Za-z][0-9A-Za-z._/-]{0,99}$ || $name == *..* || $name == *//* || $name == */ || $name == *.lock ]]; then
+    echo "Invalid branch name '$name'." >&2; exit 1
+  fi
+  if [[ ! -f "$compose_file" ]]; then echo 'Run bash install.sh from the Dart Scorator source folder first.' >&2; exit 1; fi
+  echo "Checking GitHub for the newest changes on $name"
+  commit="$(curl --fail --silent --show-error --max-time 30 -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/$repository/git/ref/heads/$name" |
+    sed -n 's/.*"sha": *"\([0-9a-f]\{40\}\)".*/\1/p' | head -n 1)"
+  if [[ ! $commit =~ ^[0-9a-f]{40}$ ]]; then echo 'GitHub returned an unexpected commit id.' >&2; exit 1; fi
+  if [[ "$saved_commit" == "$commit" && "$saved_branch" == "$name" ]]; then
+    echo "Dart Scorator is already up to date (${commit:0:7} on $name)."; return 0
+  fi
+  # Global on purpose: the EXIT trap runs after this function's locals are gone.
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  mkdir "$work/source"
+  echo "Downloading ${commit:0:7} from $name"
+  curl --fail --silent --show-error --location --max-time 600 "https://codeload.github.com/$repository/tar.gz/$commit" -o "$work/source.tar.gz"
+  tar -xzf "$work/source.tar.gz" --strip-components=1 -C "$work/source"
+  if [[ ! -f "$work/source/scripts/macos/install.sh" ]]; then
+    echo "$name has no macOS installer, so it cannot be installed here." >&2; exit 1
+  fi
+  DARTSCORATOR_SOURCE_COMMIT="$commit" DARTSCORATOR_SOURCE_BRANCH="$name" bash "$work/source/install.sh" --yes
+}
+if [ "$action" = update ]; then
+  update_from_github
+  exit 0
+fi
 
 if [ "$action" = uninstall ] && [ ! -f "$compose_file" ]; then
   echo 'Dart Scorator is already uninstalled or was never installed.'
@@ -184,6 +243,7 @@ if [ "$action" = install ]; then
     rm -f "$sqlite_compose_file"
   fi
   cp "$root/scripts/desktop/compose.yml" "$compose_file"
+  save_build_info
   prepare_desktop_flags
   progress 3/3 'Starting Dart Scorator and waiting for its services'
 else

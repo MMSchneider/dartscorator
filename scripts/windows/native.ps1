@@ -242,6 +242,7 @@ function Start-NativeServer([int]$WebPort, [int]$BridgePort, [int]$CameraPort, [
             DARTSCORATOR_CORE_HOST = $BindAddress
             DARTSCORATOR_CORE_PORT = "$WebPort"
             DARTSCORATOR_DESKTOP_PLATFORM = 'windows'
+            DARTSCORATOR_NATIVE_ROOT = $install
             DARTSCORATOR_WINDOWS_BIND = $BindAddress
             DARTSCORATOR_WINDOWS_LAN_IPS = $addresses
             DARTSCORATOR_APP_ROOT = Join-Path $runtime 'app'
@@ -442,6 +443,25 @@ function Build-VisionRuntime([string]$Source, [string]$PythonLauncher, [int]$Cam
     Set-Content -LiteralPath (Join-Path $visionStage 'port.txt') -Value $CameraPort -Encoding ascii
 }
 
+# Record which commit and branch this runtime was built from, so the app can look for newer changes on GitHub.
+# The updater passes both explicitly; otherwise a Git checkout or the COMMIT file of a GitHub archive is used.
+# Unknown values are left out and the app then offers to install the newest changes of a chosen branch.
+function Write-BuildInfo([string]$Source, [string]$Target) {
+    $commit = $env:DARTSCORATOR_SOURCE_COMMIT
+    $branch = $env:DARTSCORATOR_SOURCE_BRANCH
+    if (-not $commit -and (Test-Path -LiteralPath (Join-Path $Source '.git')) -and (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+        try {
+            $commit = ([string](& git.exe -C $Source rev-parse HEAD 2>$null)).Trim()
+            if (-not $branch) { $branch = ([string](& git.exe -C $Source symbolic-ref --short -q HEAD 2>$null)).Trim() }
+        } catch { $commit = '' }
+    }
+    $commitFile = Join-Path $Source 'COMMIT'
+    if (-not $commit -and (Test-Path -LiteralPath $commitFile)) { $commit = (Get-Content -LiteralPath $commitFile -Raw).Trim() }
+    if ($commit -cnotmatch '^[0-9a-f]{40}$') { return }
+    $branchValue = if ($branch -match '^[0-9A-Za-z][0-9A-Za-z._/-]{0,99}$') { "`"$branch`"" } else { 'null' }
+    Set-Content -LiteralPath (Join-Path $Target 'BUILD_INFO.json') -Value "{`"commit`":`"$commit`",`"branch`":$branchValue}" -Encoding ascii
+}
+
 # Build a complete replacement from the source package before stopping the installed services.
 function Build-NativeRuntime([string]$Source, [int]$BridgePort, [int]$CameraPort, [int]$CommentaryPort, [string]$PythonLauncher, [bool]$WithVisionAi) {
     $version = (Get-Content -LiteralPath (Join-Path $Source '.nvmrc') -Raw).Trim()
@@ -479,6 +499,7 @@ function Build-NativeRuntime([string]$Source, [int]$BridgePort, [int]$CameraPort
     Copy-Item -LiteralPath (Join-Path $Source 'docs/images') -Destination (Join-Path $app 'docs') -Recurse
     Copy-Item -LiteralPath (Join-Path $Source 'data/limited_dart_finishes_modified.json') -Destination (Join-Path $app 'data')
     Copy-Item -LiteralPath $PSCommandPath, (Join-Path $PSScriptRoot 'lan.ps1'), (Join-Path $PSScriptRoot 'desktop.ps1') -Destination $stage
+    Write-BuildInfo $Source $app
 
     $node = Join-Path $stage 'node\node.exe'
     $npm = Join-Path $stage 'node\node_modules\npm\bin\npm-cli.js'
@@ -517,6 +538,22 @@ function Build-NativeRuntime([string]$Source, [int]$BridgePort, [int]$CameraPort
         $scripts = New-Item -ItemType Directory -Path (Join-Path $app 'scripts')
         Copy-Item -LiteralPath (Join-Path $Source 'scripts/synthesize-kokoro.py') -Destination $scripts.FullName
     }
+}
+
+# Snapshot the stopped database with the shared SQLite maintenance CLI before the new version can migrate it.
+function Backup-NativeDatabase {
+    $database = Join-Path $data 'dartscorator.db'
+    if (-not (Test-Path -LiteralPath $database -PathType Leaf)) { return }
+    $folder = Join-Path $data 'upgrade-backups'
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    $target = Join-Path $folder ('before-update-{0}.db' -f [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'))
+    $original = $env:DARTSCORATOR_DB_PATH
+    try {
+        $env:DARTSCORATOR_DB_PATH = $database
+        & (Join-Path $stage 'node\node.exe') (Join-Path $stage 'app\dist\core\src\database\cli.js') backup $target | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Could not save the pre-update database backup. The runtime has not been replaced.' }
+    } finally { $env:DARTSCORATOR_DB_PATH = $original }
+    Write-Host "Pre-update SQLite backup saved at $target."
 }
 
 # Serialize install, start and removal for this directory, including across PowerShell processes.
@@ -615,7 +652,15 @@ try {
         New-Item -ItemType Directory -Path $stage | Out-Null
         try {
             Build-NativeRuntime $source $bridgePort $cameraPort $commentaryPort $pythonLauncher $withVisionAi
+            $wasRunning = [bool](Get-NativeProcess $webEntry)
             Stop-NativeApp
+            try { Backup-NativeDatabase } catch {
+                if ($wasRunning) {
+                    try { $null = Open-NativeApp $Port $bridgePort $cameraPort $commentaryPort $previousBind }
+                    catch { Write-Warning "Could not restart the previous runtime. See $data\server-error.log." }
+                }
+                throw
+            }
             Clear-RuntimeDirectory $previous
             if (Test-Path -LiteralPath $runtime) { Rename-Item -LiteralPath $runtime -NewName 'previous' }
             try {

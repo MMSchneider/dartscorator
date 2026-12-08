@@ -23,7 +23,7 @@ bash install.sh --native open
 bash install.sh --native remove
 ```
 
-Run the same `install` command from an updated source package to upgrade. Finish active games and download an app ZIP from **Settings → Advanced** first. Setup builds the replacement before stopping the app and saves a verified SQLite snapshot in `data/upgrade-backups` before starting the new version. To move from a Docker SQLite installation, export an app ZIP from it and restore the ZIP in **Settings → Advanced** on the native app.
+Run the same `install` command from an updated source package to upgrade, or use **Settings → General → Software update** to install the newest commit of any GitHub branch, even before a release exists ([how it works](releases.md#updates-without-a-git-checkout)). Finish active games and download an app ZIP from **Settings → Advanced** first. Setup builds the replacement before stopping the app and saves a verified SQLite snapshot in `data/upgrade-backups` before starting the new version. To move from a Docker SQLite installation, export an app ZIP from it and restore the ZIP in **Settings → Advanced** on the native app.
 
 `remove` stops the app and its optional services, then deletes their runtime. The data folder remains available for reinstall. For permanent removal, save any backups you want to keep, then delete the remaining installation directory separately. The Docker installer below also supports kiosk integration and automatic startup on Linux.
 

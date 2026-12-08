@@ -67,11 +67,35 @@ The Linux update service fetches tags using the checkout's existing Git remote a
 
 ## Update channels
 
-Settings also exposes a deliberately restricted update-channel selector:
+Settings also exposes an update-channel selector:
 
 - **Latest changes (preview)** follows `main`.
-- **Vision preview** follows branches named `feature/vision-*`.
+- **Preview branch** entries follow any other branch of the GitHub repository.
 
-The host service rejects every other branch name. Preview channels are useful for hardware testing before a release; select a tagged release at any time to return to an immutable version.
+The host service accepts only branch names made of letters, digits, `.`, `_`, `-` and `/` and refuses `..`, `//`, a trailing `/` and `.lock`. Preview channels are useful for hardware testing before a release; select a tagged release at any time to return to an immutable version.
+
+## Updates without a Git checkout
+
+Docker-free native installations (Linux and Windows) have no Git checkout and no host service, so the app updates itself from GitHub. This works before any release exists:
+
+1. The installer records the source commit and branch in `BUILD_INFO.json` inside the app. It uses a Git checkout, the `COMMIT` file that GitHub fills into source ZIPs, or the commit passed by the updater. When none is known, Settings offers a branch to install.
+2. **Settings → General → Software update → Check for updates** compares that commit with the branch head through the public GitHub API and lists the new commits. **Other branches** installs the newest commit of any branch.
+3. **Install latest changes** downloads the commit's source archive, then runs that archive's native installer with the saved directory, ports and modules. The installer builds the replacement first, saves a SQLite snapshot in `data/upgrade-backups`, restarts the app and rolls back if the new version does not start. Reload Settings afterwards.
+
+Unauthenticated GitHub requests are rate limited per network. The check then says so and can be retried later. Archives are fetched over HTTPS from `codeload.github.com`. A commit older than the native installer cannot be installed this way.
+
+Docker Desktop installations on Windows and macOS rebuild from source. Update them from a terminal:
+
+```powershell
+.\Install-DartScorator.cmd -Action Update
+.\Install-DartScorator.cmd -Action Update -Branch feature/nodejs-sqlite-migration
+```
+
+```bash
+bash install.sh --update
+bash install.sh --update --branch feature/nodejs-sqlite-migration
+```
+
+Without a branch, they follow the installed branch, or `main` when it is unknown.
 
 Do not use a tag such as `v1.0` or `release-1.0.0`; only `vMAJOR.MINOR.PATCH` tags are accepted. Major Linux distribution upgrades remain a manual operating-system task.

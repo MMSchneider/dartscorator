@@ -231,7 +231,7 @@ start_server() {
     DARTSCORATOR_PUBLIC_WEB=1 DARTSCORATOR_SQLITE_MODE=fresh DARTSCORATOR_AUTO_BACKUP=1 \
     "DARTSCORATOR_CORE_HOST=$bind" "DARTSCORATOR_CORE_PORT=$port" "DARTSCORATOR_APP_ROOT=$app" \
     "DARTSCORATOR_DB_PATH=$data/dartscorator.db" "DARTS_DATA_DIR=$data" "DARTS_SOUND_LIBRARY_DIR=$data/sounds" \
-    "DARTSCORATOR_STOP_REQUEST=$stop_file" "${speech_env[@]}" "${vision_env[@]}" "${keypad_env[@]}" || return 1
+    "DARTSCORATOR_STOP_REQUEST=$stop_file" "DARTSCORATOR_NATIVE_ROOT=$root" "${speech_env[@]}" "${vision_env[@]}" "${keypad_env[@]}" || return 1
   pid=$service_pid
   deadline=$((SECONDS + 30))
   while ((SECONDS < deadline)); do
@@ -248,6 +248,24 @@ start_server() {
   done
   printf 'DartScorator Native or one of its selected services did not start. See logs in %s.\n' "$data" >&2
   return 1
+}
+
+# Record which commit and branch this runtime was built from, so the app can look for newer changes on GitHub.
+# The updater passes both explicitly; otherwise a Git checkout or the COMMIT file of a GitHub archive is used.
+# Unknown values are left out and the app then offers to install the newest changes of a chosen branch.
+write_build_info() {
+  local source=$1 target=$2 commit=${DARTSCORATOR_SOURCE_COMMIT:-} branch=${DARTSCORATOR_SOURCE_BRANCH:-}
+  if [[ -z $commit && -e $source/.git ]] && command -v git >/dev/null; then
+    commit=$(git -C "$source" rev-parse HEAD 2>/dev/null || true)
+    branch=${branch:-$(git -C "$source" symbolic-ref --short -q HEAD 2>/dev/null || true)}
+  fi
+  if [[ -z $commit && -f $source/COMMIT ]]; then commit=$(tr -d '\r\n' < "$source/COMMIT"); fi
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || return 0
+  if [[ $branch =~ ^[0-9A-Za-z][0-9A-Za-z._/-]{0,99}$ ]]; then
+    printf '{"commit":"%s","branch":"%s"}\n' "$commit" "$branch" > "$target/BUILD_INFO.json"
+  else
+    printf '{"commit":"%s","branch":null}\n' "$commit" > "$target/BUILD_INFO.json"
+  fi
 }
 
 # Stage the pinned, checksum-verified Node distribution and compile from locked app dependencies.
@@ -281,6 +299,7 @@ build_runtime() {
   cp -- "$source/data/limited_dart_finishes_modified.json" "$staged_app/data/"
   cp -- "$source/dartscorator_commentary_rules.json" "$staged_app/"
   cp -- "$script_directory/native.sh" "$script_directory/native-services.sh" "$script_directory/desktop.cjs" "$stage/"
+  write_build_info "$source" "$staged_app"
   (
     cd -- "$staged_app"
     export npm_config_update_notifier=false
