@@ -43,8 +43,10 @@ from .calibration import (AlignmentError, alignment_comparison, alignment_qualit
                           landmark_template, rectified_frame, refine_alignment, refine_proposal)
 from .calibration_capture import CalibrationCaptures, sharp_image
 from .placement import assess_placement
+from .layout import clock_position, estimate_camera_position, judge_layout
 from .orientation import propose_orientation
 from .camera_optimize import analyze_image, candidate_control, quality_stage
+from .camera_assistant import SettingsAssistant
 from .ai import AIManager
 from .ai_calibration import propose_ai_calibration
 from .camera import CameraManager, CameraWorker
@@ -159,6 +161,7 @@ detection = DetectionManager(manager, config)
 calibration_captures = CalibrationCaptures(config.path.parent / "calibration-sessions")
 ai = AIManager(os.getenv("VISION_MODEL_DIR", config.path.parent / "models"))
 detection.ai = ai
+assistant = SettingsAssistant(manager, ai, lambda: detection.status()["running"])
 vision_lock = threading.RLock()
 
 
@@ -183,7 +186,8 @@ def set_vision_enabled(enabled: bool) -> bool:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    cv2.setNumThreads(2)
+    # Frame differencing and undistortion are parallel in OpenCV. Two threads left most of a 4-core machine idle.
+    cv2.setNumThreads(int(os.getenv("VISION_OPENCV_THREADS") or min(4, os.cpu_count() or 2)))
     config.ensure_persisted()
     configure(config.path.parent / "logs")
     try:
@@ -282,6 +286,26 @@ def cameras() -> dict:
     return {"cameras": result, "simulation": manager.simulation}
 
 
+@app.get("/api/layout")
+def camera_layout() -> dict:
+    """Where each calibrated camera stands around the board, and whether the cameras are spread evenly."""
+    positions = []
+    for camera_id in range(1, 4):
+        camera = config.camera(camera_id)
+        calibration = camera["calibration"]
+        if not calibration.get("reference") or not calibration.get("points"):
+            continue
+        width, height = int(camera["width"]), int(camera["height"])
+        try:
+            projection = BoardProjection.from_calibration(calibration, width, height)
+            found = estimate_camera_position(projection.board_to_image_matrix, width, height)
+        except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError):
+            found = None
+        if found:
+            positions.append({"camera_id": camera_id, **found, "clock": clock_position(found["azimuth_deg"])})
+    return {"cameras": positions, "estimated": True, **judge_layout(positions)}
+
+
 @app.put("/api/cameras/{camera_id}")
 def update_camera(camera_id: int, settings: CameraSettings) -> dict:
     valid_camera(camera_id)
@@ -376,6 +400,42 @@ def camera_orientation_proposal(camera_id: int):
     except (ValueError, cv2.error) as exc:
         return {"status": "manual", "reason": "Automatic orientation is unavailable: " + str(exc) +
                 ". Set rotation and flips by eye, then confirm a numbered field during calibration."}
+
+
+@app.post("/api/cameras/{camera_id}/assistant")
+def start_settings_assistant(camera_id: int) -> dict:
+    """Start tuning the camera's image controls for the best detection. Poll the GET route for progress."""
+    valid_camera(camera_id)
+    try:
+        return assistant.start(camera_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/cameras/{camera_id}/assistant")
+def settings_assistant_status(camera_id: int) -> dict:
+    valid_camera(camera_id)
+    return assistant.status(camera_id)
+
+
+@app.post("/api/cameras/{camera_id}/assistant/cancel")
+def cancel_settings_assistant(camera_id: int) -> dict:
+    """Stop a running search or revert a result that has not been kept."""
+    valid_camera(camera_id)
+    try:
+        return assistant.cancel(camera_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/cameras/{camera_id}/assistant/keep")
+def keep_settings_assistant(camera_id: int) -> dict:
+    """Save the previewed settings as the camera's hardware controls."""
+    valid_camera(camera_id)
+    try:
+        return assistant.keep(camera_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.post("/api/cameras/{camera_id}/optimize")
@@ -523,7 +583,7 @@ class AISettings(BaseModel):
     tip_model: str | None = None
     confidence: Annotated[float | None, Field(ge=.05, le=.95)] = None
     input_width: Literal[0, 320, 640, 960, 1280] | None = None
-    cpu_threads: Annotated[int | None, Field(ge=1, le=4)] = None
+    cpu_threads: Annotated[int | None, Field(ge=0, le=8)] = None
 
 
 @app.get("/api/ai")

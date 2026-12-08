@@ -21,6 +21,9 @@ Choose how they work together under **Overview → Engine settings**. **OpenCV o
 2. Open a camera's **Settings** to adjust its capture mode, resolution, frame rate, rotation or flips. **More** holds **Auto orientation**, **Auto optimize**, **Snapshot** and **Reconnect**. Apply orientation and lens changes before calibrating.
 3. If a camera shows **Identification required**, open **Cameras** (or the camera's **Settings**) and read the notice. Compare the live image with the saved view, then choose **Yes, this is camera N**. Cameras of the same model often report the same USB ID, so after a reboot or a move to another USB port Vision cannot tell them apart on its own. It also keeps trying to match the saved view while the board is clear. Plugging each camera into the same port every time avoids the question.
 
+4. **Where the cameras stand.** The slot number (1, 2 or 3) does not change scoring, but the physical position does: every dart should be seen from clearly different directions. With three cameras, place them about 120° apart around the board, all aiming at the bull; with two, place them opposite each other. **Cameras** shows a diagram with each camera's estimated direction and says if two cameras stand too close together. The positions are estimates from the saved calibrations, so calibrate all cameras first.
+5. **Settings assistant.** In a camera's **Settings** (or **More**), **Settings assistant** tries contrast, brightness, hue, saturation, gamma, gain, exposure, sharpness and white balance, as far as the camera offers them, and keeps what helps detection most. Each picture is scored by the AI calibration model (how well it finds the bull, rings and numbers) together with an OpenCV image check; without an installed model only the OpenCV check is used. Clear the board, stop detection and keep the lights as they are during play. It takes a few minutes. The result is a preview with before and after pictures; nothing is saved until you choose **Keep these settings**, and closing the dialog reverts it.
+
 Vision remembers each camera's hardware details, USB position and board view. A **Verified** camera is eligible for recognition. If a camera needs identification or recalibration, check its framing and focus, confirm the assignment if prompted, and calibrate again.
 
 ## Calibrate the dartboard
@@ -43,7 +46,7 @@ Use the mouse wheel, a two-finger pinch or the **+** and **−** buttons to zoom
 In **Test throws** choose **Start detection** with a clear board. Throw one dart and let it settle. The result is shown by name, for example **Triple 20**, with how much the cameras agree and which engine found it. Check the physical board, especially near a wire or when cameras disagree.
 
 - Choose **That's right** to confirm the result. Choose **Fix it** and tap where the dart really landed on the board (zoom in for close calls) to correct it. Choose **No dart there** if nothing was thrown.
-- **Record a miss** adds a dart that missed the board. After the visit, remove the darts and select **New turn**.
+- **Record a miss** adds a dart that missed the board. After three darts, remove them: once every camera has seen an empty board for about a second, Vision starts a new turn by itself and allows three new darts. **New turn** does the same by hand.
 - **What each camera saw** shows a thumbnail per camera with its result and engine label. Select one to enlarge it. **Session summary** lists how often each camera was right.
 - **Replay a saved throw** (under **More**) revisits a past test. Tapping the board by itself shows what a spot scores without adding a throw.
 
@@ -54,6 +57,10 @@ Every throw you confirm or fix teaches Vision how far each camera is off. Open *
 Select **Create a better alignment** after at least five reviewed throws spread over the board. Vision proposes a small, safe correction for each camera that needs one and shows the average miss before and after. A camera that is already accurate is left alone. **Check it in the wizard** opens the draft: take a fresh empty-board photo, check the numbers and save. Nothing is saved without that check. The correction moves the camera's board alignment; it does not retrain the AI models. Answers from before a camera was recalibrated are ignored.
 
 **Guided test with placed darts** is an alternative that needs no live throws. Stick one dart at a time at the top, right, bottom, left and centre, tap where it is stuck, take photos with all cameras and click the tip in each photo (zoom in for precision). After five placements, select **Analyze my placements**.
+
+## Detection speed
+
+The AI tip model uses all CPU cores by default (**CPU threads** 0 = automatic, up to 8; set a number in the AI settings to limit it). Cameras that show no motion are skipped instead of being sent to the model, and cameras no longer wait for each other during inference. `VISION_OPENCV_THREADS` sets the OpenCV thread count (default: up to 4). An installation that saved an explicit CPU thread count keeps it until you set it to 0.
 
 ## Diagnose a camera or throw
 

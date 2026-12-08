@@ -30,8 +30,15 @@ import numpy as np
 
 DEFAULT_AI = {
     "enabled": False, "mode": "opencv", "comparison": False, "calibration_model": "", "tip_model": "",
-    "confidence": 0.45, "input_width": 0, "cpu_threads": 2,
+    # 0 means automatic: use every CPU core, which is what the inference needs to finish quickly.
+    "confidence": 0.45, "input_width": 0, "cpu_threads": 0,
 }
+MAX_CPU_THREADS = 8
+
+
+def effective_threads(setting: int) -> int:
+    """Return the inference thread count for a saved setting, where 0 selects all CPU cores (at most 8)."""
+    return max(1, min(MAX_CPU_THREADS, os.cpu_count() or 2)) if int(setting) == 0 else int(setting)
 
 CATALOG = (
     {"id": "throwvision-calibration", "task": "calibration", "format": "openvino_yolo", "version": "pinned source",
@@ -98,8 +105,8 @@ class AIManager:
                 raise ValueError("Confidence must be between 0.05 and 0.95")
             if int(updated["input_width"]) not in {0, 320, 640, 960, 1280}:
                 raise ValueError("Choose a supported inference width")
-            if not 1 <= int(updated["cpu_threads"]) <= 4:
-                raise ValueError("CPU threads must be between 1 and 4")
+            if not 0 <= int(updated["cpu_threads"]) <= MAX_CPU_THREADS:
+                raise ValueError(f"CPU threads must be automatic (0) or between 1 and {MAX_CPU_THREADS}")
             models = {item["id"]: item for item in self.models()}
             for field, task in (("calibration_model", "calibration"), ("tip_model", "tip")):
                 selected = updated[field]
@@ -154,6 +161,8 @@ class AIManager:
         (directory / "annotation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
     def predict(self, task: str, frame: np.ndarray):
+        """Run one local model. The manager lock is held only to read settings and publish metrics, so status
+        requests and other callers are never blocked behind an inference that takes hundreds of milliseconds."""
         with self._lock:
             settings = dict(self._settings)
             selected = settings["calibration_model" if task == "calibration" else "tip_model"]
@@ -162,24 +171,30 @@ class AIManager:
             model = next((item for item in self.models() if item["id"] == selected and item["task"] == task), None)
             if not model or not model["installed"]:
                 raise ValueError(f"Local {task} model files are missing")
-            started = time.perf_counter()
-            try:
-                if selected not in self._loaded:
-                    self._loaded[selected] = OpenVINOYOLO(self.directory / selected,
-                                                          settings["cpu_threads"], settings["input_width"])
-                    loaded_ms = (time.perf_counter() - started) * 1000
-                else:
-                    loaded_ms = self._metrics.get(selected, {}).get("load_ms", 0.0)
-                inference_start = time.perf_counter()
-                detections = self._loaded[selected].predict(frame, settings["confidence"])
-                self._metrics[selected] = {"load_ms": round(loaded_ms, 1),
-                                           "inference_ms": round((time.perf_counter() - inference_start) * 1000, 1),
-                                           "detections": len(detections), "error": ""}
-                return detections
-            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            runner = self._loaded.get(selected)
+        started = time.perf_counter()
+        try:
+            loaded_ms = None
+            if runner is None:
+                created = OpenVINOYOLO(self.directory / selected, effective_threads(settings["cpu_threads"]),
+                                       settings["input_width"])
+                loaded_ms = (time.perf_counter() - started) * 1000
+                with self._lock:
+                    # A concurrent caller may have loaded the same model first. Keep a single copy.
+                    runner = self._loaded.setdefault(selected, created)
+            inference_start = time.perf_counter()
+            detections = runner.predict(frame, settings["confidence"])
+            with self._lock:
+                self._metrics[selected] = {
+                    "load_ms": round(loaded_ms if loaded_ms is not None else self._metrics.get(selected, {}).get("load_ms", 0.0), 1),
+                    "inference_ms": round((time.perf_counter() - inference_start) * 1000, 1),
+                    "detections": len(detections), "error": ""}
+            return detections
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            with self._lock:
                 self._loaded.pop(selected, None)
                 self._metrics[selected] = {"error": str(exc)}
-                raise ValueError(f"{selected}: {exc}") from exc
+            raise ValueError(f"{selected}: {exc}") from exc
 
 
 class OpenVINOYOLO:
@@ -201,6 +216,8 @@ class OpenVINOYOLO:
             model.reshape({model.input(0): [1, 3, self.height, self.width]})
         self.compiled = core.compile_model(model, "CPU", {"INFERENCE_NUM_THREADS": str(threads),
                                                            "PERFORMANCE_HINT": "LATENCY"})
+        # One compiled model has one inference request, so concurrent callers must take turns.
+        self._inference_lock = threading.Lock()
 
     def predict(self, frame, confidence):
         height, width = frame.shape[:2]
@@ -210,8 +227,9 @@ class OpenVINOYOLO:
         image = np.full((self.height, self.width, 3), 114, np.uint8)
         image[top:top + scaled.shape[0], left:left + scaled.shape[1]] = scaled
         blob = np.ascontiguousarray(image[:, :, ::-1].transpose(2, 0, 1)[None], dtype=np.float32) / 255.0
-        outputs = self.compiled(blob)
-        result = np.asarray(next(iter(outputs.values()))).squeeze()
+        with self._inference_lock:
+            outputs = self.compiled(blob)
+            result = np.array(next(iter(outputs.values()))).squeeze()
         return decode_yolo(result, self.classes, self.keypoints, confidence, scale, left, top, width, height)
 
 
