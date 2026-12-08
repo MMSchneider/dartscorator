@@ -32,7 +32,7 @@ Vision remembers each camera's hardware details, USB position and board view. A 
 
 The calibration wizard opens full screen and guides each camera through four steps. The current step is highlighted at the top, finished steps are ticked and you can go back to a finished step. A banner over the photo tells you what to do next.
 
-1. **Photo.** Empty the board and select **Take photo**. The live picture is shown while you frame the board. Photo checks warn about blur, poor light or a board that is too close to the edge.
+1. **Photo.** Empty the board and select **Take photo**. The live picture is shown while you frame the board. Photo checks warn about blur, poor light or a board that is too close to the edge. When the board is cut off or close to an image side, the photo shows the detected outer ring with the affected part in red and the edge zone in orange, and the message names the side (for example "at the left of the image"); **More tools → Check photo quality** shows the same marks.
 2. **Fit.** Choose how to find the board: **Automatic** (OpenCV, recommended), **AI assisted** (needs an installed model) or **By hand**. By hand asks for four points on the outer edge of the double ring: top, right, bottom and left of the photo.
 3. **Numbers.** Compare the numbers drawn on the grid with the printed numbers on the board. Select **Yes, they match**, or **No, turn the grid**, pick a printed number you can read and click inside its wedge. **Fine-tune the grid** lets you adjust single points.
 4. **Save.** The alignment is checked automatically. Every wire shows a tick or says how far it is off. Select **Save calibration**. **Preview flat board** shows the board as seen from the front.

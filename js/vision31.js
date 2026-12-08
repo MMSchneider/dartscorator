@@ -323,7 +323,12 @@
       return `<circle class="v31-ai-center" data-r="8" cx="${item.x}" cy="${item.y}" r="8"><title>${esc(item.class)} · ${Math.round(item.confidence * 100)}%</title></circle>` +
         keypoints.map((point) => `<circle class="v31-ai-keypoint ${point.confidence < .35 ? "low-confidence" : ""}" data-r="4" cx="${point.x}" cy="${point.y}" r="4"><title>${esc(item.class)} · ${esc(point.name)} · ${Math.round(point.confidence * 100)}%</title></circle>`).join("");
     }).join("");
-    return `<svg class="v31-edit-overlay" viewBox="0 0 ${width} ${height}" aria-label="Projected scoring grid, fitted points and optional AI predictions">${grid}${aiPoints}${markers}</svg>`;
+    return `<svg class="v31-edit-overlay" viewBox="0 0 ${width} ${height}" aria-label="Projected scoring grid, fitted points and optional AI predictions">${edgeMarksFor(id, width, height)}${grid}${aiPoints}${markers}</svg>`;
+  }
+  /** Framing marks for the camera's current photo, once its photo check has finished. */
+  function edgeMarksFor(id, width, height) {
+    const info = state.placement[id];
+    return info && !info.pending && info.frame_id === state.capture[id]?.frame_id ? edgeMarks(info, width, height) : "";
   }
   /**
    * Keep markers, labels and line widths a constant size in screen pixels.
@@ -338,6 +343,32 @@
     svg.style.setProperty("--sector-label-size", `${14 * unit}px`);
     svg.querySelectorAll("[data-r]").forEach((node) => node.setAttribute("r", Number(node.dataset.r) * unit));
     svg.querySelectorAll("[data-fs]").forEach((node) => { node.style.fontSize = `${Number(node.dataset.fs) * unit}px`; });
+  }
+  /**
+   * Orange bands along the image sides the board runs too close to, and the detected outer ring with the cut-off part in
+   * red. `info` is the placement result for the shown photo. Returns "" when the board is framed well.
+   */
+  function edgeMarks(info, width, height) {
+    const framing = info?.framing;
+    if (!framing?.sides?.length) return "";
+    const band = Math.min(width, height) * .02;
+    const rects = { left: [0, 0, band, height], right: [width - band, 0, band, height], top: [0, 0, width, band], bottom: [0, height - band, width, band] };
+    const bands = framing.sides.map((side) => `<rect class="v31-edge-band" x="${rects[side][0]}" y="${rects[side][1]}" width="${rects[side][2]}" height="${rects[side][3]}"/>`).join("");
+    const points = framing.outline, at = ([x, y]) => `${(x * width).toFixed(1)} ${(y * height).toFixed(1)}`;
+    const ring = `M${points.map(at).join(" L")}Z`;
+    const cut = points.map((point, index) => {
+      const next = points[(index + 1) % points.length];
+      return point[2] || next[2] ? `M${at(point)} L${at(next)}` : "";
+    }).join("");
+    return `${bands}<path class="v31-edge-ring" d="${ring}"/><path class="v31-edge-flag" d="${cut}"/>`;
+  }
+  /** The photo of a capture with the framing marks over it, or "" when nothing needs marking. */
+  function edgePhotoHtml(id) {
+    const capture = state.capture[id], info = state.placement[id];
+    if (!capture || info?.frame_id !== capture.frame_id || !info.framing?.sides?.length) return "";
+    return `<figure class="v31-edge-figure"><div class="vision31-photo"><img src="${photo(capture.original)}" alt="Camera ${id} photo with the cut-off part of the board marked">
+      <svg class="v31-edit-overlay" viewBox="0 0 ${capture.width} ${capture.height}" style="--k:${(capture.width / 600).toFixed(2)}" aria-hidden="true">${edgeMarks(info, capture.width, capture.height)}</svg></div>
+      <figcaption>Red: where the board is cut off or too close to the ${esc(info.framing.sides.join(", "))} edge. Orange bands: the image edge zone.</figcaption></figure>`;
   }
   function rectifiedOverlay(view) {
     const matrix = view?.transforms?.board_to_rectified;
@@ -954,6 +985,7 @@
     state.placement[id] = { ...result, frame_id: frameId };
     openDialog(`<h3>Camera ${id} placement</h3><p>${result.ready ? "This view is ready for a first calibration fit." : "Improve the failing checks and retake the photo."}</p>
       <ul class="vision31-checks">${result.checks.map((check) => `<li><strong>${esc(check.label)} · ${esc(check.level)}</strong><br>${esc(check.message)}</li>`).join("")}</ul>
+      ${edgePhotoHtml(id)}
       <p>AI placement: ${esc(result.ai?.message || "No AI placement result")}</p>
       <p class="vision31-small">Measured sharpness ${esc(result.measurements.sharpness)}; median brightness ${esc(result.measurements.brightness)}.</p>
       <div class="vision31-actions">${button("Close", "close-dialog")}</div>`);

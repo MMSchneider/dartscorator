@@ -359,3 +359,9 @@ details.v31-more > summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .v31-run-state.is-running::before, .v31-busy::before { animation: none; }
 }
+/* Photo check: where the board is cut off by the image edge. --k keeps line widths constant on screen. */
+.v31-edge-band { fill: rgba(255, 159, 64, .3); pointer-events: none; }
+.v31-edge-ring { fill: none; stroke: #ffb347; stroke-width: calc(2px * var(--k, 1)); stroke-dasharray: calc(8px * var(--k, 1)) calc(6px * var(--k, 1)); pointer-events: none; }
+.v31-edge-flag { fill: none; stroke: #ff5a4a; stroke-width: calc(5px * var(--k, 1)); stroke-linecap: round; pointer-events: none; }
+.v31-edge-figure { margin: .75rem 0; }
+.v31-edge-figure figcaption { margin-top: .4rem; font-size: .85rem; color: #aab8cb; }

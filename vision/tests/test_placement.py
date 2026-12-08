@@ -46,6 +46,25 @@ class PlacementTests(unittest.TestCase):
         if result["opencv_found"]:
             self.assertNotEqual(next(check for check in result["checks"] if check["label"] == "Board in view")["level"], "pass")
 
+    def test_cut_off_side_is_named_and_marked_on_the_outline(self):
+        image = np.full((480, 640, 3), 105, np.uint8)
+        cv2.ellipse(image, (188, 240), (180, 150), 0, 0, 360, (245, 245, 245), 6)
+        result = assess_placement(image)
+        self.assertTrue(result["opencv_found"])
+        self.assertEqual(result["framing"]["sides"], ["left"])
+        message = next(check for check in result["checks"] if check["label"] == "Board in view")["message"]
+        self.assertIn("left of the image", message)
+        flagged = [point for point in result["framing"]["outline"] if point[2]]
+        self.assertTrue(flagged)
+        self.assertTrue(all(point[0] < .03 for point in flagged))
+
+    def test_centered_board_has_no_marked_sides(self):
+        image = np.full((480, 640, 3), 105, np.uint8)
+        cv2.ellipse(image, (320, 240), (180, 150), 8, 0, 360, (245, 245, 245), 6)
+        framing = assess_placement(image)["framing"]
+        self.assertEqual(framing["sides"], [])
+        self.assertFalse(any(point[2] for point in framing["outline"]))
+
 
 if __name__ == "__main__":
     unittest.main()
