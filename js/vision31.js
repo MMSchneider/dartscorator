@@ -259,7 +259,7 @@
         ${needsIdentification(camera) ? identifyNotice(camera) : `<p class="vision31-small">${esc(statusText(camera))}</p>`}<p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · ${esc(camera.measured_fps || camera.fps)} fps</p>
         ${saved?.rotation !== undefined && saved.rotation !== camera.rotation ? `<p class="vision31-status warning">The saved calibration used ${esc(saved.rotation)}°. The view now uses ${esc(camera.rotation)}°.</p><div class="vision31-actions">${button("Restore saved orientation", "restore-orientation", camera.id)}</div>` : ""}
         <div class="vision31-actions">${needsIdentification(camera) ? "" : button(next.label, next.action, camera.id, next.style)}${button("Settings", "camera-settings", camera.id)}
-          <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Auto orientation", "orientation", camera.id)}${button("Auto optimize", "optimize", camera.id)}${button("Snapshot", "snapshot", camera.id)}${button("Reconnect", "reconnect", camera.id)}</div></details></div>
+          <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Auto orientation", "orientation", camera.id)}${button("Auto optimize", "optimize", camera.id)}${button("Settings assistant", "assistant", camera.id)}${button("Snapshot", "snapshot", camera.id)}${button("Reconnect", "reconnect", camera.id)}</div></details></div>
       </article>`; }).join("")}</div>
       <details class="v31-help"><summary>How camera identity works</summary><p>Each camera has its own identity and calibration. Cameras of the same model often report the same USB ID, so Vision also uses the USB port and the saved board view. After a reboot or when a camera moves to another port, Vision asks you to confirm which camera is which. Look at the live picture, compare it with the saved view and confirm. Plugging each camera into the same port every time avoids the question.</p></details>`;
   }
@@ -973,7 +973,7 @@
       <label class="vision31-field">Move view horizontally<input name="display_pan_x" type="range" min="0" max="1" step="0.01" value="${esc(camera.display_pan?.[0] ?? .5)}"></label>
       <label class="vision31-field">Move view vertically<input name="display_pan_y" type="range" min="0" max="1" step="0.01" value="${esc(camera.display_pan?.[1] ?? .5)}"></label>
       <p class="vision31-small">Zoom and pan affect this display only. Calibration and scoring keep the full camera image.</p>
-      <div class="vision31-actions"><button class="btn btn-primary" type="submit">Apply</button>${button("Hardware controls", "hardware-controls", id)}${button("Cancel", "close-dialog")}</div></form>`);
+      <div class="vision31-actions"><button class="btn btn-primary" type="submit">Apply</button>${button("Hardware controls", "hardware-controls", id)}${button("Settings assistant", "assistant", id)}${button("Cancel", "close-dialog")}</div></form>`);
   }
   async function hardwareControls(id) {
     const result = await api(`${cam(id)}/settings/preview`, "POST");
@@ -1080,6 +1080,64 @@
       <p>${result.control ? `Tested ${esc(result.control.name)}: ${esc(result.control.before)} → ${esc(result.control.after)}. ${result.improved ? "Measured improvement." : "No measured improvement; inspect the wires before keeping."}` : "No safe supported control change was found."}</p>
       <ul class="vision31-checks">${(result.before?.recommendations || []).map((item) => `<li><strong>${esc(item.problem)}</strong> · measured ${esc(item.measurement)}<br>${esc(item.action)} ${esc(item.tradeoff)}</li>`).join("")}</ul>
       <div class="vision31-actions">${result.token ? `${button("Keep", "keep-optimization", id, "primary")}${button("Revert", "revert-optimization", id)}` : button("Close", "close-dialog")}</div>`);
+  }
+  /** Wording for the assistant dialog: what it will do and how the result is judged. */
+  function assistantIntro() {
+    const settings = state.ai?.settings || {}, engine = engineSetup();
+    const modelReady = settings.enabled && (settings.mode !== "opencv" || settings.comparison) && engine.status.calibration === "ready";
+    return `<p>Clear the board and keep the lights as they are during play. The assistant tries the contrast, brightness, hue and the other image settings your camera offers, one at a time, and keeps what helps detection most. Nothing is saved until you choose Keep.</p>
+      <p class="vision31-small">${modelReady ? "Each picture is scored by the local AI calibration model: the better it finds the board's rings, bull and numbers, the higher the score. This takes a few minutes."
+        : "No AI calibration model is active, so picture quality is measured with OpenCV. For the best result, install the AI models and turn them on in Engine settings first."}</p>`;
+  }
+  function assistantHtml(id, status) {
+    const scores = (status.baseline != null && status.best != null) ? `Detection score ${Math.round(status.baseline * 100)} → ${Math.round(status.best * 100)}` : "";
+    const message = ["error", "cancelled", "done", "kept"].includes(status.state) && status.message
+      ? `<div class="vision31-notice ${status.state === "error" ? "error" : status.state === "kept" ? "success" : ""}" role="status">${esc(status.message)}</div>` : "";
+    if (status.state === "running") {
+      const { done = 0, total = 0, current = "" } = status.progress || {};
+      return `<h3>Camera ${id} settings assistant</h3><p>${esc(status.message || "Working…")}</p>
+        <progress class="v31-progress" max="${Math.max(total, done, 1)}" value="${done}" aria-label="Assistant progress"></progress>
+        <p class="vision31-small">${current ? `Testing ${esc(current)}. ` : ""}${done} of about ${total} pictures checked. Keep the board clear.</p>
+        ${status.note ? `<p class="vision31-small">${esc(status.note)}</p>` : ""}
+        <div class="vision31-actions">${button("Cancel", "assistant-cancel", id)}</div>`;
+    }
+    if (status.state === "ready") {
+      return `<h3>Camera ${id} settings assistant</h3><p>${esc(status.message)}</p>
+        <div class="vision31-workspace"><figure><figcaption>Before</figcaption><img src="${photo(status.before_image)}" alt="Picture before the assistant"></figure>
+        <figure><figcaption>With the new settings</figcaption><img src="${photo(status.after_image)}" alt="Picture with the new settings"></figure></div>
+        <p><strong>${esc(scores)}</strong> <span class="vision31-small">(${status.engine === "ai" ? "AI model" : "OpenCV"})</span></p>
+        <ul class="vision31-checks">${status.changes.map((item) => `<li><strong>${esc(item.name.replaceAll("_", " "))}</strong>: ${esc(item.before)} → ${esc(item.after)}</li>`).join("")}</ul>
+        <div class="vision31-actions">${button("Keep these settings", "assistant-keep", id, "primary")}${button("Revert", "assistant-revert", id)}</div>`;
+    }
+    return `<h3>Camera ${id} settings assistant</h3>${message}${assistantIntro()}
+      <div class="vision31-actions">${button(status.state === "idle" ? "Start" : "Start again", "assistant-start", id, "primary")}${button("Close", "close-dialog")}</div>`;
+  }
+  let assistantTimer = null;
+  function renderAssistant() {
+    if (state.assistant) openDialog(assistantHtml(state.assistant.id, state.assistant.status));
+  }
+  /** Poll while the assistant works or waits for a decision, which also keeps the preview from expiring. */
+  function pollAssistant(id) {
+    clearTimeout(assistantTimer);
+    assistantTimer = setTimeout(async () => {
+      if (state.assistant?.id !== id || !$("dialog").open) return;
+      try { state.assistant.status = await api(`${cam(id)}/assistant`); }
+      catch (error) { notice(error.message, "error"); return; }
+      renderAssistant();
+      if (["running", "ready"].includes(state.assistant.status.state)) pollAssistant(id);
+    }, 1500);
+  }
+  async function openAssistant(id) {
+    state.assistant = { id, status: await api(`${cam(id)}/assistant`) };
+    renderAssistant();
+    if (["running", "ready"].includes(state.assistant.status.state)) pollAssistant(id);
+  }
+  /** Close the assistant: stop a running search or revert a result nobody kept. */
+  async function cancelAssistant() {
+    clearTimeout(assistantTimer);
+    const current = state.assistant;
+    state.assistant = null;
+    if (current && ["running", "ready"].includes(current.status.state)) await api(`${cam(current.id)}/assistant/cancel`, "POST").catch(() => {});
   }
   function aiSettings() {
     const settings = state.ai.settings || {}, models = state.ai.models || [], engine = engineSetup();
@@ -1330,7 +1388,7 @@
       case "open-ai": await aiSettings(); break;
       case "camera-settings": await cameraSettings(id); break;
       case "hardware-controls": await hardwareControls(id); break;
-      case "close-dialog": await cancelPreview(); if (state.optimization?.token) await api(`${cam(state.optimization.id)}/settings/cancel`, "POST", { token: state.optimization.token }); state.optimization = null; closeDialog(); break;
+      case "close-dialog": await cancelAssistant(); await cancelPreview(); if (state.optimization?.token) await api(`${cam(state.optimization.id)}/settings/cancel`, "POST", { token: state.optimization.token }); state.optimization = null; closeDialog(); break;
       case "preview-controls": {
         await flushHardwarePreview(); break;
       }
@@ -1376,6 +1434,11 @@
         notice("Orientation applied. Review calibration before scoring.", "success"); break;
       }
       case "optimize": await optimize(id); break;
+      case "assistant": await openAssistant(id); break;
+      case "assistant-start": state.assistant = { id, status: await api(`${cam(id)}/assistant`, "POST") }; renderAssistant(); pollAssistant(id); break;
+      case "assistant-cancel": state.assistant.status = await api(`${cam(id)}/assistant/cancel`, "POST"); renderAssistant(); break;
+      case "assistant-keep": await api(`${cam(id)}/assistant/keep`, "POST"); state.assistant = null; clearTimeout(assistantTimer); closeDialog(); await refresh(); notice("Camera settings saved. Check the calibration again.", "success"); break;
+      case "assistant-revert": await cancelAssistant(); closeDialog(); notice("Camera settings reverted."); break;
       case "keep-optimization": await api(cam(id), "PUT", { preview_token: state.optimization.token }); state.optimization = null; closeDialog(); await refresh(); notice("Optimized control kept. Check calibration again.", "success"); break;
       case "revert-optimization": await api(`${cam(id)}/settings/cancel`, "POST", { token: state.optimization.token }); state.optimization = null; closeDialog(); notice("Camera setting reverted."); break;
       case "confirm-identity": await api(`${cam(id)}/identity/confirm`, "POST", { device_path: state.cameras.find((item) => item.id === id).device }); await refresh(); if ($("dialog").open) closeDialog(); notice(`Camera ${id} identity confirmed. Calibration still needs independent validation.`, "success"); break;
@@ -1898,6 +1961,7 @@
   $("refresh").addEventListener("click", (event) => task(event.currentTarget, refresh));
   $("dialog").addEventListener("cancel", (event) => {
     event.preventDefault(); task(null, async () => {
+      await cancelAssistant();
       await cancelPreview();
       if (state.optimization?.token) await api(`${cam(state.optimization.id)}/settings/cancel`, "POST", { token: state.optimization.token });
       state.optimization = null; closeDialog();

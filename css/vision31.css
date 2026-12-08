@@ -167,6 +167,7 @@
 .v31-layout svg text { fill: #e7edf6; font-size: 10px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
 .v31-layout ul { display: grid; gap: .25rem; margin: 0 0 .5rem; padding: 0; list-style: none; }
 .v31-layout p { margin: 0; }
+.v31-progress { width: 100%; height: .9rem; accent-color: #3484ff; }
 .v31-identify { display: grid; gap: .5rem; margin: .75rem 0; padding: .85rem 1rem; border: 1px solid #9c6f32; border-radius: 12px; background: #2b2518; grid-column: 1 / -1; }
 .v31-identify strong { color: #ffd18a; font-size: 1.05rem; }
 .v31-identify p { margin: 0; color: #e7edf6; }

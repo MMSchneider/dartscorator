@@ -46,6 +46,7 @@ from .placement import assess_placement
 from .layout import clock_position, estimate_camera_position, judge_layout
 from .orientation import propose_orientation
 from .camera_optimize import analyze_image, candidate_control, quality_stage
+from .camera_assistant import SettingsAssistant
 from .ai import AIManager
 from .ai_calibration import propose_ai_calibration
 from .camera import CameraManager, CameraWorker
@@ -160,6 +161,7 @@ detection = DetectionManager(manager, config)
 calibration_captures = CalibrationCaptures(config.path.parent / "calibration-sessions")
 ai = AIManager(os.getenv("VISION_MODEL_DIR", config.path.parent / "models"))
 detection.ai = ai
+assistant = SettingsAssistant(manager, ai, lambda: detection.status()["running"])
 vision_lock = threading.RLock()
 
 
@@ -398,6 +400,42 @@ def camera_orientation_proposal(camera_id: int):
     except (ValueError, cv2.error) as exc:
         return {"status": "manual", "reason": "Automatic orientation is unavailable: " + str(exc) +
                 ". Set rotation and flips by eye, then confirm a numbered field during calibration."}
+
+
+@app.post("/api/cameras/{camera_id}/assistant")
+def start_settings_assistant(camera_id: int) -> dict:
+    """Start tuning the camera's image controls for the best detection. Poll the GET route for progress."""
+    valid_camera(camera_id)
+    try:
+        return assistant.start(camera_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/cameras/{camera_id}/assistant")
+def settings_assistant_status(camera_id: int) -> dict:
+    valid_camera(camera_id)
+    return assistant.status(camera_id)
+
+
+@app.post("/api/cameras/{camera_id}/assistant/cancel")
+def cancel_settings_assistant(camera_id: int) -> dict:
+    """Stop a running search or revert a result that has not been kept."""
+    valid_camera(camera_id)
+    try:
+        return assistant.cancel(camera_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/api/cameras/{camera_id}/assistant/keep")
+def keep_settings_assistant(camera_id: int) -> dict:
+    """Save the previewed settings as the camera's hardware controls."""
+    valid_camera(camera_id)
+    try:
+        return assistant.keep(camera_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.post("/api/cameras/{camera_id}/optimize")
