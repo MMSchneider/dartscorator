@@ -581,6 +581,19 @@
       <p class="vision31-small">Check the bull, triple and double wires. Click a field to test scoring.</p>
       ${button("Close rectified view", "close-dialog")}`);
   }
+  /**
+   * Convert a pointer position to the SVG's own drawing units. It uses the element's box and viewBox, not getScreenCTM():
+   * Firefox returns a matrix that is off by the page's CSS zoom factor (the UI scale setting), which scored taps on the
+   * wrong field.
+   */
+  function svgPoint(svg, clientX, clientY) {
+    const box = svg.getBoundingClientRect(), view = svg.viewBox.baseVal;
+    const unit = Math.min(box.width / view.width, box.height / view.height) || 1;
+    return {
+      x: view.x + (clientX - box.left - (box.width - view.width * unit) / 2) / unit,
+      y: view.y + (clientY - box.top - (box.height - view.height * unit) / 2) / unit,
+    };
+  }
   /** The board with up to three test darts, an optional chosen spot and optional extra markup. Positions arrive in mm. */
   function boardMarkup(events = [], latest = null, target = null, extra = "", className = "") {
     const geo = state.geometry;
@@ -1149,6 +1162,9 @@
       ["opencv", "OpenCV only", "Classic image processing. Works everywhere and needs no download."],
       ["hybrid", "OpenCV + AI check", "OpenCV finds the dart and the AI model double-checks it. If they disagree, OpenCV wins and you see a warning."],
       ["ai", "AI first", "The AI model finds the dart and OpenCV only cross-checks. If the AI sees nothing, no dart is reported."]];
+    const analyses = [
+      ["video", "Video (recommended)", "Looks at several pictures while the dart settles and keeps the result most of them agree on. A change that could not be read as a dart is checked again for a few seconds instead of being forgotten. Uses more CPU."],
+      ["single", "One picture", "Uses a single picture after the board has been still for a moment. Fastest, but one bad picture can miss a dart."]];
     const hasTip = installed("tip").length > 0, current = settings.mode || "opencv";
     openDialog(`<h3>Engine settings</h3><p class="v31-lead">OpenCV is built in and always works. An AI model is optional and helps in two places: finding the board in a photo and finding a dart tip.</p>
       ${!hasModel ? `<p class="v31-callout">No AI model is installed. The options below that need one are switched off. Install the optional models with <code>bash scripts/pi/install-vision-ai.sh</code> on Linux, or follow the Vision install guide.</p>`
@@ -1158,6 +1174,9 @@
           <input type="radio" name="mode" value="${value}" ${current === value ? "checked" : ""} ${value !== "opencv" && !hasTip && current !== value ? "disabled" : ""}>
           <span class="v31-mode-body"><span class="v31-mode-head">${engineChip(value === "opencv" ? "opencv" : value)}<strong>${title}</strong></span><span>${text}</span></span></label>`).join("")}
           <label class="vision31-control-toggle"><input type="checkbox" name="comparison" ${settings.comparison ? "checked" : ""} ${hasTip ? "" : "disabled"}> Also run the AI quietly to compare. It never changes the score. Only used with OpenCV only.</label></fieldset>
+        <fieldset><legend>Pictures per throw</legend>${analyses.map(([value, title, text]) => `<label class="v31-mode">
+          <input type="radio" name="analysis" value="${value}" ${(settings.analysis || "video") === value ? "checked" : ""}>
+          <span class="v31-mode-body"><span class="v31-mode-head"><strong>${title}</strong></span><span>${text}</span></span></label>`).join("")}</fieldset>
         <fieldset><legend>AI models</legend>
           ${select("calibration_model", modelOptions("calibration"), settings.calibration_model, `Board calibration model · ${modelStatusWords[engine.status.calibration] || engine.status.calibration}`)}
           ${select("tip_model", modelOptions("tip"), settings.tip_model, `Dart-tip model · ${modelStatusWords[engine.status.tip] || engine.status.tip}`)}
@@ -1667,8 +1686,7 @@
     const board = event.target.closest(".vision31-board");
     if (board && board.classList.contains("is-static")) return;
     if (board) {
-      const point = board.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
-      const local = point.matrixTransform(board.getScreenCTM().inverse());
+      const local = svgPoint(board, event.clientX, event.clientY);
       const x = local.x, y = local.y;
       const radius = state.geometry.double_outer_radius_mm;
       task(null, async () => {
@@ -1832,7 +1850,7 @@
           refresh().catch((error) => notice(error.message, "error"));
         } finally { clearDialogBusy(); }
       } else if (form.id === "v31-ai-form") {
-        const names = ["comparison", "mode", "calibration_model", "tip_model", "confidence"];
+        const names = ["comparison", "mode", "analysis", "calibration_model", "tip_model", "confidence"];
         const values = Object.fromEntries(names.map((name) => [name, form.elements[name].type === "checkbox" ? form.elements[name].checked : form.elements[name].value]));
         values.confidence = Number(values.confidence);
         // AI is on exactly when something uses it, so there is no separate master switch to forget.
@@ -1862,8 +1880,7 @@
   });
   root.addEventListener("pointermove", (event) => {
     if (drag?.pointerId !== event.pointerId || !drag.svg.isConnected) return;
-    const point = drag.svg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
-    const local = point.matrixTransform(drag.svg.getScreenCTM().inverse());
+    const local = svgPoint(drag.svg, event.clientX, event.clientY);
     const box = drag.svg.viewBox.baseVal;
     const x = Math.max(0, Math.min(1, local.x / box.width));
     const y = Math.max(0, Math.min(1, local.y / box.height));

@@ -32,7 +32,11 @@ DEFAULT_AI = {
     "enabled": False, "mode": "opencv", "comparison": False, "calibration_model": "", "tip_model": "",
     # 0 means automatic: use every CPU core, which is what the inference needs to finish quickly.
     "confidence": 0.45, "input_width": 0, "cpu_threads": 0,
+    # "video" judges a landed dart from several consecutive pictures and keeps watching a change that was not
+    # explained; "single" uses one picture per throw (the behavior before video analysis existed).
+    "analysis": "video",
 }
+ANALYSIS_MODES = ("video", "single")
 MAX_CPU_THREADS = 8
 
 
@@ -103,6 +107,8 @@ class AIManager:
                 raise ValueError("Choose OpenCV, AI or Hybrid mode")
             if not 0.05 <= float(updated["confidence"]) <= 0.95:
                 raise ValueError("Confidence must be between 0.05 and 0.95")
+            if updated["analysis"] not in ANALYSIS_MODES:
+                raise ValueError("Choose video or single-picture analysis")
             if int(updated["input_width"]) not in {0, 320, 640, 960, 1280}:
                 raise ValueError("Choose a supported inference width")
             if not 0 <= int(updated["cpu_threads"]) <= MAX_CPU_THREADS:

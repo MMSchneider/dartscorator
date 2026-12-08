@@ -15,6 +15,8 @@ Vision recognises the board and the darts with two engines. A coloured label alw
 
 Choose how they work together under **Overview → Engine settings**. **OpenCV only** is the default. **OpenCV + AI check** lets OpenCV find the dart and the model double-check it; if they disagree OpenCV wins and you get a warning. **AI first** lets the model find the dart and OpenCV only cross-check it. If the model sees nothing, no dart is reported. An extra option runs the model quietly next to OpenCV to compare the two without ever changing a score. Without installed models these options are switched off. [Install the local AI models](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data)
 
+**Pictures per throw** (also under **Engine settings**) chooses how much video Vision looks at. **Video** (the default) uses the pictures of the whole second in which a dart settles, so one blurred or hidden frame cannot lose it: the tip must show up in about half of them, and the AI model checks two of them. A change that could not be read as a dart, for example a shadow or a hand that has just left, is looked at again for four seconds before Vision accepts it as the new empty board, so a dart that was hidden at first is still found. **One picture** takes a single picture once the board is still (the behaviour of earlier versions); it is a little faster and uses less CPU.
+
 ## Camera setup
 
 1. Connect up to three supported USB cameras. Empty the board, light it evenly and check on **Cameras** that each preview includes the entire double ring with the 20 at the top.

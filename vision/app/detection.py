@@ -34,6 +34,7 @@ from .diagnostics import log
 from .geometry import BoardProjection, score_board_point
 from .tuning import propose_camera_tuning
 from .ai_tip import combine_tip, new_dart_tip
+from .temporal import fuse_ai_tips, fuse_candidates, vote_tolerance, votes_needed
 
 
 DEFAULT_SETTINGS = {
@@ -49,6 +50,13 @@ TEST_DART_LIMIT = 3
 # A full test turn restarts after the board has looked empty for this long without movement.
 CLEAR_BOARD_SECONDS = 1.0
 CLEAR_MOTION_LIMIT = 0.001
+# Video analysis: pictures kept per camera, AI inferences per camera and throw, and how an unexplained change is
+# watched. A change that no camera could turn into a dart is looked at again every RECHECK_INTERVAL seconds, and is
+# only accepted as the new empty-board reference after RECHECK_SECONDS.
+VIDEO_WINDOW = 8
+VIDEO_AI_PICTURES = 2
+RECHECK_INTERVAL = 0.6
+RECHECK_SECONDS = 4.0
 # A camera needs this many reviewed throws, spread over the board, before a correction is proposed.
 MIN_REVIEWS_PER_CAMERA = 5
 # A camera whose every reviewed throw landed this close to the true spot needs no correction.
@@ -218,6 +226,12 @@ class DetectionManager:
         self._clear_frames: dict[int, np.ndarray] = {}
         self._empty_since: float | None = None
         self._rearmed_at = 0.0
+        # Video analysis state, used only by the detection thread except `_pending`, which reset() also clears.
+        # `_tracks` keeps the last pictures per camera with their mask and OpenCV candidate. `_pending` maps a camera
+        # to the time a change on it first went unexplained.
+        self._tracks: dict[int, deque] = {}
+        self._pending: dict[int, float] = {}
+        self._last_recheck = 0.0
         self._metrics = {"processing_fps": 0.0, "processing_cycles": 0.0, "latency_ms": 0.0}
         self._last_frames: dict[int, np.ndarray] = {}
         self._motion_started: float | None = None
@@ -284,6 +298,7 @@ class DetectionManager:
             self._running = False
             self._references.clear()
             self._last_frames.clear()
+            self._pending.clear()
             self._debug_jpegs.clear()
             self._debug_status.clear()
             self._stop.set()
@@ -301,6 +316,7 @@ class DetectionManager:
             self._empty_since = None
             self._references.clear()
             self._camera_tokens.clear()
+            self._pending.clear()
             self._last_event = None
             self._motion_started = None
             self._last_error = ""
@@ -574,6 +590,10 @@ class DetectionManager:
                 turn_id = self._turn_id
                 old_tokens = dict(self._camera_tokens)
                 last_frames = dict(self._last_frames)
+            ai_settings = self.ai.settings() if self.ai else None
+            video = (ai_settings or {}).get("analysis", "video") == "video"
+            if not video and self._tracks:
+                self._tracks.clear()
             current: dict[int, np.ndarray] = {}
             masks: dict[int, np.ndarray] = {}
             candidates: dict[int, dict[str, Any]] = {}
@@ -614,6 +634,9 @@ class DetectionManager:
                     candidate["tip"] = choose_tip(candidate, frame.shape[1], frame.shape[0], centre)
                     if token:
                         candidates[camera_id] = candidate
+                if video and token:
+                    self._tracks.setdefault(camera_id, deque(maxlen=VIDEO_WINDOW)).append(
+                        {"time": cycle, "reference": previous, "frame": frame, "mask": mask, "candidate": candidate})
                 if settings["debug"]:
                     status = {"camera_id": camera_id, "candidate": candidate is not None, "reference_motion": round(camera_reference_motion, 5), "live_motion": round(camera_live_motion, 5), "mask_pixels": int(np.count_nonzero(mask)), "threshold": threshold, "contours": len(cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0])}
                     self._publish_debug(camera_id, debug_frame(frame, mask, candidate, camera_id, camera_reference_motion, camera_live_motion, threshold), status)
@@ -633,32 +656,50 @@ class DetectionManager:
                 now = time.monotonic()
                 if live_motion > 0.003:
                     self._motion_started = now
-                settled = self._motion_started and now - self._motion_started >= float(settings["stabilization_seconds"])
+                settled = bool(self._motion_started and now - self._motion_started >= float(settings["stabilization_seconds"]))
+                # Video analysis keeps looking at a change nobody could explain instead of absorbing it at once.
+                recheck = (video and not settled and self._motion_started is None and bool(self._pending)
+                           and live_motion <= 0.003 and now - self._last_recheck >= RECHECK_INTERVAL)
+                if recheck:
+                    self._last_recheck = now
+                pending = set(self._pending)
             self._update_clear_state(current, tokens, masks, settings, threshold, live_motion, turn_id)
-            if settled:
-                if self.ai:
-                    ai_settings = self.ai.settings()
-                    if ai_settings["enabled"] and (ai_settings["mode"] != "opencv" or ai_settings["comparison"]):
-                        for camera_id, frame in current.items():
-                            if not tokens.get(camera_id) or camera_id not in masks:
-                                continue
-                            # A camera that saw no change cannot confirm a new tip, and its mask would make
-                            # motion_crop send the whole frame through the model. Skipping it saves a full inference.
-                            if not has_motion(masks[camera_id]):
-                                continue
-                            try:
-                                crop, offset = motion_crop(frame, masks[camera_id])
-                                predictions = restore_prediction_coordinates(self.ai.predict("tip", crop), offset)
-                                ai_candidate = new_dart_tip(predictions, masks[camera_id])
-                                mode = "comparison" if ai_settings["mode"] == "opencv" else ai_settings["mode"]
-                                combined = combine_tip(ai_candidate, candidates.get(camera_id), mode)
-                                if combined:
-                                    combined["model"] = ai_settings["tip_model"]
-                                    candidates[camera_id] = combined
-                                else:
-                                    candidates.pop(camera_id, None)
-                            except ValueError as exc:
-                                log("WARNING", "ai", f"AI tip inference failed; using OpenCV: {exc}", camera_id)
+            if settled or recheck:
+                if video:
+                    window = float(settings["stabilization_seconds"]) + 0.2
+                    for camera_id in [key for key in current if tokens.get(key) and key in masks]:
+                        entries = [item for item in self._tracks.get(camera_id, ())
+                                   if item["reference"] is references.get(camera_id) and cycle - item["time"] <= window]
+                        fused = fuse_candidates([item["candidate"] for item in entries], vote_tolerance(current[camera_id].shape[1]),
+                                                votes_needed(len(entries))) if entries else candidates.get(camera_id)
+                        if fused:
+                            candidates[camera_id] = fused
+                        else:
+                            candidates.pop(camera_id, None)
+                if ai_settings and ai_settings["enabled"] and (ai_settings["mode"] != "opencv" or ai_settings["comparison"]):
+                    for camera_id, frame in current.items():
+                        if not tokens.get(camera_id) or camera_id not in masks or (recheck and camera_id not in pending):
+                            continue
+                        # A camera that saw no change cannot confirm a new tip, and its mask would make
+                        # motion_crop send the whole frame through the model. Skipping it saves a full inference.
+                        if not has_motion(masks[camera_id]):
+                            continue
+                        pictures = self._ai_pictures(camera_id, references, cycle, window, frame, masks[camera_id]) if video else [(frame, masks[camera_id])]
+                        results = [self._ai_tip(camera_id, picture, mask) for picture, mask in pictures]
+                        if not any(good for good, _ in results):
+                            continue
+                        found = [tip for _, tip in results if tip]
+                        ai_candidate = (fuse_ai_tips(found, vote_tolerance(frame.shape[1])) if video else (found[0] if found else None))
+                        mode = "comparison" if ai_settings["mode"] == "opencv" else ai_settings["mode"]
+                        combined = combine_tip(ai_candidate, candidates.get(camera_id), mode)
+                        if combined:
+                            combined["model"] = ai_settings["tip_model"]
+                            candidates[camera_id] = combined
+                        else:
+                            candidates.pop(camera_id, None)
+                if recheck:
+                    candidates = {key: item for key, item in candidates.items() if key in pending}
+                emitted = False
                 if candidates:
                     eligible = {key: item for key, item in candidates.items()
                                 if self.cameras.verification.token(key) == tokens[key]
@@ -666,11 +707,58 @@ class DetectionManager:
                     event = self._score_candidates(eligible, current, masks)
                     if event["camera_ids"]:
                         event["latency_ms"] = round((time.monotonic() - cycle) * 1000, 1)
-                        self._emit_event(event, current, references, masks, turn_id, tokens)
+                        emitted = self._emit_event(event, current, references, masks, turn_id, tokens)
+                ignored = []
                 with self._lock:
                     if turn_id == self._turn_id:
-                        self._references.update(current)
+                        adopt = dict(current)
+                        full_turn = settings["mode"] == "preview" and len(self._test_darts) >= TEST_DART_LIMIT
+                        if video and not emitted and not full_turn:
+                            now = time.monotonic()
+                            for camera_id in list(adopt):
+                                if not tokens.get(camera_id) or camera_id not in masks:
+                                    continue
+                                if cv2.countNonZero(masks[camera_id]) < int(settings["min_area"]):
+                                    self._pending.pop(camera_id, None)
+                                elif now - self._pending.setdefault(camera_id, now) < RECHECK_SECONDS:
+                                    del adopt[camera_id]
+                                else:
+                                    self._pending.pop(camera_id)
+                                    ignored.append(camera_id)
+                        else:
+                            self._pending.clear()
+                        self._references.update(adopt)
                         self._motion_started = None
+                if ignored:
+                    log("INFO", "detection", "A change on the board could not be read as a dart and was accepted as background", cameras=ignored)
+
+    def _ai_tip(self, camera_id: int, frame: np.ndarray, mask: np.ndarray) -> tuple[bool, dict[str, Any] | None]:
+        """Run the tip model on the changed region of one picture.
+
+        Returns (True, candidate-or-None) when the model ran, and (False, None) when inference failed, in which case
+        the caller keeps the OpenCV result.
+        """
+        try:
+            crop, offset = motion_crop(frame, mask)
+            predictions = restore_prediction_coordinates(self.ai.predict("tip", crop), offset)
+            return True, new_dart_tip(predictions, mask)
+        except ValueError as exc:
+            log("WARNING", "ai", f"AI tip inference failed; using OpenCV: {exc}", camera_id)
+            return False, None
+
+    def _ai_pictures(self, camera_id: int, references: dict, cycle: float, window: float,
+                     frame: np.ndarray, mask: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Pick up to VIDEO_AI_PICTURES settled pictures (latest and a middle one) to run the model on.
+
+        Only pictures taken against the current reference and showing a change qualify, because the model is
+        cropped to the changed region. Falls back to the current picture.
+        """
+        usable = [(item["frame"], item["mask"]) for item in self._tracks.get(camera_id, ())
+                  if item["reference"] is references.get(camera_id) and cycle - item["time"] <= window and has_motion(item["mask"])]
+        if not usable:
+            return [(frame, mask)]
+        indexes = sorted({len(usable) - 1, (len(usable) - 1) // 2})[-VIDEO_AI_PICTURES:]
+        return [usable[index] for index in indexes]
 
     def _update_clear_state(self, current: dict[int, np.ndarray], tokens: dict, masks: dict[int, np.ndarray],
                             settings: dict, threshold: int, live_motion: float, turn_id: str) -> None:
@@ -760,7 +848,7 @@ class DetectionManager:
                 quality = (candidate.get("ai_confidence", 0.0) if candidate.get("method") in {"ai", "hybrid"}
                            else min(1.0, candidate["elongation"] / 8.0))
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "image_size": [frame.shape[1], frame.shape[0]], "axis": candidate["axis"], "endpoints": candidate["endpoints"], "quality": quality, "mask_pixels": int(np.count_nonzero(masks[camera_id])), **result.as_dict(),
-                        **{key: candidate[key] for key in ("method", "model", "ai_tip", "opencv_tip", "ai_confidence", "tip_difference_px", "ai_disagreement", "ai_missed", "ai_keypoints") if key in candidate}}
+                        **{key: candidate[key] for key in ("method", "model", "ai_tip", "opencv_tip", "ai_confidence", "tip_difference_px", "ai_disagreement", "ai_missed", "ai_keypoints", "votes", "frames", "ai_votes") if key in candidate}}
             except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError) as exc:
                 item = {"camera_id": camera_id, "tip": [round(x, 2), round(y, 2)], "quality": 0.0, "rejected": str(exc)}
             results.append(item)
@@ -783,13 +871,14 @@ class DetectionManager:
                 chosen = score_board_point(*np.median(positions, axis=0)).as_dict()
         return {"id": uuid.uuid4().hex, "timestamp": time.time(), **{key: chosen[key] for key in ("code", "score", "board_x_mm", "board_y_mm", "uncertain") if key in chosen}, "quality": round(quality, 3), "confidence": confidence, "camera_ids": [item["camera_id"] for item in valid], "camera_results": results, "decision": "pending", "mode": self._settings["mode"]}
 
-    def _emit_event(self, event: dict, frames: dict[int, np.ndarray], references: dict[int, np.ndarray], masks: dict[int, np.ndarray], turn_id, tokens) -> None:
+    def _emit_event(self, event: dict, frames: dict[int, np.ndarray], references: dict[int, np.ndarray], masks: dict[int, np.ndarray], turn_id, tokens) -> bool:
+        """Publish a scored throw. Returns True when it was recorded, False when it was dropped (stale turn, full test turn)."""
         with self._lock:
             preview = event.get("mode", self._settings["mode"]) == "preview"
             if event["id"] in self._event_tokens or turn_id != self._turn_id or not self._running or any(
                 self.cameras.verification.token(key) != tokens[key] for key in event["camera_ids"]
             ) or (preview and len(self._test_darts) >= TEST_DART_LIMIT):
-                return
+                return False
             event["turn_id"] = turn_id
         # Encoding several full camera frames can take seconds on a Pi. Keep
         # status, review, and test requests responsive while that work runs.
@@ -798,7 +887,7 @@ class DetectionManager:
             if turn_id != self._turn_id or not self._running or any(
                 self.cameras.verification.token(key) != tokens[key] for key in event["camera_ids"]
             ) or (preview and len(self._test_darts) >= TEST_DART_LIMIT):
-                return
+                return False
             self._throw_number += 1
             event["throw_number"] = self._throw_number
             self._event_tokens[event["id"]] = {key: tokens[key] for key in event["camera_ids"]}
@@ -818,6 +907,7 @@ class DetectionManager:
         for loop, queue in subscribers:
             if not loop.is_closed():
                 loop.call_soon_threadsafe(self._enqueue, queue, event)
+        return True
 
     @staticmethod
     def _enqueue(queue, event):

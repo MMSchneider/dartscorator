@@ -107,6 +107,79 @@ class DetectionTests(unittest.TestCase):
             self.assertNotEqual(status["turn_id"], turn)
             self.assertGreater(status["rearmed_at"], 0)
 
+    def run_loop(self, directory, analysis, script, ticks, ai_settings=None, predictions=None):
+        """Drive the real detection loop synchronously with one scripted camera and a fake clock.
+
+        `script(index)` returns the frame for cycle `index`; every cycle advances the clock by 0.12 s.
+        `ai_settings` replaces the engine settings and `predictions` is what the tip model returns.
+        Returns the manager and the mock that received the emitted events.
+        """
+        worker = Mock()
+        ticker = type("Ticker", (), {"count": 0, "clock": 1000.0})()
+        worker.corrected_image.side_effect = lambda: ("capture", None, script(ticker.count - 1))
+        cameras = Mock()
+        cameras.workers = {1: worker}
+        cameras.verification.token.return_value = ("connection", "calibration")
+        cameras.verification.validate_frame.return_value = True
+        manager = DetectionManager(cameras, ConfigStore(Path(directory) / "config.json"))
+        manager._running = True
+        manager.ai = Mock()
+        manager.ai.settings.return_value = ai_settings or {"analysis": analysis, "enabled": False, "mode": "opencv", "comparison": False}
+        manager.ai.predict.return_value = predictions or []
+        manager._score_candidates = Mock(return_value={"id": "event", "camera_ids": [1]})
+        manager._emit_event = Mock(return_value=True)
+
+        def wait(_timeout):
+            ticker.count += 1
+            ticker.clock += 0.12
+            return ticker.count > ticks
+        manager._stop = Mock(wait=wait)
+        projection = Mock()
+        projection.board_to_image.return_value = (160.0, 120.0)
+        with patch("app.detection.time.monotonic", side_effect=lambda: ticker.clock), \
+                patch("app.detection.BoardProjection.from_calibration", return_value=projection):
+            manager._run_loop()
+        return manager, manager._emit_event
+
+    def test_video_analysis_keeps_a_change_that_could_not_be_read_as_a_dart(self):
+        empty = np.zeros((240, 320, 3), dtype=np.uint8)
+        dart = empty.copy()
+        cv2.line(dart, (80, 120), (220, 120), (255, 255, 255), 8)
+        shadow = dart.copy()
+        cv2.circle(shadow, (150, 120), 90, (255, 255, 255), -1)
+        # A round shadow hides the dart while it settles, then goes away without a pause long enough to matter.
+        script = lambda index: empty if index < 2 else shadow if index < 9 else dart
+        with TemporaryDirectory() as directory:
+            _, single = self.run_loop(directory, "single", script, 20)
+            _, video = self.run_loop(directory, "video", script, 20)
+        self.assertEqual(single.call_count, 0)
+        self.assertEqual(video.call_count, 1)
+
+    def test_video_analysis_runs_the_tip_model_on_two_settled_pictures(self):
+        empty = np.zeros((240, 320, 3), dtype=np.uint8)
+        dart = empty.copy()
+        cv2.line(dart, (80, 120), (220, 120), (255, 255, 255), 8)
+        prediction = {"class": "tip", "confidence": .9, "box": [70, 100, 230, 140],
+                      "keypoints": [{"name": "tip", "x": 80.0, "y": 120.0, "confidence": .9}]}
+        with TemporaryDirectory() as directory:
+            manager, emitted = self.run_loop(directory, "video", lambda index: empty if index < 2 else dart, 14,
+                                             {"enabled": True, "mode": "ai", "comparison": False, "tip_model": "tip", "analysis": "video"},
+                                             predictions=[prediction])
+        self.assertEqual(manager.ai.predict.call_count, 2)
+        candidate = manager._score_candidates.call_args.args[0][1]
+        self.assertEqual((candidate["method"], candidate["ai_votes"]), ("ai", 2))
+
+    def test_video_analysis_accepts_an_unexplained_change_after_a_while(self):
+        empty = np.zeros((240, 320, 3), dtype=np.uint8)
+        shadow = empty.copy()
+        cv2.circle(shadow, (150, 120), 90, (255, 255, 255), -1)
+        script = lambda index: empty if index < 2 else shadow
+        with TemporaryDirectory() as directory:
+            manager, emitted = self.run_loop(directory, "video", script, 60)
+        self.assertEqual(emitted.call_count, 0)
+        self.assertEqual(manager._pending, {})
+        self.assertTrue(np.array_equal(manager._references[1], shadow))
+
     def test_event_image_encoding_does_not_block_status(self):
         with TemporaryDirectory() as directory:
             cameras = Mock()

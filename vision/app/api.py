@@ -584,6 +584,7 @@ class AISettings(BaseModel):
     confidence: Annotated[float | None, Field(ge=.05, le=.95)] = None
     input_width: Literal[0, 320, 640, 960, 1280] | None = None
     cpu_threads: Annotated[int | None, Field(ge=0, le=8)] = None
+    analysis: Literal["video", "single"] | None = None
 
 
 @app.get("/api/ai")
