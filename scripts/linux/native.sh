@@ -398,6 +398,7 @@ case $action in
     valid_port "$port" || fail 'Choose a port from 1024 to 65535.'
     validate_service_ports || fail 'Choose distinct service ports between 1024 and 65535.'
     ensure_host_service_tools
+    printf 'Installing DartScorator Native to: %s\n  App files: %s\n  Your data, settings and backups: %s\n' "$root" "$runtime" "$data"
     mkdir -p -- "$data"
     clear_runtime "$stage"
     mkdir -- "$stage"
