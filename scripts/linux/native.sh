@@ -34,10 +34,14 @@ Usage: bash install.sh --native [install|open|stop|status|remove] [options]
   --local-only       Bind to this machine (install only, the fresh default)
   --vision           Install the camera service (includes private Python)
   --vision-port PORT Set the private Vision port (default 18083)
+  --vision-ai        Install the Vision AI runtime (OpenVINO) and the pinned
+                     calibration and dart-tip models (includes --vision)
   --usb-keypad       Install the USB Dartkeypad bridge
   --keypad-port PORT Set the private keypad bridge port (default 18081)
   --commentary       Install local speech and commentary (includes private Python)
   --commentary-port PORT Set the private commentary port (default 18085)
+  --all              Install every module: Vision with AI, USB keypad and
+                     commentary, and allow LAN devices unless --local-only is given
 
 Remove stops the app and deletes its runtime. Data and backups stay in data/.
 HELP
@@ -53,12 +57,16 @@ requested_bind=
 requested_vision=
 requested_keypad=
 requested_commentary=
+requested_vision_ai=
+requested_all=
 while [[ $# -gt 0 ]]; do
   case $1 in
     --directory) requested_directory=${2:?--directory requires a path}; shift ;;
     --port) requested_port=${2:?--port requires a number}; shift ;;
     --vision) requested_vision=${requested_vision:-default} ;;
     --vision-port) requested_vision=${2:?--vision-port requires a number}; [[ $requested_vision != 0 ]] || fail 'Choose a Vision port from 1024 to 65535.'; shift ;;
+    --vision-ai) requested_vision_ai=1; requested_vision=${requested_vision:-default} ;;
+    --all) requested_all=1 ;;
     --usb-keypad) requested_keypad=${requested_keypad:-default} ;;
     --keypad-port) requested_keypad=${2:?--keypad-port requires a number}; [[ $requested_keypad != 0 ]] || fail 'Choose a keypad bridge port from 1024 to 65535.'; shift ;;
     --commentary) requested_commentary=${requested_commentary:-default} ;;
@@ -73,9 +81,18 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+# --all selects every module and LAN access, while explicit ports and --local-only still apply.
+if [[ -n $requested_all ]]; then
+  requested_vision=${requested_vision:-default}
+  requested_vision_ai=1
+  requested_keypad=${requested_keypad:-default}
+  requested_commentary=${requested_commentary:-default}
+  requested_bind=${requested_bind:-0.0.0.0}
+fi
+
 [[ $(uname -s) == Linux ]] || fail 'This native installer requires Linux.'
 [[ $EUID -ne 0 ]] || fail 'Run the native installer as your normal user.'
-if [[ $action != install && -n $requested_port$requested_bind$requested_vision$requested_keypad$requested_commentary ]]; then
+if [[ $action != install && -n $requested_port$requested_bind$requested_vision$requested_vision_ai$requested_keypad$requested_commentary ]]; then
   fail 'Set network access, service options and ports during install.'
 fi
 for utility in realpath flock; do
@@ -351,6 +368,7 @@ case $action in
     [[ -z $requested_port ]] || port=$requested_port
     [[ -z $requested_bind ]] || bind=$requested_bind
     case $requested_vision in '') ;; default) if [[ $vision_port == 0 ]]; then vision_port=18083; fi ;; *) vision_port=$requested_vision ;; esac
+    if [[ -n $requested_vision_ai ]]; then vision_ai=1; fi
     case $requested_keypad in '') ;; default) if [[ $keypad_port == 0 ]]; then keypad_port=18081; fi ;; *) keypad_port=$requested_keypad ;; esac
     case $requested_commentary in '') ;; default) if [[ $commentary_port == 0 ]]; then commentary_port=18085; fi ;; *) commentary_port=$requested_commentary ;; esac
     valid_port "$port" || fail 'Choose a port from 1024 to 65535.'
@@ -385,5 +403,6 @@ case $action in
     clear_runtime "$previous"
     ensure_keypad_access
     "$node" "$runtime/desktop.cjs" install "$root"
-    show_address ;;
+    show_address
+    if [[ $vision_ai == 1 ]]; then printf 'Enable the installed models in Settings > Vision > AI Settings.\n'; fi ;;
 esac

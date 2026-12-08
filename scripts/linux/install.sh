@@ -26,6 +26,9 @@
 # Options:
 #   --no-build   do not build; use images already loaded with scripts/build-pi-images.ps1
 #   --with-ai-models  install local AI runtime and pinned calibration/tip models (optional)
+#   --all        install every module: the stack already includes Vision, the USB keypad bridge,
+#                commentary and LAN access, so this adds the Vision AI runtime and models
+#                (same as --with-ai-models)
 #   --swap MB    swap size to configure (default: automatic by RAM, 1 GB -> 1024, 2 GB -> 512, 4 GB+ -> none; 0 = leave unchanged)
 #   --hostname N set the hostname to N without asking (reachable as N.local); without it you are asked
 #   --keep-hostname  do not ask, keep the current hostname (mDNS is still installed)
@@ -38,7 +41,7 @@
 #   --vision-port N    camera Vision HTTP port on the host (default 8001)
 #   --db-port N|off    expose MariaDB on 127.0.0.1:N (default off)
 #   --smtp-port N      outbound mail-server port (default 587; does not bind locally)
-#   --build | --no-build, --with-ai-models | --no-ai-models
+#   --build | --no-build, --with-ai-models | --no-ai-models | --all
 #   --yes              use defaults and flags without prompting
 #   --verbose | --quiet  choose detailed output or progress only (default quiet)
 #   --dry-run          show the setup plan without changing the system
@@ -74,7 +77,7 @@ while [ $# -gt 0 ]; do
     --verbose) VERBOSE=yes ;;
     --quiet) VERBOSE=no ;;
     --dry-run) DRY_RUN=1 ;;
-    --with-ai-models) WITH_AI_MODELS=1 ;;
+    --with-ai-models|--all) WITH_AI_MODELS=1 ;;
     --no-kiosk) KIOSK=0 ;;
     --kiosk) KIOSK=1 ;;
     --replace-host-services) REPLACE_HOST_SERVICES=1 ;;

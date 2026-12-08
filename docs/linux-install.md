@@ -57,6 +57,26 @@ If Camera setup has no preview, run `v4l2-ctl --list-devices` and `v4l2-ctl --de
 
 The `data` folder also holds Vision calibration, commentary settings and output, and `vision.log` and `commentary.log`. The start, stop and remove commands manage both services with the app.
 
+### Optional Vision AI models
+
+Add `--vision-ai` to install the optional OpenVINO runtime and the pinned calibration and dart-tip models. It includes `--vision`, so you do not need to pass both:
+
+```bash
+bash install.sh --native --vision-ai
+```
+
+Setup installs the runtime into the Vision environment, downloads the models with SHA-1 and size verification into `data/vision/models`, and fails without replacing the running app if either step cannot finish. The runtime needs x86-64 Linux or ARM64 Linux with glibc 2.35 or newer (for example Ubuntu 22.04 or Debian 12). Setup remembers the option on upgrades, and the models stay in `data` when you remove the app. In **Settings → Vision → AI Settings**, select the models and enable Hybrid mode.
+
+### Install every module at once
+
+`--all` installs Vision with AI models, the USB Dartkeypad bridge and commentary, and allows trusted LAN devices:
+
+```bash
+bash install.sh --native --all
+```
+
+Combine it with `--local-only` to keep access to this computer, or with `--port`, `--vision-port`, `--keypad-port` and `--commentary-port` to choose ports.
+
 ### Restore an older backup
 
 In **Settings → Advanced → Database backup**, choose a Dart Scorator backup ZIP or SQL file. The app detects supported legacy MariaDB/MySQL backups, converts them to SQLite and creates a safety backup before replacing current data. A ZIP also restores the included settings and sound files. Under **Time zones for older SQL backups**, enter the original time zones if the old installation used different ones. See the [database migration guide](migration/database-migration-guide.md) for supported dumps and recovery options.
@@ -125,7 +145,7 @@ bash install.sh
 
 Useful options are `--hostname NAME`, `--keep-hostname`, `--kiosk`, `--no-kiosk`, `--web-port N`, `--keyserver-port N`, `--vision-port N`, `--db-port N|off`, `--smtp-port N`, `--replace-host-services`, `--keep-host-services`, `--swap MB`, and `--no-build`.
 
-Use `--with-ai-models` to include the optional Vision AI models on a fresh setup. On an existing deployment, run `bash scripts/pi/install-vision-ai.sh` from the app checkout to update only Vision. See the [local AI guide](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data).
+Use `--with-ai-models` to include the optional Vision AI models on a fresh setup. `--all` is the same switch: the Docker stack already includes Vision, the keypad bridge, commentary and LAN access, so it only adds the AI runtime and models. On an existing deployment, run `bash scripts/pi/install-vision-ai.sh` from the app checkout to update only Vision. See the [local AI guide](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data).
 
 See [Vision installation](vision-install.md) for camera discovery, simulation and hardware checks, and the [playing guide](playing.md#vision-camera-setup-and-scoring-tests) for calibration and the scoring test.
 

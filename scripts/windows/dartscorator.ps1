@@ -26,7 +26,9 @@ param(
     [switch]$LocalOnly,
     [switch]$VisionSimulation,
     [switch]$VisionCameras,
+    [switch]$VisionAi,
     [switch]$UsbKeypad,
+    [switch]$All,
     [switch]$InstallNode,
     [switch]$NoBrowser,
     [switch]$Yes,
@@ -381,6 +383,13 @@ function Install-NativeVision([string]$Source) {
     }
     & $visionPython -m pip install --only-binary=:all: -r (Join-Path $Source 'vision/requirements-windows.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the Windows Vision dependencies.' }
+    if ($VisionAi) {
+        # OpenVINO publishes Windows wheels for x64 only. Models live in the persistent vision data directory.
+        & $visionPython -m pip install --only-binary=:all: -r (Join-Path $Source 'vision/requirements-ai.txt')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not install the Vision AI runtime. It requires 64-bit Intel/AMD Windows.' }
+        & $visionPython (Join-Path $Source 'vision/tools/install_throwvision_models.py') both --root (Join-Path $visionData 'models')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not download the Vision AI models. Check your internet connection and rerun setup.' }
+    }
     Copy-Item -LiteralPath (Join-Path $Source 'vision/main.py'), (Join-Path $Source 'vision/app') -Destination $visionRuntime -Recurse -Force
 }
 
@@ -409,6 +418,20 @@ function Start-NativeVision([int]$VisionPort) {
 
 try {
     if ($Lan -and $LocalOnly) { throw 'Choose either -Lan or -LocalOnly.' }
+    # -All selects every module (commentary is part of the Docker image) and LAN access. -LocalOnly still applies.
+    if ($All) {
+        if ($Action -ne 'Install') { throw 'Set modules and network access during Install.' }
+        $UsbKeypad = $true
+        $VisionCameras = $true
+        $VisionAi = $true
+        $InstallNode = $true
+        if (-not $LocalOnly) { $Lan = $true }
+    }
+    if ($VisionAi) {
+        if ($Action -ne 'Install') { throw 'Set up Vision AI during Install.' }
+        if ($VisionSimulation) { throw 'Vision AI needs real cameras. Use -VisionCameras instead of -VisionSimulation.' }
+        $VisionCameras = $true
+    }
     if ($Action -eq 'Install' -and (Test-Path -LiteralPath $keyserverComposeFile)) { $UsbKeypad = $true }
     if ($VisionSimulation -and $VisionCameras) { throw 'Choose either -VisionSimulation or -VisionCameras.' }
     if ($Action -eq 'Install' -and -not ($VisionSimulation -or $VisionCameras)) {
@@ -446,6 +469,9 @@ try {
             if (-not $VisionCameras) { $VisionSimulation = Read-SetupChoice 'Install Vision with simulated cameras' $false }
         }
         if (-not $UsbKeypad) { $UsbKeypad = Read-SetupChoice 'Install USB Dartkeypad bridge (requires Node.js)' $false }
+        if ($VisionCameras -and -not $VisionAi) {
+            $VisionAi = Read-SetupChoice 'Install Vision AI runtime and camera models (64-bit Intel/AMD Windows)' $false
+        }
         if (-not $NoBrowser) { $NoBrowser = -not (Read-SetupChoice 'Open the browser when setup finishes' $true) }
         if (-not $Quiet -and -not $showDetails) { $showDetails = Read-SetupChoice 'Show detailed command output' $false }
         Write-Host "`nReview setup" -ForegroundColor Cyan
@@ -453,6 +479,7 @@ try {
         Write-Host "  Allow network devices: $Lan"
         $visionMode = if ($VisionCameras) { 'Windows cameras' } elseif ($VisionSimulation) { 'Simulation' } else { 'Off' }
         Write-Host "  Vision: $visionMode"
+        Write-Host "  Vision AI models: $VisionAi"
         Write-Host "  USB Dartkeypad bridge: $UsbKeypad"
         Write-Host "  Open browser: $(-not $NoBrowser)"
         Write-Host "  Verbose output: $showDetails"
@@ -648,6 +675,7 @@ try {
             throw 'The Vision service did not report the configured camera mode.'
         }
         Write-Host 'Open Settings > Vision > Camera setup to check the cameras.'
+        if ($VisionAi) { Write-Host 'Enable the installed models in Settings > Vision > AI Settings.' }
     }
     if ($Action -eq 'Install') {
         Set-DesktopShortcuts 'Dart Scorator' $installedScript (Join-Path $installDir 'favicon.ico') ' -FromShortcut'

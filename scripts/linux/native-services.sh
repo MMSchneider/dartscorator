@@ -21,7 +21,10 @@ read_service_ports() {
   vision_port=0
   keypad_port=0
   commentary_port=0
+  vision_ai=0
   if [[ -f $runtime/vision/port ]]; then read -r vision_port < "$runtime/vision/port" || return 1; fi
+  # The marker keeps the AI runtime across upgrades, because every install rebuilds the virtual environment.
+  if [[ -f $runtime/vision/ai ]]; then vision_ai=1; fi
   if [[ -f $runtime/keyserver/port ]]; then read -r keypad_port < "$runtime/keyserver/port" || return 1; fi
   if [[ -f $runtime/speech/port ]]; then read -r commentary_port < "$runtime/speech/port" || return 1; fi
   validate_service_ports
@@ -156,6 +159,17 @@ build_services() (
     "$stage/vision/venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
       -r "$source/vision/requirements.txt"
     "$stage/vision/venv/bin/python" -c 'import cv2, fastapi, uvicorn'
+    if [[ $vision_ai == 1 ]]; then
+      # OpenVINO publishes aarch64 wheels only for glibc 2.35 and newer (Ubuntu 22.04, Debian 12 or later).
+      "$stage/vision/venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
+        -r "$source/vision/requirements-ai.txt" ||
+        fail 'Could not install the Vision AI runtime. It requires x86-64 Linux or ARM64 Linux with glibc 2.35 or newer.'
+      "$stage/vision/venv/bin/python" -c 'import openvino' || fail 'Could not load the Vision AI runtime on this Linux system.'
+      # Models stay in the persistent data directory, so upgrades and removal keep them. The download is verified by hash.
+      "$stage/vision/venv/bin/python" "$source/vision/tools/install_throwvision_models.py" both --root "$data/vision/models" ||
+        fail 'Could not download the Vision AI models. Check your internet connection and rerun setup.'
+      : > "$stage/vision/ai"
+    fi
     cp -R -- "$source/vision/app" "$source/vision/main.py" "$stage/vision/"
     printf '%s\n' "$vision_port" > "$stage/vision/port"
     relocate_service_venv "$stage/vision/venv"

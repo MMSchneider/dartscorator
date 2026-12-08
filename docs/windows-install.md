@@ -87,6 +87,18 @@ From the source folder, run this command to add Vision to a new or existing nati
 
 Setup uses the installed Python interpreter and installs the Vision dependencies in a private virtual environment. If Python 3.12 or the launcher is missing, setup prints the prerequisite instructions before replacing an existing runtime. The native launcher starts and stops Vision with the app. It keeps Vision enabled in subsequent installer updates and uses loopback port 18083 by default. Choose a free service port with `-VisionPort 18084` if needed.
 
+Add `-VisionAi` to also install the optional OpenVINO runtime and the pinned calibration and dart-tip models (it includes `-VisionCameras`). The models are downloaded with integrity checks into `data\vision\models`, and the option is remembered on upgrades. The runtime needs 64-bit Intel/AMD Windows. Then select the models and enable Hybrid mode in **Settings → Vision → AI Settings**.
+
+```powershell
+.\Install-DartScorator-Native.cmd -VisionAi
+```
+
+Use `-All` to install every module (Vision with AI models, the USB Dartkeypad bridge and speech) and allow LAN access in one step. Combine it with `-LocalOnly` to keep PC-only access:
+
+```powershell
+.\Install-DartScorator-Native.cmd -All
+```
+
 In **Settings → Vision**, turn on **Vision enabled** and open **Camera setup** to check the previews. Vision stores profiles, test captures and diagnostics in `%LOCALAPPDATA%\DartScorator Native\data\vision`. Service logs are `vision.log` and `vision-error.log` in the `data` folder. **Remove** deletes the private environment and preserves the camera data. Include `-VisionCameras` when reinstalling to reuse those profiles. [Calibration and scoring test](vision-calibration.md)
 
 ### Vision with Docker Desktop
@@ -100,6 +112,8 @@ Choose **Install Vision for Windows cameras** in the wizard or run:
 Vision uses the Windows DirectShow driver for each camera. Open **Settings → Vision**, enable Vision, then use **Camera setup** to check the previews before calibrating. Camera modes and advanced hardware controls are driver-dependent. This installer uses the camera driver's available capture mode and installs the OpenCV runtime for scoring. [Calibration and scoring test](vision-calibration.md)
 
 The Start menu shortcut also starts the Windows Vision process. Setup keeps native camera profiles in `%LOCALAPPDATA%\DartScorator\vision-data`. Switch modes by rerunning the installer with the other Vision option. Each mode keeps its own profiles.
+
+Add `-VisionAi` (or answer yes to the AI question in the wizard) to install the optional OpenVINO runtime and models into the Windows Vision environment, and `-All` to enable every module (Windows cameras with AI, USB Dartkeypad with `-InstallNode`, and LAN access). Commentary is already part of the Docker image.
 
 ## Test Vision with simulated cameras
 

@@ -29,11 +29,13 @@ param(
     [ValidateRange(1024, 65535)]
     [int]$KeypadPort,
     [switch]$VisionCameras,
+    [switch]$VisionAi,
     [ValidateRange(1024, 65535)]
     [int]$VisionPort,
     [switch]$Speech,
     [ValidateRange(1024, 65535)]
     [int]$SpeechPort,
+    [switch]$All,
     [switch]$NoBrowser,
     [switch]$AutoStart
 )
@@ -66,6 +68,7 @@ $visionData = Join-Path $data 'vision'
 $visionPython = Join-Path $visionRuntime '.venv\Scripts\python.exe'
 $visionEntry = Join-Path $visionRuntime 'main.py'
 $visionPortFile = Join-Path $visionRuntime 'port.txt'
+$visionAiFile = Join-Path $visionRuntime 'ai.txt'
 $visionStopFile = Join-Path $visionRuntime 'stop.request'
 $speechRuntime = Join-Path $runtime 'speech'
 $speechEntry = Join-Path $runtime 'app\commentary\server.js'
@@ -412,7 +415,8 @@ function Get-NativePythonLauncher([bool]$ForSpeech) {
 }
 
 # Install camera support in a private virtual environment using the existing Windows dependencies.
-function Build-VisionRuntime([string]$Source, [string]$PythonLauncher, [int]$CameraPort) {
+# With -WithAi it also installs the OpenVINO runtime and the pinned models into the persistent data directory.
+function Build-VisionRuntime([string]$Source, [string]$PythonLauncher, [int]$CameraPort, [bool]$WithAi) {
     $visionSource = Join-Path $Source 'vision'
     $visionStage = Join-Path $stage 'vision'
     $environment = Join-Path $visionStage '.venv'
@@ -425,11 +429,21 @@ function Build-VisionRuntime([string]$Source, [string]$PythonLauncher, [int]$Cam
     if ($LASTEXITCODE -ne 0) { throw 'Could not install the Windows Vision dependencies.' }
     & $python -c 'import cv2, cv2_enumerate_cameras, fastapi, uvicorn'
     if ($LASTEXITCODE -ne 0) { throw 'Could not load the Windows Vision dependencies.' }
+    if ($WithAi) {
+        # OpenVINO publishes Windows wheels for x64 only.
+        & $python -m pip install --disable-pip-version-check --only-binary=:all: -r (Join-Path $visionSource 'requirements-ai.txt')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not install the Vision AI runtime. It requires 64-bit Intel/AMD Windows.' }
+        & $python -c 'import openvino'
+        if ($LASTEXITCODE -ne 0) { throw 'Could not load the Vision AI runtime.' }
+        & $python (Join-Path $visionSource 'tools/install_throwvision_models.py') both --root (Join-Path $visionData 'models')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not download the Vision AI models. Check your internet connection and rerun setup.' }
+        Set-Content -LiteralPath (Join-Path $visionStage 'ai.txt') -Value 1 -Encoding ascii
+    }
     Set-Content -LiteralPath (Join-Path $visionStage 'port.txt') -Value $CameraPort -Encoding ascii
 }
 
 # Build a complete replacement from the source package before stopping the installed services.
-function Build-NativeRuntime([string]$Source, [int]$BridgePort, [int]$CameraPort, [int]$CommentaryPort, [string]$PythonLauncher) {
+function Build-NativeRuntime([string]$Source, [int]$BridgePort, [int]$CameraPort, [int]$CommentaryPort, [string]$PythonLauncher, [bool]$WithVisionAi) {
     $version = (Get-Content -LiteralPath (Join-Path $Source '.nvmrc') -Raw).Trim()
     if ($version -notmatch '^24\.\d+\.\d+$') { throw 'The source package must pin its Node 24 runtime.' }
     $platform = $env:PROCESSOR_ARCHITEW6432
@@ -493,7 +507,7 @@ function Build-NativeRuntime([string]$Source, [int]$BridgePort, [int]$CameraPort
             Set-Content -LiteralPath (Join-Path $bridge 'port.txt') -Value $BridgePort -Encoding ascii
         } finally { Pop-Location }
     }
-    if ($CameraPort) { Build-VisionRuntime $Source $PythonLauncher $CameraPort }
+    if ($CameraPort) { Build-VisionRuntime $Source $PythonLauncher $CameraPort $WithVisionAi }
     if ($CommentaryPort) {
         . (Join-Path $PSScriptRoot 'speech.ps1')
         $speechStage = Join-Path $stage 'speech'
@@ -515,6 +529,16 @@ try {
     try { $locked = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
     if (-not $locked) { throw 'Another DartScorator Native setup or launcher is running for this directory.' }
     if ($Lan -and $LocalOnly) { throw 'Choose either -Lan or -LocalOnly.' }
+    # -All selects every module and LAN access, while explicit ports and -LocalOnly still apply.
+    if ($All) {
+        if ($Action -ne 'Install') { throw 'Set modules and network access during Install.' }
+        $UsbKeypad = $true
+        $VisionCameras = $true
+        $VisionAi = $true
+        $Speech = $true
+        if (-not $LocalOnly) { $Lan = $true }
+    }
+    if ($VisionAi) { $VisionCameras = $true }
     if (($Lan -or $LocalOnly) -and $Action -notin @('Install', 'Open')) { throw 'Set network access during Install or Open.' }
     if (-not (Confirm-OwnedInstall)) { return }
     if (-not (Test-Path -LiteralPath $runtime) -and (Test-Path -LiteralPath $previous)) {
@@ -584,11 +608,13 @@ try {
         $source = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
         if (-not (Test-Path -LiteralPath (Join-Path $source 'package-lock.json'))) { throw 'Run Install from the extracted source package.' }
         $pythonLauncher = if ($cameraPort -or $commentaryPort) { Get-NativePythonLauncher ($commentaryPort -gt 0) }
+        # The installed marker keeps the AI runtime across upgrades, because every install rebuilds the environment.
+        $withVisionAi = [bool]($cameraPort -and ($VisionAi -or (Test-Path -LiteralPath $visionAiFile)))
         New-Item -ItemType Directory -Path $data -Force | Out-Null
         Clear-RuntimeDirectory $stage
         New-Item -ItemType Directory -Path $stage | Out-Null
         try {
-            Build-NativeRuntime $source $bridgePort $cameraPort $commentaryPort $pythonLauncher
+            Build-NativeRuntime $source $bridgePort $cameraPort $commentaryPort $pythonLauncher $withVisionAi
             Stop-NativeApp
             Clear-RuntimeDirectory $previous
             if (Test-Path -LiteralPath $runtime) { Rename-Item -LiteralPath $runtime -NewName 'previous' }
@@ -627,6 +653,7 @@ try {
         }
     }
     Write-Host "DartScorator Native is ready at $url"
+    if ($Action -eq 'Install' -and $withVisionAi) { Write-Host 'Enable the installed models in Settings > Vision > AI Settings.' }
     if (-not $NoBrowser) { Open-DesktopBrowser $url $desktopSettings }
 } finally {
     if ($locked) { $mutex.ReleaseMutex() }
