@@ -43,6 +43,7 @@ from .calibration import (AlignmentError, alignment_comparison, alignment_qualit
                           landmark_template, rectified_frame, refine_alignment, refine_proposal)
 from .calibration_capture import CalibrationCaptures, sharp_image
 from .placement import assess_placement
+from .layout import clock_position, estimate_camera_position, judge_layout
 from .orientation import propose_orientation
 from .camera_optimize import analyze_image, candidate_control, quality_stage
 from .ai import AIManager
@@ -183,7 +184,8 @@ def set_vision_enabled(enabled: bool) -> bool:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    cv2.setNumThreads(2)
+    # Frame differencing and undistortion are parallel in OpenCV. Two threads left most of a 4-core machine idle.
+    cv2.setNumThreads(int(os.getenv("VISION_OPENCV_THREADS") or min(4, os.cpu_count() or 2)))
     config.ensure_persisted()
     configure(config.path.parent / "logs")
     try:
@@ -280,6 +282,26 @@ def cameras() -> dict:
         item.update(status_by_id[camera_id])
         result.append(item)
     return {"cameras": result, "simulation": manager.simulation}
+
+
+@app.get("/api/layout")
+def camera_layout() -> dict:
+    """Where each calibrated camera stands around the board, and whether the cameras are spread evenly."""
+    positions = []
+    for camera_id in range(1, 4):
+        camera = config.camera(camera_id)
+        calibration = camera["calibration"]
+        if not calibration.get("reference") or not calibration.get("points"):
+            continue
+        width, height = int(camera["width"]), int(camera["height"])
+        try:
+            projection = BoardProjection.from_calibration(calibration, width, height)
+            found = estimate_camera_position(projection.board_to_image_matrix, width, height)
+        except (ValueError, RuntimeError, cv2.error, np.linalg.LinAlgError):
+            found = None
+        if found:
+            positions.append({"camera_id": camera_id, **found, "clock": clock_position(found["azimuth_deg"])})
+    return {"cameras": positions, "estimated": True, **judge_layout(positions)}
 
 
 @app.put("/api/cameras/{camera_id}")
@@ -523,7 +545,7 @@ class AISettings(BaseModel):
     tip_model: str | None = None
     confidence: Annotated[float | None, Field(ge=.05, le=.95)] = None
     input_width: Literal[0, 320, 640, 960, 1280] | None = None
-    cpu_threads: Annotated[int | None, Field(ge=1, le=4)] = None
+    cpu_threads: Annotated[int | None, Field(ge=0, le=8)] = None
 
 
 @app.get("/api/ai")

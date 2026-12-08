@@ -91,6 +91,24 @@ class ReferenceFieldTests(unittest.TestCase):
         result = api.board_score(api.BoardScoreRequest(x_mm=0, y_mm=-103))
         self.assertEqual((result["code"], result["score"]), ("T20", 60))
 
+    def test_layout_reports_each_calibrated_cameras_direction_and_advice(self):
+        from tests.test_layout import HEIGHT, WIDTH, homography_for
+        corners = np.array([[-170., -170.], [170., -170.], [170., 170.], [-170., 170.]])
+
+        def camera(azimuth):
+            pixels = cv2.perspectiveTransform(corners[None], homography_for(azimuth, 40))[0]
+            points = (pixels / [WIDTH, HEIGHT]).tolist()
+            return {"width": WIDTH, "height": HEIGHT, "calibration": {"reference": "r.jpg", "points": points}}
+
+        cameras = {1: camera(30), 2: camera(70), 3: {"width": WIDTH, "height": HEIGHT, "calibration": {"reference": None, "points": []}}}
+        with patch.object(api.config, "camera", side_effect=lambda camera_id: cameras[camera_id]):
+            result = api.camera_layout()
+        self.assertEqual([item["camera_id"] for item in result["cameras"]], [1, 2])
+        self.assertLess(abs(result["cameras"][0]["azimuth_deg"] - 30), 4)
+        self.assertEqual(result["cameras"][0]["clock"], "1 o'clock")
+        self.assertEqual(result["status"], "uneven")
+        self.assertTrue(result["estimated"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -46,6 +46,9 @@ DEFAULT_SETTINGS = {
     "mode": "preview",
 }
 TEST_DART_LIMIT = 3
+# A full test turn restarts after the board has looked empty for this long without movement.
+CLEAR_BOARD_SECONDS = 1.0
+CLEAR_MOTION_LIMIT = 0.001
 # A camera needs this many reviewed throws, spread over the board, before a correction is proposed.
 MIN_REVIEWS_PER_CAMERA = 5
 # A camera whose every reviewed throw landed this close to the true spot needs no correction.
@@ -70,6 +73,11 @@ def difference_mask(before: np.ndarray, after: np.ndarray, sensitivity: int = 30
     mask = cv2.threshold(delta, max(1, int(sensitivity)), 255, cv2.THRESH_BINARY)[1]
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     return cv2.morphologyEx(cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel), cv2.MORPH_CLOSE, kernel)
+
+
+def has_motion(mask: np.ndarray) -> bool:
+    """True when the difference mask contains at least one changed pixel."""
+    return cv2.countNonZero(mask) > 0
 
 
 def motion_crop(frame: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, tuple[int, int]]:
@@ -205,6 +213,11 @@ class DetectionManager:
         self._turn_id = uuid.uuid4().hex
         self._throw_number = 0
         self._test_darts: list[dict[str, Any]] = []
+        # Clear-board snapshots per camera, kept while no test dart is on the board. A full test turn compares the
+        # live view with them to notice that the darts were removed.
+        self._clear_frames: dict[int, np.ndarray] = {}
+        self._empty_since: float | None = None
+        self._rearmed_at = 0.0
         self._metrics = {"processing_fps": 0.0, "processing_cycles": 0.0, "latency_ms": 0.0}
         self._last_frames: dict[int, np.ndarray] = {}
         self._motion_started: float | None = None
@@ -242,7 +255,7 @@ class DetectionManager:
     def status(self) -> dict:
         with self._lock:
             last = self._last_event
-            status = {"running": self._running, "settings": dict(self._settings), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error, "debug_cameras": list(self._debug_status.values()), "turn_id": self._turn_id, **self._metrics}
+            status = {"running": self._running, "settings": dict(self._settings), "latest": last, "history_count": len(self._history), "references": sorted(self._references), "frames_processed": self._frames_processed, "last_motion": round(self._last_motion, 5), "last_cycle": self._last_cycle, "last_error": self._last_error, "debug_cameras": list(self._debug_status.values()), "turn_id": self._turn_id, "rearmed_at": self._rearmed_at, **self._metrics}
             status["test_darts"] = []
             for dart in self._test_darts:
                 result = dart.get("correction", dart)
@@ -284,6 +297,8 @@ class DetectionManager:
             self._turn_id = uuid.uuid4().hex
             self._throw_number = 0
             self._test_darts.clear()
+            self._clear_frames.clear()
+            self._empty_since = None
             self._references.clear()
             self._camera_tokens.clear()
             self._last_event = None
@@ -619,12 +634,17 @@ class DetectionManager:
                 if live_motion > 0.003:
                     self._motion_started = now
                 settled = self._motion_started and now - self._motion_started >= float(settings["stabilization_seconds"])
+            self._update_clear_state(current, tokens, masks, settings, threshold, live_motion, turn_id)
             if settled:
                 if self.ai:
                     ai_settings = self.ai.settings()
                     if ai_settings["enabled"] and (ai_settings["mode"] != "opencv" or ai_settings["comparison"]):
                         for camera_id, frame in current.items():
                             if not tokens.get(camera_id) or camera_id not in masks:
+                                continue
+                            # A camera that saw no change cannot confirm a new tip, and its mask would make
+                            # motion_crop send the whole frame through the model. Skipping it saves a full inference.
+                            if not has_motion(masks[camera_id]):
                                 continue
                             try:
                                 crop, offset = motion_crop(frame, masks[camera_id])
@@ -651,6 +671,57 @@ class DetectionManager:
                     if turn_id == self._turn_id:
                         self._references.update(current)
                         self._motion_started = None
+
+    def _update_clear_state(self, current: dict[int, np.ndarray], tokens: dict, masks: dict[int, np.ndarray],
+                            settings: dict, threshold: int, live_motion: float, turn_id: str) -> None:
+        """Remember what the empty board looks like, and start a new test turn once a full turn is cleared again.
+
+        While no test dart is on the board and the live view still matches the last reference, the current frames
+        become the clear-board snapshots. After the third test dart, the turn restarts when every verified camera
+        shows the snapshot again (no change above `min_area`) and nothing moves for at least one second. The frames
+        compared are the same ones scoring uses, so a camera that cannot score is never consulted.
+        """
+        min_area = int(settings["min_area"])
+        with self._lock:
+            if turn_id != self._turn_id or not self._running or settings["mode"] != "preview":
+                return
+            darts = len(self._test_darts)
+            clear = dict(self._clear_frames)
+        verified = [camera_id for camera_id, token in tokens.items() if token and camera_id in current]
+        if not verified:
+            return
+        if darts == 0:
+            if all(camera_id in masks and cv2.countNonZero(masks[camera_id]) < min_area for camera_id in verified):
+                with self._lock:
+                    if turn_id == self._turn_id:
+                        self._clear_frames = {camera_id: current[camera_id] for camera_id in verified}
+                        self._empty_since = None
+            return
+        comparable = [camera_id for camera_id in verified
+                      if camera_id in clear and clear[camera_id].shape == current[camera_id].shape]
+        cleared = (darts >= TEST_DART_LIMIT and bool(comparable) and live_motion < CLEAR_MOTION_LIMIT and all(
+            cv2.countNonZero(difference_mask(clear[camera_id], current[camera_id], threshold)) < min_area
+            for camera_id in comparable))
+        now = time.monotonic()
+        with self._lock:
+            if turn_id != self._turn_id or not self._running:
+                return
+            if not cleared:
+                self._empty_since = None
+                return
+            if self._empty_since is None:
+                self._empty_since = now
+                return
+            if now - self._empty_since < max(CLEAR_BOARD_SECONDS, float(settings["stabilization_seconds"])):
+                return
+            self._turn_id = uuid.uuid4().hex
+            self._throw_number = 0
+            self._test_darts.clear()
+            self._motion_started = None
+            self._empty_since = None
+            self._references.update(current)
+            self._rearmed_at = time.time()
+        log("INFO", "detection", "Board cleared. Test turn restarted", cameras=sorted(comparable))
 
     def _score_candidates(self, candidates: dict[int, dict[str, Any]], frames: dict[int, np.ndarray], masks: dict[int, np.ndarray]) -> dict[str, Any]:
         # A true contact point projects to the same board position in each

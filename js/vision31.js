@@ -139,10 +139,11 @@
   }
   async function refresh() {
     if (!visionEnabled) return;
-    const [cameras, ai, detection, geometry, reviews] = await Promise.all([
+    const [cameras, ai, detection, geometry, reviews, layout] = await Promise.all([
       api("cameras"), api("ai"), api("detection"), state.geometry ? Promise.resolve(state.geometry) : api("geometry"),
-      api("detection/reviews").catch(() => state.reviews)]);
+      api("detection/reviews").catch(() => state.reviews), api("layout").catch(() => state.layout)]);
     state.cameras = cameras.cameras;
+    state.layout = layout;
     state.ai = ai;
     state.detection = detection;
     state.geometry = geometry;
@@ -230,8 +231,27 @@
       <div class="v31-overview-foot"><span>${state.detection?.running ? "Detection is running." : "Detection is stopped."} ${latest ? `Latest throw: ${esc(hitName(latest.code))}.` : "No test throw yet."}</span>
         ${state.detection?.last_error ? `<span class="vision31-status warning">${esc(state.detection.last_error)}</span>` : ""}</div>`;
   }
+  /** Where the calibrated cameras stand around the board, drawn like a clock, with plain advice on the spacing. */
+  function layoutCard() {
+    const layout = state.layout, cameras = layout?.cameras || [];
+    const help = "The slot number (1, 2 or 3) does not change scoring. Where the cameras stand does: every dart should be seen from clearly different directions. With three cameras, space them evenly, about 120° apart, all aiming at the bull. With two, place them opposite each other.";
+    if (!cameras.length) return `<section class="vision31-card v31-layout"><h4>Where to place the cameras</h4><p class="vision31-small">${esc(help)}</p></section>`;
+    const point = (degrees, radius) => [100 + radius * Math.sin(degrees * Math.PI / 180), 100 - radius * Math.cos(degrees * Math.PI / 180)];
+    const markers = cameras.map((item) => {
+      const [x, y] = point(item.azimuth_deg, 80);
+      return `<line class="v31-layout-ray" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="100" y2="100"/><g><circle class="v31-layout-cam" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12"/><text x="${x.toFixed(1)}" y="${y.toFixed(1)}">${item.camera_id}</text></g>`;
+    }).join("");
+    const advice = (layout.advice || []).map((sentence) => `<p class="vision31-status warning">${esc(sentence)}</p>`).join("");
+    const verdict = layout.status === "ok" ? '<p class="v31-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> The cameras are spread well around the board.</p>' : "";
+    return `<section class="vision31-card v31-layout" aria-labelledby="v31-layout-title"><h4 id="v31-layout-title">Where the cameras stand</h4>
+      <div class="v31-layout-body"><svg viewBox="0 0 200 200" role="img" aria-label="Camera directions around the board, seen from the front">
+          <circle class="v31-layout-board" cx="100" cy="100" r="58"/><text x="100" y="52" class="v31-layout-20">20</text>${markers}</svg>
+        <div><ul>${cameras.map((item) => `<li><strong>Camera ${item.camera_id}</strong> · about ${esc(item.clock)}</li>`).join("")}</ul>${verdict}${advice}</div></div>
+      <p class="vision31-small">${esc(help)} Positions are estimated from the saved calibrations.</p></section>`;
+  }
   function renderCameras() {
     $("cameras").innerHTML = `<div class="v31-page-head"><div><h3>Cameras</h3><p>Check each live view. The whole board should be visible with the 20 at the top.</p></div></div>
+      ${layoutCard()}
       <div class="vision31-grid">${state.cameras.map((camera) => {
         const next = nextCameraAction(camera), saved = state.savedCalibration[camera.id]?.geometry_signature;
         return `<article class="vision31-card vision31-camera-card"><div class="v31-card-head"><h4>Camera ${camera.id}</h4>${badge(camera)}</div>
@@ -692,6 +712,7 @@
         <span class="v31-run-state ${running ? "is-running" : ""}">${running ? "Detection is running" : "Detection is stopped"}</span>
         <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Replay a saved throw", "replay-test")}${button("Refresh", "refresh-events")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div></details></div>
       ${state.replayEvent ? '<p class="vision31-status warning">Replaying a saved throw</p>' : ""}
+      ${running && darts.length >= 3 && !state.replayEvent && state.detection?.settings?.mode !== "game" ? '<p class="vision31-status warning" role="status">Three darts are in. Take them out and clear the board, then a new turn starts by itself.</p>' : ""}
       <div class="v31-test-layout">
         <section class="vision31-card v31-board-card" aria-labelledby="v31-board-title"><h4 id="v31-board-title">Where the cameras see the darts</h4>
           ${boardMarkup(state.replayEvent ? [state.replayEvent] : boardDarts, latest?.correction || latest)}
@@ -1243,6 +1264,12 @@
       const changed = signature(state.events, state.detection) !== signature(events.events, status);
       state.events = events.events;
       state.detection = status;
+      // The service starts a new test turn by itself once a full turn is cleared. Say so, but not for an old restart.
+      if (status.rearmed_at && status.rearmed_at !== state.lastRearm) {
+        const announce = state.lastRearm !== undefined;
+        state.lastRearm = status.rearmed_at;
+        if (announce) notice("Board cleared. Three new darts can be thrown.", "success");
+      } else if (state.lastRearm === undefined) state.lastRearm = status.rearmed_at || 0;
       announceTestDarts(status, true);
       if (state.tab === "test" && (force || changed)) renderTest();
     })();

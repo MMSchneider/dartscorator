@@ -19,13 +19,13 @@ import threading
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
 
 from app.config import ConfigStore
-from app.detection import DetectionManager, debug_frame, decode_jpeg, detect_tip, difference_mask, motion_crop, restore_prediction_coordinates, sensitivity_threshold
+from app.detection import DetectionManager, debug_frame, decode_jpeg, detect_tip, difference_mask, has_motion, motion_crop, restore_prediction_coordinates, sensitivity_threshold
 
 
 class DetectionTests(unittest.TestCase):
@@ -68,6 +68,44 @@ class DetectionTests(unittest.TestCase):
             self.assertNotEqual(reset["turn_id"], turn)
             self.assertEqual(reset["test_darts"], [])
             self.assertEqual(len(manager.events()), 4)
+
+    def test_full_test_turn_restarts_when_the_board_is_cleared(self):
+        with TemporaryDirectory() as directory:
+            manager = DetectionManager(Mock(), ConfigStore(Path(directory) / "config.json"))
+            manager._running = True
+            settings = dict(manager.settings())
+            threshold = sensitivity_threshold(int(settings["sensitivity"]))
+            token = ("connection", "calibration")
+            empty = np.zeros((240, 320, 3), dtype=np.uint8)
+            with_darts = empty.copy()
+            cv2.line(with_darts, (80, 120), (220, 120), (255, 255, 255), 8)
+            quiet = np.zeros(empty.shape[:2], dtype=np.uint8)
+            turn = manager.status()["turn_id"]
+
+            def observe(frame, moving=0.0):
+                manager._update_clear_state({1: frame}, {1: token}, {1: quiet}, settings, threshold, moving, manager._turn_id)
+
+            observe(empty)
+            self.assertIn(1, manager._clear_frames)
+            manager._test_darts.extend({"id": str(index), "code": "S20", "score": 20} for index in range(3))
+            clock = [100.0]
+            with patch("app.detection.time.monotonic", side_effect=lambda: clock[0]):
+                for _ in range(3):
+                    clock[0] += 2
+                    observe(with_darts)
+                self.assertEqual(len(manager.status()["test_darts"]), 3)
+                clock[0] += 2
+                observe(empty, moving=0.02)
+                self.assertEqual(len(manager.status()["test_darts"]), 3)
+                clock[0] += 2
+                observe(empty)
+                self.assertEqual(len(manager.status()["test_darts"]), 3)
+                clock[0] += 2
+                observe(empty)
+            status = manager.status()
+            self.assertEqual(status["test_darts"], [])
+            self.assertNotEqual(status["turn_id"], turn)
+            self.assertGreater(status["rearmed_at"], 0)
 
     def test_event_image_encoding_does_not_block_status(self):
         with TemporaryDirectory() as directory:
@@ -113,6 +151,8 @@ class DetectionTests(unittest.TestCase):
         cv2.line(after, (80, 120), (220, 120), (255, 255, 255), 8)
         mask = difference_mask(before, after, 10)
         self.assertGreater(int(np.count_nonzero(mask)), 500)
+        self.assertTrue(has_motion(mask))
+        self.assertFalse(has_motion(difference_mask(before, before, 10)))
 
     def test_tip_detector_returns_elongated_candidate(self):
         mask = np.zeros((240, 320), dtype=np.uint8)
