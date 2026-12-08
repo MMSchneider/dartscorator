@@ -359,6 +359,13 @@ details.v31-more > summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .v31-run-state.is-running::before, .v31-busy::before { animation: none; }
 }
+/* Test tab: keypad and announcement switches. */
+.v31-test-options { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; margin: .75rem 0 1rem; }
+.v31-test-options .vision31-control-toggle { margin: 0; }
+.v31-test-options .v31-help { flex-basis: 100%; margin: 0; }
+.v31-keys { margin: .5rem 0 0; padding-left: 1.2rem; display: grid; gap: .35rem; font-size: .9rem; color: #c5d3e3; }
+.v31-keys strong { color: #fff; }
+.v31-result-card .vision31-actions { flex-wrap: wrap; }
 /* Photo check: where the board is cut off by the image edge. --k keeps line widths constant on screen. */
 .v31-edge-band { fill: rgba(255, 159, 64, .3); pointer-events: none; }
 .v31-edge-ring { fill: none; stroke: #ffb347; stroke-width: calc(2px * var(--k, 1)); stroke-dasharray: calc(8px * var(--k, 1)) calc(6px * var(--k, 1)); pointer-events: none; }

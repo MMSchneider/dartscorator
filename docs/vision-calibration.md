@@ -49,8 +49,21 @@ In **Test throws** choose **Start detection** with a clear board. Throw one dart
 
 - Choose **That's right** to confirm the result. Choose **Fix it** and tap where the dart really landed on the board (zoom in for close calls) to correct it. Choose **No dart there** if nothing was thrown.
 - **Record a miss** adds a dart that missed the board. After three darts, remove them: once every camera has seen an empty board for about a second, Vision starts a new turn by itself and allows three new darts. **New turn** does the same by hand.
+- **Check the board again** looks at the board right now for a dart that was not recognized. It compares the live pictures with the empty board of this turn and ignores the darts already scored, so a dart that was missed at first can still be found. If nothing is found, use **Add a dart** and tap the field it hit, or **Record a miss**.
 - **What each camera saw** shows a thumbnail per camera with its result and engine label. Select one to enlarge it. **Session summary** lists how often each camera was right.
 - **Replay a saved throw** (under **More**) revisits a past test. Tapping the board by itself shows what a spot scores without adding a throw.
+- **Announce throws aloud** switches the spoken scores of the test tab on and off. The announcements are played by the browser after the score is known; they never delay recognition, but switching them off saves a little CPU on a small computer.
+
+### Keypad
+
+With a Dartkeypad connected, the test tab drives it while it is open (switch: **Use the keypad for test throws**). Darts that still need a look flash their key, green when the cameras agree and red when you should check, and the keypad display lists the three darts.
+
+1. Press the flashing key of a wrong dart to choose it. The display says `FIX DART 2`.
+2. Type the right dart as in a game: Double or Triple (optional), then the number, Bull (K) or Miss (M). It replaces the chosen dart.
+3. A key without a dart adds one. Pressing Double or Triple first always adds a dart, so a second dart on the same number, or a Double next to a Single, works. **P (Next)** walks through the darts and then an empty slot (`ADD DART`), which is the way to select the second of two darts on the same number.
+4. **Q (Undo)** removes the chosen dart, or the last one. **L** checks the board again. **R (OK)** confirms every dart as right.
+
+Confirming and correcting darts is also what teaches the accuracy statistics: a correction on the keypad names only the field, so it counts for how often each camera was right but does not move any alignment. The phone keypad is not used for this.
 
 ## Improve accuracy
 
@@ -62,7 +75,9 @@ Select **Create a better alignment** after at least five reviewed throws spread 
 
 ## Detection speed
 
-The AI tip model uses all CPU cores by default (**CPU threads** 0 = automatic, up to 8; set a number in the AI settings to limit it). Cameras that show no motion are skipped instead of being sent to the model, and cameras no longer wait for each other during inference. `VISION_OPENCV_THREADS` sets the OpenCV thread count (default: up to 4). An installation that saved an explicit CPU thread count keeps it until you set it to 0.
+The AI tip model uses all CPU cores by default (**CPU threads** 0 = automatic, up to 8; set a number in the AI settings to limit it). Cameras that show no motion are skipped instead of being sent to the model, and two cameras can run the model at the same time. `VISION_OPENCV_THREADS` sets the OpenCV thread count (default: up to 4). An installation that saved an explicit CPU thread count keeps it until you set it to 0.
+
+Where the time goes: after a dart lands Vision waits until the board has been still for 0.65 seconds, and the tip model needs about 0.6 to 0.7 seconds per picture on a 2010 desktop CPU with four cores (more threads barely help, the model is limited by memory speed). In **OpenCV only** mode with **Also run the AI quietly to compare**, the score is published without waiting for the model; its tip is added to the throw a few seconds later. In **Video** mode the model judges one picture per camera and only a second one when it disagrees with OpenCV. A graphics card does not help: the model runs through OpenVINO on the CPU, and OpenVINO's GPU support is for Intel graphics only, not for older AMD or NVIDIA cards.
 
 ## Diagnose a camera or throw
 

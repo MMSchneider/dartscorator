@@ -129,6 +129,7 @@
     if (!visionEnabled) return;
     state.tab = tab;
     if (tab !== "test") clearTestAudio();
+    syncKeypad();
     root.querySelectorAll("[data-v31-tab]").forEach((node) => node.setAttribute("aria-current", node.dataset.v31Tab === tab ? "page" : "false"));
     ["overview", "cameras", "calibration", "test", "improve", "diagnostics"].forEach((name) => { $(name).hidden = name !== tab; });
     render();
@@ -711,6 +712,7 @@
   /** The big result card: what was found, how sure the cameras are, which engine found it, and the review buttons. */
   function testResultHtml(latest, darts, turnTotal, missDisabled) {
     const running = Boolean(state.detection?.running);
+    const recheckDisabled = missDisabled;
     const found = Boolean(latest?.code);
     const trust = found ? trustWords(latest.confidence, latest.uncertain) : null;
     const kinds = found ? [...new Set((latest.camera_results || []).filter((item) => item.code).map((item) => throwEngine(item).kind))] : [];
@@ -732,7 +734,24 @@
         return `<span class="v31-turn-dart ${dart ? "is-set" : ""}"><small>Dart ${index + 1}</small><strong>${dart ? esc(hitName(dart.code)) : "—"}</strong>${dart ? `<small>${esc(dart.score)}</small>` : ""}</span>`;
       }).join("")}</div>
         <p id="v31-turn-total" role="status">${darts.length === 3 ? "Turn total" : "Total so far"} <strong>${turnTotal}</strong>${darts.length === 3 ? ". Remove the darts, then start a new turn." : ""}</p>
-        <div class="vision31-actions"><button type="button" class="btn btn-outline-secondary btn-sm" data-action="record-miss" ${missDisabled ? "disabled" : ""}>Record a miss</button>${testAudioBlocked ? button("Enable announcements", "enable-test-audio") : ""}</div></div>`}`;
+        <div class="vision31-actions"><button type="button" class="btn btn-outline-secondary btn-sm" data-action="recheck-board" ${recheckDisabled ? "disabled" : ""}><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Check the board again</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-action="add-dart" ${missDisabled ? "disabled" : ""}><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a dart</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-action="record-miss" ${missDisabled ? "disabled" : ""}>Record a miss</button>${testAudioBlocked ? button("Enable announcements", "enable-test-audio") : ""}</div></div>`}`;
+  }
+  /** Keypad and announcement switches of the test tab, with the keys explained behind a disclosure. */
+  function testOptionsHtml() {
+    return `<section class="v31-test-options" aria-label="Test options">
+      <label class="vision31-control-toggle"><input type="checkbox" data-pref="keypad" ${preference("keypad") ? "checked" : ""}> Use the keypad for test throws</label>
+      <span id="v31-keypad-state" class="vision31-status ${keypadState === "ready" ? "verified" : "warning"}">${esc(keypadWords[keypadState])}</span>
+      <label class="vision31-control-toggle"><input type="checkbox" data-pref="announce" ${preference("announce") ? "checked" : ""}> Announce throws aloud</label>
+      <details class="v31-help"><summary>How the keypad works</summary>
+        <ul class="v31-keys">
+          <li><strong>Flashing key</strong> a dart that still needs a look. Green: sure, red: please check. Press it to choose that dart.</li>
+          <li><strong>Then type the right dart</strong> as in a game: Double or Triple (optional), then the number, Bull or Miss. It replaces the chosen dart.</li>
+          <li><strong>A key without a dart</strong> adds a dart. <strong>Double or Triple first</strong> always adds one, so a second dart on the same number works.</li>
+          <li><strong>Next (P)</strong> chooses the next dart, then the empty slot to add one. <strong>Undo (Q)</strong> removes the chosen dart, or the last one.</li>
+          <li><strong>L</strong> checks the board again for a dart that was not seen. <strong>OK (R)</strong> confirms all darts as right.</li>
+        </ul></details></section>`;
   }
   function renderTest() {
     const darts = state.detection?.test_darts || [];
@@ -757,6 +776,7 @@
         <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Replay a saved throw", "replay-test")}${button("Refresh", "refresh-events")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div></details></div>
       ${state.replayEvent ? '<p class="vision31-status warning">Replaying a saved throw</p>' : ""}
       ${running && darts.length >= 3 && !state.replayEvent && state.detection?.settings?.mode !== "game" ? '<p class="vision31-status warning" role="status">Three darts are in. Take them out and clear the board, then a new turn starts by itself.</p>' : ""}
+      ${testOptionsHtml()}
       <div class="v31-test-layout">
         <section class="vision31-card v31-board-card" aria-labelledby="v31-board-title"><h4 id="v31-board-title">Where the cameras see the darts</h4>
           ${boardMarkup(state.replayEvent ? [state.replayEvent] : boardDarts, latest?.correction || latest)}
@@ -1338,9 +1358,12 @@
       useRecording();
     }
   }
+  /** Browser-only preferences of the test tab. Missing means on. */
+  const preference = (name) => { try { return localStorage.getItem(`vision31.${name}`) !== "0"; } catch (_) { return true; } };
+  const setPreference = (name, on) => { try { localStorage.setItem(`vision31.${name}`, on ? "1" : "0"); } catch (_) { /* Private mode: the choice lasts until reload. */ } };
   function announceTestDarts(status, live) {
     const darts = status.test_darts || [];
-    const audible = announcedTurn !== null && live && status.running && state.tab === "test" &&
+    const audible = preference("announce") && announcedTurn !== null && live && status.running && state.tab === "test" &&
       !state.replayEvent && !document.hidden;
     if (status.turn_id !== announcedTurn) {
       clearTestAudio();
@@ -1380,9 +1403,77 @@
         if (announce) notice("Board cleared. Three new darts can be thrown.", "success");
       } else if (state.lastRearm === undefined) state.lastRearm = status.rearmed_at || 0;
       announceTestDarts(status, true);
+      syncKeypad();
       if (state.tab === "test" && (force || changed)) renderTest();
     })();
     try { return await eventsRequest; } finally { eventsRequest = null; }
+  }
+  /** The test turn as the keypad needs it: each dart with its review state and whether the cameras were unsure of it. */
+  function keypadTurn() {
+    const detection = state.detection;
+    const events = new Map(state.events.map((event) => [event.id, event]));
+    if (detection?.latest && !events.has(detection.latest.id)) events.set(detection.latest.id, detection.latest);
+    return { running: Boolean(detection?.running) && detection.settings?.mode !== "game", turnId: detection?.turn_id || "",
+      darts: (detection?.test_darts || []).map((dart) => {
+        const event = events.get(dart.id);
+        return { id: dart.id, code: dart.code, score: dart.score, manual: Boolean(dart.manual), decision: event?.decision || "pending",
+          doubtful: !dart.manual && event ? event.confidence !== "confirmed" || Boolean(event.uncertain) : false };
+      }) };
+  }
+  const turnIds = () => (state.detection?.test_darts || []).map((dart) => dart.id);
+  /** Ask the service to look at the board again and wait for its answer. Resolves to true when a dart was found. */
+  async function recheckBoard() {
+    const asked = await api("detection/recheck", "POST", { turn_id: state.detection.turn_id });
+    let outcome = asked.recheck;
+    for (let attempt = 0; attempt < 30 && !outcome?.finished_at; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      outcome = (await api("detection")).recheck;
+    }
+    await updateEvents(true);
+    if (!outcome?.finished_at) notice("The check is taking longer than expected. Wait a moment and look at the darts again.", "error");
+    else notice(outcome.found ? `A dart was found: ${hitName(outcome.code)}.` : "No new dart was found. If a dart is missing, add it by hand.", outcome.found ? "success" : "info");
+    return Boolean(outcome?.found);
+  }
+  /** What the keypad can do to the test turn. Each action returns when the page shows the result. */
+  const keypadActions = {
+    add: (code) => changeTest("test/dart", `${hitName(code)} added.`, { turn_id: state.detection.turn_id, dart_ids: turnIds(), code }),
+    correct: (id, code) => changeTest(`test/dart/${id}`, `Dart changed to ${hitName(code)}.`, { turn_id: state.detection.turn_id, action: "correct", code }),
+    remove: (id) => changeTest(`test/dart/${id}`, "Dart removed.", { turn_id: state.detection.turn_id, action: "remove" }),
+    async confirmAll() {
+      const pending = keypadTurn().darts.filter((dart) => !dart.manual && dart.decision === "pending");
+      await Promise.all(pending.map((dart) => api(`detection/events/${dart.id}`, "POST", { action: "accept" }).catch(() => null)));
+      await loadReviews().catch(() => {});
+      await updateEvents(true);
+      notice(pending.length ? "All darts confirmed." : "Nothing left to confirm.", "success");
+    },
+    recheck: recheckBoard,
+  };
+  let keypad = null, keypadLink = null, keypadState = "off";
+  const keypadWords = { off: "Keypad off", connecting: "Looking for the keypad…", "bridge-missing": "Keypad service not reachable",
+    "no-device": "No keypad plugged in", ready: "Keypad ready" };
+  function keypadUrl() {
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    const proxy = window.DartScoratorConfig?.keyserverProxyPath;
+    return proxy ? `${scheme}//${location.host}${proxy}` : `${scheme}//${location.hostname}:${window.DartScoratorConfig?.keyserverPort || 8080}`;
+  }
+  /** Connect to the keypad while the test tab is open and the user wants it, and disconnect (home screen) otherwise. */
+  function syncKeypad() {
+    const wanted = Boolean(window.VisionKeypad) && visionEnabled && state.tab === "test" && preference("keypad");
+    if (wanted && !keypadLink) {
+      keypad = window.VisionKeypad.create({ getTurn: keypadTurn, actions: keypadActions, send: (payload) => keypadLink?.send(payload),
+        notify: (message, kind) => notice(message, kind) });
+      keypadLink = window.VisionKeypad.connect({ url: keypadUrl(), onKey: (key) => keypad?.press(key), onState: (next) => {
+        keypadState = next;
+        if (next === "ready") keypad?.render(true);
+        const line = $("keypad-state");
+        if (line) { line.textContent = keypadWords[next]; line.className = `vision31-status ${next === "ready" ? "verified" : "warning"}`; }
+      } });
+    } else if (!wanted && keypadLink) {
+      keypad?.reset();
+      keypadLink.close();
+      keypadLink = keypad = null;
+      keypadState = "off";
+    } else keypad?.render();
   }
   async function changeTest(command, message, body) {
     if (testCommand) return;
@@ -1393,7 +1484,7 @@
       if (command === "reset" || command === "start") state.replayEvent = null;
       if (command === "stop") clearTestAudio();
       state.detection = status;
-      announceTestDarts(status, command === "test/miss");
+      announceTestDarts(status, command.startsWith("test/"));
       notice(message, "success");
       await updateEvents(true);
     } catch (error) {
@@ -1565,6 +1656,15 @@
       case "stop-test": await changeTest("stop", "Detection stopped."); break;
       case "reset-test": await changeTest("reset", "New test turn. Three dart slots are ready."); break;
       case "refresh-events": await updateEvents(true); break;
+      case "recheck-board": await recheckBoard(); break;
+      case "add-dart":
+        delete state.boardViews?.correct;
+        openDialog(`<h3>Which field did the dart hit?</h3><p class="v31-lead">Tap the field where the dart is stuck. Use this for a dart the cameras did not see.</p>
+          ${zoomFrame(boardMarkup(), "correct")}
+          <form id="v31-add-form"><input type="hidden" name="code">
+            <p class="v31-pick" id="v31-pick" role="status">Tap the board to choose a field.</p>
+            <div class="vision31-actions"><button class="btn btn-primary" disabled>Add dart</button>${button("Cancel", "close-dialog")}</div></form>`);
+        enableBoardZoom($("dialog-body")); break;
       case "record-miss": await changeTest("test/miss", "Miss recorded as zero points.", {
         turn_id: state.detection.turn_id, dart_ids: (state.detection.test_darts || []).map((dart) => dart.id)
       }); break;
@@ -1730,9 +1830,12 @@
           state.placedDarts.current = { target: { x: x_mm, y: y_mm, code: score.code }, photos: null };
           storePlacedDarts(); renderImprove(); notice(`Marked ${hitName(score.code)}. Now take the photos with the dart still in the board.`, "success");
         } else if (inDialog) {
-          const form = $("correct-form");
-          form.elements.board_x_mm.value = x_mm.toFixed(1);
-          form.elements.board_y_mm.value = y_mm.toFixed(1);
+          const form = $("correct-form") || $("add-form");
+          if (form.elements.board_x_mm) {
+            form.elements.board_x_mm.value = x_mm.toFixed(1);
+            form.elements.board_y_mm.value = y_mm.toFixed(1);
+          }
+          if (form.elements.code) form.elements.code.value = score.code;
           form.querySelector("button.btn-primary").disabled = false;
           $("pick").innerHTML = `You chose <strong>${esc(hitName(score.code))}</strong> · ${esc(score.score)} points${score.uncertain ? ". It is close to a wire." : ""}`;
           markBoard(board, x, y);
@@ -1812,6 +1915,13 @@
     }
   });
   root.addEventListener("change", (event) => {
+    const preferenceName = event.target.dataset?.pref;
+    if (preferenceName) {
+      setPreference(preferenceName, event.target.checked);
+      if (preferenceName === "announce" && !event.target.checked) clearTestAudio();
+      if (preferenceName === "keypad") syncKeypad();
+      return;
+    }
     if (event.target.matches('#v31-controls-form [data-hardware-control]:not([type="range"])')) {
       queueHardwarePreview(event.target.name, event.target.type === "checkbox" ? Number(event.target.checked) : Number(event.target.value));
       return;
@@ -1888,6 +1998,10 @@
         // AI is on exactly when something uses it, so there is no separate master switch to forget.
         values.enabled = values.mode !== "opencv" || values.comparison;
         await api("ai", "PUT", values); closeDialog(); await refresh(); notice("Engine settings saved. New tests use them.", "success");
+      } else if (form.id === "v31-add-form") {
+        const code = form.elements.code.value;
+        closeDialog();
+        await changeTest("test/dart", `${hitName(code)} added.`, { turn_id: state.detection.turn_id, dart_ids: turnIds(), code });
       } else if (form.id === "v31-correct-form") {
         const correction = { board_x_mm: Number(form.elements.board_x_mm.value), board_y_mm: Number(form.elements.board_y_mm.value) };
         await api(`detection/events/${form.dataset.event}`, "POST", { action: "correct", correction });

@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from app.config import ConfigStore
-from app.detection import DetectionManager, debug_frame, decode_jpeg, detect_tip, difference_mask, has_motion, motion_crop, restore_prediction_coordinates, sensitivity_threshold
+from app.detection import DetectionManager, debug_frame, decode_jpeg, detect_tip, difference_mask, drop_known_darts, has_motion, motion_crop, restore_prediction_coordinates, sensitivity_threshold
 
 
 class DetectionTests(unittest.TestCase):
@@ -107,11 +107,12 @@ class DetectionTests(unittest.TestCase):
             self.assertNotEqual(status["turn_id"], turn)
             self.assertGreater(status["rearmed_at"], 0)
 
-    def run_loop(self, directory, analysis, script, ticks, ai_settings=None, predictions=None):
+    def run_loop(self, directory, analysis, script, ticks, ai_settings=None, predictions=None, camera_results=None, on_emit=None):
         """Drive the real detection loop synchronously with one scripted camera and a fake clock.
 
         `script(index)` returns the frame for cycle `index`; every cycle advances the clock by 0.12 s.
         `ai_settings` replaces the engine settings and `predictions` is what the tip model returns.
+        `camera_results` are put on the scored event and `on_emit` runs when it is published.
         Returns the manager and the mock that received the emitted events.
         """
         worker = Mock()
@@ -122,12 +123,18 @@ class DetectionTests(unittest.TestCase):
         cameras.verification.token.return_value = ("connection", "calibration")
         cameras.verification.validate_frame.return_value = True
         manager = DetectionManager(cameras, ConfigStore(Path(directory) / "config.json"))
+        self.manager = manager
         manager._running = True
         manager.ai = Mock()
         manager.ai.settings.return_value = ai_settings or {"analysis": analysis, "enabled": False, "mode": "opencv", "comparison": False}
         manager.ai.predict.return_value = predictions or []
-        manager._score_candidates = Mock(return_value={"id": "event", "camera_ids": [1]})
-        manager._emit_event = Mock(return_value=True)
+        manager._score_candidates = Mock(return_value={"id": "event", "camera_ids": [1], "camera_results": camera_results or []})
+
+        def emit(*_args):
+            if on_emit:
+                on_emit()
+            return True
+        manager._emit_event = Mock(side_effect=emit)
 
         def wait(_timeout):
             ticker.count += 1
@@ -169,6 +176,37 @@ class DetectionTests(unittest.TestCase):
         candidate = manager._score_candidates.call_args.args[0][1]
         self.assertEqual((candidate["method"], candidate["ai_votes"]), ("ai", 2))
 
+    def test_ai_is_asked_once_per_camera_when_it_agrees_with_opencv(self):
+        empty = np.zeros((240, 320, 3), dtype=np.uint8)
+        dart = empty.copy()
+        cv2.line(dart, (80, 120), (220, 120), (255, 255, 255), 8)
+        prediction = {"class": "tip", "confidence": .9, "box": [70, 100, 230, 140],
+                      "keypoints": [{"name": "tip", "x": 220.0, "y": 120.0, "confidence": .9}]}
+        with TemporaryDirectory() as directory:
+            manager, _ = self.run_loop(directory, "video", lambda index: empty if index < 2 else dart, 14,
+                                       {"enabled": True, "mode": "ai", "comparison": False, "tip_model": "tip", "analysis": "video"},
+                                       predictions=[prediction])
+        self.assertEqual(manager.ai.predict.call_count, 1)
+
+    def test_comparison_only_ai_does_not_delay_the_score(self):
+        empty = np.zeros((240, 320, 3), dtype=np.uint8)
+        dart = empty.copy()
+        cv2.line(dart, (80, 120), (220, 120), (255, 255, 255), 8)
+        prediction = {"class": "tip", "confidence": .9, "box": [70, 100, 230, 140],
+                      "keypoints": [{"name": "tip", "x": 220.0, "y": 120.0, "confidence": .9}]}
+        calls_at_emit = []
+        with TemporaryDirectory() as directory:
+            manager, emitted = self.run_loop(directory, "video", lambda index: empty if index < 2 else dart, 14,
+                                             {"enabled": True, "mode": "opencv", "comparison": True, "tip_model": "tip", "analysis": "video"},
+                                             predictions=[prediction], camera_results=[{"camera_id": 1, "code": "S20", "tip": [220.0, 120.0]}],
+                                             on_emit=lambda: calls_at_emit.append(self.manager.ai.predict.call_count))
+            manager._compare_thread.join(5)
+        self.assertEqual(calls_at_emit, [0])
+        result = emitted.call_args.args[0]["camera_results"][0]
+        self.assertEqual(manager.ai.predict.call_count, 1)
+        self.assertEqual(result["ai_tip"], (220.0, 120.0))
+        self.assertFalse(result["ai_disagreement"])
+
     def test_video_analysis_accepts_an_unexplained_change_after_a_while(self):
         empty = np.zeros((240, 320, 3), dtype=np.uint8)
         shadow = empty.copy()
@@ -179,6 +217,80 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(emitted.call_count, 0)
         self.assertEqual(manager._pending, {})
         self.assertTrue(np.array_equal(manager._references[1], shadow))
+
+    def test_hand_added_and_corrected_darts_follow_the_field_names(self):
+        with TemporaryDirectory() as directory:
+            manager = DetectionManager(Mock(), ConfigStore(Path(directory) / "config.json"))
+            manager._running = True
+            manager._persist_dataset = Mock()
+            turn = manager.status()["turn_id"]
+            manager._emit_event({"id": "seen", "score": 20, "code": "S20", "mode": "preview", "decision": "pending",
+                                 "camera_ids": [], "camera_results": [], "confidence": "uncertain", "quality": .5}, {}, {}, {}, turn, {})
+            status = manager.add_test_dart(turn, ["seen"], "T19")
+            added = status["test_darts"][1]
+            self.assertEqual((added["code"], added["score"], added["manual"]), ("T19", 57, True))
+            with self.assertRaisesRegex(ValueError, "Choose a field"):
+                manager.add_test_dart(turn, ["seen", added["id"]], "T21")
+            manager.edit_test_dart(turn, added["id"], "correct", "D4")
+            self.assertEqual(manager.status()["test_darts"][1]["score"], 8)
+            manager.edit_test_dart(turn, "seen", "correct", "Outer Bull")
+            self.assertEqual([dart["score"] for dart in manager.status()["test_darts"]], [25, 8])
+            self.assertEqual(manager.events()[0]["correction"]["source"], "keypad")
+            manager.edit_test_dart(turn, "seen", "correct", "Bull")
+            self.assertEqual(manager.status()["test_darts"][0]["score"], 50)
+            manager.edit_test_dart(turn, added["id"], "remove")
+            manager.edit_test_dart(turn, "seen", "remove")
+            self.assertEqual(manager.status()["test_darts"], [])
+            with self.assertRaisesRegex(ValueError, "turn changed"):
+                manager.edit_test_dart("old", "seen", "remove")
+
+    def test_recheck_finds_a_dart_that_the_running_reference_swallowed(self):
+        empty = np.zeros((240, 320, 3), dtype=np.uint8)
+        dart = empty.copy()
+        cv2.line(dart, (80, 120), (220, 120), (255, 255, 255), 8)
+        second = dart.copy()
+        cv2.line(second, (60, 40), (110, 70), (255, 255, 255), 8)
+        token = ("connection", "calibration")
+        projection = Mock()
+        projection.board_to_image.return_value = (160.0, 120.0)
+        with TemporaryDirectory() as directory:
+            cameras = Mock()
+            cameras.verification.token.return_value = token
+            cameras.verification.validate_frame.return_value = True
+            manager = DetectionManager(cameras, ConfigStore(Path(directory) / "config.json"))
+            manager._running = True
+            manager._clear_frames = {1: empty}
+            manager._score_candidates = Mock(return_value={"id": "found", "camera_ids": [1], "code": "S3"})
+            manager._emit_event = Mock(return_value=True)
+            turn = manager.status()["turn_id"]
+            settings = manager.settings()
+
+            def recheck(frame):
+                request = {"turn_id": turn, "requested_at": 1.0}
+                with patch("app.detection.BoardProjection.from_calibration", return_value=projection):
+                    return manager._force_recheck(request, {1: frame}, {1: token}, {1: "capture"}, {1: frame},
+                                                  sensitivity_threshold(30), settings, None, turn, time.monotonic())
+            # The reference already holds the dart, but the empty board does not.
+            self.assertTrue(recheck(dart))
+            self.assertEqual(manager.status()["recheck"]["code"], "S3")
+            manager._emit_event.reset_mock()
+            # With that dart already scored, nothing is left to find.
+            manager._history.append({"id": "known", "turn_id": turn, "decision": "pending",
+                                     "camera_results": [{"camera_id": 1, "tip": [220.0, 120.0]}]})
+            self.assertFalse(recheck(dart))
+            self.assertFalse(manager.status()["recheck"]["found"])
+            manager._emit_event.assert_not_called()
+            # A second dart beside the known one is found.
+            self.assertTrue(recheck(second))
+
+    def test_drop_known_darts_removes_only_the_regions_with_a_known_tip(self):
+        mask = np.zeros((240, 320), dtype=np.uint8)
+        cv2.line(mask, (80, 120), (220, 120), 255, 8)
+        cv2.line(mask, (60, 40), (110, 70), 255, 8)
+        cleaned = drop_known_darts(mask, [(220.0, 120.0)])
+        self.assertEqual(int(cleaned[120, 150]), 0)
+        self.assertGreater(int(cleaned[55, 85]), 0)
+        self.assertTrue(np.array_equal(drop_known_darts(mask, []), mask))
 
     def test_event_image_encoding_does_not_block_status(self):
         with TemporaryDirectory() as directory:

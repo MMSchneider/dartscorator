@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import importlib.util
 import os
+import queue
 import threading
 import time
 from pathlib import Path
@@ -38,6 +39,9 @@ DEFAULT_AI = {
 }
 ANALYSIS_MODES = ("video", "single")
 MAX_CPU_THREADS = 8
+# Cameras that can run the tip model at the same time. Measured on a 4-core Core i5 760 (the dartmac): two streams run a
+# round of three cameras about 12% faster than one, three or four streams give no more but slow every single call.
+INFERENCE_STREAMS = 2
 
 
 def effective_threads(setting: int) -> int:
@@ -220,10 +224,16 @@ class OpenVINOYOLO:
         model = core.read_model(str(directory / manifest.get("file", "model.xml")))
         if width:
             model.reshape({model.input(0): [1, 3, self.height, self.width]})
+        # Several streams let different cameras run the model at the same time instead of queueing behind one request.
+        # The thread budget is shared between the streams, so the total CPU use stays what the user configured.
+        self.streams = max(1, min(INFERENCE_STREAMS, threads))
         self.compiled = core.compile_model(model, "CPU", {"INFERENCE_NUM_THREADS": str(threads),
+                                                           "NUM_STREAMS": str(self.streams),
                                                            "PERFORMANCE_HINT": "LATENCY"})
-        # One compiled model has one inference request, so concurrent callers must take turns.
-        self._inference_lock = threading.Lock()
+        # Each caller borrows one inference request; with more callers than requests they wait for a free one.
+        self._requests: queue.Queue = queue.Queue()
+        for _ in range(self.streams):
+            self._requests.put(self.compiled.create_infer_request())
 
     def predict(self, frame, confidence):
         height, width = frame.shape[:2]
@@ -233,9 +243,13 @@ class OpenVINOYOLO:
         image = np.full((self.height, self.width, 3), 114, np.uint8)
         image[top:top + scaled.shape[0], left:left + scaled.shape[1]] = scaled
         blob = np.ascontiguousarray(image[:, :, ::-1].transpose(2, 0, 1)[None], dtype=np.float32) / 255.0
-        with self._inference_lock:
-            outputs = self.compiled(blob)
-            result = np.array(next(iter(outputs.values()))).squeeze()
+        request = self._requests.get()
+        try:
+            request.infer([blob])
+            # The output buffer belongs to the request and is overwritten by its next inference, so copy it out.
+            result = np.array(request.get_output_tensor(0).data).squeeze()
+        finally:
+            self._requests.put(request)
         return decode_yolo(result, self.classes, self.keypoints, confidence, scale, left, top, width, height)
 
 

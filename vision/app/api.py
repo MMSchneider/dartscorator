@@ -1068,6 +1068,49 @@ def detection_test_miss(request: TestMissRequest) -> dict:
         raise HTTPException(409, str(exc)) from exc
 
 
+class TestDartRequest(BaseModel):
+    turn_id: str
+    dart_ids: list[str] = Field(max_length=3)
+    code: str = Field(max_length=12)
+
+
+@app.post("/api/detection/test/dart")
+def detection_test_dart(request: TestDartRequest) -> dict:
+    """Add a dart the cameras did not see to the test turn, by field name (for example T20 or Bull)."""
+    try:
+        return detection.add_test_dart(request.turn_id, request.dart_ids, request.code)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+class TestDartEdit(BaseModel):
+    turn_id: str
+    action: Literal["accept", "correct", "remove"]
+    code: str | None = Field(default=None, max_length=12)
+
+
+@app.post("/api/detection/test/dart/{dart_id}")
+def detection_test_dart_edit(dart_id: str, request: TestDartEdit) -> dict:
+    """Confirm, correct (to `code`) or remove one dart of the test turn."""
+    try:
+        return detection.edit_test_dart(request.turn_id, dart_id, request.action, request.code)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+class RecheckRequest(BaseModel):
+    turn_id: str
+
+
+@app.post("/api/detection/recheck")
+def detection_recheck(request: RecheckRequest) -> dict:
+    """Look at the board again right now. The result appears as `recheck` in GET /api/detection."""
+    try:
+        return detection.request_recheck(request.turn_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.get("/api/detection/events")
 def detection_events() -> dict:
     return {"events": detection.events()}
