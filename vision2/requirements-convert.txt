@@ -1,0 +1,4 @@
+# Only needed once, to convert the TensorFlow checkpoints in models/ to ONNX (tools/convert_model.py).
+numpy
+onnx
+tensorflow-cpu
