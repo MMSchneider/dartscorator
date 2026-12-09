@@ -190,6 +190,7 @@ stop_server() {
   stop_process server "$node" "$entry" "$stop_file" 550 || failure=1
   stop_process keyserver "$node" "$runtime/keyserver/keyserver.js" "$runtime/keyserver.stop" 50 || failure=1
   stop_process vision "$runtime/vision/venv/bin/python" "$runtime/vision/main.py" "$runtime/vision.stop" 150 || failure=1
+  stop_process vision2 "$runtime/vision/venv/bin/python" "$runtime/vision2/main.py" "$runtime/vision2.stop" 150 || failure=1
   stop_process commentary "$node" "$app/commentary/server.js" "$runtime/commentary.stop" 1800 || failure=1
   return "$failure"
 }
@@ -224,6 +225,7 @@ start_server() {
   local vision_env=() keypad_env=()
   if [[ $vision_port != 0 ]]; then
     vision_env=(VISION_PROXY_PATH=/vision-api/ "DARTS_VISION_ENDPOINT=127.0.0.1:$vision_port" "DARTS_VISION_DATA_DIR=$data/vision")
+    if [[ $vision2_port != 0 ]]; then vision_env+=("DARTS_VISION2_ENDPOINT=127.0.0.1:$vision2_port"); fi
   fi
   if [[ $keypad_port != 0 ]]; then
     keypad_env=(KEYSERVER_PROXY_PATH=/keyserver-ws "DARTS_KEYSERVER_ENDPOINT=127.0.0.1:$keypad_port")
@@ -336,6 +338,7 @@ check_listener_ports() {
   check_listener_port "$bind" "$port" || return 1
   if [[ $keypad_port != 0 ]]; then check_listener_port 127.0.0.1 "$keypad_port" || return 1; fi
   if [[ $vision_port != 0 ]]; then check_listener_port 127.0.0.1 "$vision_port" || return 1; fi
+  if [[ $vision2_port != 0 ]]; then check_listener_port 127.0.0.1 "$vision2_port" || return 1; fi
   if [[ $commentary_port != 0 ]]; then check_listener_port 127.0.0.1 "$commentary_port" || return 1; fi
 }
 
@@ -399,6 +402,7 @@ case $action in
     case $requested_keypad in '') ;; default) if [[ $keypad_port == 0 ]]; then keypad_port=18081; fi ;; *) keypad_port=$requested_keypad ;; esac
     case $requested_commentary in '') ;; default) if [[ $commentary_port == 0 ]]; then commentary_port=18085; fi ;; *) commentary_port=$requested_commentary ;; esac
     valid_port "$port" || fail 'Choose a port from 1024 to 65535.'
+    choose_vision2_port || fail 'Choose service ports that leave 18087 to 18092 partly free.'
     validate_service_ports || fail 'Choose distinct service ports between 1024 and 65535.'
     ensure_host_service_tools
     printf 'Installing DartScorator Native to: %s\n  App files: %s\n  Your data, settings and backups: %s\n' "$root" "$runtime" "$data"

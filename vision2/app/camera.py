@@ -147,7 +147,8 @@ class CameraWorker:
         if device.startswith("index:"):
             capture = cv2.VideoCapture(int(device[6:]))
         elif sys.platform.startswith("linux"):
-            capture = cv2.VideoCapture(device, cv2.CAP_V4L2)
+            # OpenCV's V4L2 backend cannot open the /dev/v4l/by-id symlinks by name, only the real node.
+            capture = cv2.VideoCapture(os.path.realpath(device), cv2.CAP_V4L2)
         else:
             capture = cv2.VideoCapture(device)
         if capture.isOpened():
@@ -166,7 +167,9 @@ class CameraWorker:
             capture = self._open(device, width, height)
             if not capture.isOpened():
                 capture.release()
-                self.status, self.message = "error", "Camera cannot be opened (in use or unplugged?)"
+                self.status = "error"
+                self.message = ("Camera cannot be opened. Another program may be using it, for example Vision 1: "
+                                "turn Vision off in Settings > Vision. Or it is unplugged.")
                 stop.wait(2.0)
                 continue
             failures, stamps = 0, []

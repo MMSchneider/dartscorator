@@ -17,13 +17,26 @@
  */
 
 /* Points the "Vision 2" button of the Vision settings tab at the Vision 2 service.
-   The service runs next to the app on its own port (default 8002, see vision2/README.md), so the address
-   is built from the host this page was opened on.  A "back" parameter lets Vision 2 offer a way home. */
+   The app's server forwards /vision2/ to the service (see src/server/public-proxy.ts), so the same address works
+   from every device. Installations without the service answer the health check with an error; the button then
+   says so instead of leading to an error page. A "back" parameter lets Vision 2 offer a way home. */
 (() => {
   "use strict";
   const link = document.getElementById("vision2-link");
   if (!link) return;
-  const port = link.dataset.port || "8002";
   const back = location.origin + location.pathname;
-  link.href = location.protocol + "//" + location.hostname + ":" + port + "/?back=" + encodeURIComponent(back);
+  link.href = "vision2/?back=" + encodeURIComponent(back);
+  link.addEventListener("click", (event) => {
+    if (link.getAttribute("aria-disabled") === "true") event.preventDefault();
+  });
+  fetch("vision2/api/health", { cache: "no-store", signal: AbortSignal.timeout?.(4000) })
+    .then((response) => response.json())
+    .then((health) => {
+      if (health.service !== "dartscorator-vision2") throw new Error("unexpected service");
+    })
+    .catch(() => {
+      link.setAttribute("aria-disabled", "true");
+      link.classList.add("disabled");
+      link.title = "Vision 2 is not running on this installation";
+    });
 })();

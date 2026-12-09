@@ -40,7 +40,10 @@ compare. Switch in the page under *Detection*.
    estimated. Darts are shown with their score label; a dart becomes a throw after it was seen in three consecutive
    analysed frames. Camera and board must not move after calibration.
 
-The settings page of Dart Scorator links to this page (*Vision* tab, button *Vision 2*; port 8002).
+The settings page of Dart Scorator links to this page (*Vision* tab, button *Vision 2*). On a native Linux install the
+Vision option also installs and starts Vision 2 on the Vision Python environment, and the app serves it under
+`/vision2/` on its normal port, so it works from every device. A camera can be used by only one program: switch
+Vision (the old one) off in *Settings → Vision* before starting a camera here.
 
 ## API
 
@@ -82,7 +85,9 @@ board plane (x right, y up). `reason` is `board_empty` (darts pulled for 2 s), `
 ## Environment variables
 
 `VISION2_HOST` / `VISION2_PORT` (0.0.0.0 / 8002), `VISION2_DATA_DIR` (`data/`), `VISION2_MODEL_DIR` (`models/`),
+`VISION2_STOP_REQUEST` (file the native launcher writes the process id to for a graceful stop),
 `VISION2_TEST_SOURCES` (image or video files, separated by `os.pathsep`, listed as extra "cameras" for development).
+The app server finds the service through `DARTS_VISION2_ENDPOINT` (host:port).
 
 ## Tests
 

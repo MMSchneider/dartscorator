@@ -61,6 +61,8 @@ If Camera setup has no preview, run `v4l2-ctl --list-devices` and `v4l2-ctl --de
 
 The data folder also holds Vision calibration, commentary settings and output, and `vision.log` and `commentary.log`. The start, stop and remove commands manage both services with the app. On start, the app reapplies the saved speaker volume to the sound card (`amixer`, when installed), because the card returns to the system default after a reboot.
 
+Selecting Vision also installs the experimental single-camera **Vision 2** (DeepDarts) next to it. It reuses the Vision Python environment, listens on loopback (private port 18087, or the next free one up to 18092) and is available through the app at `/vision2/`, with a **Vision 2** button in **Settings → Vision**. It writes `vision2.log` and keeps its settings in `data/vision2`. A camera can only be opened by one program, so switch Vision off in **Settings → Vision** before starting a camera in Vision 2. See [vision2/README.md](../vision2/README.md).
+
 ### Optional Vision AI models
 
 Add `--vision-ai` to install the optional OpenVINO runtime and the pinned calibration and dart-tip models. It includes `--vision`, so you do not need to pass both:
