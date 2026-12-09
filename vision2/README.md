@@ -19,8 +19,9 @@ The user running it needs access to the camera (`video` group). Settings are sto
 
 ### Models
 
-`models/deepdarts_d1` and `models/deepdarts_d2` are the TensorFlow checkpoints of the DeepDarts authors. The
-service runs ONNX versions of them with OpenCV only, so convert them once (needs TensorFlow, Python 3.12 or older):
+`models/deepdarts_d1` and `models/deepdarts_d2` are the TensorFlow checkpoints of the DeepDarts authors. They are kept
+out of git (too large for the update archive); the converted `models/deepdarts_d1.onnx` / `_d2.onnx` are committed and
+are all the service needs. To convert again (needs the checkpoint folders and TensorFlow, Python 3.12 or older):
 
 ```bash
 python3 -m venv .venv-convert && .venv-convert/bin/pip install -r requirements-convert.txt

@@ -2,3 +2,8 @@
 __pycache__/
 *.py[cod]
 data/
+# Training-time files of the DeepDarts authors (about 200 MB): only needed to re-run tools/convert_model.py.
+# The converted models/*.onnx files are what the service runs and stay in git.
+models/*/
+models/*.h5
+labels_pkl/
