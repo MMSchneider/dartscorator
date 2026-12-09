@@ -201,12 +201,15 @@ start_process() {
   [[ -x $executable && -f $script ]] || return 1
   if service_pid=$(running_pid "$label" "$executable" "$script"); then return 0; fi
   rm -f -- "$runtime/$label.stop" || return 1
+  # Sound players find the user's PipeWire/PulseAudio server only through XDG_RUNTIME_DIR.
+  local session_env=()
+  [[ -n ${XDG_RUNTIME_DIR:-} ]] && session_env=("XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
   (
     # Keep the install lock owned by this command, so detached services can survive it.
     exec 9>&-
     cd -- "$working_directory" || exit 1
     printf '%s\n' "$BASHPID" > "$runtime/$label.pid" || exit 1
-    exec nohup env -i HOME="$HOME" PATH="$runtime/node/bin:/usr/bin:/bin" \
+    exec nohup env -i HOME="$HOME" PATH="$runtime/node/bin:/usr/bin:/bin" "${session_env[@]}" \
       TZ="${TZ:-Europe/Berlin}" NODE_ENV=production "$@" "$executable" "$script"
   ) </dev/null > "$data/$label.log" 2>&1 &
   service_pid=$!

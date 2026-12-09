@@ -32,7 +32,7 @@ import { mailSettingsRoutes } from "../api/mail-settings.js";
 import { metadataRoutes } from "../api/metadata.js";
 import { playerNameAudioRoutes } from "../api/player-name-audio.js";
 import { playerProfileRoutes } from "../api/player-profile.js";
-import { powerRoutes } from "../api/power.js";
+import { nativeSystemPower, powerRoutes } from "../api/power.js";
 import { resultRoutes } from "../api/results.js";
 import { rosterRoutes } from "../api/roster.js";
 import { scoreSpeechRoutes } from "../api/score-speech.js";
@@ -98,7 +98,8 @@ export function createApp(
     app.use(playerProfileRoutes(database, nameRecords, namePreviews, config));
     app.use(rosterRoutes(database));
     app.use(playerNameAudioRoutes(nameRecords, namePreviews, config));
-    app.use(powerRoutes());
+    app.use(powerRoutes("/run/dartscorator-power",
+      config.nativeInstallRoot && process.platform === "linux" ? nativeSystemPower() : undefined));
     app.use(scoreSpeechRoutes(config));
     app.use(soundRoutes(config));
     app.use(speakerRoutes(config, nameRecords));

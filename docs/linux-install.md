@@ -27,6 +27,10 @@ Run the same `install` command from an updated source package to upgrade, or use
 
 `remove` stops the app and its optional services, then deletes their runtime. The data folder remains available for reinstall. For permanent removal, save any backups you want to keep, then delete the remaining installation directory separately. The Docker installer below also supports kiosk integration and automatic startup on Linux.
 
+### Sound and shutdown
+
+The app plays sounds in the browser and, depending on **Settings → Sounds → Output**, also on the computer's speaker. The speaker playback uses SoX (`play`) when it is installed and otherwise `pw-play`, `paplay` or `aplay`, so a desktop with PipeWire or PulseAudio needs no extra package. The browser may stay silent until you click once on the page. **Power → Shut down system** in the footer of the app, used in the browser on this computer, runs `systemctl poweroff`; it is not offered to other devices and needs a normal desktop login session.
+
 ### Optional USB Dartkeypad
 
 Run setup as your normal user to add the USB bridge to a new or existing native installation:
