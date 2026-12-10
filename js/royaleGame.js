@@ -631,7 +631,9 @@
           else if (change.kind === "shield") lines.push({ key: "{name} gets a shield", values: { name: who } });
           else if (change.kind === "life") lines.push({ key: change.amount >= 0 ? "{name} gains a life" : "{name} loses a life", values: { name: who } });
         }
-        if (mini.after === "lose") lines.push({ key: r.players[r.current].shield ? "Your shield will save the pot" : "The pot is lost", values: {} });
+        if (R.minigameLost(r)) {
+          lines.push({ key: r.pot > 0 ? "{name} loses the pot ({pot}) and ends their turn" : "{name}'s turn ends", values: { name: name(r.current), pot: r.pot } });
+        }
       }
       return {
         key: mini.key, kind: mini.kind, hosts: m.players.slice(), view: R.Minigames.view(m),

@@ -2,7 +2,7 @@
 
 ## Play
 
-In **Dart Royale**, a Duel card starts a weighted two-player minigame. The player on turn chooses an opponent when manual selection is enabled. An Event card starts a group or cooperative minigame with the eligible players. Read the rules and stake, press **Ready**, then enter each dart as a segment. Press **Continue** on the result to return to the original player's Royale turn.
+In **Dart Royale**, a Duel card starts a weighted two-player minigame. The player on turn chooses an opponent when manual selection is enabled. An Event card starts a group or cooperative minigame with the eligible players. Read the rules and stake, press **Ready**, then enter each dart as a segment. Press **Continue** on the result. After a win or draw, the player who drew the card returns to the Bank or Continue decision. After a loss, they lose the unbanked pot and the next eligible player in turn order starts.
 
 Choose **Minigame Arcade** under **Game type** for a single minigame or a random tournament. Select at least two players. In a tournament, pick a round count and optionally restrict the pool. Duels cycle through pairs with alternating starters. Group games rotate their opening player. The most banked points wins a tournament, with shared first place at equal points.
 
@@ -17,7 +17,7 @@ Open **Minigame settings** from either game type on the dashboard. The dialog ed
 - **Restore defaults** resets the draft. Changing the frequency in a custom deck redistributes the configured total within the allowed card quantities. **Cards and limits** shows the actual quantities and percentages, including manual edits.
 - The default Classic deck has 120 throwing cards, 34 positive, 14 negative, 6 Freeze, 10 existing interactive, 12 Duel and 4 Event. Available shares for new decks are 0%, 4%, 8%, 12%, and 20%. Duel and Event quantities are apportioned 3 to 1.
 
-Standard, High Stakes and Jackpot award banked points. Steal draws from the loser's bank, respecting a Lock and the available balance. Double or Nothing affects the interrupted player's pot, with the regular shield protection. A Shield Duel shield carries forward until used. Survival stakes apply in Survival mode. Cooperative shares are based on contributions. Gold Rush banks treasure as each dart collects it, and those points survive a draw or cancellation. Bounty Hunter shares a capped deduction from the leader among successful hunters.
+Standard, High Stakes and Jackpot award banked points. Steal draws from the loser's bank, respecting a Lock and the available balance. Double or Nothing doubles the interrupted player's pot on a win and applies the usual bust penalty in Survival on a loss. A Shield Duel shield carries forward until used on a missed challenge. Survival stakes settle life changes as part of the minigame result. Cooperative shares are based on contributions. Gold Rush banks treasure as each dart collects it, and those points survive a draw or cancellation. Bounty Hunter shares a capped deduction from the leader among successful hunters.
 
 ## Input and recovery
 

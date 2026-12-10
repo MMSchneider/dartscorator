@@ -22,7 +22,7 @@ When a card is drawn:
 5. Play the minigame using manual input, DartPad or automatic dart recognition.
 6. Determine the winner and apply rewards exactly once.
 7. Display an animated result.
-8. Resume Dart Royale with the original active player and preserved pot, unless the reward rules explicitly modify it or end the turn.
+8. When the result is confirmed, the player who drew the card returns to the Bank or Continue decision after a win or draw. If they lost, their unbanked pot is forfeited and the next eligible player in turn order starts.
 
 Minigame throws must not accidentally affect the main game's throwing streak or reward progression.
 

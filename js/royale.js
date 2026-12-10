@@ -34,8 +34,8 @@
 //
 // Minigames: the cards miniDuel and miniEvent suspend the game (phase MINI, the interrupted turn stays untouched) and play a minigame
 // of the framework js/minigames/ (docs/minigames.md): choose a game by weight, choose an opponent (duels), introduction + Ready, play,
-// result. The rewards are applied exactly once when the game is decided; "continue" then resumes the turn with the decision (or ends it
-// when a Double-or-Nothing duel was lost). Minigame darts never touch the throwing streak or the reward level of the turn.
+// result. Rewards are applied exactly once. Confirming the result returns to the original turn's decision after a win or draw,
+// or passes play in turn order after a loss. Minigame darts do not advance the throwing streak or the reward level.
 (function (root) {
   "use strict";
 
@@ -365,7 +365,7 @@
     return state;
   }
 
-  /** Fill fields on pre-expansion Royale checkpoints while preserving the deck and random state. */
+  /** Fill missing checkpoint fields and refresh unplayed minigame stakes while preserving the deck and random state. */
   function restoreMinigames(state) {
     if (!state) return state;
     state.config.minigames ??= normalizeConfig({ preset: state.config.preset }).minigames;
@@ -376,6 +376,10 @@
     state.miniChallenged ??= {};
     state.minigameRecords ??= [];
     for (const player of state.players) player.stats = { ...newStats(), ...player.stats };
+    if (state.mini?.m.stage === "intro") {
+      const { key, kind, m } = state.mini;
+      state.mini.plan = miniPlan(state, Mini.get(key), kind, m.players, m);
+    }
     return state;
   }
 
@@ -645,14 +649,14 @@
     emit(state, "bank", { player: state.current, amount, cause });
   }
 
-  /** The player loses the pot and the turn is over (a miss, the prison); in survival mode that costs a life. */
-  function bust(state, cause) {
+  /** Lose the pot and end the turn. Pass costLife=false when a minigame stake determines any Survival life changes. */
+  function bust(state, cause, costLife = true) {
     const player = cur(state);
     player.stats.busts++;
     if (cause === "prison") player.stats.prisons++;
     const lost = lose(state, state.pot, cause);
     emit(state, "bust", { player: state.current, amount: lost, cause });
-    if (state.config.mode === "survival") {
+    if (state.config.mode === "survival" && costLife) {
       player.lives = Math.max(0, player.lives - 1);
       if (player.lives === 0) emit(state, "eliminated", { player: state.current });
     }
@@ -850,14 +854,14 @@
     const P = type === "highStakes" ? points.highStakes : type === "jackpot" ? points.jackpot : type === "steal" ? points.steal : type === "coop" ? points.coop : points.standard;
     const name = state.players[participants[0]].name;
     const lines = [];
-    if (type === "doubleOrNothing") lines.push({ key: "{name}: win and the pot of {pot} doubles, lose and it is gone", values: { name, pot: state.pot } });
+    if (type === "doubleOrNothing") lines.push({ key: "{name}: win and the pot of {pot} doubles", values: { name, pot: state.pot } });
     else if (type === "steal") lines.push({ key: "The winner takes up to {points} points from the loser", values: { points: P } });
     else if (type === "shield") lines.push({ key: kind === "duel" ? "The winner gets a shield" : "The winners get a shield", values: {} });
     else if (type === "survival") lines.push({ key: "The winner gains a life, the loser loses one", values: {} });
     else if (type === "coop") lines.push({ key: "Win together: {points} points, shared by contribution", values: { points: P } });
     else if (type === "bounty") lines.push({ key: "Successful hunters share up to {points} points from {name}", values: { points: game.data.bounty, name: game.names[game.data.leader] } });
     else lines.push({ key: kind === "duel" ? "The winner gets {points} points" : "Each winner gets {points} points", values: { points: P } });
-    if (type === "doubleOrNothing" && cur(state).shield) lines.push({ key: "Your shield will save the pot on a loss", values: {} });
+    if (state.config.kind !== "arcade") lines.push({ key: "{name}: a loss ends your turn and costs you the pot", values: { name } });
     if (def.key === "goldRush") lines.push({ key: "Collected treasure is banked immediately and kept even on a draw", values: {} });
     else lines.push({ key: "A draw changes nothing", values: {} });
     return { type, points: P, lines };
@@ -874,7 +878,7 @@
       context: { banked: players.map((i) => state.players[i].banked), pot: state.pot },
     });
     if (kind === "duel") state.miniChallenged[players[1]] = state.turnCount;
-    state.mini = { key, kind, m, plan: miniPlan(state, def, kind, players, m), applied: null, earned: [], after: "decision" };
+    state.mini = { key, kind, m, plan: miniPlan(state, def, kind, players, m), applied: null, earned: [] };
     state.phase = PHASE.MINI;
     state.challenge = null;
     emit(state, "mini", { player: state.current, kind, game: key, players: players.slice(), plan: state.mini.plan });
@@ -981,7 +985,12 @@
     });
   }
 
-  /** The result was seen: the interrupted turn goes on (decision), or ends when a Double-or-Nothing duel was lost. */
+  /** Whether the settled result marks the drawing player as a loser. Cooperative defeats can have losers and no winner. */
+  function minigameLost(state) {
+    return state.config.kind !== "arcade" && Boolean(state.mini?.applied?.losers?.includes(state.current));
+  }
+
+  /** Confirm the result and resume the Royale turn on a win or draw, or advance in turn order on a loss. */
   function miniContinue(state) {
     return act(state, () => {
       if (state.phase !== PHASE.MINI || !state.mini.m.done) return reject("no-result");
@@ -991,21 +1000,14 @@
         state.round++;
         return startArcadeGame(state);
       }
-      const { after } = state.mini;
-      state.mini = null; // the Duel / Event card stays on the table while the turn goes on
-      if (!alive(state, state.current)) return endTurn(state, "eliminated");
-      if (after === "lose") {
-        const player = cur(state);
-        if (player.shield) {
-          player.shield = false;
-          player.miniShield = false;
-          player.stats.shieldsUsed++;
-          emit(state, "shieldUsed", { player: state.current });
-        } else {
-          emit(state, "failed", { player: state.current, kind: "miniDuel" });
-          return bust(state, "miniDuel");
-        }
+      const { plan } = state.mini;
+      const lost = minigameLost(state);
+      state.mini = null;
+      if (lost) {
+        // Double or Nothing includes the normal Survival bust penalty. Other stakes settle any life changes in the result.
+        return bust(state, "minigame-loss", plan.type === "doubleOrNothing");
       }
+      if (!alive(state, state.current)) return endTurn(state, "eliminated");
       state.phase = PHASE.DECISION;
       return undefined;
     });
@@ -1085,7 +1087,7 @@
           state.players[state.current].stats.pointsGained += added;
           emit(state, "multiplier", { player: state.current, factor: 2, from: before, to: state.pot });
           note(state.current, "pot", added);
-        } else if (losers.includes(state.current)) mini.after = "lose";
+        }
       } else if (plan.type === "shield") {
         winners.forEach((index) => {
           const winner = state.players[index];
@@ -1409,7 +1411,7 @@
   const api = {
     PHASE, MULT, BULL, CARD_TYPES, TYPE_NAMES, CATEGORIES, PRESETS, DEFAULT_CONFIG, DECK_SIZE, JACKPOT, GIFT_LIMIT,
     normalizeConfig, presetCards, deckOf, deckShares, rebalanceMinigameCards, parseCard, cardCode, allocate, clone,
-    Minigames: Mini, restoreMinigames, arcadeGames, miniReady, miniAction, miniForfeit, miniCancel, miniContinue,
+    Minigames: Mini, restoreMinigames, arcadeGames, miniReady, miniAction, miniForfeit, miniCancel, miniContinue, minigameLost,
     newGame, dart, bank, next, choose, gamble, retrieved, setRetrieve, actions, nextRewards, challengeRewards, rewardAt, playerReport, achievements, random, randomInt,
   };
 

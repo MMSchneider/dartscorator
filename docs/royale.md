@@ -6,7 +6,7 @@ Dart Royale is a card-driven risk game for two or more players. The specificatio
 
 - A turn draws cards. The first card of a turn is always a number card (a target). Each completed throwing challenge raises the **level** of the turn; the reward is `(base + (level - 1) × step) × segment multiplier` (single 1, double 2, triple 3). Cards that need several darts (*Double Hit*, *Triple Hit*) pay a fixed ×2 / ×3.
 - After a success the player chooses **bank** (add the pot to the banked points, turn over) or **continue** (draw the next card). Banking requires points in the pot and is unavailable while *Forced Play* is active.
-- A failed throwing challenge (all darts of the attempt used up) is a **bust**: the pot is lost. In *Survival* a bust or *Prison* also costs a life.
+- A failed throwing challenge (all darts of the attempt used up) is a **bust** and the pot is lost. In *Survival*, failed challenges and *Prison* also cost a life. Minigame losses count as busts, with life changes determined by the stake.
 - Specials: pot changes (*Bonus*, *Multiplier ×2/×3*, *Jackpot*), protections (*Shield* saves the pot from the next miss, *Second Chance* gives one more dart; Second Chance is used before Shield; both expire at turn end), *Insurance* (banks half the pot and goes on), *Freeze* (banks everything, turn over), penalties (*Prison*, *Tax* ¼, *Half It* ½, *Thief* up to 5; losses round down) and interactions (*Steal 5/10*, *Robin Hood*, *Duel*, *Revenge*, *Lock*, *Gift*). A *Lock* protects banked points until it stops one theft. With a single eligible opponent the opponent is chosen automatically.
 - The optional *Gamble* card (quantity 0 in every preset) offers a throw to double the pot or lose it.
 - *Gift* immediately transfers up to 10 points from the pot into the banked score of the eligible opponent with the lowest score. Ties go to the nearest opponent in turn order.
@@ -44,7 +44,7 @@ Actions mutate the state in place and return `{ok, events}` or a refusal:
 | `actions(state)`, `nextRewards(state)` | What is allowed now (for the buttons and the keypad) and the next rewards. |
 | `playerReport`, `achievements` | Statistics and achievements of a player. |
 
-The phases are `THROW`, `DECISION`, `CHOOSE_OPPONENT`, `GAMBLE_OFFER`, `DUEL`, `MINIGAME`, and `GAME_OVER`. The `MINIGAME` phase has its own introduction, play and result stages. It preserves the interrupted turn's pot and reward progression. In camera-assisted Royale play, `state.retrieve` marks the dart retrieval step after every third dart. `RoyaleGame.syncRetrieve` uses the enabled Vision mode when a game is created or restored and before each dart. Automatic minigame recognition is deferred. Events in `state.events` drive on-screen messages, sounds and animations.
+The phases are `THROW`, `DECISION`, `CHOOSE_OPPONENT`, `GAMBLE_OFFER`, `DUEL`, `MINIGAME`, and `GAME_OVER`. The `MINIGAME` phase has its own introduction, play and result stages. The player's pot and reward progression carry into the decision after a win or draw, with any earned rewards applied. Confirming a loss forfeits the pot and advances the normal turn order. In camera-assisted Royale play, `state.retrieve` marks the dart retrieval step after every third dart. `RoyaleGame.syncRetrieve` uses the enabled Vision mode when a game is created or restored and before each dart. Automatic minigame recognition is deferred. Events in `state.events` drive on-screen messages, sounds and animations.
 
 ### Configuration
 

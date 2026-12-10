@@ -81,9 +81,45 @@ const toMinigame = (g) => {
   equal(R.dart(g, { n: 1 }).reason, "not-throwing", "no dart in the result");
   check(R.miniContinue(g).ok, "continue");
   equal([g.phase, g.current, g.pot, g.mini], ["DECISION", 0, 1, null], "the turn goes on with the decision, same player, same pot");
+  check(R.actions(g).canBank && R.actions(g).canContinue, "the winning player can bank or draw again");
   equal(R.miniContinue(g).ok, false, "the result is applied and left only once");
   R.next(g);
   equal(g.card.value, 7, "the next card of the deck");
+}
+
+// A loss advances the existing turn order even when the winner is farther down the list.
+{
+  const g = game(tug(), 3, ["number:5", "miniDuel", "number:7"]);
+  toMinigame(g);
+  R.choose(g, 2);
+  const savedIntro = R.clone(g);
+  savedIntro.mini.plan.lines = [{ key: "Old stake", values: {} }];
+  const restoredIntro = R.restoreMinigames(savedIntro);
+  equal(restoredIntro.mini.plan, g.mini.plan, "an older introduction displays the current stake");
+  equal(restoredIntro.rng, g.rng, "refreshing the stake preserves the draw sequence");
+  winTug(g, 1);
+  equal([g.current, g.phase, g.pot, g.mini.applied.winners], [0, "MINIGAME", 1, [2]], "the loss is displayed before the handoff");
+  const resumed = R.restoreMinigames(R.clone(g));
+  for (const state of [g, resumed]) {
+    check(R.minigameLost(state) && R.miniContinue(state).ok, "confirm the lost minigame");
+    equal([state.current, state.phase, state.pot, state.level, state.streak, state.mini], [1, "THROW", 0, 0, 0, null], "the next player in order starts a new turn");
+    equal([state.players[0].banked, state.players[0].stats.potLost, state.players[2].banked], [0, 1, 5], "the discarded pot and the winner's reward settle once");
+    check(state.players[0].stats.busts === 1 && state.events.some((e) => e.type === "bust" && e.cause === "minigame-loss"), "statistics count the lost pot as a bust");
+    check(!R.actions(state).canBank && !R.miniContinue(state).ok, "there is no bank prompt or second handoff");
+  }
+}
+
+for (const winner of [null, 2]) {
+  const g = game({ minigames: { enabled: only("battleRoyale"), params: { battleRoyale: { maxRounds: 2 } } } }, 3, ["number:5", "miniEvent", "number:7"]);
+  toMinigame(g);
+  R.miniReady(g);
+  for (let i = 0; i < 12 && !g.mini.m.done; i++) {
+    dart(g, g.mini.m.active === winner ? g.mini.m.data.target : 0);
+  }
+  equal(g.mini.applied.winners, winner === null ? [] : [winner], "the group event resolves with the expected winner or draw");
+  if (g.retrieve) R.retrieved(g);
+  check(R.miniContinue(g).ok, "close the group result");
+  equal([g.current, g.phase, g.pot], winner === null ? [0, "DECISION", 1] : [1, "THROW", 0], "a draw resumes play, a loss hands off");
 }
 
 // ---------------------------------------------------------------- the opponent: manual with three players, automatic modes
@@ -176,14 +212,14 @@ function playDuel(reward, setup, outcome = 0) {
   equal([g.players[0].banked, g.players[1].banked], [0, 16], "the opponent wins: he takes the points of the drawing player (never below zero)");
 
   g = playDuel("doubleOrNothing");
-  equal([g.pot, g.players[0].banked, g.mini.after], [2, 0, "decision"], "double or nothing: the pot doubles on a win (1 -> 2), nothing is banked");
+  equal([g.pot, g.players[0].banked, R.minigameLost(g)], [2, 0, false], "double or nothing: the pot doubles on a win (1 -> 2), nothing is banked");
   g = playDuel("doubleOrNothing", null, 1);
-  equal(g.mini.after, "lose", "double or nothing: a defeat loses the pot");
+  check(R.minigameLost(g), "double or nothing: a defeat loses the pot");
   R.miniContinue(g);
   equal([g.pot, g.current, g.phase], [0, 1, "THROW"], "the pot is gone and the turn is over");
   g = playDuel("doubleOrNothing", (s) => { s.players[0].shield = true; }, 1);
   R.miniContinue(g);
-  equal([g.pot, g.current, g.players[0].shield, g.phase], [1, 0, false, "DECISION"], "a Shield saves the pot of a lost double or nothing");
+  equal([g.pot, g.current, g.players[0].stats.shieldsUsed, g.phase], [0, 1, 0, "THROW"], "a lost double or nothing passes the turn even when the drawing player had a shield");
 
   g = playDuel("shield");
   equal([g.players[0].shield, g.players[1].shield], [true, false], "shield duel: the winner gets a shield");
@@ -199,6 +235,14 @@ function playDuel(reward, setup, outcome = 0) {
   R.miniReady(g);
   winTug(g, 0);
   equal([g.players[0].lives, g.players[1].lives], [3, 1], "survival duel: the winner gains a life, the loser loses one");
+}
+{
+  const g = game({ ...tug({ duelReward: "survival" }), mode: "survival", lives: 2 }, 3, ["number:5", "miniDuel", "number:7"]);
+  toMinigame(g);
+  R.choose(g, 2);
+  winTug(g, 1);
+  R.miniContinue(g);
+  equal([g.current, g.phase, g.players[0].lives, g.players[2].lives], [1, "THROW", 1, 3], "turn handoff after a Survival duel does not deduct a second life");
 }
 
 // ---------------------------------------------------------------- undo / redo and saved games

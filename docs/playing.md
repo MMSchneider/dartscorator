@@ -163,6 +163,8 @@ Choose **Dart Royale (cards and risk)** in **Game type**. Every turn is a series
 
 The opening target comes from a separate draw. **Continue** takes one card from the shuffled deck, so specials can still appear in a row.
 
+After you draw a minigame card, a win or draw returns you to the **Bank** or **Continue** decision. A loss forfeits your unbanked pot and passes the turn to the next eligible player in order when you confirm the result.
+
 - **Shield** automatically saves your pot if you fail a challenge after all attempts are used. A Shield card lasts until used or until the end of the turn. A shield earned in a minigame carries over until used.
 - **Second Chance** automatically gives you one extra dart when the normal attempts run out, before a shield would be used. It expires at the end of the turn.
 - **Lock** automatically blocks the next attempt to steal your banked points. It carries over between turns.

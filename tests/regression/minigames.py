@@ -132,8 +132,8 @@ def verify_minigames(browser, origin, api, players):
         return page.evaluate("gameData.gameId")
 
 
-def verify_royale_interruption(browser, origin, api, players):
-    """Draw a Duel through the public scoring page and resume the original pot and turn."""
+def verify_royale_interruption(browser, origin, api, players, drawer_wins=True):
+    """Draw a Duel through the hardware decoder and verify who plays after the result."""
     config = {
         "preset": "custom", "rounds": 1, "cards": {"number": 1, "miniDuel": 1},
         "minigames": {
@@ -181,15 +181,30 @@ def verify_royale_interruption(browser, origin, api, players):
         before = page.evaluate("() => { const r = gameData.royale; return [r.current, r.pot, r.level, r.streak]; }")
         page.evaluate("processKeypadData('R')")
         page.wait_for_function("() => gameData.royale.phase === 'CHOOSE_OPPONENT'")
-        page.evaluate("processKeypadData('2')")
+        page.evaluate("processKeypadData", "2" if drawer_wins else "3")
         expect(page.locator("#ryMiniStage .mg-card-art svg")).to_be_visible()
         page.evaluate("processKeypadData('R')")
+        if not drawer_wins:
+            page.evaluate("processKeypadData('M')")
         page.evaluate("processKeypadData('J')")
         page.wait_for_function("() => gameData.royale.mini.m.done")
+        if not drawer_wins:
+            expect(page.locator("#ryMiniStage .mg-outcome")).to_contain_text("loses the pot (1) and ends their turn")
+            page.evaluate("processKeypadData('R'); processKeypadData('R')")
+            expect(page.locator("#royaleMinigameDialog")).to_be_hidden()
+            expect(page.locator('[data-act="bank"]')).to_have_count(0)
+            assert page.evaluate("""() => {
+                const r = gameData.royale;
+                return [r.current, r.phase, r.pot, r.darts, r.players[2].banked];
+            }""") == [1, "THROW", 0, 4, 5]
+            assert not errors, errors
+            return
         page.evaluate("processKeypadData('R')")
         page.wait_for_function("() => gameData.royale.phase === 'DECISION'")
         assert page.evaluate("() => { const r = gameData.royale; return [r.current, r.pot, r.level, r.streak]; }") == before
         assert page.evaluate("gameData.royale.players[0].banked") == 5
+        expect(page.locator('[data-act="bank"]')).to_contain_text("BANK 1")
+        expect(page.locator('[data-act="continue"]')).to_be_visible()
         page.evaluate("processKeypadData('0'); processKeypadData('M')")
         assert page.evaluate("gameData.royale.current === 1 && gameData.royale.darts === 3 && gameData.royale.players[1].stats.darts === 0")
         page.wait_for_function("() => performance.now() - gameData._lastKeypadDecision.at > 250")
@@ -288,6 +303,7 @@ def main():
                     records = eventually(journal, bool, "Arcade journal committed to SQLite")
                     assert ["dart", 0, 20, "S"] in records[0]["game"]["inputs"]
                     verify_royale_interruption(browser, origin, api, players)
+                    verify_royale_interruption(browser, origin, api, players, drawer_wins=False)
                     verify_royale_gift(browser, origin, api, players)
                 finally:
                     browser.close()
