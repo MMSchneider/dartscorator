@@ -123,24 +123,42 @@ function BONUS(deck) {
   return deck.filter((c) => c.startsWith("bonus:")).map((c) => Number(c.split(":")[1])).sort((a, b) => a - b);
 }
 
-// Opening targets consume number cards while keeping the remaining deck in its shuffled order.
+// Starting and banking a turn must leave the mix and order of Continue cards intact.
 {
   const g = R.newGame({ rounds: 10, tiebreak: "shared" }, people(3), 29);
   const deck = g.deck.slice();
+  equal(deck.length, 200, "the first opening target does not consume a card from the configured deck");
   for (let turn = 0; turn < 23; turn++) {
     dart(g, g.challenge.target);
     if (g.retrieve) R.retrieved(g);
     check(R.bank(g).ok, "bank without drawing a card");
   }
-  equal(g.deck.length, deck.length - 23, "each new turn takes one number card");
-  equal(g.deck.filter((code) => !code.startsWith("number:")), deck.filter((code) => !code.startsWith("number:")), "opening targets leave every special card in its shuffled position relative to the others");
-  equal(g.discard.length, 23, "completed opening targets go into the discard pile");
+  equal(g.deck, deck, "banking 23 opening targets leaves the Continue deck untouched");
+  equal(g.discard, [], "opening targets do not accumulate in the discard pile");
   dart(g, g.challenge.target);
   if (g.retrieve) R.retrieved(g);
-  const replay = R.clone(g);
+  const replay = R.restoreMinigames(R.clone(g));
   const next = R.parseCard(g.deck.at(-1));
   check(R.next(g).ok && R.next(replay).ok, "Continue draws one card");
   equal([g.card, replay.card], [next, next], "Continue draws the same shuffled card after restoration");
+}
+
+// Upgrade a saved shared deck without replacing the active card, changing scores or adding cards.
+{
+  const g = game({}, 2, ["number:7", "bonus:4", "number:3", "number:5"]);
+  dart(g, 7);
+  cont(g);
+  g.discard.push(g.deck.pop());
+  g.version = 1;
+  const saved = R.clone(g);
+  const restored = R.restoreMinigames(g);
+  equal([restored.version, restored.current, restored.phase, restored.card, restored.pot], [2, saved.current, saved.phase, saved.card, saved.pot], "restore keeps the current turn intact");
+  equal([...restored.deck].sort(), [...saved.deck, ...saved.discard].sort(), "only the remaining and discarded cards are shuffled");
+  equal(restored.discard, [], "the discarded number targets rejoin the deck");
+  equal(R.restoreMinigames(R.clone(saved)), restored, "the old checkpoint always migrates to the same shuffled deck");
+  equal(R.restoreMinigames(R.clone(restored)), restored, "loading a migrated checkpoint does not shuffle again");
+  check(bank(restored).ok, "the active player can bank the saved pot");
+  equal(restored.deck.length, 3, "the next opening target leaves the repaired deck alone");
 }
 
 // ---------------------------------------------------------------- challenges and rewards

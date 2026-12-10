@@ -30,7 +30,7 @@ Dart Royale is a card-driven risk game for two or more players. The specificatio
 
 `Royale.newGame(config, players, seed, starter, deck?)` returns a plain JSON state. The state contains the deck, the discard pile and the random generator (`state.rng`, a seeded mulberry32), so the same seed and the same inputs always give the same game. Snapshots for undo and redo, the saved active game and a resumed game are copies of this state and therefore continue with exactly the same cards.
 
-For new games, the guaranteed number target at the start of each turn is drawn separately using the configured distribution of number cards. **Continue** draws from the full shuffled deck. Earlier checkpoints keep their saved draw sequence.
+The guaranteed number target at the start of each turn is drawn separately using the configured distribution of number cards. **Continue** draws from the shuffled deck. When an older game resumes, its remaining deck and discard pile are shuffled together once. Its current card stays in play.
 
 Actions mutate the state in place and return `{ok, events}` or a refusal:
 

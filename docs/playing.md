@@ -161,7 +161,7 @@ Choose **Dart Royale (cards and risk)** in **Game type**. Every turn is a series
 
 **Gift** immediately moves up to 10 points from your pot to the banked score of the lowest-scoring opponent. With 5 in your pot, they get all 5. When the pot is empty, press **Continue** to draw another card.
 
-Each turn starts with a number target. **Continue** takes the next card from the shuffled deck. Banking or running out of attempts passes play to the next eligible player in the selected order, including at the end of a round.
+Each turn starts with a separate number target. **Continue** takes the next card from the shuffled deck. Banking or running out of attempts passes play to the next eligible player in the selected order, including at the end of a round.
 
 After you draw a minigame card, a win or draw returns you to the **Bank** or **Continue** decision. A loss forfeits your unbanked pot and passes the turn to the next eligible player in order when you confirm the result.
 

@@ -285,23 +285,26 @@ def verify_royale_draws_and_order(browser, origin, api, players):
         assert page.evaluate("gameData.keyserverPayload().playerName") == "ZZ Arcade One"
 
         page.evaluate(hit)
-        assert sorted(page.evaluate("gameData.royale.deck")) == ["miniDuel", "shield"]
+        assert sorted(page.evaluate("gameData.royale.deck")) == ["miniDuel", "number:20", "shield"]
         page.evaluate("processKeypadData('R')")
         seen = set()
-        for _ in range(2):
+        for _ in range(3):
             card = page.evaluate("gameData.royale.card.type")
             seen.add(card)
             expect(page.locator(f'.rb-card[data-type="{card}"]')).to_be_visible()
             if card == "shield":
                 assert page.evaluate("gameData.keyserverPayload().box1") == "SHLD"
+            elif card == "number":
+                page.evaluate(hit)
             else:
                 page.evaluate("processKeypadData('3')")
                 expect(page.locator("#royaleMinigameDialog")).to_be_visible()
                 assert page.evaluate("gameData.keyserverPayload().box1") == "DUEL"
                 page.evaluate("gameData.miniCancel(); gameData.miniContinue()")
-            if len(seen) == 1:
-                page.locator('[data-act="continue"]').click()
-        assert seen == {"shield", "miniDuel"}
+            if {"shield", "miniDuel"} <= seen:
+                break
+            page.locator('[data-act="continue"]').click()
+        assert {"shield", "miniDuel"} <= seen
         assert not errors, errors
 
 

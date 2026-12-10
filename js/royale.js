@@ -299,7 +299,7 @@
     const config = normalizeConfig(configInput);
     const count = Math.max(1, playerList.length);
     const state = {
-      version: 1,
+      version: 2,
       config,
       seed: seed === undefined ? Math.floor(Math.random() * 4294967296) >>> 0 : seed >>> 0,
       rng: 0,
@@ -354,12 +354,18 @@
       startArcadeGame(state);
       return state;
     }
-    state.deck = Array.isArray(deck) ? deck.slice() : shuffle(state, deckOf(config));
+    if (Array.isArray(deck)) {
+      state.deck = deck.slice();
+    } else {
+      const cards = deckOf(config);
+      state.openingTargets = cards.filter((code) => code.startsWith("number:"));
+      state.deck = shuffle(state, cards);
+    }
     startRound(state);
     return state;
   }
 
-  /** Fill missing checkpoint fields and refresh unplayed minigame stakes while preserving the deck and random state. */
+  /** Upgrade older checkpoints and refresh any unplayed minigame stake. */
   function restoreMinigames(state) {
     if (!state) return state;
     state.config.minigames ??= normalizeConfig({ preset: state.config.preset }).minigames;
@@ -369,6 +375,17 @@
     state.miniRound ??= 0;
     state.miniChallenged ??= {};
     state.minigameRecords ??= [];
+    if ((state.version ?? 1) < 2) {
+      state.version = 2;
+      if (state.config.kind === "royale" && !state.over) {
+        state.openingTargets = deckOf(state.config).filter((code) => code.startsWith("number:"));
+        // The old opening draws removed number cards from between specials. Shuffle back in the discards once.
+        // The card on the table is already out of both piles and stays in play.
+        if (state.deck.length && state.discard.length) {
+          state.deck = shuffle(state, state.deck.concat(state.discard.splice(0)));
+        }
+      }
+    }
     for (const player of state.players) player.stats = { ...newStats(), ...player.stats };
     if (state.mini?.m.stage === "intro") {
       const { key, kind, m } = state.mini;
@@ -470,8 +487,8 @@
     cur(state).stats.turns++;
     emit(state, "turn", { player: state.current });
     const target = drawNumberCard(state);
-    // A fallback target starts the turn without blocking the special cards still waiting in the deck.
-    beginCard(state, target || { type: "number", value: 1 + randomInt(state, 20) }, { opening: true, outsideDeck: !target });
+    const outsideDeck = Boolean(state.openingTargets) || !target;
+    beginCard(state, target || { type: "number", value: 1 + randomInt(state, 20) }, { opening: true, outsideDeck });
   }
 
   function endTurn(state, reason) {
@@ -559,8 +576,12 @@
     return parseCard(state.deck.pop());
   }
 
-  /** Take an opening number from the shared deck without passing or reshuffling cards reserved for Continue. */
+  /** Sample from the opening target pool without consuming a Continue card. Scripted decks supply their own opening targets. */
   function drawNumberCard(state) {
+    if (state.openingTargets) {
+      const pool = state.openingTargets;
+      return pool.length ? parseCard(pool[randomInt(state, pool.length)]) : null;
+    }
     if (state.deck.length === 0 && state.discard.length) {
       state.deck = shuffle(state, state.discard.splice(0));
       emit(state, "reshuffle", { size: state.deck.length });
