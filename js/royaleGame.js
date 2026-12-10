@@ -45,6 +45,26 @@
     "empty-pot": "No points to bank",
   };
 
+  /** Total points gained or lost from other players or a Thief card, by player index, during the current card. */
+  function cardTransfers(r) {
+    const amounts = r.players.map(() => 0);
+    for (let i = r.events.length - 1; i >= 0; i--) {
+      const event = r.events[i];
+      // The card event marks the boundary in Royale. Arcade draws minigames directly.
+      if (event.type === "card" || event.type === "miniDraw") break;
+      if (event.type === "steal") {
+        amounts[event.player] += event.amount;
+        amounts[event.victim] -= event.amount;
+      } else if (event.type === "gift") {
+        amounts[event.player] -= event.amount;
+        amounts[event.to] += event.amount;
+      } else if (event.type === "loss" && event.cause === "thief") {
+        amounts[event.player] -= event.amount;
+      }
+    }
+    return amounts;
+  }
+
   class RoyaleGame extends GameData {
     constructor() {
       super();
@@ -592,11 +612,12 @@
       this.blinkKeypad();
     }
 
-    /** The state for the screen, the displays and the phone keypad: everything the board draws (no deck, no seed). */
+    /** Public board state, including each player's signed transfer for the current card when points moved. */
     liveRoyale() {
       const r = this.royale;
       if (!r) return null;
       const cfg = r.config;
+      const transfers = cardTransfers(r);
       return {
         phase: r.phase,
         round: r.round,
@@ -626,7 +647,10 @@
         challengeRewards: R.challengeRewards(r),
         canBank: R.actions(r).canBank,
         canContinue: R.actions(r).canContinue,
-        players: r.players.map((p) => ({ name: p.name, banked: p.banked, lives: p.lives, shield: p.shield, miniShield: p.miniShield, secondChance: p.secondChance, lock: p.lock })),
+        players: r.players.map((p, index) => ({
+          name: p.name, banked: p.banked, lives: p.lives, shield: p.shield, miniShield: p.miniShield,
+          secondChance: p.secondChance, lock: p.lock, transfer: transfers[index] || undefined,
+        })),
         events: r.events.slice(-14),
       };
     }

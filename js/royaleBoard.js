@@ -252,13 +252,21 @@
     const marks = scorer && active ? "" : protectionHtml(p);
     const lives = r.mode === "survival" ? `<span class="rb-lives" aria-label="${esc(t("Lives"))}">${"♥".repeat(Math.max(0, p.lives))}${"♡".repeat(Math.max(0, r.limit - p.lives))}</span>` : "";
     const option = r.options && r.options.includes(index);
-    return `<div class="rb-player${active ? " is-active" : ""}${winner ? " is-winner" : ""}${p.lives === 0 && r.mode === "survival" ? " is-out" : ""}${option ? " is-option" : ""}" data-p="${index}"${active ? ' aria-current="true"' : ""}>
-      <span class="rb-pname"><i class="rb-chip"></i>${esc(p.name)}</span>
+    const badge = transferBadge(p.transfer);
+    return `<div class="rb-player${active ? " is-active" : ""}${winner ? " is-winner" : ""}${p.lives === 0 && r.mode === "survival" ? " is-out" : ""}${option ? " is-option" : ""}${badge ? " has-transfer" : ""}" data-p="${index}"${active ? ' aria-current="true"' : ""}>
+      <span class="rb-pname"><i class="rb-chip"></i><span class="rb-player-name">${esc(p.name)}</span>${badge}</span>
       ${scorer ? scoreHtml(index, "rb-banked", p.banked) : `<b class="rb-banked">${p.banked}</b>`}
       <small>${esc(winner ? t("WINNER") : active ? t("NOW PLAYING") : t("BANKED"))}</small>
       ${!scorer || marks || lives ? `<span class="rb-marks">${marks}${lives}</span>` : ""}
       ${r.options ? `<em class="rb-pnum">${index + 1}</em>` : ""}
     </div>`;
+  }
+
+  /** Render the signed number of points moved by the current card beside a participant's name. */
+  function transferBadge(amount) {
+    if (!Number.isFinite(amount) || amount === 0) return "";
+    const gain = amount > 0;
+    return `<span class="rb-transfer ${gain ? "is-gain" : "is-loss"}" title="${esc(t(gain ? "Points gained" : "Points lost"))}">${gain ? "+" : "−"}${Math.abs(amount)}</span>`;
   }
 
   /** Render the readable labels for active, persistent or turn-limited protections. */
@@ -350,6 +358,7 @@
       window.MinigameView.render(box, mini.view, {
         t, color: (slot) => `var(--player-${mini.hosts[slot] % 6}, #d6b04c)`,
         stake: { lines: mini.stake }, outcome: mini.outcome ? { lines: mini.outcome.lines } : null,
+        transferBadge: (slot) => transferBadge(r.players[mini.hosts[slot]]?.transfer),
         onAction: options && options.onAction, compact: Boolean(options && options.compact), autoReady: mini.autoReady,
         autoTimers: options?.autoTimers,
         reducedMotion: window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches,

@@ -2023,8 +2023,15 @@ button.mg-btn:active:not(:disabled) {
   border-radius: 0.9em;
 }
 
-.mg-res-name {
+.mg-res-person {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
   max-width: 100%;
+}
+
+.mg-res-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

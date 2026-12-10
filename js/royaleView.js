@@ -337,6 +337,7 @@
     const card = board.querySelector(".rb-card");
     if (card && lastGame === g.gameId && lastCard !== null && cardId > lastCard) card.classList.add("is-flip");
     if (lastGame !== g.gameId || r.mini) resetPointChanges();
+    else if (cardId !== lastCard) pointChanges.clear(); // A pending score animation belongs to the previous card.
     if (!r.mini) updatePointChanges(r, animatePoints);
     lastCard = cardId;
     lastGame = g.gameId;

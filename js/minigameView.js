@@ -32,6 +32,7 @@
 //   color(slot) -> css colour    colour of a participant; default: var(--player-0..5) of the host page
 //   stake: {lines: [text]}       reward / penalty lines shown before the game starts
 //   outcome: {lines: [text]}     what was won, shown in the result
+//   transferBadge(slot) -> HTML  optional host-rendered badge next to the participant's name in the result
 //   onAction(id, payload)        buttons: "ready", "continue", and the id / payload of view.input.buttons;
 //                                view.input.choices call onAction(choice.action, choice.payload); the sequence calls "hide".
 //                                Without onAction the buttons are drawn as static key hints (live display).
@@ -647,7 +648,7 @@
       const contribution = result.contributions && result.contributions[slot];
       return `${Number.isFinite(score) && score >= 0 ? `<span class="mg-pill" title="${esc(U(ctx, "Score"))}">${icon("star")}${esc(Math.round(score * 10) / 10)}</span>` : ""}${Number.isFinite(contribution) && contribution > 0 ? `<span class="mg-pill" title="${esc(U(ctx, "Contribution"))}">${icon("bolt")}${esc(Math.round(contribution * 10) / 10)}</span>` : ""}`;
     };
-    const card = (slot, win) => `<li class="mg-res${win ? " is-winner" : " is-loser"}" data-k="res${slot}" style="${colorStyle(ctx, slot)}">${win ? `<span class="mg-crown">${icon("crown")}</span>` : ""}${avatar(view, slot, ctx)}<b class="mg-res-name">${esc(nameOf(view, slot, ctx))}</b>${chips(slot)}</li>`;
+    const card = (slot, win) => `<li class="mg-res${win ? " is-winner" : " is-loser"}" data-k="res${slot}" style="${colorStyle(ctx, slot)}">${win ? `<span class="mg-crown">${icon("crown")}</span>` : ""}${avatar(view, slot, ctx)}<span class="mg-res-person"><b class="mg-res-name">${esc(nameOf(view, slot, ctx))}</b>${ctx.transferBadge?.(slot) || ""}</span>${chips(slot)}</li>`;
     const all = Array.from({ length: Math.max(int(view.n), (view.names || []).length) }, (_, i) => i);
     const draws = result.draw ? all.map((slot) => card(slot, false).replace("is-loser", "is-draw")) : [];
     const outcome = ctx.outcome && Array.isArray(ctx.outcome.lines) && ctx.outcome.lines.length ? `<section class="mg-box mg-outcome"><h3>${icon("coin")}${esc(U(ctx, "Outcome"))}</h3><ul>${ctx.outcome.lines.map((l, i) => `<li data-k="o${i}">${esc(text(l, ctx))}</li>`).join("")}</ul></section>` : "";

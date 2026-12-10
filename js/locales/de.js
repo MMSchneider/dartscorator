@@ -1249,6 +1249,8 @@ window.DartScoratorGerman = Object.freeze({
   "Deck {n}": "Deck {n}",
   "POINTS AT RISK": "PUNKTE IM RISIKO",
   "Points added to pot": "Punkte für den Pot",
+  "Points gained": "Gewonnene Punkte",
+  "Points lost": "Verlorene Punkte",
   "Single": "Single",
   "Single {target}": "Single {target}",
   "Double {target}": "Doppel {target}",

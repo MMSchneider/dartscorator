@@ -133,11 +133,12 @@ def verify_minigames(browser, origin, api, players):
 
 
 def verify_royale_interruption(browser, origin, api, players, drawer_wins=True):
-    """Draw a Duel through the hardware decoder and verify who plays after the result."""
+    """Draw a Duel through the hardware decoder and verify rewards and who plays after the result."""
     config = {
         "preset": "custom", "rounds": 1, "cards": {"number": 1, "miniDuel": 1},
         "minigames": {
             "opponent": "manual",
+            "duelReward": "steal" if drawer_wins else "standard",
             "params": {"powerPull": {"fast": True, "winDistance": 20}},
         },
     }
@@ -168,7 +169,12 @@ def verify_royale_interruption(browser, origin, api, players, drawer_wins=True):
             keypad.goto("/keypad.html")
             expect(keypad.locator(".finish")).to_contain_text("Triple 20 +3")
         # Script the Continue deck while keeping the real DartPad decoder, engine and views.
-        page.evaluate("() => { gameData.royale.deck = ['miniDuel', 'number:20', 'shield']; processKeypadData('J'); }")
+        page.evaluate("""drawerWins => {
+            const r = gameData.royale;
+            r.deck = ['miniDuel', 'number:20', 'shield'];
+            if (drawerWins) r.players[1].banked = 5;
+            processKeypadData('J');
+        }""", drawer_wins)
         page.wait_for_function("() => gameData.royale.phase === 'DECISION'")
         expect(page.locator(".rb-rewards")).to_have_count(0)
         page.evaluate("processKeypadData('R'); processKeypadData('R')")
@@ -199,13 +205,18 @@ def verify_royale_interruption(browser, origin, api, players, drawer_wins=True):
             }""") == [1, "THROW", 0, 4, 5]
             assert not errors, errors
             return
+        expect(page.locator("#ryMiniStage .mg-res.is-winner .mg-res-person .rb-transfer")).to_have_text("+5")
+        expect(page.locator("#ryMiniStage .mg-res.is-loser .mg-res-person .rb-transfer")).to_have_text("−5")
         page.evaluate("processKeypadData('R')")
         page.wait_for_function("() => gameData.royale.phase === 'DECISION'")
         assert page.evaluate("() => { const r = gameData.royale; return [r.current, r.pot, r.level, r.streak]; }") == before
         assert page.evaluate("gameData.royale.players[0].banked") == 5
+        expect(page.locator('.rb-player[data-p="0"] .rb-transfer')).to_have_text("+5")
+        expect(page.locator('.rb-player[data-p="1"] .rb-transfer')).to_have_text("−5")
         expect(page.locator('[data-act="bank"]')).to_contain_text("BANK 1")
         expect(page.locator('[data-act="continue"]')).to_be_visible()
         page.evaluate("processKeypadData('0'); processKeypadData('0')")
+        expect(page.locator(".rb-transfer")).to_have_count(0)
         assert page.evaluate("gameData.royale.current === 1 && gameData.royale.darts === 3 && gameData.royale.players[1].stats.darts === 0")
         page.wait_for_function("() => performance.now() - gameData._lastKeypadDecision.at > 250")
         page.evaluate("processKeypadData('0'); processKeypadData('M')")
@@ -215,7 +226,7 @@ def verify_royale_interruption(browser, origin, api, players, drawer_wins=True):
 
 
 def verify_royale_gift(browser, origin, api, players):
-    """Draw Gift through the hardware decoder and verify that both keypads allow only Continue."""
+    """Verify Gift, Steal and Thief on both boards, including the actual signed transfers."""
     config = {"rounds": 2, "reward": {"base": 5}, "minigames": {"frequency": "off"}}
     assert post(api, "/php/save_selected_players.php", [{"id": player} for player in players]) == {"success": True}
     assert post(api, "/php/save_settings.php", {
@@ -229,7 +240,7 @@ def verify_royale_gift(browser, origin, api, players):
         page.wait_for_function("() => gameData?.royale?.phase === 'THROW'")
         page.evaluate("""() => {
             const r = gameData.royale;
-            r.deck = ['number:20', 'gift'];
+            r.deck = ['number:7', 'thief', 'steal10', 'number:20', 'gift'];
             r.players.forEach((p, i) => { p.banked = [20, 4, 1][i]; });
             processKeypadData('1234567890ABCDEFGHIJ'[r.challenge.target - 1]);
         }""")
@@ -240,6 +251,13 @@ def verify_royale_gift(browser, origin, api, players):
         expect(page.locator(".rb-target")).to_contain_text("No points to bank")
         expect(page.locator('[data-act="bank"]')).to_have_count(0)
         assert page.evaluate("gameData.royale.players.map(p => p.banked)") == [20, 4, 6]
+        display = scorer.new_page()
+        display.set_viewport_size({"width": 1920, "height": 1080})
+        display.goto("/display.html")
+        for board in (page, display):
+            expect(board.locator('.rb-player[data-p="0"] .rb-pname .rb-transfer.is-loss')).to_have_text("−5")
+            expect(board.locator('.rb-player[data-p="2"] .rb-pname .rb-transfer.is-gain')).to_have_text("+5")
+            expect(board.locator(".rb-transfer")).to_have_count(2)
         with browser.new_context(base_url=origin, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True) as phone:
             keypad = phone.new_page()
             keypad.goto("/keypad.html")
@@ -250,6 +268,26 @@ def verify_royale_gift(browser, origin, api, players):
         page.evaluate("processKeypadData('R')")
         expect(page.locator(".rb-card")).to_have_attribute("data-type", "number")
         assert page.evaluate("gameData.royale.players.map(p => p.banked)") == [20, 4, 6]
+        for board in (page, display):
+            expect(board.locator(".rb-transfer")).to_have_count(0)
+
+        page.evaluate("processKeypadData('J')")
+        page.locator('#ryActions [data-act="continue"]').click()
+        expect(page.locator(".rb-player.is-option")).to_have_count(2)
+        expect(page.locator(".rb-transfer")).to_have_count(0)
+        page.locator('.rb-player.is-option[data-p="2"]').click()
+        for board in (page, display):
+            expect(board.locator('.rb-player[data-p="0"] .rb-pname .rb-transfer.is-gain')).to_have_text("+6")
+            expect(board.locator('.rb-player[data-p="2"] .rb-pname .rb-transfer.is-loss')).to_have_text("−6")
+            expect(board.locator(".rb-transfer")).to_have_count(2)
+        page.locator('#ryActions [data-act="continue"]').click()
+        for board in (page, display):
+            expect(board.locator('.rb-player[data-p="0"] .rb-transfer.is-loss')).to_have_text("−5")
+            expect(board.locator(".rb-transfer")).to_have_count(1)
+        expect(page.locator('.rb-player[data-p="2"] .rb-score-delta')).to_be_hidden()
+        page.locator('#ryActions [data-act="continue"]').click()
+        for board in (page, display):
+            expect(board.locator(".rb-transfer")).to_have_count(0)
         assert not errors, errors
 
 
@@ -371,6 +409,7 @@ def verify_royale_feedback(browser, origin, api, players):
             expect(effect).to_have_class("ry-fx is-on fx-lockHeld")
             expect(effect).to_contain_text("The lock protects")
             expect(effect).to_have_css("animation-name", "ry-fx")
+            expect(page.locator(".rb-transfer")).to_have_count(0)
 
 
 def verify_royale_score_cards(browser, origin, api, players):
@@ -398,6 +437,8 @@ def verify_royale_score_cards(browser, origin, api, players):
         pot = page.locator('[data-ry-score="pot"]')
         pot_value = pot.locator(".rb-pot-value")
         recipient = page.locator('[data-ry-score="1"]')
+        recipient_name = page.locator('.rb-player[data-p="1"] .rb-pname')
+        recipient_badge = recipient_name.locator(".rb-transfer")
         wide_card = card.bounding_box()
         wide_panel = panel.bounding_box()
         assert wide_panel["x"] < wide_card["x"]
@@ -416,15 +457,15 @@ def verify_royale_score_cards(browser, origin, api, players):
         expect(pot_value).to_have_text("13")
         page.locator('[data-act="continue"]').click()
         expect(pot.locator(".rb-score-delta")).to_have_text("−10")
-        expect(recipient.locator(".rb-score-delta")).to_have_text("+10")
+        expect(recipient_badge).to_have_text("+10")
+        expect(recipient.locator(".rb-score-delta")).to_be_hidden()
         pot_delta = pot.locator(".rb-score-delta").bounding_box()
         pot_digits = pot_value.bounding_box()
         assert pot_delta["x"] >= pot_digits["x"] + pot_digits["width"]
-        recipient_delta = recipient.locator(".rb-score-delta").bounding_box()
-        recipient_digits = recipient.locator(".rb-banked").bounding_box()
-        assert recipient_delta["x"] + recipient_delta["width"] <= recipient_digits["x"]
         expect(recipient.locator(".rb-banked")).to_have_text("10")
         expect(pot_value).to_have_text("3")
+        expect(recipient).not_to_have_attribute("data-change", "gain")
+        expect(recipient_badge).to_be_visible()
 
         footer = card.locator(".rb-card-text")
         expect(footer).to_have_text("Give up to 10 pot points to the lowest-scoring opponent")
@@ -434,7 +475,10 @@ def verify_royale_score_cards(browser, origin, api, players):
             assert face["x"] <= text["x"] < text["x"] + text["width"] <= face["x"] + face["width"] + 1
             assert face["y"] <= text["y"] < text["y"] + text["height"] <= face["y"] + face["height"] + 1
             assert footer.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1")
+            name, badge = recipient_name.bounding_box(), recipient_badge.bounding_box()
+            assert name["x"] <= badge["x"] < badge["x"] + badge["width"] <= name["x"] + name["width"] + 1
         page.locator('[data-act="continue"]').click()
+        expect(recipient_badge).to_have_count(0)
         expect(panel.locator(".rb-protection")).to_have_text("Shield")
         expect(card).to_have_attribute("data-type", "shield")
         expect(card.locator(".rb-card-big")).to_have_count(0)
@@ -446,7 +490,10 @@ def verify_royale_score_cards(browser, origin, api, players):
         assert icon.bounding_box()["width"] >= target_width * 1.8
         page.evaluate("gameData.undo()")
         expect(pot_value).to_have_text("3")
-        expect(recipient.locator(".rb-score-delta")).to_be_hidden()
+        expect(recipient_badge).to_have_text("+10")
+        page.evaluate("() => window.DartScoratorSaveBeforeExit()")
+        page.goto("/game.html?resume=1", wait_until="domcontentloaded")
+        expect(recipient_badge).to_have_text("+10")
 
 
 def main():
