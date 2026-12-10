@@ -37,6 +37,7 @@
   let pointsFrame = 0;
   const SCORE_COUNT_MS = 700;
   const SCORE_HIGHLIGHT_MS = 1350;
+  const TURN_FEEDBACK = new Set(["bank", "bust", "secondChance", "shieldUsed", "lockHeld", "forcedPlayCleared"]);
 
   const game = () => (typeof gameData !== "undefined" ? gameData : null);
   const view = () => document.getElementById("royaleView");
@@ -350,12 +351,12 @@
     resetPointChanges();
   }
 
-  /** Show brief event feedback. Bank and Bust always animate, while other effects follow the browser's motion preference. */
+  /** Show brief event feedback. Turn outcomes and consumed protections always animate. */
   function effect(type, line) {
     const layer = document.getElementById("ryFx");
     const icon = window.RoyaleBoard.FX[type];
     if (!layer || !icon) return;
-    if (type !== "bank" && type !== "bust" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!TURN_FEEDBACK.has(type) && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     // Consecutive events of the same type need to restart the animation.
     layer.classList.remove("is-on");
     void layer.offsetWidth;

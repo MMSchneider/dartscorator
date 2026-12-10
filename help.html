@@ -216,21 +216,30 @@
 <ol>
 <li>The first card of a turn is a <strong>target</strong> (for example <em>Hit 17</em>). The pot grows by the reward when you hit it. A miss ends the turn and the pot is lost.</li>
 <li>After a success choose <strong>BANK</strong> (keep the pot, next player) or <strong>CONTINUE</strong> (draw another card). Each completed challenge makes the next reward bigger: single × 1, double × 2, triple × 3.</li>
-<li>Further cards are targets, bonuses and multipliers, protections (<strong>Shield</strong>, <strong>Second Chance</strong>, <strong>Insurance</strong>), penalties (<strong>Prison</strong>, <strong>Tax</strong>, <strong>Half It</strong>, <strong>Thief</strong>, <strong>Forced Play</strong>) or interactions with other players (<strong>Steal</strong>, <strong>Duel</strong>, <strong>Robin Hood</strong>, <strong>Lock</strong>, <strong>Gift</strong>, <strong>Revenge</strong>). A <strong>Freeze</strong> banks the whole pot and ends the turn.</li>
+<li>Further cards are targets, bonuses and multipliers, protections (<strong>Shield</strong>, <strong>Second Chance</strong>, <strong>Insurance</strong>), penalties (<strong>Prison</strong>, <strong>Tax</strong>, <strong>Heavy Tax</strong>, <strong>Thief</strong>, <strong>Forced Play</strong>) or interactions with other players (<strong>Steal</strong>, <strong>Duel</strong>, <strong>Robin Hood</strong>, <strong>Lock</strong>, <strong>Gift</strong>, <strong>Revenge</strong>). A <strong>Freeze</strong> banks the whole pot and ends the turn.</li>
 <li>The optional <strong>Gamble</strong> card (not part of the ready-made decks, add it under <strong>Cards and limits</strong>) lets you hit a number to double the pot or lose it.</li>
 <li>While <strong>Vision 1 or Vision 2 is on</strong>, the game asks you after every third dart to take your darts out of the board, so the camera sees the empty board. Press <strong>OK</strong> (or the key <strong>R</strong>) when they are out. Without Vision this step is skipped.</li>
 </ol>
+<p><strong>Points added to pot</strong> shows what a hit earns. With a target of 6, <strong>Triple 6 +3</strong> means a triple 6 adds three points to the pot.</p>
+<p><strong>Gift</strong> immediately moves up to 10 points from your pot to the banked score of the lowest-scoring opponent. With 5 in your pot, they get all 5. When the pot is empty, press <strong>Continue</strong> to draw another card.</p>
+<p><strong>Tax</strong> takes up to 3 pot points and <strong>Heavy Tax</strong> takes up to 6. With 1 point in your pot, either card leaves you with 0. <strong>Insurance</strong> banks up to 5 points from your pot and your turn continues.</p>
+<p>Each turn starts with a separate number target. <strong>Continue</strong> takes the next card from the shuffled deck. Banking or running out of attempts passes play to the next eligible player in the selected order, including at the end of a round.</p>
+<p>After you draw a minigame card, a win or draw returns you to the <strong>Bank</strong> or <strong>Continue</strong> decision. A loss forfeits your unbanked pot and passes the turn to the next eligible player in order when you confirm the result.</p>
+<ul>
+<li><strong>Shield</strong> automatically saves your pot if you fail a challenge after all attempts are used. A Shield card lasts until used or until the end of the turn. A shield earned in a minigame carries over until used.</li>
+<li><strong>Second Chance</strong> automatically gives you one extra dart when the normal attempts run out, before a shield would be used. It expires at the end of the turn.</li>
+<li><strong>Lock</strong> automatically blocks the next attempt to steal your banked points. It carries over between turns.</li>
+</ul>
 <p>Enter the darts on the keypad as in the other games. <strong>BANK</strong> and <strong>CONTINUE</strong> are buttons on the game page, on the phone keypad (<strong>Bank</strong> and <strong>Continue</strong>) and the hardware keys <strong>0</strong> (the Miss key: bank) and <strong>R</strong> (continue). When a card needs an opponent, the numbers of the possible players blink on the keypad: press the number of the player.</p>
 <h3 id="settings">Settings</h3>
 <ul>
 <li><strong>Deck</strong>: <em>Family</em>, <em>Classic</em>, <em>Casino</em>, <em>Expert</em> or <em>Custom</em>. <strong>Cards and limits</strong> shows the quantity of each card type and the reward rules.</li>
 <li><strong>Game ends</strong>: a fixed number of rounds, the first to a target score, or <em>Survival</em> with a number of lives. A tie at the end is decided by sudden death or shared.</li>
 <li><strong>Darts per target</strong>: 1 to 3 darts per normal target. <strong>Player handicaps</strong> give individual players start points or their own number of darts. <strong>Cards and limits</strong> also sets the rewards and a pot limit.</li>
-<li><strong>Who starts a round</strong>: the next player every round, always the same order, or random.</li>
 </ul>
 <p>The result view shows the points, hit rate, busts and the highest pot of every player. Achievements (<strong>Gambler</strong>, <strong>Banker</strong>, <strong>Thief</strong>, <strong>Jailbird</strong>, <strong>Ice Cold</strong>, <strong>The Lucky One</strong>) are listed there. Change the sounds under <strong>Settings → Sounds → Dart Royale</strong>. A game can be paused and resumed like every other game. Dart Royale is not available in tournaments.</p>
-<p><strong>Duel</strong> and <strong>Event</strong> cards start minigames within Dart Royale. Choose <strong>Minigame Arcade</strong> under <strong>Game type</strong> to pick a single minigame or run a random tournament. Open <strong>Minigame settings</strong> to preview and test individual games.</p>
 <p>The rules, the card list and the state machine are documented in <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/royale.md">royale.md</a>. To try out card balances use the <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/royale-simulator.md">simulator</a>.</p>
+<p><strong>Duel</strong> and <strong>Event</strong> cards start one of 36 <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/minigames.md">minigames</a>. You can also choose <strong>Minigame Arcade</strong> from the <strong>Game type</strong> list and play a single minigame or a random tournament. Open <strong>Minigame settings</strong> in either mode to adjust the rules or try a card in practice.</p>
 <h2 id="phone-and-hardware-keypads">Phone and hardware keypads</h2>
 <p>A keypad sends your button presses to the scoring screen. It does not replace that screen: <strong>keep the game page open on one scoring device</strong>.</p>
 <h3 id="use-a-phone-or-tablet">Use a phone or tablet</h3>

@@ -32,7 +32,7 @@
   // The DartPad has three narrow display cells. Use short labels for cards without a dart target.
   const DARTPAD_CARDS = {
     bonus: "PLUS", x2: "x2", x3: "x3", jackpot: "JACK", shield: "SHLD", secondChance: "2ND",
-    insurance: "INS", tax: "TAX", halfIt: "HALF", thief: "THIEF", forcedPlay: "FORCE", lock: "LOCK",
+    insurance: "INS", tax: "TAX", halfIt: "HTAX", thief: "THIEF", forcedPlay: "FORCE", lock: "LOCK",
     gift: "GIFT", steal5: "STL5", steal10: "STL10", robinHood: "ROBIN", duel: "DUEL", revenge: "REV",
     gamble: "RISK", miniDuel: "DUEL", miniEvent: "EVENT",
   };

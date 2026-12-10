@@ -309,7 +309,7 @@ def verify_royale_draws_and_order(browser, origin, api, players):
 
 
 def verify_royale_feedback(browser, origin, api, players):
-    """Animate Bank and Bust with either motion preference on the scoring page."""
+    """Animate turn outcomes and used protections with either browser motion preference."""
     assert post(api, "/php/save_selected_players.php", [{"id": player} for player in players]) == {"success": True}
     assert post(api, "/php/save_settings.php", {
         "gameType": "royale", "royaleConfig": {"rounds": 3, "attempts": 1}, "bullOff": False,
@@ -334,6 +334,43 @@ def verify_royale_feedback(browser, origin, api, players):
             expect(effect).to_be_visible()
             expect(effect).to_have_css("animation-name", "ry-fx")
             expect(effect).to_be_hidden()
+
+            page.evaluate("""() => {
+                gameData.royale.deck = ['number:7', 'forcedPlay', 'tax', 'number:20', 'shield', 'secondChance'];
+                const target = gameData.royale.challenge.target;
+                gameData.handleThrow(target);
+                for (let i = 0; i < 3; i++) gameData.continueTurn();
+                processKeypadData('M');
+            }""")
+            expect(effect).to_have_class("ry-fx is-on fx-secondChance")
+            expect(effect).to_contain_text("uses Second Chance and gets one more dart")
+            expect(effect).to_have_css("animation-name", "ry-fx")
+            assert page.evaluate("gameData.royale.phase") == "THROW"
+            page.evaluate("processKeypadData('M')")
+            expect(effect).to_have_class("ry-fx is-on fx-shieldUsed")
+            expect(effect).to_contain_text("the shield saves the pot")
+            expect(effect).to_have_css("animation-name", "ry-fx")
+            assert page.evaluate("gameData.royale.pot") == 1
+            page.evaluate("gameData.continueTurn()")
+            expect(page.locator(".rb-pot .rb-score-delta")).to_have_text("−1")
+            expect(page.locator(".rb-pot-value")).to_have_text("0")
+            expect(page.locator(".ry .rb-card-big")).to_have_text("−3")
+            page.evaluate("gameData.continueTurn(); gameData.continueTurn(); processKeypadData('7')")
+            expect(effect).to_have_class("ry-fx is-on fx-forcedPlayCleared")
+            expect(effect).to_contain_text("cleared Forced Play")
+            expect(effect).to_have_css("animation-name", "ry-fx")
+
+            page.evaluate("""() => {
+                const r = gameData.royale;
+                const opponent = r.players[(r.current + 1) % r.players.length];
+                opponent.banked = 4;
+                opponent.lock = true;
+                r.deck.push('steal5');
+                gameData.continueTurn();
+            }""")
+            expect(effect).to_have_class("ry-fx is-on fx-lockHeld")
+            expect(effect).to_contain_text("The lock protects")
+            expect(effect).to_have_css("animation-name", "ry-fx")
 
 
 def verify_royale_score_cards(browser, origin, api, players):
@@ -368,8 +405,9 @@ def verify_royale_score_cards(browser, origin, api, players):
         expect(pot_value).to_have_text("16")
         page.locator('[data-act="continue"]').click()
         expect(pot).to_have_attribute("data-change", "loss")
-        expect(pot.locator(".rb-score-delta")).to_have_text("−4")
-        expect(pot_value).to_have_text("12")
+        expect(card.locator(".rb-card-big")).to_have_text("−3")
+        expect(pot.locator(".rb-score-delta")).to_have_text("−3")
+        expect(pot_value).to_have_text("13")
         page.locator('[data-act="continue"]').click()
         expect(pot.locator(".rb-score-delta")).to_have_text("−10")
         expect(recipient.locator(".rb-score-delta")).to_have_text("+10")
@@ -380,7 +418,7 @@ def verify_royale_score_cards(browser, origin, api, players):
         recipient_digits = recipient.locator(".rb-banked").bounding_box()
         assert recipient_delta["x"] + recipient_delta["width"] <= recipient_digits["x"]
         expect(recipient.locator(".rb-banked")).to_have_text("10")
-        expect(pot_value).to_have_text("2")
+        expect(pot_value).to_have_text("3")
 
         footer = card.locator(".rb-card-text")
         expect(footer).to_have_text("Give up to 10 pot points to the lowest-scoring opponent")
@@ -393,7 +431,7 @@ def verify_royale_score_cards(browser, origin, api, players):
         page.locator('[data-act="continue"]').click()
         expect(panel.locator(".rb-protection")).to_have_text("Shield")
         page.evaluate("gameData.undo()")
-        expect(pot_value).to_have_text("2")
+        expect(pot_value).to_have_text("3")
         expect(recipient.locator(".rb-score-delta")).to_be_hidden()
 
 

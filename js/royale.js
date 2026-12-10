@@ -49,10 +49,9 @@
   const STEAL_LIMIT = { steal5: 5, steal10: 10, robinHood: 5, duel: 5, thief: 5 };
   const REVENGE_LIMIT = 10;
   const GIFT_LIMIT = 10;
-  const TAX_PERCENT = 25;
   const SUDDEN_DEATH_LIMIT = 10;
 
-  // category: throwing | positive | negative | interactive | freeze | gamble. The default quantities are the 200-card deck of the rules.
+  // Default quantities define the 200-card deck. A card's optional points field is its fixed pot amount, capped by the available pot.
   const CARD_TYPES = {
     number: { category: "throwing", count: 120, title: "Target", text: "Hit the number" },
     bull: { category: "throwing", count: 2, title: "Bull", text: "Outer bull x1, inner bull x2" },
@@ -67,11 +66,11 @@
     shield: { category: "positive", count: 5, title: "Shield", text: "Protects against the next miss" },
     secondChance: { category: "positive", count: 5, title: "Second Chance", text: "One more dart after a miss" },
     jackpot: { category: "positive", count: 1, title: "Jackpot", text: "Add 15 points to the pot" },
-    insurance: { category: "positive", count: 4, title: "Insurance", text: "Bank half the pot and go on" },
+    insurance: { category: "positive", count: 4, title: "Insurance", text: "Bank up to {points} pot points", points: 5 },
     freeze: { category: "freeze", count: 6, title: "Freeze", text: "Bank your whole pot, turn over" },
     prison: { category: "negative", count: 4, title: "Prison", text: "Lose your pot, turn over" },
-    tax: { category: "negative", count: 3, title: "Tax", text: "Lose a quarter of the pot" },
-    halfIt: { category: "negative", count: 2, title: "Half It", text: "Lose half of the pot" },
+    tax: { category: "negative", count: 3, title: "Tax", text: "Lose up to {points} pot points", points: 3 },
+    halfIt: { category: "negative", count: 2, title: "Heavy Tax", text: "Lose up to {points} pot points", points: 6 },
     thief: { category: "negative", count: 2, title: "Thief", text: "Lose up to 5 points of the pot" },
     forcedPlay: { category: "negative", count: 2, title: "Forced Play", text: "You cannot bank yet: play on" },
     highRisk: { category: "negative", count: 1, title: "High Risk", text: "Hit a given double or triple", advanced: true },
@@ -604,6 +603,9 @@
   /** Start a challenge or apply a special card. Generated targets stay out of the physical deck and its discard pile. */
   function beginCard(state, card, { opening = false, outsideDeck = false } = {}) {
     discardCard(state);
+    // Keep the terms of a dealt card on its snapshot without changing the saved deck codes.
+    const points = CARD_TYPES[card.type]?.points;
+    if (points !== undefined) card = { ...card, points };
     state.card = card;
     state.openingCard = outsideDeck;
     state.cardSeq++;
@@ -735,9 +737,9 @@
         return decide();
       case "insurance": {
         positive(state);
-        const half = Math.floor(state.pot / 2);
-        if (half > 0) bankPot(state, half, "insurance");
-        emit(state, "insurance", { player: state.current, amount: half });
+        const insured = Math.min(state.pot, card.points);
+        if (insured > 0) bankPot(state, insured, "insurance");
+        emit(state, "insurance", { player: state.current, amount: insured });
         return decide();
       }
       case "freeze": {
@@ -749,8 +751,8 @@
         return endTurn(state, "freeze");
       }
       case "prison": emit(state, "prison", { player: state.current }); return bust(state, "prison");
-      case "tax": lose(state, Math.floor((state.pot * TAX_PERCENT) / 100), "tax"); return decide();
-      case "halfIt": lose(state, Math.floor(state.pot / 2), "halfIt"); return decide();
+      case "tax":
+      case "halfIt": lose(state, card.points, card.type); return decide();
       case "thief": lose(state, Math.min(STEAL_LIMIT.thief, state.pot), "thief"); return decide();
       case "forcedPlay": state.mustContinue = true; emit(state, "forcedPlay", { player: state.current }); return decide();
       case "lock":
@@ -1312,6 +1314,7 @@
       const reward = rewardAt(state, state.level) * multiplier;
       const added = addPot(state, reward);
       emit(state, "hit", { player: state.current, reward: added, multiplier, level: state.level, dart: d });
+      if (state.mustContinue) emit(state, "forcedPlayCleared", { player: state.current });
       state.mustContinue = false;
     }
     state.challenge = null;

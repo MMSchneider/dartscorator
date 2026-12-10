@@ -179,7 +179,7 @@ function ruleRisk(result) {
   const risky = (rate("aggressive") + rate("reckless")) / total;
   const table = block.entries.map((entry) => `${entry.strategy} ${pct(entry.winRate)}`).join(", ");
   if (risky >= THRESHOLDS.riskHigh) {
-    return [rec("risk-rewarded", "warning", "Strategy", `Risk is over-rewarded: at equal skill the aggressive and reckless strategies win ${pct(risky, 0)} of the games among the four fixed strategies (above ${pct(THRESHOLDS.riskHigh, 0)}); win rates: ${table}. Banking early almost never pays. Consider fewer Multiplier / Jackpot cards (x2 ${quantityOf(result, "x2")}, x3 ${quantityOf(result, "x3")}), more Prison / Half It cards, or a smaller reward step.`)];
+    return [rec("risk-rewarded", "warning", "Strategy", `Risk is over-rewarded: at equal skill the aggressive and reckless strategies win ${pct(risky, 0)} of the games among the four fixed strategies (above ${pct(THRESHOLDS.riskHigh, 0)}); win rates: ${table}. Banking early almost never pays. Consider fewer Multiplier / Jackpot cards (x2 ${quantityOf(result, "x2")}, x3 ${quantityOf(result, "x3")}), more Prison / Heavy Tax cards, or a smaller reward step.`)];
   }
   if (risky <= THRESHOLDS.riskLow) {
     return [rec("risk-punished", "warning", "Strategy", `Risk is over-punished: at equal skill the aggressive and reckless strategies win only ${pct(risky, 0)} of the games among the four fixed strategies (below ${pct(THRESHOLDS.riskLow, 0)}); win rates: ${table}. Consider more Multiplier / Bonus cards or fewer Prison / Tax cards.`)];

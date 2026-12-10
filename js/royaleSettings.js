@@ -112,7 +112,7 @@ function deckRows(cards) {
       const info = R().CARD_TYPES[type];
       const name = type === "x2" ? "Multiplier ×2" : type === "x3" ? "Multiplier ×3" : type === "steal5" ? "Steal 5" : type === "steal10" ? "Steal 10" : info.title;
       rows.push(`<label class="royale-card-row">
-        <span class="royale-card-name"><b>${text(name)}</b><small>${text(CARD_NOTES[type] || info.text)}</small></span>
+        <span class="royale-card-name"><b>${text(name)}</b><small>${text(CARD_NOTES[type] || info.text, { points: info.points })}</small></span>
         <input type="number" class="form-control" data-card="${type}" min="0" max="500" value="${cards[type] || 0}" aria-label="${text(name)}" />
         <span class="royale-share" data-share="${type}"></span>
       </label>`);

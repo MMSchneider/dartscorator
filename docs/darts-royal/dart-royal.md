@@ -42,11 +42,11 @@ Implement a shuffled 200-card virtual deck with the following default distributi
 | Shield | 5 | Protect against the next failed challenge |
 | Second Chance | 5 | Allow one replacement dart after a miss |
 | Jackpot | 1 | Add 15 points to pot |
-| Insurance | 4 | Bank half the pot and continue |
+| Insurance | 4 | Bank up to 5 pot points and continue |
 | Freeze | 6 | Bank entire pot and end turn |
 | Prison | 4 | Lose entire pot and end turn |
-| Tax | 3 | Lose 25% of pot |
-| Half It | 2 | Lose half the pot |
+| Tax | 3 | Lose up to 3 pot points |
+| Heavy Tax | 2 | Lose up to 6 pot points |
 | Thief | 2 | Lose up to 5 pot points |
 | Forced Play | 2 | Complete another throwing challenge before banking |
 | High Risk | 1 | Hit a specific double or triple before banking |

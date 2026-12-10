@@ -153,13 +153,15 @@ Choose **Dart Royale (cards and risk)** in **Game type**. Every turn is a series
 
 1. The first card of a turn is a **target** (for example *Hit 17*). The pot grows by the reward when you hit it. A miss ends the turn and the pot is lost.
 2. After a success choose **BANK** (keep the pot, next player) or **CONTINUE** (draw another card). Each completed challenge makes the next reward bigger: single × 1, double × 2, triple × 3.
-3. Further cards are targets, bonuses and multipliers, protections (**Shield**, **Second Chance**, **Insurance**), penalties (**Prison**, **Tax**, **Half It**, **Thief**, **Forced Play**) or interactions with other players (**Steal**, **Duel**, **Robin Hood**, **Lock**, **Gift**, **Revenge**). A **Freeze** banks the whole pot and ends the turn.
+3. Further cards are targets, bonuses and multipliers, protections (**Shield**, **Second Chance**, **Insurance**), penalties (**Prison**, **Tax**, **Heavy Tax**, **Thief**, **Forced Play**) or interactions with other players (**Steal**, **Duel**, **Robin Hood**, **Lock**, **Gift**, **Revenge**). A **Freeze** banks the whole pot and ends the turn.
 4. The optional **Gamble** card (not part of the ready-made decks, add it under **Cards and limits**) lets you hit a number to double the pot or lose it.
 5. While **Vision 1 or Vision 2 is on**, the game asks you after every third dart to take your darts out of the board, so the camera sees the empty board. Press **OK** (or the key **R**) when they are out. Without Vision this step is skipped.
 
 **Points added to pot** shows what a hit earns. With a target of 6, **Triple 6 +3** means a triple 6 adds three points to the pot.
 
 **Gift** immediately moves up to 10 points from your pot to the banked score of the lowest-scoring opponent. With 5 in your pot, they get all 5. When the pot is empty, press **Continue** to draw another card.
+
+**Tax** takes up to 3 pot points and **Heavy Tax** takes up to 6. With 1 point in your pot, either card leaves you with 0. **Insurance** banks up to 5 points from your pot and your turn continues.
 
 Each turn starts with a separate number target. **Continue** takes the next card from the shuffled deck. Banking or running out of attempts passes play to the next eligible player in the selected order, including at the end of a round.
 

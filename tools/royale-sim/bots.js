@@ -216,7 +216,7 @@ function richestOpponent(state) {
  *  - throwing cards: the chance to complete the challenge comes from the accuracies of the profile, the attempts of the player and
  *    a Second Chance in hand; success gives pot + next reward * expected multiplier, a failure gives 0 (prison-like) or, with a Shield
  *    in hand, the unchanged pot. A Forced Play is valued like the average throwing card (the next card must be a throw anyway).
- *  - Bonus / Jackpot / Multipliers / Tax / Half It / Thief: their exact effect on the pot (the average of the bonus cards left).
+ *  - Bonus / Jackpot / Multipliers / Tax / Heavy Tax / Thief: their exact effect on the pot (the average of the bonus cards left).
  *  - Prison: 0. Freeze, Insurance, Shield, Second Chance, Lock: the pot stays (their protective value is not counted: conservative).
  *  - Steal / Robin Hood: + min(limit, points of the richest opponent); Duel / Revenge: the same times t * (1 - t) with t = the target
  *    accuracy (the opponent is assumed to be as good as the bot); Gift gives up to 10 pot points to an eligible opponent.
@@ -272,8 +272,7 @@ function expectedPotAfterDraw(state, profile) {
         case "x3": value = cap(pot * 3); break;
         case "jackpot": value = cap(pot + Royale.JACKPOT); break;
         case "prison": value = 0; break;
-        case "tax": value = pot - Math.floor(pot / 4); break;
-        case "halfIt": value = pot - Math.floor(pot / 2); break;
+        case "tax": case "halfIt": value = Math.max(0, pot - Royale.CARD_TYPES[type].points); break;
         case "thief": value = pot - Math.min(5, pot); break;
         case "forcedPlay": value = throwAverage; break;
         case "steal5": case "robinHood": value = cap(pot + Math.min(5, richest)); break;

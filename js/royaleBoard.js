@@ -46,8 +46,8 @@
     lock: { tone: "teal", suit: "✚", icon: "fa-lock" },
     freeze: { tone: "blue", suit: "❄", icon: "fa-snowflake" },
     prison: { tone: "red", suit: "♠", icon: "fa-gavel" },
-    tax: { tone: "red", suit: "♠", icon: "fa-percent" },
-    halfIt: { tone: "red", suit: "♠", icon: "fa-scissors" },
+    tax: { tone: "red", suit: "♠", icon: "fa-receipt" },
+    halfIt: { tone: "red", suit: "♠", icon: "fa-receipt" },
     thief: { tone: "red", suit: "♠", icon: "fa-user-secret" },
     forcedPlay: { tone: "red", suit: "♠", icon: "fa-arrow-right" },
     steal5: { tone: "orange", suit: "♦" },
@@ -84,12 +84,21 @@
       case "jackpot": return { ...out, title: "Jackpot", big: "+15", text: "Win a special bonus" };
       case "shield": return { ...out, title: "Shield", text: "Automatically saves your pot if you fail a challenge this turn" };
       case "secondChance": return { ...out, title: "Second Chance", text: "Automatically gives one extra dart when you run out of attempts this turn" };
-      case "insurance": return { ...out, title: "Insurance", text: "Half of the pot is banked" };
+      case "insurance": return card.points === undefined
+        ? { ...out, title: "Insurance", text: "Half of the pot is banked" }
+        : { ...out, title: "Insurance", big: String(card.points), text: t("Bank up to {points} pot points", card) };
       case "lock": return { ...out, title: "Lock", text: "Automatically blocks the next steal from your banked points" };
       case "freeze": return { ...out, title: "Freeze", text: "Secure your pot" };
       case "prison": return { ...out, title: "Prison", text: "Lose your pot" };
-      case "tax": return { ...out, title: "Tax", big: "−25%", text: "A quarter of the pot is lost" };
-      case "halfIt": return { ...out, title: "Half It", big: "−½", text: "Half of the pot is lost" };
+      case "tax":
+      case "halfIt": {
+        const heavy = card.type === "halfIt";
+        // A saved in-play card may have already settled under the old percentage rule.
+        if (card.points === undefined) return heavy
+          ? { ...out, title: "Half It", big: "−½", text: "Half of the pot is lost" }
+          : { ...out, title: "Tax", big: "−25%", text: "A quarter of the pot is lost" };
+        return { ...out, title: heavy ? "Heavy Tax" : "Tax", big: `−${card.points}`, text: t("Lose up to {points} pot points", card) };
+      }
       case "thief": return { ...out, title: "Thief", big: "−5", text: "Up to 5 pot points are lost" };
       case "forcedPlay": return { ...out, title: "Forced Play", text: "Play on: no banking yet" };
       case "steal5": return { ...out, title: "Steal", big: "−5", text: "Attack an opponent" };
@@ -190,9 +199,10 @@
       case "shield": return { key: ev.already ? "{name} already has a shield" : "{name} gets a shield", values: { name: who } };
       case "shieldUsed": return { key: "{name}: the shield saves the pot", values: { name: who } };
       case "secondChanceCard": return { key: ev.already ? "{name} already has a second chance" : "{name} gets a second chance", values: { name: who } };
-      case "secondChance": return { key: "{name}: one more dart", values: { name: who } };
-      case "insurance": return { key: "{name}: insurance", values: { name: who } };
+      case "secondChance": return { key: "{name} uses Second Chance and gets one more dart", values: { name: who } };
+      case "insurance": return ev.amount === 0 ? { key: "No points to bank", values: {} } : null;
       case "forcedPlay": return { key: "{name} has to play on", values: { name: who } };
+      case "forcedPlayCleared": return { key: "{name} cleared Forced Play", values: { name: who } };
       case "lock": return { key: ev.already ? "{name} is already locked" : "{name}'s points are locked", values: { name: who } };
       case "lockHeld": return { key: "The lock protects {victim}", values: { victim: n(ev.victim) } };
       case "steal": return { key: "{name} steals {amount} from {victim}", values: { name: who, amount: ev.amount, victim: n(ev.victim) } };
@@ -217,7 +227,11 @@
     }
   }
 
-  const FX = { bank: "fa-coins", bust: "fa-bomb", multiplier: "fa-xmark", jackpot: "fa-star", freeze: "fa-snowflake", prison: "fa-gavel", steal: "fa-hand-holding-dollar", shield: "fa-shield-halved", duel: "fa-hand-fist" };
+  const FX = {
+    bank: "fa-coins", bust: "fa-bomb", multiplier: "fa-xmark", jackpot: "fa-star", freeze: "fa-snowflake", prison: "fa-gavel",
+    steal: "fa-hand-holding-dollar", shield: "fa-shield-halved", duel: "fa-hand-fist",
+    secondChance: "fa-rotate-left", shieldUsed: "fa-shield-halved", lockHeld: "fa-lock", forcedPlayCleared: "fa-circle-check",
+  };
 
   /** Active protections, with descriptions that distinguish turn-only cards from saved protections. */
   function protections(player = {}) {

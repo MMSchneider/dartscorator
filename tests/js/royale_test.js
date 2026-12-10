@@ -314,10 +314,10 @@ const at = (cards, setup) => {
   dart(g, 7, "T");
   equal(g.pot, 9, "pot 3 + 6");
   cont(g);
-  equal([player(g).banked, g.pot], [4, 5], "insurance banks half (rounded down) and the game goes on");
+  equal([player(g).banked, g.pot], [5, 4], "insurance banks five points and the game goes on");
   cont(g);
   equal([player(g).banked, g.pot, g.round], [9, 0, 2], "freeze banks everything and ends the turn");
-  equal(player(g).stats.freezePotMax, 5, "freeze statistics");
+  equal(player(g).stats.freezePotMax, 4, "freeze statistics");
 }
 {
   const g = game({}, 2, ["number:7", "prison", "number:3"]);
@@ -327,20 +327,31 @@ const at = (cards, setup) => {
   equal(player(g).stats.prisons, 1, "prison counted");
 }
 {
-  const g = game({}, 1, ["number:7", "number:7", "tax", "halfIt", "thief", "thief"]);
+  const g = game({}, 1, ["number:7", "number:7", "bonus:4", "tax", "halfIt", "thief", "thief"]);
   dart(g, 7, "T");
   cont(g);
   dart(g, 7, "T");
   equal(g.pot, 9, "pot 9");
   cont(g);
-  equal(g.pot, 7, "tax: a quarter (2.25) is lost, rounded down to 2");
+  equal(g.pot, 13, "bonus takes the pot to 13");
   cont(g);
-  equal(g.pot, 4, "half it: 3 are lost (rounded down), 4 are left");
+  equal(g.pot, 10, "tax deducts three");
+  cont(g);
+  equal(g.pot, 4, "heavy tax deducts six");
   cont(g);
   equal(g.pot, 0, "thief: up to 5, but not more than the pot");
   equal([R.actions(g).canBank, bank(g).reason], [false, "empty-pot"], "thief: an empty pot cannot be banked");
   cont(g);
   equal(g.pot, 0, "a pot is never negative");
+}
+for (const [type, points, banked] of [["tax", 3, 0], ["halfIt", 6, 0], ["insurance", 5, 1]]) {
+  const g = game({}, 2, ["number:7", type, "number:3"]);
+  dart(g, 7);
+  const result = cont(g);
+  equal([g.card.points, g.pot, player(g).banked], [points, 0, banked], `${type} can only move the one point in the pot`);
+  const event = result.events.find((e) => e.type === (type === "insurance" ? "bank" : "loss"));
+  equal([event.cause, event.amount], [type, 1], `${type} reports the actual point moved`);
+  equal([bank(g).reason, R.actions(g).canContinue], ["empty-pot", true], "the player can continue after the pot is emptied");
 }
 {
   const g = game({}, 1, ["number:7", "forcedPlay", "number:3", "number:2"]);
@@ -349,7 +360,7 @@ const at = (cards, setup) => {
   equal([g.phase, g.mustContinue, R.actions(g).canBank], ["DECISION", true, false], "forced play: banking is not possible");
   check(bank(g).reason === "must-continue", "bank refused");
   cont(g);
-  dart(g, 3);
+  check(dart(g, 3).events.some((e) => e.type === "forcedPlayCleared"), "the completed challenge announces that Forced Play cleared");
   equal([g.mustContinue, R.actions(g).canBank], [false, true], "the challenge was completed: banking is possible again");
 }
 {

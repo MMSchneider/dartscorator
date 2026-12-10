@@ -102,7 +102,7 @@ cards left, value = the pot after the card (a lost pot counts as 0).
 * Throwing cards: the chance to complete the challenge comes from the accuracies, the attempts of the player and a Second Chance in
   hand (`1 - (1 - p)^(attempts + second chance)`; for multi-hit `p^need`, with a Second Chance `p^need * (1 + need * (1 - p))`). A success gives
   `pot + next reward * expected multiplier` (`Royale.nextRewards`); a failure gives 0, or the unchanged pot when the player holds a Shield.
-* Bonus (the average of the bonus cards left), Jackpot, x2, x3, Tax, Half It, Thief: their exact effect. Prison: 0.
+* Bonus (the average of the bonus cards left), Jackpot, x2, x3, Tax, Heavy Tax, Thief: their exact effect. Prison: 0.
 * Forced Play: like the average throwing card. Freeze, Insurance, Shield, Second Chance, Lock: the pot stays (their protection is not
   counted).
 * Steal 5 / 10, Robin Hood: `+ min(limit, points of the richest opponent)`. Duel and Revenge: the same times `t * (1 - t)` with `t` = the target

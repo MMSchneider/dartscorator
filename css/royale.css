@@ -866,6 +866,10 @@ body.ry-mode #status-card {
 .ry-fx.fx-prison i { color: var(--ry-red); }
 .ry-fx.fx-freeze i { color: #8bd3ff; }
 .ry-fx.fx-bank i { color: var(--ry-green); }
+.ry-fx.fx-secondChance i,
+.ry-fx.fx-shieldUsed i,
+.ry-fx.fx-lockHeld i,
+.ry-fx.fx-forcedPlayCleared i { color: #a3f4af; }
 .ry-fx.fx-steal i,
 .ry-fx.fx-duel i { color: #ffa56b; }
 
