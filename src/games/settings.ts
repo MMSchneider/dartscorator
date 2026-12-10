@@ -26,6 +26,18 @@ const connectDefault = {
 const cricketDefault = { variant: "standard", numbers: "classic", customNumbers: [20, 19, 18, 17, 16, 15], bullLast: false };
 const aroundDefault = { direction: "ascending", bull: true, announcements: "off" };
 
+// Dart Royale (js/royale.js normalizeConfig has the same limits; the client expands the deck of a preset itself)
+const royaleCardTypes = [
+  "number", "bull", "doubleHit", "tripleHit", "doubleChallenge", "tripleChallenge", "wildcard", "bonus", "x2", "x3", "shield",
+  "secondChance", "jackpot", "insurance", "freeze", "prison", "tax", "halfIt", "thief", "forcedPlay", "highRisk", "steal5", "steal10",
+  "duel", "robinHood", "lock", "gift", "revenge", "gamble",
+];
+const royalePresets = ["family", "classic", "casino", "expert", "custom"];
+const royaleDefault = {
+  preset: "classic", mode: "rounds", rounds: 10, target: 100, lives: 3, maxRounds: 30, attempts: 1, cards: null, disabled: [] as string[],
+  reward: { base: 1, step: 1 }, potLimit: 0, rotation: "rotate", tiebreak: "suddenDeath", humor: false, handicaps: {} as Record<string, unknown>,
+};
+
 function configObject(input: unknown, strict: boolean, message = "Invalid input data"): Record<string, unknown> {
   let value = input;
   if (typeof value === "string") {
@@ -96,6 +108,68 @@ function cleanCricket(input: unknown, strict: boolean) {
   return result;
 }
 
+/** An integer of the input within the limits; a value outside is refused (strict, a request) or replaced by the fallback. */
+function limited(input: unknown, min: number, max: number, fallback: number, strict: boolean): number {
+  if (input === undefined) return fallback;
+  const value = legacyInt(input);
+  if (value !== undefined && value >= min && value <= max) return value;
+  if (strict) throw new HttpError(400, "Invalid Dart Royale settings");
+  return fallback;
+}
+
+/** The settings of Dart Royale: modes, limits, deck quantities, handicaps. Same rules as Royale.normalizeConfig (js/royale.js). */
+function cleanRoyale(input: unknown, strict: boolean) {
+  const message = "Invalid Dart Royale settings";
+  const config = configObject(input, strict, message);
+  const refuse = () => { if (strict) throw new HttpError(400, message); };
+  const result = { ...royaleDefault, reward: { ...royaleDefault.reward }, disabled: [] as string[], handicaps: {} as Record<string, unknown> };
+  if (Object.hasOwn(config, "preset")) {
+    if (royalePresets.includes(config.preset as string)) result.preset = config.preset as string;
+    else refuse();
+  }
+  if (Object.hasOwn(config, "mode")) {
+    if (["rounds", "target", "survival"].includes(config.mode as string)) result.mode = config.mode as string;
+    else refuse();
+  }
+  result.rounds = limited(config.rounds, 1, 50, royaleDefault.rounds, strict);
+  result.target = limited(config.target, 10, 1000, royaleDefault.target, strict);
+  result.lives = limited(config.lives, 1, 10, royaleDefault.lives, strict);
+  result.maxRounds = limited(config.maxRounds, 5, 100, royaleDefault.maxRounds, strict);
+  result.attempts = limited(config.attempts, 1, 5, result.preset === "family" ? 3 : 1, strict);
+  result.potLimit = limited(config.potLimit, 0, 10000, 0, strict);
+  const reward = jsonObject(config.reward);
+  result.reward = { base: limited(reward.base, 1, 20, 1, strict), step: limited(reward.step, 0, 20, 1, strict) };
+  if (Object.hasOwn(config, "rotation")) {
+    if (["rotate", "fixed", "random"].includes(config.rotation as string)) result.rotation = config.rotation as string;
+    else refuse();
+  }
+  if (Object.hasOwn(config, "tiebreak")) {
+    if (["suddenDeath", "shared"].includes(config.tiebreak as string)) result.tiebreak = config.tiebreak as string;
+    else refuse();
+  }
+  if (Object.hasOwn(config, "humor")) {
+    const value = legacyBool(config.humor);
+    if (value !== undefined) result.humor = value;
+    else refuse();
+  }
+  if (config.cards !== undefined && config.cards !== null) {
+    const cards = jsonObject(config.cards);
+    result.cards = Object.fromEntries(royaleCardTypes.map(type => [type, limited(cards[type], 0, 500, 0, strict)])) as never;
+  }
+  if (Array.isArray(config.disabled)) {
+    result.disabled = [...new Set(config.disabled.filter((type): type is string => royaleCardTypes.includes(type as string)))];
+  }
+  const handicaps = jsonObject(config.handicaps);
+  for (const [id, entry] of Object.entries(handicaps)) {
+    if (!/^\d{1,9}$/.test(id)) { refuse(); continue; }
+    const values = jsonObject(entry);
+    const points = limited(values.points, 0, 1000, 0, strict);
+    const attempts = values.attempts === null || values.attempts === undefined || values.attempts === "" ? null : limited(values.attempts, 1, 5, 1, strict);
+    if (points > 0 || attempts !== null) result.handicaps[id] = { points, attempts };
+  }
+  return result;
+}
+
 function cleanAround(input: unknown, strict: boolean) {
   const message = "Invalid Around the World settings";
   const config = configObject(input, strict, message);
@@ -121,6 +195,7 @@ export function normalizedSettings(row: Record<string, unknown> | undefined) {
     connect_config: cleanConnect(row?.connect_config, false),
     cricket_config: cleanCricket(row?.cricket_config, false),
     around_config: cleanAround(row?.around_config, false),
+    royale_config: cleanRoyale(row?.royale_config, false),
   };
   if (row) return { ...row, ...configs };
   return {
@@ -157,6 +232,8 @@ export function updatedSettings(input: Record<string, unknown>, row: Record<stri
     ? cleanCricket(input.cricketConfig, true) : cleanCricket(row.cricket_config, false);
   const around = Object.hasOwn(input, "aroundConfig")
     ? cleanAround(input.aroundConfig, true) : cleanAround(row.around_config, false);
+  const royale = Object.hasOwn(input, "royaleConfig")
+    ? cleanRoyale(input.royaleConfig, true) : cleanRoyale(row.royale_config, false);
   return [gameType, checkin, checkout, sets, legs, gameFormat, language, speechType,
-    email, JSON.stringify(connect), JSON.stringify(cricket), JSON.stringify(around), bullOff];
+    email, JSON.stringify(connect), JSON.stringify(cricket), JSON.stringify(around), bullOff, JSON.stringify(royale)];
 }

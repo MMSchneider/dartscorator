@@ -145,6 +145,31 @@ A single, double, or triple of the current target moves you forward one step. A 
 
 Use **Spoken targets** to hear the target at the start of a turn, at turn start and after each advance, or to turn these calls off. In **Settings → Sounds**, choose the speech mode and configure the separate sounds for target hits and new turns.
 
+## Dart Royale
+
+Choose **Dart Royale (cards and risk)** in **Game type**. Every turn is a series of cards. A card sets a challenge or an event, and every success grows the **pot** of the turn. Bank the pot before a card takes it away. Points only count once they are banked.
+
+### A turn
+
+1. The first card of a turn is a **target** (for example *Hit 17*). The pot grows by the reward when you hit it. A miss ends the turn and the pot is lost.
+2. After a success choose **BANK** (keep the pot, next player) or **CONTINUE** (draw another card). Each completed challenge makes the next reward bigger: single × 1, double × 2, triple × 3.
+3. Further cards are targets, bonuses and multipliers, protections (**Shield**, **Second Chance**, **Insurance**), penalties (**Prison**, **Tax**, **Half It**, **Thief**, **Forced Play**) or interactions with other players (**Steal**, **Duel**, **Robin Hood**, **Lock**, **Gift**, **Revenge**). A **Freeze** banks the whole pot and ends the turn.
+4. The optional **Gamble** card (not part of the ready-made decks, add it under **Cards and limits**) lets you hit a number to double the pot or lose it.
+5. After every third dart the game asks you to take your darts out of the board. Press **OK** (or the key **R**) when they are out.
+
+Enter the darts on the keypad as in the other games. **BANK** and **CONTINUE** are buttons on the game page, on the phone keypad (**Bank** and **Continue**) and the hardware keys **P** (bank) and **R** (continue). When a card needs an opponent, the numbers of the possible players blink on the keypad: press the number of the player.
+
+### Settings
+
+- **Deck**: *Family*, *Classic*, *Casino*, *Expert* or *Custom*. **Cards and limits** shows the quantity of each card type and the reward rules.
+- **Game ends**: a fixed number of rounds, the first to a target score, or *Survival* with a number of lives. A tie at the end is decided by sudden death or shared.
+- **Darts per target**: 1 to 3 darts per normal target. **Player handicaps** give individual players start points or their own number of darts. **Cards and limits** also sets the rewards and a pot limit.
+- **Who starts a round**: the next player every round, always the same order, or random.
+
+The result view shows the points, hit rate, busts and the highest pot of every player. Achievements (**Gambler**, **Banker**, **Thief**, **Jailbird**, **Ice Cold**, **The Lucky One**) are listed there. Change the sounds under **Settings → Sounds → Dart Royale**. A game can be paused and resumed like every other game. Dart Royale is not available in tournaments.
+
+The rules, the card list and the state machine are documented in [royale.md](royale.md). To try out card balances use the [simulator](royale-simulator.md).
+
 ## Phone and hardware keypads
 
 A keypad sends your button presses to the scoring screen. It does not replace that screen: **keep the game page open on one scoring device**.

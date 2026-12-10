@@ -1,0 +1,717 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* Dart Royale (game.html and display.html): a casino look in dark green and gold. The board (.rb) scales with its own size
+   (container units), so the same markup serves a phone, a tablet, a desktop and a television. The pot is the biggest number. */
+.rb,
+.ry,
+#ry-display,
+#buttonContainer.ry-keys {
+  --ry-bg: #09140f;
+  --ry-felt: #0f2a1d;
+  --ry-felt-2: #173a28;
+  --ry-line: #2d5a42;
+  --ry-text: #eef4ee;
+  --ry-muted: #9db8a8;
+  --ry-gold: #d9b44a;
+  --ry-gold-2: #f4d983;
+  --ry-green: #3fa36f;
+  --ry-red: #d1495b;
+  --ry-card-cream: #f1ead5;
+  --ry-radius: 16px;
+}
+
+.ry[hidden],
+#ry-display[hidden] {
+  display: none !important;
+}
+
+/* The view takes the room of the player cards */
+.ry {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: clamp(8px, 1.4vh, 14px);
+  color: var(--ry-text);
+}
+
+body.ry-mode .container {
+  min-height: 0;
+}
+
+/* the messages of the game are shown as a note over the board */
+body.ry-mode #status-card {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- the board */
+.rb {
+  --u: min(1cqh, 1.05cqw);
+  container-type: size;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: calc(var(--u) * 1.6);
+  padding: calc(var(--u) * 2);
+  color: var(--ry-text);
+  background: radial-gradient(ellipse at 50% 30%, var(--ry-felt-2), var(--ry-felt) 55%, var(--ry-bg));
+  border: 1px solid var(--ry-line);
+  border-radius: var(--ry-radius);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.rb-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1em;
+  font-size: calc(var(--u) * 2.6);
+}
+
+.rb-brand strong {
+  display: block;
+  color: var(--ry-gold);
+  font-size: 1.25em;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.rb-brand small {
+  color: var(--ry-muted);
+  font-size: 0.75em;
+  letter-spacing: 0.14em;
+}
+
+.rb-meta {
+  display: flex;
+  gap: 1.4em;
+  color: var(--ry-muted);
+  font-weight: 600;
+  text-align: right;
+}
+
+/* ---- players */
+.rb-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--u) * 13)), 1fr));
+  gap: calc(var(--u) * 1.2);
+  font-size: calc(var(--u) * 2.6);
+}
+
+.rb-player {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0.1em;
+  padding: 0.55em 0.6em 0.5em;
+  min-width: 0;
+  background: color-mix(in srgb, var(--ry-felt) 80%, #000);
+  border: 1px solid var(--ry-line);
+  border-radius: 0.8em;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.rb-player small {
+  color: var(--ry-muted);
+  font-size: 0.62em;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.rb-player.is-active {
+  background: color-mix(in srgb, var(--ry-green) 34%, var(--ry-felt));
+  border-color: var(--ry-gold-2);
+  box-shadow: 0 0 0 1px var(--ry-gold-2), 0 0 1.4em color-mix(in srgb, var(--ry-gold) 35%, transparent);
+}
+
+.rb-player.is-active small {
+  color: var(--ry-gold-2);
+}
+
+.rb-player.is-winner {
+  border-color: var(--ry-gold);
+  box-shadow: 0 0 0 2px var(--ry-gold), 0 0 2em color-mix(in srgb, var(--ry-gold) 55%, transparent);
+}
+
+.rb-player.is-out {
+  opacity: 0.45;
+}
+
+.rb-player.is-option {
+  cursor: pointer;
+  border-color: var(--ry-gold);
+  animation: rb-pulse 0.9s ease-in-out infinite;
+}
+
+.rb-pname {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 100%;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rb-chip {
+  flex: none;
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--ry-gold);
+}
+
+.rb-banked {
+  font-size: 1.9em;
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.rb-marks {
+  min-height: 1.2em;
+  display: flex;
+  gap: 0.5em;
+  color: var(--ry-gold-2);
+  font-size: 0.8em;
+}
+
+.rb-lives {
+  color: var(--ry-red);
+  letter-spacing: 0.1em;
+}
+
+.rb-pnum {
+  position: absolute;
+  top: 0.3em;
+  right: 0.5em;
+  color: var(--ry-gold-2);
+  font-style: normal;
+  font-weight: 800;
+}
+
+/* ---- the stage: pot, card, target, rewards */
+.rb-stage {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  justify-items: center;
+  align-items: center;
+  gap: calc(var(--u) * 1.2);
+  text-align: center;
+}
+
+.rb-pot {
+  display: grid;
+  justify-items: center;
+  gap: 0.1em;
+}
+
+.rb-pot small {
+  color: var(--ry-muted);
+  font-size: calc(var(--u) * 2.4);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.rb-pot-value {
+  color: var(--ry-gold-2);
+  font-size: calc(var(--u) * 9);
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 0.4em color-mix(in srgb, var(--ry-gold) 40%, transparent);
+}
+
+.rb-status {
+  min-height: 1.4em;
+  display: flex;
+  gap: 0.5em;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.rb-badge {
+  padding: 0.1em 0.7em;
+  font-size: calc(var(--u) * 2.1);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #102418;
+  background: var(--ry-gold);
+  border-radius: 999px;
+}
+
+.rb-badge.is-hot {
+  color: #fff;
+  background: var(--ry-red);
+}
+
+.rb-cardbox {
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  perspective: 900px;
+}
+
+/* the card: height follows the room of the stage, width follows the height (5 : 7) */
+.rb-card {
+  --tone: #2f6f52;
+  position: relative;
+  height: 100%;
+  max-height: calc(var(--u) * 40);
+  min-height: 0;
+  aspect-ratio: 5 / 7;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  place-items: center;
+  padding: 7% 6%;
+  color: #fff;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 88%, #fff), var(--tone) 55%, color-mix(in srgb, var(--tone) 80%, #000));
+  border: calc(var(--u) * 0.45) solid var(--ry-card-cream);
+  border-radius: calc(var(--u) * 2.2);
+  box-shadow: 0 0.8em 2em rgba(0, 0, 0, 0.55), inset 0 0 0 calc(var(--u) * 0.5) color-mix(in srgb, var(--tone) 70%, #000);
+  text-align: center;
+  font-size: calc(var(--u) * 2.2);
+}
+
+.rb-card.is-flip {
+  animation: rb-flip 0.55s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.rb-card-empty {
+  background: repeating-linear-gradient(45deg, #1d4a35 0 0.6em, #153826 0.6em 1.2em);
+}
+
+.tone-green { --tone: #2f6f52; }
+.tone-purple { --tone: #5b49a8; }
+.tone-gold { --tone: #9b7425; }
+.tone-blue { --tone: #2a7fa8; }
+.tone-red { --tone: #a32d3f; }
+.tone-orange { --tone: #a95a2b; }
+.tone-teal { --tone: #4a7079; }
+.tone-slate { --tone: #4b5469; }
+.tone-pink { --tone: #a83b7d; }
+
+.rb-suit {
+  position: absolute;
+  font-size: 1.5em;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.rb-suit-top {
+  top: 5%;
+  left: 7%;
+}
+
+.rb-suit-bottom {
+  right: 7%;
+  bottom: 5%;
+  transform: rotate(180deg);
+}
+
+.rb-card-title {
+  align-self: start;
+  margin-top: 0.4em;
+  font-size: 1.15em;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.rb-card-icon {
+  align-self: center;
+  font-size: 5em;
+  filter: drop-shadow(0 0.1em 0.2em rgba(0, 0, 0, 0.4));
+}
+
+.rb-card-big {
+  align-self: center;
+  font-size: 5.4em;
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0.06em 0.15em rgba(0, 0, 0, 0.35);
+}
+
+.rb-card-icon + .rb-card-big {
+  font-size: 2.6em;
+  margin-top: -0.4em;
+}
+
+.rb-card-big.is-long {
+  font-size: 3.4em;
+}
+
+.rb-card-text {
+  align-self: end;
+  margin-bottom: 0.4em;
+  font-size: 0.95em;
+  line-height: 1.2;
+  opacity: 0.95;
+}
+
+.rb-target {
+  display: grid;
+  gap: 0.15em;
+  font-size: calc(var(--u) * 2.6);
+}
+
+.rb-target-main {
+  color: var(--ry-gold-2);
+  font-size: 1.35em;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.rb-target-main[data-mode="retrieve"],
+.rb-target-main[data-mode="GAME_OVER"] {
+  color: var(--ry-red);
+}
+
+.rb-target span {
+  color: var(--ry-text);
+  font-weight: 600;
+}
+
+.rb-rewards {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7em;
+  color: var(--ry-muted);
+  font-size: calc(var(--u) * 2.4);
+}
+
+.rb-rewards b {
+  padding: 0.1em 0.6em;
+  color: var(--ry-text);
+  background: color-mix(in srgb, var(--ry-felt) 70%, #000);
+  border: 1px solid var(--ry-line);
+  border-radius: 0.5em;
+  font-variant-numeric: tabular-nums;
+}
+
+.rb-events {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15em;
+  list-style: none;
+  color: var(--ry-muted);
+  font-size: calc(var(--u) * 2.1);
+}
+
+.rb-events li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rb-events li:first-child {
+  color: var(--ry-text);
+}
+
+/* a wide and low screen: the pot on the left, the card in the middle, the target on the right */
+@media (min-aspect-ratio: 6/5) {
+  .rb-stage {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: "pot card target" "pot card rewards";
+  }
+
+  .rb-pot { grid-area: pot; align-self: center; }
+  .rb-cardbox { grid-area: card; width: auto; }
+  .rb-target { grid-area: target; align-self: end; }
+  .rb-rewards { grid-area: rewards; align-self: start; }
+  .rb-pot-value { font-size: calc(var(--u) * 14); }
+}
+
+/* a phone: a smaller pot, the log is not needed */
+@media (max-width: 520px) {
+  .rb-events li:nth-child(n + 3) { display: none; }
+}
+
+@keyframes rb-flip {
+  0% { transform: rotateY(90deg) scale(0.88); opacity: 0.2; }
+  100% { transform: none; opacity: 1; }
+}
+
+@keyframes rb-pulse {
+  50% { background: color-mix(in srgb, var(--ry-gold) 30%, var(--ry-felt)); }
+}
+
+/* ---------------------------------------------------------------- buttons under the board */
+.ry-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 1.2vw, 14px);
+}
+
+.ry-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.5em;
+  color: var(--ry-muted);
+  text-align: center;
+  font-size: clamp(0.85rem, 2vh, 1.1rem);
+}
+
+.ry-btn {
+  min-height: clamp(3.4rem, 9vh, 5.5rem);
+  display: grid;
+  place-content: center;
+  gap: 0.1em;
+  padding: 0.4em 0.8em;
+  font: inherit;
+  color: #fff;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ry-btn b {
+  font-size: clamp(1.2rem, 3.4vh, 2rem);
+  letter-spacing: 0.04em;
+}
+
+.ry-btn small {
+  font-size: clamp(0.75rem, 1.8vh, 1rem);
+  opacity: 0.85;
+}
+
+.ry-btn.is-bank {
+  background: linear-gradient(180deg, #2f8a5c, #226b45);
+  border-color: #4cc08a;
+}
+
+.ry-btn.is-continue {
+  background: linear-gradient(180deg, #a07a2a, #7d5d1d);
+  border-color: var(--ry-gold-2);
+}
+
+.ry-btn.ry-wide {
+  grid-column: 1 / -1;
+}
+
+.ry-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ry-btn:focus-visible,
+.rk-key:focus-visible {
+  outline: 3px solid var(--ry-gold-2);
+  outline-offset: 2px;
+}
+
+.ry-shake {
+  animation: ry-shake 0.45s ease;
+}
+
+@keyframes ry-shake {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+/* ---------------------------------------------------------------- effects and notes */
+.ry-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: none;
+  place-content: center;
+  justify-items: center;
+  gap: 0.3em;
+  pointer-events: none;
+  text-align: center;
+  text-shadow: 0 0.1em 0.4em rgba(0, 0, 0, 0.7);
+}
+
+.ry-fx.is-on {
+  display: grid;
+  animation: ry-fx 1.6s ease-out forwards;
+}
+
+.ry-fx i {
+  font-size: clamp(3rem, 14vh, 8rem);
+  color: var(--ry-gold-2);
+}
+
+.ry-fx span {
+  max-width: 90%;
+  font-size: clamp(1.1rem, 4vh, 2.4rem);
+  font-weight: 800;
+  color: #fff;
+}
+
+.ry-fx.fx-bust i,
+.ry-fx.fx-prison i { color: var(--ry-red); }
+.ry-fx.fx-freeze i { color: #8bd3ff; }
+.ry-fx.fx-bank i { color: var(--ry-green); }
+.ry-fx.fx-steal i,
+.ry-fx.fx-duel i { color: #ffa56b; }
+
+@keyframes ry-fx {
+  0% { opacity: 0; transform: scale(0.6); }
+  15% { opacity: 1; transform: scale(1.08); }
+  75% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.1); }
+}
+
+.ry-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(clamp(3.4rem, 9vh, 5.5rem) + 1.2rem);
+  z-index: 5;
+  max-width: 92%;
+  padding: 0.5em 1em;
+  transform: translateX(-50%);
+  color: #fff;
+  background: rgba(8, 20, 14, 0.92);
+  border: 1px solid var(--ry-gold);
+  border-radius: 999px;
+  font-size: clamp(0.85rem, 2.1vh, 1.15rem);
+  text-align: center;
+}
+
+.ry-toast[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- keypad (the keyboard button of the title bar shows / hides it) */
+#buttonContainer.ry-keys:not(.hidden) {
+  display: block !important;
+  flex: none;
+  padding: clamp(8px, 1.4vh, 12px);
+  background: var(--ry-felt);
+  border: 1px solid var(--ry-line);
+  border-radius: var(--ry-radius);
+}
+
+.rk {
+  display: grid;
+  gap: clamp(5px, 0.8vw, 9px);
+}
+
+.rk-numbers,
+.rk-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(5px, 0.8vw, 9px);
+}
+
+.rk-row-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.rk-key {
+  min-width: 0;
+  min-height: clamp(2.5rem, 6vh, 3.6rem);
+  display: grid;
+  place-content: center;
+  padding: 0;
+  font: inherit;
+  font-size: clamp(1rem, 2.6vh, 1.4rem);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--ry-text);
+  background: #27483a;
+  border: 1px solid var(--ry-line);
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.rk-key small {
+  font-size: 0.55em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ry-muted);
+}
+
+.rk-key:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.rk-key:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.rk-key.is-choice {
+  color: #102418;
+  background: var(--ry-gold);
+  animation: rb-pulse 0.9s ease-in-out infinite;
+}
+
+.rk-miss {
+  background: #7b2e3a;
+}
+
+.rk-mult.active {
+  color: #102418;
+  background: var(--ry-gold);
+}
+
+.rk-ok {
+  background: #2f8a5c;
+}
+
+.rk-undo {
+  color: #ffd9a1;
+}
+
+/* ---------------------------------------------------------------- beamer display (see also below: body.d-royale) */
+#ry-display {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  padding: var(--gap, 1.6vh);
+}
+
+#ry-display .rb {
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rb-card.is-flip,
+  .rb-player.is-option,
+  .rk-key.is-choice,
+  .ry-shake {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- display (display.html, js/displayRoyale.js): bigger, seen from a distance */
+body.d-royale #board,
+body.d-royale #ticker {
+  display: none !important;
+}
+
+.ry-display {
+  position: relative;
+  z-index: 1;
+}

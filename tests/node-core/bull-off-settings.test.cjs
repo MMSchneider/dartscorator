@@ -23,8 +23,8 @@ const test = require("node:test");
 const { migrateDatabase } = require("../../dist/core/src/database/schema.js");
 const { normalizedSettings, updatedSettings } = require("../../dist/core/src/games/settings.js");
 
-// updatedSettings returns the values of the INSERT; bull_off is the last one
-const savedBullOff = (input, row) => updatedSettings(input, row).at(-1);
+// updatedSettings returns the values of the INSERT; bull_off is the 13th
+const savedBullOff = (input, row) => updatedSettings(input, row)[12];
 
 test("the bull-off is off by default and saved when asked for", () => {
   assert.equal(normalizedSettings(undefined).bull_off, 0);

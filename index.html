@@ -21,6 +21,7 @@
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
     />
     <link rel="stylesheet" href="./css/settings.css" />
+    <link rel="stylesheet" href="./css/royale-settings.css" />
     <link rel="stylesheet" href="./css/tournament.css" />
     <link rel="stylesheet" href="./css/powerMenu.css" />
     <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
@@ -159,7 +160,7 @@
                 <div class="setting-label">
                   <label for="game-type" class="form-label">Game type</label>
                   <button type="button" class="info-btn" aria-label="About game type" data-info-title="Game type"
-                    data-info="In 301, 501 and 701, count down to zero. In Connect Four, claim four fields in a row. In Cricket, close 20 through 15 and Bull. In Around the World, hit every number in sequence.">
+                    data-info="In 301, 501 and 701, count down to zero. In Connect Four, claim four fields in a row. In Cricket, close 20 through 15 and Bull. In Around the World, hit every number in sequence. In Dart Royale, hit the card, then bank the pot or risk it for more.">
                     <i class="fas fa-circle-info"></i>
                   </button>
                 </div>
@@ -170,6 +171,7 @@
                   <option value="connect4">Connect Four</option>
                   <option value="cricket">Cricket</option>
                   <option value="around">Around the World (Around the Clock)</option>
+                  <option value="royale">Dart Royale (cards and risk)</option>
                 </select>
               </div>
 
@@ -332,6 +334,99 @@
             </div>
           </div>
 
+          <!-- Dart Royale: shown instead of the rules of the other games (js/royaleSettings.js) -->
+          <div class="settings-group d-none" id="royale-group">
+            <h3 class="settings-group-title">Dart Royale</h3>
+            <div class="settings-grid">
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="royale-preset" class="form-label">Deck</label>
+                  <button type="button" class="info-btn" aria-label="About the deck" data-info-title="Deck"
+                    data-info="Family: three darts per target, no stealing and no hard challenges. Classic: one dart per target, the standard deck. Casino: more bonus, risk and stealing cards. Expert: mostly throwing cards. Custom: your own deck.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="royale-preset" class="form-select">
+                  <option value="family">Family</option>
+                  <option value="classic">Classic</option>
+                  <option value="casino">Casino</option>
+                  <option value="expert">Expert</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="royale-mode" class="form-label">Game ends</label>
+                  <button type="button" class="info-btn" aria-label="About the end of the game" data-info-title="Game ends"
+                    data-info="Fixed rounds: everybody plays the same number of rounds. Target score: the first to reach the points wins, the round is played to the end. Survival: a lost pot costs a life, the last player with lives wins.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="royale-mode" class="form-select">
+                  <option value="rounds">Fixed rounds</option>
+                  <option value="target">Target score</option>
+                  <option value="survival">Survival</option>
+                </select>
+              </div>
+
+              <div class="setting">
+                <label for="royale-limit" class="form-label" id="royale-limit-label">Rounds</label>
+                <select id="royale-limit" class="form-select"></select>
+              </div>
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="royale-attempts" class="form-label">Darts per target</label>
+                  <button type="button" class="info-btn" aria-label="About the darts per target" data-info-title="Darts per target"
+                    data-info="How many darts a player has to hit a normal target before the pot is lost. Individual players can get their own number under Player handicaps.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="royale-attempts" class="form-select">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                </select>
+              </div>
+
+              <div class="setting">
+                <label for="royale-rotation" class="form-label">Who starts a round</label>
+                <select id="royale-rotation" class="form-select">
+                  <option value="rotate">The next player every round</option>
+                  <option value="fixed">Always the same order</option>
+                  <option value="random">Random</option>
+                </select>
+              </div>
+
+              <div class="setting">
+                <label for="royale-tiebreak" class="form-label">A tie at the end</label>
+                <select id="royale-tiebreak" class="form-select">
+                  <option value="suddenDeath">Sudden death</option>
+                  <option value="shared">Shared win</option>
+                </select>
+              </div>
+
+              <div class="setting settings-wide royale-buttons">
+                <button type="button" class="btn btn-outline-primary" id="royale-deck-open" aria-haspopup="dialog"><i class="fas fa-layer-group me-2" aria-hidden="true"></i><span>Cards and limits</span><small id="royale-deck-summary"></small></button>
+                <button type="button" class="btn btn-outline-primary" id="royale-handicap-open" aria-haspopup="dialog"><i class="fas fa-user-gear me-2" aria-hidden="true"></i><span>Player handicaps</span></button>
+              </div>
+
+              <div class="setting settings-wide">
+                <div class="setting-label">
+                  <label for="royale-humor" class="form-label">Commentary</label>
+                  <button type="button" class="info-btn" aria-label="About the commentary" data-info-title="Commentary"
+                    data-info="Some announcements, for example a lost pot or the jackpot, get a funnier text. The sounds and voices are set under Settings, Sounds.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="royale-humor" class="form-select">
+                  <option value="0">Normal</option>
+                  <option value="1">Humorous</option>
+                </select>
+              </div>
+            </div>
+          </div>
           <div class="settings-group d-none" id="around-group">
             <h3 class="settings-group-title">Around the World</h3>
             <div class="settings-grid">
@@ -754,6 +849,52 @@
       </div>
     </div>
 
+    <!-- Dart Royale: the deck, rewards and limits (js/royaleSettings.js) -->
+    <div class="modal fade" id="royaleDeckModal" tabindex="-1" aria-labelledby="royaleDeckModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="royaleDeckModalLabel"><i class="fas fa-layer-group me-2"></i>Cards and limits</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p class="royale-total" id="royale-deck-total" role="status" aria-live="polite"></p>
+            <div class="royale-deck" id="royale-deck-list"></div>
+            <h6 class="royale-heading">Rewards and limits</h6>
+            <div class="royale-limits">
+              <label>First challenge pays <input type="number" id="royale-reward-base" class="form-control" min="1" max="20" /></label>
+              <label>Each next challenge adds <input type="number" id="royale-reward-step" class="form-control" min="0" max="20" /></label>
+              <label>Pot limit (0 = none) <input type="number" id="royale-pot-limit" class="form-control" min="0" max="10000" /></label>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary me-auto" id="royale-deck-reset">Reset to the deck above</button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-primary" id="royale-deck-save">Use these settings</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dart Royale: handicaps and own number of darts per player -->
+    <div class="modal fade" id="royaleHandicapModal" tabindex="-1" aria-labelledby="royaleHandicapModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="royaleHandicapModalLabel"><i class="fas fa-user-gear me-2"></i>Player handicaps</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div id="royale-handicap-list"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-primary" id="royale-handicap-save">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Phone keypad: QR code and address of keypad.html -->
     <div class="modal fade" id="keypadModal" tabindex="-1" aria-labelledby="keypadModalLabel" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered">
@@ -859,6 +1000,7 @@
     <script src="./js/activeGameSync.js"></script>
     <script src="./js/activeGame.js"></script>
     <script src="./js/gameFinish.js"></script>
+    <script src="./js/royale.js"></script>
     <script src="./js/gameTheme.js"></script>
     <script src="./js/playerNameAudio.js"></script>
     <script src="./js/commentaryApi.js"></script>

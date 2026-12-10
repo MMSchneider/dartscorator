@@ -27,6 +27,7 @@
 <li><a href="#cricket">Cricket</a></li>
 <li><a href="#connect-four-darts">Connect Four darts</a></li>
 <li><a href="#around-the-world">Around the World</a></li>
+<li><a href="#dart-royale">Dart Royale</a></li>
 <li><a href="#phone-and-hardware-keypads">Phone and hardware keypads</a></li>
 <li><a href="#live-view-on-a-tv-or-projector">Live view on a TV or projector</a></li>
 <li><a href="#dynamic-commentary">Dynamic Commentary</a></li>
@@ -209,6 +210,26 @@
 <p><img loading="lazy" decoding="async" alt="Around the World scoreboard showing the active target and both players' progress around the board" src="docs/images/around-the-world.png" /></p>
 <p>A single, double, or triple of the current target moves you forward one step. A miss or a hit on a different number uses a dart without advancing. Each player has up to three darts per turn. The first to clear all their targets wins the leg.</p>
 <p>Use <strong>Spoken targets</strong> to hear the target at the start of a turn, at turn start and after each advance, or to turn these calls off. In <strong>Settings → Sounds</strong>, choose the speech mode and configure the separate sounds for target hits and new turns.</p>
+<h2 id="dart-royale">Dart Royale</h2>
+<p>Choose <strong>Dart Royale (cards and risk)</strong> in <strong>Game type</strong>. Every turn is a series of cards. A card sets a challenge or an event, and every success grows the <strong>pot</strong> of the turn. Bank the pot before a card takes it away. Points only count once they are banked.</p>
+<h3 id="a-turn">A turn</h3>
+<ol>
+<li>The first card of a turn is a <strong>target</strong> (for example <em>Hit 17</em>). The pot grows by the reward when you hit it. A miss ends the turn and the pot is lost.</li>
+<li>After a success choose <strong>BANK</strong> (keep the pot, next player) or <strong>CONTINUE</strong> (draw another card). Each completed challenge makes the next reward bigger: single × 1, double × 2, triple × 3.</li>
+<li>Further cards are targets, bonuses and multipliers, protections (<strong>Shield</strong>, <strong>Second Chance</strong>, <strong>Insurance</strong>), penalties (<strong>Prison</strong>, <strong>Tax</strong>, <strong>Half It</strong>, <strong>Thief</strong>, <strong>Forced Play</strong>) or interactions with other players (<strong>Steal</strong>, <strong>Duel</strong>, <strong>Robin Hood</strong>, <strong>Lock</strong>, <strong>Gift</strong>, <strong>Revenge</strong>). A <strong>Freeze</strong> banks the whole pot and ends the turn.</li>
+<li>The optional <strong>Gamble</strong> card (not part of the ready-made decks, add it under <strong>Cards and limits</strong>) lets you hit a number to double the pot or lose it.</li>
+<li>After every third dart the game asks you to take your darts out of the board. Press <strong>OK</strong> (or the key <strong>R</strong>) when they are out.</li>
+</ol>
+<p>Enter the darts on the keypad as in the other games. <strong>BANK</strong> and <strong>CONTINUE</strong> are buttons on the game page, on the phone keypad (<strong>Bank</strong> and <strong>Continue</strong>) and the hardware keys <strong>P</strong> (bank) and <strong>R</strong> (continue). When a card needs an opponent, the numbers of the possible players blink on the keypad: press the number of the player.</p>
+<h3 id="settings">Settings</h3>
+<ul>
+<li><strong>Deck</strong>: <em>Family</em>, <em>Classic</em>, <em>Casino</em>, <em>Expert</em> or <em>Custom</em>. <strong>Cards and limits</strong> shows the quantity of each card type and the reward rules.</li>
+<li><strong>Game ends</strong>: a fixed number of rounds, the first to a target score, or <em>Survival</em> with a number of lives. A tie at the end is decided by sudden death or shared.</li>
+<li><strong>Darts per target</strong>: 1 to 3 darts per normal target. <strong>Player handicaps</strong> give individual players start points or their own number of darts. <strong>Cards and limits</strong> also sets the rewards and a pot limit.</li>
+<li><strong>Who starts a round</strong>: the next player every round, always the same order, or random.</li>
+</ul>
+<p>The result view shows the points, hit rate, busts and the highest pot of every player. Achievements (<strong>Gambler</strong>, <strong>Banker</strong>, <strong>Thief</strong>, <strong>Jailbird</strong>, <strong>Ice Cold</strong>, <strong>The Lucky One</strong>) are listed there. Change the sounds under <strong>Settings → Sounds → Dart Royale</strong>. A game can be paused and resumed like every other game. Dart Royale is not available in tournaments.</p>
+<p>The rules, the card list and the state machine are documented in <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/royale.md">royale.md</a>. To try out card balances use the <a href="https://github.com/MMSchneider/dartscorator/blob/main/docs/royale-simulator.md">simulator</a>.</p>
 <h2 id="phone-and-hardware-keypads">Phone and hardware keypads</h2>
 <p>A keypad sends your button presses to the scoring screen. It does not replace that screen: <strong>keep the game page open on one scoring device</strong>.</p>
 <h3 id="use-a-phone-or-tablet">Use a phone or tablet</h3>

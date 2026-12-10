@@ -141,6 +141,8 @@ function processKeypadData(value) {
     );
   } else if (dataString === "P") {
     console.log(`P Button`);
+    // Dart Royale: bank the pot
+    if (gameData.isRoyale) gameData.handleBankKey();
   } else if (dataString === "Q") {
     console.log(`Q Button`);
     gameData.undo();
@@ -148,6 +150,8 @@ function processKeypadData(value) {
     console.log("Received R, OK");
     // OK of the result of a leg / set / game, otherwise redo
     if (gameData.pendingWin) DartScoratorResult.ok();
+    // Dart Royale: the darts are out of the board / continue; otherwise redo
+    else if (gameData.isRoyale && gameData.handleOkKey()) return;
     else gameData.redo();
   }
 }

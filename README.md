@@ -13,7 +13,7 @@ Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and 
 
 ## Make it a darts night
 
-- **Play your way:** 301, 501 and 701, three Cricket variants, Connect Four darts, and Around the World.
+- **Play your way:** 301, 501 and 701, three Cricket variants, Connect Four darts, Around the World, and the card game Dart Royale.
 - **Keep matches moving:** individual dart entry, automatic player changes, checkout suggestions, legs, sets, Undo and saved games you can resume.
 - **Use the screen you have:** on-screen scoring buttons, a phone or tablet keypad, or a compatible hardware Dartkeypad.
 - **Give the room a scoreboard:** large live scores, visit details, checkout routes, perfect-leg indicators (6, 9 or 12 darts) in straight-in, double-out 301, 501 and 701, celebrations and optional sound on a TV or projector.
@@ -34,6 +34,7 @@ The interface defaults to English. To switch to German, open **Settings → Gene
 | **Cricket** | Close 20 through 15 and Bull. Race to close them, score for yourself, or give points to your opponents. |
 | **Connect Four darts** | Hit targets to claim fields, then make a line of four across, down or diagonally. |
 | **Around the World** | Hit 1 through 20 or 20 through 1 in order, with an optional Bull finish. Singles, doubles and triples each advance one step. |
+| **Dart Royale** | Draw cards, build a pot with every hit and bank it before a card takes it away. Steal, duel and gamble against your friends. See [docs/royale.md](docs/royale.md). |
 
 ![Cricket marks and scoring in a real game](docs/images/cricket.png)
 
@@ -49,7 +50,7 @@ Choose **single elimination**, **double elimination**, **round robin**, **groups
 
 ![Friday Night Cup showing the tournament draw and board status](docs/images/tournament.png)
 
-Tournaments support up to 32 players, depending on format: round robin supports up to 12. Tournament matches currently use **301, 501 or 701**. Cricket, Connect Four and Around the World are played as normal matches.
+Tournaments support up to 32 players, depending on format: round robin supports up to 12. Tournament matches currently use **301, 501 or 701**. Cricket, Connect Four, Around the World and Dart Royale are played as normal matches.
 
 [Organise your first tournament →](docs/playing.md#tournaments)
 

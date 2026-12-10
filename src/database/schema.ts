@@ -29,13 +29,14 @@ import { tournamentDisplayClaims } from "./migrations/007-tournament-display-cla
 import { tournamentScoringClaims } from "./migrations/008-tournament-scoring-claims.js";
 import { gameResultCounters } from "./migrations/009-game-result-counters.js";
 import { gameSettingsBullOff } from "./migrations/010-game-settings-bull-off.js";
+import { dartRoyale } from "./migrations/011-dart-royale.js";
 import { writeTransaction } from "./transaction.js";
 
 export const APPLICATION_ID = 0x44415254; // DART
 const migrations = [
   initialSchema, accessIndexes, tournamentTokenKey, remoteKeysSchema,
   remoteKeyReceipts, tournamentBoardPublishers, tournamentDisplayClaims, tournamentScoringClaims,
-  gameResultCounters, gameSettingsBullOff,
+  gameResultCounters, gameSettingsBullOff, dartRoyale,
 ];
 export const SCHEMA_VERSION = migrations.length;
 

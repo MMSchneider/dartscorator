@@ -26,6 +26,7 @@ import {
   renderPlayersList,
   readConnectConfig,
   readCricketConfig,
+  readRoyaleConfig,
   readAroundConfig,
 } from "./settings_tools.js";
 
@@ -102,6 +103,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       bullOff,
       connectConfig: readConnectConfig(),
       cricketConfig: readCricketConfig(),
+      royaleConfig: readRoyaleConfig(),
       aroundConfig: readAroundConfig(),
     };
     isSavingSettings = true;

@@ -220,6 +220,8 @@ function buildFinishPayload() {
       playerStats: player.playerStats,
       cricketTargetHits: gameData.gameType === "cricket" ? player.crTargetHits || {} : undefined,
       cricketMarks: gameData.gameType === "cricket" ? player.crMarks || 0 : undefined,
+      royaleBanked: gameData.gameType === "royale" && player.royale ? player.royale.banked : undefined,
+      royaleStats: gameData.gameType === "royale" ? player.royale || undefined : undefined,
     })),
   };
 }

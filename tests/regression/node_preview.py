@@ -140,7 +140,7 @@ def verify_sqlite_preview(api, stack):
         output = stack.compose(
             "exec", "-T", "node-core", "node", "dist/core/src/database/cli.js", *args, capture_output=True,
         )
-        assert json.loads(output.stdout) == {"ok": True, "schemaVersion": 10}
+        assert json.loads(output.stdout) == {"ok": True, "schemaVersion": 11}
 
     output = stack.compose(
         "exec", "-T", "node-core", "node", "-e", """

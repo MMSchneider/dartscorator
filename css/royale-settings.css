@@ -1,0 +1,115 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* Dart Royale on the start page: the buttons of the settings group, the deck editor and the handicaps (js/royaleSettings.js).
+   Uses the tokens of css/settings.css. */
+.royale-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.royale-buttons .btn {
+  min-height: 3rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.royale-buttons .btn small {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.royale-total {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.royale-group,
+.royale-heading {
+  margin: 1.1rem 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.royale-card-row,
+.royale-handicap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem 4.5rem;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.royale-card-name {
+  display: grid;
+  min-width: 0;
+}
+
+.royale-card-name small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.royale-share {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.royale-limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+}
+
+.royale-limits label,
+.royale-handicap-row label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.royale-handicap-row {
+  grid-template-columns: minmax(0, 1fr) minmax(6rem, 8rem) minmax(6rem, 8rem);
+}
+
+@media (max-width: 575.98px) {
+  .royale-buttons {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .royale-handicap-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .royale-handicap-row .royale-card-name {
+    grid-column: 1 / -1;
+  }
+}

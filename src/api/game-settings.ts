@@ -27,14 +27,14 @@ export function gameSettingsRoutes(database: DatabaseSync): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const latest = database.prepare(`
     SELECT game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language, speech_type,
-           email_summary, connect_config, cricket_config, around_config, bull_off
+           email_summary, connect_config, cricket_config, around_config, bull_off, royale_config
     FROM game_settings ORDER BY created_at DESC, id DESC LIMIT 1
   `);
   const save = database.prepare(`
     INSERT INTO game_settings (
       id, game_type, checkin_rule, checkout_rule, sets, legs, game_format, speech_language,
-      speech_type, email_summary, connect_config, cricket_config, around_config, bull_off
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      speech_type, email_summary, connect_config, cricket_config, around_config, bull_off, royale_config
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   router.all("/php/load_settings.php", (_request, response) => {
     response.json(normalizedSettings(latest.get()));

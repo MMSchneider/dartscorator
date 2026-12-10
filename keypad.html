@@ -56,6 +56,9 @@
 
       <section class="actions">
         <button type="button" class="k undo" data-key="Q">Undo</button>
+        <button type="button" class="k bank" id="bank-action" data-key="P" hidden>
+          <span class="k-main" id="bank-label">Bank</span><small>Next player</small>
+        </button>
         <button type="button" class="k ok" id="ok-action" data-key="R" disabled aria-label="OK is not needed now">
           <span class="k-main" id="ok-label">OK</span><small id="ok-hint">Not needed now</small>
         </button>
@@ -94,6 +97,7 @@
     <script src="./js/channel.js"></script>
     <script src="./js/device.js"></script>
     <script src="./js/liveDisplayEvents.js"></script>
+    <script src="./js/royaleBoard.js"></script>
     <script src="./js/keypad.js"></script>
     <script src="./js/updateNotice.js"></script>
   </body>

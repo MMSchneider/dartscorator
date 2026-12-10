@@ -480,6 +480,48 @@ body {
   font-size: clamp(1rem, 4.2vmin, 1.8rem);
 }
 
+/* Dart Royale: the third key of the row banks the pot (hidden in the other games) */
+.actions.has-bank {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.actions.has-bank .k {
+  font-size: clamp(0.85rem, 3.3vmin, 1.4rem);
+  padding-inline: 0.2em;
+}
+
+.actions.has-bank .ok .k-main {
+  overflow-wrap: normal;
+}
+
+/* the prompt of the game takes the place of the score; the dart slots and the round sum are not used */
+.app[data-game="royale"] .score {
+  font-size: clamp(1.15rem, 5.2vmin, 2.1rem);
+  line-height: 1.15;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.app[data-game="royale"] .darts {
+  display: none;
+}
+
+.bank {
+  background: linear-gradient(180deg, #d9b44a, #a98424);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #1b1403;
+  font-size: clamp(1rem, 4.2vmin, 1.8rem);
+}
+
+.bank small {
+  color: rgba(27, 20, 3, 0.7);
+}
+
+.bank[hidden] {
+  display: none;
+}
+
 .ok {
   background: linear-gradient(180deg, #2fbf86, #1f9a69);
   border-color: rgba(255, 255, 255, 0.35);

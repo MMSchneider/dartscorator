@@ -45,6 +45,8 @@
     context: document.getElementById("context"),
     contextText: document.getElementById("context-text"),
     ok: document.getElementById("ok-action"),
+    bank: document.getElementById("bank-action"),
+    bankLabel: document.getElementById("bank-label"),
     okLabel: document.getElementById("ok-label"),
     okHint: document.getElementById("ok-hint"),
   };
@@ -89,7 +91,10 @@
   // Connect Four: while a field is chosen only its numbers and Undo (= cancel) are keys; the others are dimmed and ignored
   let selectionKeys = [];
   const fieldKey = (key) => key >= "1" && key <= "9" ? Number(key) : key === "0" ? 10 : key >= "A" && key <= "J" ? key.charCodeAt(0) - 54 : 0;
+  // Dart Royale: while the decision, the gamble or the darts out of the board is open only Bank, OK and Undo are keys
+  let royaleLocked = false;
   function pressable(key) {
+    if (royaleLocked) return key === "P" || key === "Q" || key === "R";
     if (!selectionKeys.length) return true;
     if (key === "Q") return true;
     return selectionKeys.includes(fieldKey(key));
@@ -101,7 +106,11 @@
     const pending = connect?.mode === "FIELD_SELECTION" ? connect.pending : null;
     // a bull-off at the start of the game: the keys 1..n of the players that are still open are the only keys (and Undo)
     const bullOff = state.bull_off;
-    if (bullOff) {
+    const royale = state.royale;
+    royaleLocked = Boolean(royale && !state.finished && (royale.retrieve || royale.phase === "DECISION" || royale.phase === "GAMBLE_OFFER"));
+    if (royale && royale.phase === "CHOOSE_OPPONENT" && royale.options) {
+      selectionKeys = royale.options.map((index) => index + 1);
+    } else if (bullOff) {
       selectionKeys = bullOff.players.map((_, i) => i + 1).filter((n) => !bullOff.picked.includes(n - 1));
     } else {
       selectionKeys = pending?.candidates.map((_, i) => Number.isInteger(pending.numbers?.[i]) ? pending.numbers[i] : i + 1) ?? [];
@@ -110,11 +119,22 @@
     app.dataset.mode = connect ? connect.mode : "";
     document.querySelectorAll(".pad .k[data-key], .actions .undo").forEach((button) => {
       const key = button.dataset.key;
-      const allowed = (!connect && !bullOff) || pressable(key);
+      const allowed = (!connect && !bullOff && !royale) || pressable(key);
       button.classList.toggle("off", !allowed);
       button.classList.toggle("choice", button.classList.contains("num") && selectionKeys.includes(fieldKey(key)));
     });
-    document.querySelector(".actions .undo").textContent = t(selecting && !bullOff ? "Cancel" : "Undo");
+    document.querySelector(".actions .undo").textContent = t(selecting && !bullOff && !royale ? "Cancel" : "Undo");
+    // Dart Royale: the bank key shows the pot, the numbers of the opponents blink while one is chosen
+    const showBank = Boolean(royale && !state.finished && (royale.canBank || royale.phase === "GAMBLE_OFFER"));
+    els.bank.hidden = !showBank;
+    els.bank.closest(".actions").classList.toggle("has-bank", showBank);
+    if (showBank) els.bankLabel.textContent = royale.phase === "GAMBLE_OFFER" ? t("No thanks") : t("Bank {pot}", { pot: royale.pot });
+    if (royale) {
+      app.dataset.game = "royale";
+      els.finish.innerHTML = `<span>${t("Pot {pot}", { pot: royale.pot })}</span><span>${t("Next reward")}: S${royale.rewards.single} D${royale.rewards.double} T${royale.rewards.triple}</span>${royale.mustContinue ? `<span>${t("Forced play")}</span>` : ""}`;
+      els.score.textContent = royale.retrieve ? t("Take your darts") : royale.phase === "THROW" || royale.phase === "DUEL" ? (royale.challenge ? window.RoyaleBoard.challengeLine(royale) : "") : t(window.RoyaleBoard.prompt(royale).main);
+      return;
+    }
     if (bullOff) {
       els.finish.innerHTML = `<span>${t("Bull-off: closest to the bull first")}</span><span>${t("Press {keys}", { keys: selectionKeys.join(", ") })}</span>`;
       return;

@@ -109,10 +109,10 @@
     const chips = [
       ...(tournament ? [["", tournament.name], ["", tournament.round_name]] : []),
       ["", t(g.type)],
-      ["", `${t(g.format)} ${g.sets} ${t(g.sets > 1 ? "sets" : "set")} / ${g.legs} ${t(g.legs > 1 ? "legs" : "leg")}`],
-      ...(data.around ? [["", t(g.checkin)], ["", t(g.checkout)]] : data.cricket ? [["", t(g.checkin)]] : [["In", t(g.checkin)], ["Out", t(g.checkout)]]),
-      ["Set", g.set],
-      ["Leg", g.leg],
+      // Dart Royale has rounds of its own: no sets and legs
+      ...(data.royale ? [] : [["", `${t(g.format)} ${g.sets} ${t(g.sets > 1 ? "sets" : "set")} / ${g.legs} ${t(g.legs > 1 ? "legs" : "leg")}`]]),
+      ...(data.around ? [["", t(g.checkin)], ["", t(g.checkout)]] : data.cricket || data.royale ? [["", t(g.checkin)]] : [["In", t(g.checkin)], ["Out", t(g.checkout)]]),
+      ...(data.royale ? [] : [["Set", g.set], ["Leg", g.leg]]),
       ["Round", g.round],
     ];
     gameInfo.innerHTML = chips
@@ -376,13 +376,16 @@
       overlayQueue.length = 0;
       const ranking = data.players
         .slice()
-        .sort((a, b) => b.sets - a.sets || b.legs - a.legs || b.game_average - a.game_average);
+        .sort((a, b) => (data.royale ? b.score - a.score : b.sets - a.sets || b.legs - a.legs || b.game_average - a.game_average));
       // Cricket has marks per round instead of an average, no highest round and no 180s
       const cricket = Boolean(data.cricket);
       const around = Boolean(data.around);
+      const royale = Boolean(data.royale);
       const rows = ranking
         .map((p, i) =>
-          around
+          royale
+            ? `<tr class="${i === 0 ? "first" : ""}"><td>${esc(p.name)}</td><td>${p.score}</td></tr>`
+            : around
             ? `<tr class="${i === 0 ? "first" : ""}"><td>${esc(p.name)}</td><td>${p.sets}</td><td>${p.legs}</td><td>${p.targets_hit}</td></tr>`
             : cricket
             ? `<tr class="${i === 0 ? "first" : ""}"><td>${esc(p.name)}</td><td>${p.sets}</td><td>${p.legs}</td><td>${Number(p.game_average).toFixed(2)}</td></tr>`
@@ -393,9 +396,9 @@
       overlay.className = "overlay show game";
       overlay.innerHTML = overlayHtml({
         title: "WINNER",
-        player: data.winner,
+        player: royale ? data.royale.winners.map((i) => data.players[i].name).join(" & ") : data.winner,
         long: true,
-        html: `<table class="winner-table"><tr><th>${esc(t("Player"))}</th><th>${esc(t("Sets"))}</th><th>${esc(t("Legs"))}</th>${around ? `<th>${esc(t("Targets hit"))}</th>` : cricket ? "<th>MPR</th>" : `<th>${esc(t("Avg"))}</th><th>${esc(t("High"))}</th><th>180s</th>`}</tr>${rows}</table>`,
+        html: `<table class="winner-table"><tr><th>${esc(t("Player"))}</th>${royale ? `<th>${esc(t("Points"))}</th>` : `<th>${esc(t("Sets"))}</th><th>${esc(t("Legs"))}</th>`}${royale ? "" : around ? `<th>${esc(t("Targets hit"))}</th>` : cricket ? "<th>MPR</th>" : `<th>${esc(t("Avg"))}</th><th>${esc(t("High"))}</th><th>180s</th>`}</tr>${rows}</table>`,
       });
       confetti(4);
       winnerTimer = setInterval(() => confetti(2), 4500);

@@ -254,6 +254,16 @@ the settings to keep the scoreboard on screen during a game.
 | Data | **done** | The result is calculated when the leg / set / game is won and stored in the undo snapshot (`pendingResult`), so undo, redo and a reload show exactly the same result (before, a restored set win showed reset values). The throw chart was dropped to avoid scrolling. |
 | Checked | done | Fuzz runs with undo / redo / leg / set wins, rotation over full games, reload while a leg or set result is shown, tournament match game; 1280x800, 820x1180, 390x844 and 844x390 with 2-4 players. **Not tested on real iPad / iPhone / Pi.** |
 
+### Dart Royale (game type "Dart Royale", `docs/royale.md`)
+
+| Part | Status | Notes |
+| --- | --- | --- |
+| Rules engine | **done** | `js/royale.js` (pure, seeded, snapshot-safe) with `tests/js/royale_test.js` (rules, presets, retrieve flow, undo determinism, fuzz games). |
+| Game page, display, phone keypad, Dartkeypad | **done** | `js/royaleGame.js`, `royaleView.js`, `royaleBoard.js`, `displayRoyale.js`, keypad keys P (bank) / R (continue / darts out). |
+| Settings and storage | **done** | Start page group, deck and handicap dialogs; `game_settings.royale_config` and `royale_player_stats` (migration 011). |
+| Sounds | **done** | 15 `royale_*` sound events, spoken phrases (EN/DE, optional humour). |
+| Statistics views | **open** | Stats are stored per game; no Royale report page or career view yet. Tournaments stay with 301 / 501 / 701. |
+
 ### Connect Four Darts (game type "Connect Four", `docs/connectFourGame.md`)
 
 | Item | Status | Details |

@@ -82,6 +82,26 @@ function targets(input: unknown) {
   ]));
 }
 
+// The counters of one player of a Dart Royale game (js/royale.js newStats) and the achievements that are known
+const royaleCounters = [
+  "turns", "darts", "normalThrows", "normalHits", "challenges", "challengesWon", "longestStreak", "busts", "banks", "continues",
+  "bigContinues", "potBanked", "potLost", "highestPot", "highestBank", "pointsGained", "pointsLost", "pointsStolen", "pointsStolenFrom",
+  "pointsGiven", "freezes", "freezePotMax", "prisons", "shieldsUsed", "secondChancesUsed", "lockHeld", "duelsWon", "duelsLost",
+  "positiveInTurnMax",
+];
+const royaleAchievements = ["gambler", "banker", "thief", "jailbird", "iceCold", "lucky"];
+
+/** Only the known counters are stored, as limited whole numbers; the cards are counted per type of card. */
+function royaleStats(input: unknown) {
+  const stats = jsonObject(input);
+  const counters = Object.fromEntries(royaleCounters.map(name => [name, Math.max(0, Math.min(1_000_000, Math.trunc(numberField(stats[name]))))]));
+  const cards = Object.fromEntries(Object.entries(jsonObject(stats.cards)).slice(0, 40)
+    .filter(([name]) => /^[A-Za-z0-9]{1,20}$/.test(name))
+    .map(([name, count]) => [name, Math.max(0, Math.min(100_000, Math.trunc(numberField(count))))]));
+  const achievements = Array.isArray(stats.achievements) ? stats.achievements.filter(name => royaleAchievements.includes(String(name))) : [];
+  return { ...counters, cards, achievements };
+}
+
 function careers(old: Record<string, SQLOutputValue>, row: GameStats, fields: Record<string, unknown>) {
   const counters = Object.entries(careerCounters).map(([column, stat]) => numberField(old[column]) + row[stat]);
   const opportunities = numberField(old.allTimeCheckoutOpportunities) + row.checkout_opportunities;
@@ -112,6 +132,7 @@ export function resultRecorder(db: DatabaseSync) {
     VALUES (?, ?, ${gameColumns.map(() => "?").join(", ")})
   `);
   const cricket = db.prepare("INSERT INTO cricket_player_stats VALUES (?, ?, ?, ?)");
+  const royale = db.prepare("INSERT INTO royale_player_stats VALUES (?, ?, ?, ?)");
   const player = db.prepare("SELECT * FROM players WHERE id = ?");
   const careerColumns = [...Object.keys(careerCounters), "allTimeHighestTotal", "allTimeCheckoutQuote", "allTimeAverage", "allTimeGamesPlayed"];
   const career = db.prepare(`UPDATE players SET ${careerColumns.map(column => column + " = ?").join(", ")} WHERE id = ?`);
@@ -151,6 +172,9 @@ export function resultRecorder(db: DatabaseSync) {
         stats.run(id, playerId, ...Object.values(values));
         if (gameType === "cricket") {
           cricket.run(id, playerId, Math.max(0, rounded(numberField(row.cricketMarks))), JSON.stringify(targets(row.cricketTargetHits)));
+        }
+        if (gameType === "royale") {
+          royale.run(id, playerId, Math.max(0, Math.min(100_000, rounded(numberField(row.royaleBanked)))), JSON.stringify(royaleStats(row.royaleStats)));
         }
         if (!nonCareerGameTypes.includes(gameType)) {
           career.run(...careers(current, values, fields), playerId);

@@ -138,6 +138,7 @@
     if (id.startsWith("cricket_")) return "cricket";
     if (id.startsWith("connect_four_")) return "connect";
     if (id.startsWith("around_")) return "around";
+    if (id.startsWith("royale_")) return "royale";
     if (id.startsWith("x01_") || id.startsWith("score_") || x01Events.has(id)) return "x01";
     return "general";
   }

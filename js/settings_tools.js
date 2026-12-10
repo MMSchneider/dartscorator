@@ -16,6 +16,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { readRoyaleConfig, setupRoyaleSettings, showRoyaleConfig } from "./royaleSettings.js";
+
+export { readRoyaleConfig };
+
 // Read and populate the home page's match settings and register changes for saving.
 
 export async function validateLegs(gameSettings, saveSettings) {
@@ -199,10 +203,13 @@ export function applyGameTypeUI() {
   const type = document.getElementById("game-type").value;
   document.getElementById("connect-group").classList.toggle("d-none", type !== "connect4");
   document.getElementById("cricket-group").classList.toggle("d-none", type !== "cricket");
+  document.getElementById("royale-group").classList.toggle("d-none", type !== "royale");
+  // Dart Royale has rounds of its own: format, sets and legs do not apply
+  ["game-format", "sets", "legs"].forEach((id) => document.getElementById(id).closest(".setting").classList.toggle("d-none", type === "royale"));
   document.getElementById("cricket-custom-row").classList.toggle(
     "d-none", type !== "cricket" || document.getElementById("cricket-numbers").value !== "custom");
   document.getElementById("around-group").classList.toggle("d-none", type !== "around");
-  document.getElementById("rules-group").classList.toggle("d-none", ["connect4", "cricket", "around"].includes(type));
+  document.getElementById("rules-group").classList.toggle("d-none", ["connect4", "cricket", "around", "royale"].includes(type));
 }
 
 /** Load the game form from either fresh defaults or saved database settings. */
@@ -223,6 +230,7 @@ export function populateFormFields(gameSettings) {
   set("game-format", format === "best of" ? "Best of" : "First to");
   showConnectConfig(pick("connect_config", "connectConfig"));
   showCricketConfig(pick("cricket_config", "cricketConfig"));
+  showRoyaleConfig(pick("royale_config", "royaleConfig"));
   const around = pick("around_config", "aroundConfig");
   set("around-direction", around?.direction ?? "ascending");
   set("around-bull", around?.bull === false ? "0" : "1");
@@ -247,6 +255,7 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
     gameSettings.bull_off = document.getElementById("bull-off").value === "1" ? 1 : 0;
     gameSettings.connect_config = readConnectConfig();
     gameSettings.cricket_config = readCricketConfig();
+    gameSettings.royale_config = readRoyaleConfig();
     gameSettings.around_config = readAroundConfig();
     applyGameTypeUI();
     updateRuleSupport();
@@ -279,6 +288,7 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
   document.getElementById("email-summary").addEventListener("change", updateGameSettings);
   document.getElementById("bull-off").addEventListener("change", updateGameSettings);
   document.getElementById("cricket-variant").addEventListener("change", updateGameSettings);
+  setupRoyaleSettings(updateGameSettings);
   document.getElementById("cricket-bull-last").addEventListener("change", updateGameSettings);
   const openCricketNumbers = setupCricketNumbersDialog((numbers) => {
     cricketCustomNumbers = numbers;

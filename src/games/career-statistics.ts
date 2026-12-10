@@ -17,7 +17,7 @@
  */
 
 export const gameAverageScale = 1_000_000;
-export const nonCareerGameTypes = ["connect4", "cricket", "around"];
+export const nonCareerGameTypes = ["connect4", "cricket", "around", "royale"];
 
 export const careerCounters = {
   allTimeTotalGamePoints: "total_game_points",

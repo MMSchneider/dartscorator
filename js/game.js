@@ -34,7 +34,8 @@ function gameFor(type, base) {
   if (type === "connect4") return base.isConnectFour ? base : ConnectFourGame.from(base);
   if (type === "cricket") return base.isCricket ? base : CricketGame.from(base);
   if (type === "around") return base.isAroundWorld ? base : AroundWorldGame.from(base);
-  return base.isConnectFour || base.isCricket || base.isAroundWorld ? Object.assign(new GameData(), base) : base;
+  if (type === "royale") return base.isRoyale ? base : RoyaleGame.from(base);
+  return base.isConnectFour || base.isCricket || base.isAroundWorld || base.isRoyale ? Object.assign(new GameData(), base) : base;
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -106,7 +107,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // with a bull-off the game is announced and the Dartkeypad shows the start only when the order is chosen
     if (resumed) window.DartScoratorBullOff.resume(gameData);
     else if (!window.DartScoratorBullOff.begin(gameData)) announceGameStart();
-    if (gameData.isAroundWorld && !window.DartScoratorBullOff.open(gameData)) gameData.announceTurn(false);
+    if ((gameData.isAroundWorld || gameData.isRoyale) && !window.DartScoratorBullOff.open(gameData)) gameData.announceTurn(false);
 
     const saveBeforeLeaving = () => {
       if (window.DartScoratorGameEnded) return;
@@ -193,6 +194,20 @@ function updateGameSettings() {
     const counting = c.multiStrike ? ` · ${gameText("D / T strike several")}` : c.multipliersCountAsSingles && c.singles ? ` · ${gameText("D / T count as singles")}` : "";
     relabel("checkinDisplay", "Targets:", `${targets}${counting}`);
     document.getElementById("checkoutDisplay").closest(".settings-group").style.display = "none";
+  } else if (gameData.isRoyale) {
+    const c = gameData.royaleConfig;
+    const relabel = (id, label, value) => {
+      const element = document.getElementById(id);
+      element.textContent = gameText(value);
+      const caption = element.closest(".settings-group").querySelector(".settings-label");
+      if (caption) caption.textContent = gameText(label);
+    };
+    relabel("gameTypeDisplay", "Game Type:", "Dart Royale");
+    document.getElementById("gameFormatDisplay").textContent = c.mode === "target"
+      ? gameText("First to {n} points", { n: c.target }) : c.mode === "survival" ? gameText("Survival · {lives} lives", { lives: c.lives })
+      : gameText("{n} rounds", { n: c.rounds });
+    relabel("checkinDisplay", "Deck:", gameData.presetLabel());
+    relabel("checkoutDisplay", "Darts per target:", String(c.attempts));
   } else if (gameData.isCricket || gameData.isAroundWorld) {
     const relabel = (id, label, value) => {
       const element = document.getElementById(id);
@@ -223,6 +238,7 @@ function showStatus(message, key = message, values) {
   // Connect Four and Cricket show it in their prompt (the status card is hidden there)
   if (gameData && gameData.isConnectFour && window.ConnectFourView) window.ConnectFourView.note(message);
   if (gameData && gameData.isCricket && window.CricketView) window.CricketView.note(message);
+  if (gameData && gameData.isRoyale && window.RoyaleView) window.RoyaleView.note(message);
   const statusMessage = document.getElementById("status-message");
   const statsElement = document.getElementById("status-stats");
 
@@ -261,7 +277,7 @@ function startStatsCycle() {
   // Don't start cycle if status message is showing
   if (isStatusMessageShowing) return;
   // the statistics of the cycle are about darts scores
-  if (gameData && (gameData.isConnectFour || gameData.isCricket || gameData.isAroundWorld)) return;
+  if (gameData && (gameData.isConnectFour || gameData.isCricket || gameData.isAroundWorld || gameData.isRoyale)) return;
 
   const statsElement = document.getElementById("status-stats");
   if (!statsElement || !gameData || !gameData.players) return;
@@ -372,6 +388,12 @@ function updatePlayerCards() {
     pushLiveState();
     return;
   }
+  if (gameData.isRoyale) {
+    gameData.renderRoyale();
+    if (gameData.keyserverConnected) gameData.updateKeyserverDisplay();
+    pushLiveState();
+    return;
+  }
   if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
   else updatePlayerCards2();
   pushLiveState(); // beamer display
@@ -423,7 +445,7 @@ function redo() {
 // AUDIO FUNCTIONS
 
 function isX01Game() {
-  return gameData && !gameData.isConnectFour && !gameData.isCricket && !gameData.isAroundWorld;
+  return gameData && !gameData.isConnectFour && !gameData.isCricket && !gameData.isAroundWorld && !gameData.isRoyale;
 }
 
 function x01EventMuted(settings, eventId) {

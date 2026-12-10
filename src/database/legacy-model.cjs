@@ -32,7 +32,7 @@ const requiredTables = tables.slice(0, 3);
 /** Columns missing from supported older layouts. SQLite supplies their migration defaults. */
 const optionalColumns = {
   players: ["is_guest"],
-  game_settings: ["email_summary", "connect_config", "cricket_config", "around_config", "bull_off"],
+  game_settings: ["email_summary", "connect_config", "cricket_config", "around_config", "bull_off", "royale_config"],
   game_history: ["tournament_id", "tournament_match_id"],
   tournament_matches: ["claimed_by", "claim_label", "claim_expires", "p1_ref", "p2_ref"],
 };

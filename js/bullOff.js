@@ -171,7 +171,7 @@
     if (typeof updatePlayerCards === "function") updatePlayerCards();
     showStatus(`${game.players[0].name} starts`, "{name} starts", { name: game.players[0].name });
     if (typeof announceGameStart === "function") announceGameStart();
-    if (game.isAroundWorld) game.announceTurn(false);
+    if (game.isAroundWorld || game.isRoyale) game.announceTurn(false);
     if (typeof welcomeKeyserver === "function") welcomeKeyserver();
   }
 
