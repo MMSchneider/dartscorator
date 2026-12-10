@@ -33,6 +33,13 @@
   --active: #35c46a;
   --gold: #ffd24a;
   --radius: 16px;
+  /* player colours, in the order of the players */
+  --player-0: #69cdff;
+  --player-1: #ff8ca7;
+  --player-2: #bb9aff;
+  --player-3: #ffb372;
+  --player-4: #72dfac;
+  --player-5: #f0db7b;
 }
 
 /* X01 uses a cool slate palette with mint for the current turn and amber for checkouts. */
@@ -325,30 +332,46 @@ body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
 }
 
 .pcard {
+  /* every player has a colour (the same ones as on the Cricket and Connect Four boards) */
+  --pc: var(--player-0);
   position: relative;
   container-type: size;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: var(--card-surface);
-  border: 4px solid var(--card-edge);
+  /* the colour shows on a card that is waiting, too, but quietly */
+  border: 4px solid color-mix(in srgb, var(--pc) 32%, var(--card-edge));
   border-radius: var(--radius);
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.05);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
+.pcard[data-player="1"] { --pc: var(--player-1); }
+.pcard[data-player="2"] { --pc: var(--player-2); }
+.pcard[data-player="3"] { --pc: var(--player-3); }
+.pcard[data-player="4"] { --pc: var(--player-4); }
+.pcard[data-player="5"] { --pc: var(--player-5); }
+
+/* The card of the player on turn is filled with the colour of the player, the others stay dark and a little dimmer. */
 .pcard.active-player {
-  background: var(--card-active-surface);
-  border-color: var(--card-active-edge);
-  box-shadow: 0 4px 24px var(--card-active-halo);
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--pc) 46%, #0d1522), color-mix(in srgb, var(--pc) 22%, #0d1522) 75%);
+  border-color: var(--pc);
+  box-shadow: 0 0 0 1px var(--pc), 0 4px 30px color-mix(in srgb, var(--pc) 45%, transparent);
+}
+
+.pcard:not(.active-player) > .pc {
+  opacity: 0.78;
 }
 
 .pcard.active-player::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
-  height: 2px;
-  background: linear-gradient(90deg, var(--active), transparent 70%);
+  height: 4px;
+  background: linear-gradient(90deg, #fff, transparent 70%);
+  opacity: 0.55;
   pointer-events: none;
 }
 
@@ -478,7 +501,7 @@ body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
 }
 
 .active-player .pc-name {
-  color: var(--active);
+  color: #fff;
 }
 
 .pc-setleg {
@@ -559,9 +582,9 @@ body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
 }
 
 .active-player .pc-round {
-  color: var(--active);
-  background: var(--card-panel);
-  box-shadow: inset 0 0 0 1px var(--card-active-edge);
+  color: #fff;
+  background: color-mix(in srgb, var(--pc) 22%, var(--card-panel));
+  box-shadow: inset 0 0 0 1px var(--pc);
 }
 
 .pc-throws {

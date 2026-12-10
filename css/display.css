@@ -221,6 +221,8 @@ body {
 }
 
 .dcard {
+  /* player colours, in the order of the players (the same as on the scoring screen) */
+  --pc: #69cdff;
   position: relative;
   flex: 0 0 auto;
   width: calc((100% - (var(--cols, 1) - 1) * var(--gap)) / var(--cols, 1));
@@ -236,13 +238,19 @@ body {
   padding: calc(var(--u) * 2.4);
   overflow: hidden;
   background: linear-gradient(160deg, var(--panel-2), var(--panel));
-  border: calc(var(--u) * 0.5) solid var(--line);
+  border: calc(var(--u) * 0.5) solid color-mix(in srgb, var(--pc) 32%, var(--line));
   border-radius: calc(var(--u) * 3);
   opacity: 0.72;
   transform: scale(0.975);
-  transition: opacity 0.5s ease, transform 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease;
+  transition: opacity 0.5s ease, transform 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease, background 0.5s ease;
   animation: card-in 0.7s ease both;
 }
+
+.dcard[data-p="1"] { --pc: #ff8ca7; }
+.dcard[data-p="2"] { --pc: #bb9aff; }
+.dcard[data-p="3"] { --pc: #ffb372; }
+.dcard[data-p="4"] { --pc: #72dfac; }
+.dcard[data-p="5"] { --pc: #f0db7b; }
 
 @keyframes card-in {
   from {
@@ -251,17 +259,19 @@ body {
   }
 }
 
+/* The player on turn: the whole card is filled with the colour of the player */
 .dcard.active {
   opacity: 1;
   transform: scale(1);
-  border-color: var(--green);
-  box-shadow: 0 0 calc(var(--u) * 6) rgba(53, 196, 106, 0.35);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--pc) 46%, #0b111c), color-mix(in srgb, var(--pc) 22%, #0b111c) 75%);
+  border-color: var(--pc);
+  box-shadow: 0 0 calc(var(--u) * 6) color-mix(in srgb, var(--pc) 45%, transparent);
   animation: card-in 0.7s ease both, glow 2.4s ease-in-out infinite;
 }
 
 @keyframes glow {
   50% {
-    box-shadow: 0 0 calc(var(--u) * 11) rgba(53, 196, 106, 0.6);
+    box-shadow: 0 0 calc(var(--u) * 11) color-mix(in srgb, var(--pc) 70%, transparent);
   }
 }
 

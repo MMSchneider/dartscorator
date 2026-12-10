@@ -87,6 +87,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const legs = document.getElementById("legs").value;
     const gameFormat = document.getElementById("game-format").value;
     const emailSummary = document.getElementById("email-summary").value === "1";
+    const bullOff = document.getElementById("bull-off").value === "1";
 
     // The announcement settings (speechLanguage, speechType) are saved on the sound settings page,
     // the server keeps their current values when they are not sent
@@ -98,6 +99,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       legs,
       gameFormat,
       emailSummary,
+      bullOff,
       connectConfig: readConnectConfig(),
       cricketConfig: readCricketConfig(),
       aroundConfig: readAroundConfig(),

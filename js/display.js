@@ -124,9 +124,10 @@
   /* ---------- player cards ---------- */
   function buildCards(data) {
     board.innerHTML = "";
-    cards = data.players.map(() => {
+    cards = data.players.map((_, index) => {
       const el = document.createElement("div");
       el.className = "dcard";
+      el.dataset.p = index; // the colour of the player (css/display.css)
       el.innerHTML = `
         <div class="dc-head">
           <div class="dc-name"></div>

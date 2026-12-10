@@ -78,8 +78,12 @@ function showConnectConfig(config) {
   document.getElementById("c4-multipliers").value = c.multiStrike ? "2" : c.multipliersCountAsSingles ? "1" : "0";
 }
 
-// ---- Cricket: the scoring variant (js/cricket.js, php/game_settings_schema.php)
-const CRICKET_DEFAULTS = { variant: "standard" };
+// ---- Cricket: scoring variant, numbers and bull rule (js/cricket.js normalizeConfig, src/games/settings.ts cleanCricket)
+const CRICKET_CLASSIC = [20, 19, 18, 17, 16, 15];
+const CRICKET_PICK_COUNT = CRICKET_CLASSIC.length;
+const CRICKET_DEFAULTS = { variant: "standard", numbers: "classic", customNumbers: CRICKET_CLASSIC, bullLast: false };
+// The six numbers of a custom game, highest first; set by the form or the saved settings and chosen in the numbers dialog
+let cricketCustomNumbers = [...CRICKET_CLASSIC];
 
 const RULE_SUPPORT = {
   checkin: {
@@ -106,12 +110,81 @@ function updateRuleSupport() {
 }
 
 export function readCricketConfig() {
-  return { variant: document.getElementById("cricket-variant").value || CRICKET_DEFAULTS.variant };
+  return {
+    variant: document.getElementById("cricket-variant").value || CRICKET_DEFAULTS.variant,
+    numbers: document.getElementById("cricket-numbers").value || CRICKET_DEFAULTS.numbers,
+    customNumbers: [...cricketCustomNumbers],
+    bullLast: document.getElementById("cricket-bull-last").value === "1",
+  };
+}
+
+// "20 · 19 · 18 · 17 · 16 · 15 · Bull" for the button that opens the numbers dialog
+function showCricketCustomNumbers() {
+  document.getElementById("cricket-custom-summary").textContent = [...cricketCustomNumbers, "Bull"].join(" · ");
 }
 
 function showCricketConfig(config) {
   const c = { ...CRICKET_DEFAULTS, ...(config || {}) };
+  const numbers = Array.isArray(c.customNumbers) ? [...new Set(c.customNumbers.map(Number))] : [];
+  cricketCustomNumbers = numbers.length === CRICKET_PICK_COUNT ? numbers.sort((a, b) => b - a) : [...CRICKET_CLASSIC];
   document.getElementById("cricket-variant").value = c.variant;
+  document.getElementById("cricket-numbers").value = ["classic", "custom", "random"].includes(c.numbers) ? c.numbers : "classic";
+  document.getElementById("cricket-bull-last").value = c.bullLast === true ? "1" : "0";
+  showCricketCustomNumbers();
+}
+
+/** The dialog in which the six numbers of a custom Cricket game are picked. onSave(numbers) gets them highest first. */
+function setupCricketNumbersDialog(onSave) {
+  const element = document.getElementById("cricketNumbersModal");
+  const grid = document.getElementById("cricket-pick-grid");
+  const count = document.getElementById("cricket-pick-count");
+  const save = document.getElementById("cricket-pick-save");
+  let picked = new Set();
+
+  for (let n = 20; n >= 1; n--) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-outline-primary cricket-pick";
+    button.dataset.n = String(n);
+    button.textContent = String(n);
+    grid.appendChild(button);
+  }
+
+  const refresh = () => {
+    const full = picked.size >= CRICKET_PICK_COUNT;
+    grid.querySelectorAll(".cricket-pick").forEach((button) => {
+      const on = picked.has(Number(button.dataset.n));
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-pressed", String(on));
+      button.disabled = full && !on;
+    });
+    count.textContent = `${picked.size} of ${CRICKET_PICK_COUNT} selected`;
+    save.disabled = !full;
+  };
+
+  grid.addEventListener("click", (event) => {
+    const button = event.target.closest(".cricket-pick");
+    if (!button || button.disabled) return;
+    const n = Number(button.dataset.n);
+    if (picked.has(n)) picked.delete(n);
+    else picked.add(n);
+    refresh();
+  });
+  document.getElementById("cricket-pick-clear").addEventListener("click", () => {
+    picked.clear();
+    refresh();
+  });
+  save.addEventListener("click", () => {
+    if (picked.size !== CRICKET_PICK_COUNT) return;
+    onSave([...picked].sort((a, b) => b - a));
+    bootstrap.Modal.getInstance(element)?.hide();
+  });
+
+  return () => {
+    picked = new Set(cricketCustomNumbers);
+    refresh();
+    bootstrap.Modal.getOrCreateInstance(element).show();
+  };
 }
 
 export function readAroundConfig() {
@@ -126,6 +199,8 @@ export function applyGameTypeUI() {
   const type = document.getElementById("game-type").value;
   document.getElementById("connect-group").classList.toggle("d-none", type !== "connect4");
   document.getElementById("cricket-group").classList.toggle("d-none", type !== "cricket");
+  document.getElementById("cricket-custom-row").classList.toggle(
+    "d-none", type !== "cricket" || document.getElementById("cricket-numbers").value !== "custom");
   document.getElementById("around-group").classList.toggle("d-none", type !== "around");
   document.getElementById("rules-group").classList.toggle("d-none", ["connect4", "cricket", "around"].includes(type));
 }
@@ -156,6 +231,8 @@ export function populateFormFields(gameSettings) {
   updateRuleSupport();
   document.getElementById("email-summary").value =
     Number(gameSettings.email_summary ?? gameSettings.emailSummary ?? 0) === 1 ? "1" : "0";
+  document.getElementById("bull-off").value =
+    Number(gameSettings.bull_off ?? gameSettings.bullOff ?? 0) === 1 ? "1" : "0";
 }
 
 export async function attachSettingsListeners(gameSettings, saveSettings) {
@@ -167,6 +244,7 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
     gameSettings.legs = parseInt(document.getElementById("legs").value, 10);
     gameSettings.game_format = document.getElementById("game-format").value;
     gameSettings.email_summary = document.getElementById("email-summary").value === "1" ? 1 : 0;
+    gameSettings.bull_off = document.getElementById("bull-off").value === "1" ? 1 : 0;
     gameSettings.connect_config = readConnectConfig();
     gameSettings.cricket_config = readCricketConfig();
     gameSettings.around_config = readAroundConfig();
@@ -199,7 +277,19 @@ export async function attachSettingsListeners(gameSettings, saveSettings) {
       await validateLegs(gameSettings, saveSettings);
     });
   document.getElementById("email-summary").addEventListener("change", updateGameSettings);
+  document.getElementById("bull-off").addEventListener("change", updateGameSettings);
   document.getElementById("cricket-variant").addEventListener("change", updateGameSettings);
+  document.getElementById("cricket-bull-last").addEventListener("change", updateGameSettings);
+  const openCricketNumbers = setupCricketNumbersDialog((numbers) => {
+    cricketCustomNumbers = numbers;
+    showCricketCustomNumbers();
+    updateGameSettings();
+  });
+  document.getElementById("cricket-custom-open").addEventListener("click", openCricketNumbers);
+  document.getElementById("cricket-numbers").addEventListener("change", (event) => {
+    updateGameSettings();
+    if (event.target.value === "custom") openCricketNumbers();
+  });
   ["around-direction", "around-bull", "around-announcements"].forEach((id) => {
     document.getElementById(id).addEventListener("change", updateGameSettings);
   });

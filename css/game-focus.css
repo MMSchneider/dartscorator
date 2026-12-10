@@ -71,10 +71,10 @@
 
 @keyframes turn-start {
   0% {
-    box-shadow: 0 0 0 3px var(--card-active-halo);
+    box-shadow: 0 0 0 4px var(--pc), 0 0 40px var(--pc);
   }
   100% {
-    box-shadow: 0 4px 24px var(--card-active-halo);
+    box-shadow: 0 0 0 1px var(--pc), 0 4px 30px color-mix(in srgb, var(--pc) 45%, transparent);
   }
 }
 

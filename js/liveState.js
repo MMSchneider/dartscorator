@@ -113,6 +113,7 @@ function buildLiveState(active = true) {
       round: gameData.currentRound,
     },
     finished: !!gameData.gameFinished,
+    bull_off: window.DartScoratorBullOff ? window.DartScoratorBullOff.liveState(gameData) : null, // the open bull-off of the game, or null
     multiplier: gameData.currentMultiplier || 1,
     winner: gameData.gameFinished && gameData.currentPlayer ? gameData.currentPlayer.name : "",
     controls: {

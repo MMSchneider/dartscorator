@@ -103,8 +103,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (window.DartScoratorChannel.hardwareKeypad) listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
-    if (!resumed) announceGameStart();
-    if (gameData.isAroundWorld) gameData.announceTurn(false);
+    // with a bull-off the game is announced and the Dartkeypad shows the start only when the order is chosen
+    if (resumed) window.DartScoratorBullOff.resume(gameData);
+    else if (!window.DartScoratorBullOff.begin(gameData)) announceGameStart();
+    if (gameData.isAroundWorld && !window.DartScoratorBullOff.open(gameData)) gameData.announceTurn(false);
 
     const saveBeforeLeaving = () => {
       if (window.DartScoratorGameEnded) return;
@@ -157,6 +159,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   console.log("Game initialized");
 });
 
+// The Cricket targets of the settings strip: "20 - 15 + Bull", "20, 14, 9, 5, 3, 1 + Bull" (custom), "Random + Bull", plus "Bull last"
+function cricketTargetsText(config) {
+  const c = Cricket.normalizeConfig(config);
+  const numbers = c.numbers === "custom" ? c.customNumbers.join(", ") : c.numbers === "random" ? gameText("Random") : "20 - 15";
+  return `${numbers} + Bull${c.bullLast ? ` · ${gameText("Bull last")}` : ""}`;
+}
+
 // The settings strip stays visible for the whole game (the format already names the sets and legs)
 function updateGameSettings() {
   // Update game settings display
@@ -194,7 +203,7 @@ function updateGameSettings() {
     if (gameData.isCricket) {
       relabel("gameTypeDisplay", "Game Type:", "Cricket");
       relabel("checkinDisplay", "Scoring:", Cricket.VARIANTS[gameData.cricketConfig.variant].label);
-      relabel("checkoutDisplay", "Targets:", "20 - 15 + Bull");
+      relabel("checkoutDisplay", "Targets:", cricketTargetsText(gameData.cricketConfig));
     } else {
       if (Number(gameData.numSets) === 1) {
         const leg = Number(gameData.numLegs) === 1 ? "leg" : "legs";

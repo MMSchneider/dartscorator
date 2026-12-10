@@ -51,8 +51,9 @@ class GameData {
     this.throwListText = []; // Display values of the current visit (for example D20 or T19)
     this.numberOfPlayers = 0; // Initialize numberOfPlayers
     this.startingPlayer = 0; // Initialize startingPlayer
-
-    // Game Start Settings
+    this.gameStarter = 0; // Index of the player who started the first leg of this game; a new game starts with the next one
+    this.bullOff = false; // game setting: a bull-off before every game decides the playing order (js/bullOff.js)
+    this.startOrder = null; // while the bull-off is on screen: {picks: [player indexes, closest first]}; otherwise null
     this.initialScore = 301; // Initialize initialScore
     this.currentRound = 1;
     this.currentLeg = 1;
@@ -328,6 +329,7 @@ class GameData {
     // console.log("Number of Players in the game: ", this.numberOfPlayers);
 
     this.startingPlayer = 0; // Ensure startingPlayer is reset
+    this.gameStarter = 0;
 
     // Initialize both leg and set throw statistics arrays for each player
     this.players.forEach((player, index) => {
@@ -362,8 +364,38 @@ class GameData {
     if (this.keyserverConnected) welcomeKeyserver();
   }
 
+  // While the bull-off is on screen the number keys choose players instead of scoring darts. Every handleThrow starts with this.
+  interceptThrow(value) {
+    if (!this.startOrder || !window.DartScoratorBullOff) return false;
+    window.DartScoratorBullOff.pick(this, Number(value));
+    return true;
+  }
+
+  // The order of a bull-off: order = indexes of the current players array, the first one throws first. Nothing has been thrown
+  // yet, so the game only has to be started again for the new order (the per-player counters are all still empty).
+  applyStartOrder(order) {
+    this.players = order.map((index) => this.players[index]);
+    this.gameStarter = 0;
+    this.startingPlayer = 0;
+    this.currentPlayerIndex = 0;
+    this.currentPlayer = this.players[0];
+    this.players.forEach((player, index) => {
+      player.startedLeg = index === 0;
+      player.startedSet = index === 0;
+    });
+    this.restartLegForFirstPlayer();
+    this.snapshots = [];
+    this.currentSnapshotIndex = -1;
+    clearLastDisplayedCards();
+    this.createSnapshot();
+  }
+
+  // Games with a leg state of their own put the first player of the new order on turn (X01 has nothing to do)
+  restartLegForFirstPlayer() {}
+
   // Throw Handling
   handleThrow(value) {
+    if (this.interceptThrow(value)) return;
     // Example usage:
     const stats = gameData.getThrowStats(0, 10); // Get player 0's stats for number 20
     //console.log("Stats: ", stats); // { single: 5, double: 2, triple: 1 }
@@ -1317,6 +1349,11 @@ class GameData {
   }
 
   undo() {
+    // the bull-off is not a throw: Undo takes back the last choice of a player
+    if (this.startOrder && window.DartScoratorBullOff) {
+      window.DartScoratorBullOff.undo(this);
+      return;
+    }
     // A finished game is saved on the server and final: undoing its last dart would only change what is shown here
     if (this.gameFinished) {
       showStatus("The game is over and saved - start a new game");
@@ -1339,7 +1376,7 @@ class GameData {
   }
 
   redo() {
-    if (this.gameFinished) return;
+    if (this.gameFinished || this.startOrder) return;
     if (this.currentSnapshotIndex < this.snapshots.length - 1) {
       this.currentSnapshotIndex++;
       this.restoreState(this.snapshots[this.currentSnapshotIndex]);
@@ -1464,9 +1501,19 @@ class GameData {
       && window.DartFinishes.canFinish(player.score, 9 - darts, this.checkoutRule);
   }
 
+  // A new game with the same players: the next player in the list throws first (the one after the starter of the finished game)
+  nextGameStarter() {
+    const count = this.players.length;
+    if (count === 0) return 0;
+    const previous = Number.isInteger(this.gameStarter) ? this.gameStarter : 0;
+    return (previous + 1) % count;
+  }
+
   resetGame() {
     // Reset game state variables
     console.log("Resetting game state...");
+    const starter = this.nextGameStarter();
+    this.gameStarter = starter;
     this.currentRound = 1;
     this.currentLeg = 1;
     this.currentSet = 1;
@@ -1474,12 +1521,12 @@ class GameData {
     this.pendingWin = null;
     this.pendingWinnerIndex = null;
     this.pendingResult = null;
-    this.currentPlayerIndex = 0;
-    this.startingPlayer = 0;
-    this.currentPlayer = this.players[0];
+    this.currentPlayerIndex = starter;
+    this.startingPlayer = starter;
+    this.currentPlayer = this.players[starter];
     this.players.forEach((player, index) => {
-      player.startedLeg = index === 0;
-      player.startedSet = index === 0;
+      player.startedLeg = index === starter;
+      player.startedSet = index === starter;
     });
     this.throwList = [];
     this.throwListText = [];
@@ -1636,8 +1683,9 @@ function startNewGame() {
   gameData.createSnapshot(); // Create initial snapshot for new game
   updatePlayerCards();
   showStatus("New game started!"); // Show status message for new game
-  announceGameStart();
   welcomeKeyserver();
+  // with a bull-off the new game is announced when the order is chosen
+  if (!window.DartScoratorBullOff?.begin(gameData)) announceGameStart();
 }
 
 if (typeof module !== "undefined" && module.exports) {

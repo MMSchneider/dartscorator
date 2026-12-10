@@ -280,7 +280,7 @@
                 <div class="setting-label">
                   <label for="cricket-variant" class="form-label">Scoring</label>
                   <button type="button" class="info-btn" aria-label="About the scoring" data-info-title="Scoring"
-                    data-info="The numbers are 20, 19, 18, 17, 16, 15 and the bull. A single is one mark, a double two, a triple three; three marks close a number. Standard: marks beyond the third score the number for you while an opponent has it open, the highest score wins. Cut-Throat: those points go to the opponents who have the number open, the lowest score wins. No score: no points, the first to close everything wins. In both scoring games you also need to have closed every number to win.">
+                    data-info="The targets are six numbers and the bull (see Numbers). A single is one mark, a double two, a triple three; three marks close a number. Standard: marks beyond the third score the number for you while an opponent has it open, the highest score wins. Cut-Throat: those points go to the opponents who have the number open, the lowest score wins. No score: no points, the first to close everything wins. In both scoring games you also need to have closed every number to win.">
                     <i class="fas fa-circle-info"></i>
                   </button>
                 </div>
@@ -289,6 +289,45 @@
                   <option value="cutthroat">Cut-Throat - lowest score wins</option>
                   <option value="noscore">No score - first to close all</option>
                 </select>
+              </div>
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="cricket-numbers" class="form-label">Numbers</label>
+                  <button type="button" class="info-btn" aria-label="About the numbers" data-info-title="Numbers"
+                    data-info="Classic: 20 to 15 and the bull. Custom: you pick six numbers, the bull is always the seventh target. Random: six new random numbers at the start of every leg.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="cricket-numbers" class="form-select">
+                  <option value="classic">Classic - 20 to 15</option>
+                  <option value="custom">Custom - pick six numbers</option>
+                  <option value="random">Random - new numbers every leg</option>
+                </select>
+              </div>
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="cricket-bull-last" class="form-label">Bull</label>
+                  <button type="button" class="info-btn" aria-label="About the bull" data-info-title="Bull"
+                    data-info="Open: the bull counts from the start. Last: hits on the bull do not count for a player until he has closed all the other numbers.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="cricket-bull-last" class="form-select">
+                  <option value="0">Open - counts from the start</option>
+                  <option value="1">Last - after all other numbers</option>
+                </select>
+              </div>
+
+              <div class="setting settings-wide d-none" id="cricket-custom-row">
+                <div class="setting-label">
+                  <span class="form-label">Your numbers</span>
+                </div>
+                <button type="button" class="btn btn-outline-primary cricket-custom-open" id="cricket-custom-open" aria-haspopup="dialog">
+                  <span class="cricket-custom-summary" id="cricket-custom-summary"></span>
+                  <i class="fas fa-pen" aria-hidden="true"></i><span class="visually-hidden">Change numbers</span>
+                </button>
               </div>
             </div>
           </div>
@@ -387,6 +426,20 @@
                 <select id="email-summary" class="form-select">
                   <option value="0">Off</option>
                   <option value="1">After each game</option>
+                </select>
+              </div>
+
+              <div class="setting">
+                <div class="setting-label">
+                  <label for="bull-off" class="form-label">Starting order</label>
+                  <button type="button" class="info-btn" aria-label="About the starting order" data-info-title="Starting order"
+                    data-info="Off: the players start in the order of the list and the first thrower changes with every new game. Bull-off: before every game each player throws one dart at the bull. Then press the number of the player who was closest, then the next closest and so on (keypad or screen). The order of your presses is the playing order.">
+                    <i class="fas fa-circle-info"></i>
+                  </button>
+                </div>
+                <select id="bull-off" class="form-select">
+                  <option value="0">Off - order of the list</option>
+                  <option value="1">Bull-off - closest to the bull starts</option>
                 </select>
               </div>
             </div>
@@ -673,6 +726,29 @@
             >
               Update Player
             </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cricket: pick the six numbers of a custom game (js/settings_tools.js) -->
+    <div class="modal fade" id="cricketNumbersModal" tabindex="-1" aria-labelledby="cricketNumbersModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="cricketNumbersModalLabel">
+              <i class="fas fa-bullseye me-2"></i>Cricket numbers
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p class="cricket-pick-count" id="cricket-pick-count" role="status" aria-live="polite"></p>
+            <div class="cricket-pick-grid" id="cricket-pick-grid" role="group" aria-label="Numbers"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary me-auto" id="cricket-pick-clear">Clear</button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-primary" id="cricket-pick-save" disabled>Use numbers</button>
           </div>
         </div>
       </div>

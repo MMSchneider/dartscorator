@@ -129,6 +129,7 @@
 
     // value = the number key of the keypad (0-25). The same key is a dart or, while a field is chosen, the number of the field.
     handleThrow(value) {
+      if (this.interceptThrow(value)) return;
       this.undoActive = false;
       if (this.pendingWin || this.gameFinished || !this.connect) return; // the result of a leg / set / game is on screen until OK
       const leg = this.connect;
@@ -355,9 +356,15 @@
       if (starter !== previous) playEventSound("connect_four_next_player", this.currentPlayer.name);
     }
 
+    restartLegForFirstPlayer() {
+      this.connect.starter = 0;
+      this.connect.current = 0;
+      this.syncCurrent();
+    }
+
     resetGame() {
       super.resetGame();
-      this.connect = C.newLeg(this.connectConfig, Math.max(1, this.players.length), 0);
+      this.connect = C.newLeg(this.connectConfig, Math.max(1, this.players.length), this.gameStarter);
       this.players.forEach((player) => this.resetPlayerCounters(player, true));
       this.syncCurrent();
     }

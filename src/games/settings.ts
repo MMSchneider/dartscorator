@@ -23,7 +23,7 @@ import { legacyBool, legacyInt, legacyText } from "../services/legacy-scalars.js
 const connectDefault = {
   rows: 4, columns: 5, singles: true, doubles: false, triples: false, multipliersCountAsSingles: true, multiStrike: false,
 };
-const cricketDefault = { variant: "standard" };
+const cricketDefault = { variant: "standard", numbers: "classic", customNumbers: [20, 19, 18, 17, 16, 15], bullLast: false };
 const aroundDefault = { direction: "ascending", bull: true, announcements: "off" };
 
 function configObject(input: unknown, strict: boolean, message = "Invalid input data"): Record<string, unknown> {
@@ -58,14 +58,42 @@ function cleanConnect(input: unknown, strict: boolean) {
   return result;
 }
 
+// Cricket: {variant, numbers: classic | custom | random, customNumbers: six different numbers 1-20 (highest first), bullLast}.
+// The same rules as Cricket.normalizeConfig (js/cricket.js). Strict (a request): invalid values are refused; otherwise they fall back.
 function cleanCricket(input: unknown, strict: boolean) {
   const config = configObject(input, strict);
-  const value = config.variant;
-  if (!Object.hasOwn(config, "variant")) return { ...cricketDefault };
-  const variant = typeof value === "string" ? value.replace(/[^A-Za-z]/g, "").toLowerCase() : "";
-  if (["standard", "cutthroat", "noscore"].includes(variant)) return { variant };
-  if (strict) throw new HttpError(400, "Invalid input data");
-  return { ...cricketDefault };
+  const result: { variant: string; numbers: string; customNumbers: number[]; bullLast: boolean } = {
+    ...cricketDefault, customNumbers: [...cricketDefault.customNumbers],
+  };
+  const refuse = () => { if (strict) throw new HttpError(400, "Invalid input data"); };
+
+  if (Object.hasOwn(config, "variant")) {
+    const value = config.variant;
+    const variant = typeof value === "string" ? value.replace(/[^A-Za-z]/g, "").toLowerCase() : "";
+    if (["standard", "cutthroat", "noscore"].includes(variant)) result.variant = variant;
+    else refuse();
+  }
+  if (Object.hasOwn(config, "numbers")) {
+    const mode = typeof config.numbers === "string" ? config.numbers.toLowerCase() : "";
+    if (["classic", "custom", "random"].includes(mode)) result.numbers = mode;
+    else refuse();
+  }
+  let customValid = false;
+  if (Object.hasOwn(config, "customNumbers")) {
+    const list = Array.isArray(config.customNumbers) ? [...new Set(config.customNumbers.map(Number))] : [];
+    if (list.length === 6 && list.every(n => Number.isInteger(n) && n >= 1 && n <= 20)) {
+      result.customNumbers = list.sort((a, b) => b - a);
+      customValid = true;
+    } else refuse();
+  }
+  if (Object.hasOwn(config, "bullLast")) {
+    const value = legacyBool(config.bullLast);
+    if (value !== undefined) result.bullLast = value;
+    else refuse();
+  }
+  // a custom game needs its six numbers
+  if (result.numbers === "custom" && !customValid) result.numbers = "classic";
+  return result;
 }
 
 function cleanAround(input: unknown, strict: boolean) {
@@ -89,6 +117,7 @@ function cleanAround(input: unknown, strict: boolean) {
 export function normalizedSettings(row: Record<string, unknown> | undefined) {
   const configs = {
     email_summary: Number(row?.email_summary ?? 0),
+    bull_off: Number(row?.bull_off ?? 0),
     connect_config: cleanConnect(row?.connect_config, false),
     cricket_config: cleanCricket(row?.cricket_config, false),
     around_config: cleanAround(row?.around_config, false),
@@ -116,6 +145,12 @@ export function updatedSettings(input: Record<string, unknown>, row: Record<stri
   const legs = legacyInt(input.legs ?? row.legs ?? 1);
   if (sets === undefined || legs === undefined) throw new HttpError(400, "Invalid input data");
   const email = Object.hasOwn(input, "emailSummary") ? Number(legacyBool(input.emailSummary) ?? false) : Number(row.email_summary ?? 0);
+  let bullOff = Number(row.bull_off ?? 0);
+  if (Object.hasOwn(input, "bullOff")) {
+    const value = legacyBool(input.bullOff);
+    if (value === undefined) throw new HttpError(400, "Invalid input data");
+    bullOff = Number(value);
+  }
   const connect = Object.hasOwn(input, "connectConfig")
     ? cleanConnect(input.connectConfig, true) : cleanConnect(row.connect_config, false);
   const cricket = Object.hasOwn(input, "cricketConfig")
@@ -123,5 +158,5 @@ export function updatedSettings(input: Record<string, unknown>, row: Record<stri
   const around = Object.hasOwn(input, "aroundConfig")
     ? cleanAround(input.aroundConfig, true) : cleanAround(row.around_config, false);
   return [gameType, checkin, checkout, sets, legs, gameFormat, language, speechType,
-    email, JSON.stringify(connect), JSON.stringify(cricket), JSON.stringify(around)];
+    email, JSON.stringify(connect), JSON.stringify(cricket), JSON.stringify(around), bullOff];
 }

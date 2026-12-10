@@ -76,11 +76,14 @@ export function boardDevices(
     });
   }
 
-  /** Refresh presence. SQLite counts matching rows even when the stamp stays in the same second. */
+  /** Refresh presence. SQLite counts matching rows even when the stamp stays in the same second.
+   *  A device that is registered stays paired for the whole tournament; when the tournament is over the answer is 409, so a
+   *  keypad can let go of the board (js/keypad.js). */
   function ping(id: number, client: string, board: unknown, role: string) {
     if (!seen.run(id, legacyIntCast(board), role, client).changes) {
       throw new HttpError(403, "This device is not registered for the board any more");
     }
+    if (["finished", "aborted"].includes(requireTournament(id).status)) throw new HttpError(409, "The tournament is over");
     return { ok: true };
   }
 

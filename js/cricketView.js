@@ -50,7 +50,8 @@
           <div class="cr-board" id="crBoard" role="group" aria-label="Cricket board"></div>
           <div class="cr-info" id="crInfo" role="note" hidden>
             <strong>MPR = marks per round</strong>
-            <span>Single 1, double 2, triple 3 marks, on 15–20 and Bull only.</span>
+            <span>Single 1, double 2, triple 3 marks, on the Cricket numbers and Bull only.</span>
+            <span>Leg MPR counts this leg, Game MPR all legs of the game.</span>
             <span>Best possible: 9.0 (three triples). Club players: about 1.5–2.5.</span>
           </div>
         </div>
@@ -130,6 +131,13 @@
     box.querySelectorAll(".crk-key").forEach((key) => {
       if (key.dataset.act === "undo") key.disabled = game.gameFinished;
       else key.disabled = locked;
+    });
+    // the numbers of the leg: custom and random games do not play 20-15
+    box.querySelectorAll(".crk-num").forEach((key, index) => {
+      const n = game.cricket.numbers[index];
+      if (n === undefined || Number(key.dataset.n) === n) return;
+      key.dataset.n = String(n);
+      key.textContent = K.labelOf(n);
     });
   }
 

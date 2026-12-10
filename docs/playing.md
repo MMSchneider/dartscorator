@@ -20,6 +20,8 @@ The pictures below are real screenshots of the app, using fictional players in a
 
 You can select up to six players for a normal match. One player can use a normal match to practise. Tournament matches are between two players.
 
+**Starting order.** By default the first thrower changes with every new game: the next player of the list starts. Choose **Bull-off** under **Starting order** in **Options** if you want to throw for it. Before every game each player throws one dart at the bull. Then press the number of the player who was closest, then the next closest and so on, on the keypad, the phone keypad or the screen. The numbers of the players that are still open blink. The order of your presses is the playing order of the game, **Undo** takes back the last press. The setting is off by default and is not used in tournament matches.
+
 ## Entering darts and fixing mistakes
 
 **Enter one dart at a time, not the total for all three darts.** A visit is one player's turn of up to three darts.
@@ -79,7 +81,9 @@ Choose **1 set** if you only want to count legs. **Best of** uses odd numbers, s
 
 ## Cricket
 
-Choose **Cricket** in **Game type**. Only **20, 19, 18, 17, 16, 15 and Bull** are targets. You need three marks to close each target: a single gives one mark, a double two, and a triple three. Outer bull gives one mark and centre bull two.
+Choose **Cricket** in **Game type**. By default **20, 19, 18, 17, 16, 15 and Bull** are the targets. You need three marks to close each target: a single gives one mark, a double two, and a triple three. Outer bull gives one mark and centre bull two.
+
+Under **Numbers** you can change the targets: **Classic** (20 to 15), **Custom** (a dialog opens in which you pick six numbers) or **Random** (six new random numbers at the start of every leg). Bull is always the seventh target. Under **Bull** choose **Last** if hits on the bull should only count for a player after he has closed all other numbers; earlier bull darts are used up without marks.
 
 Enter every dart, including misses and hits on numbers outside those targets. Those darts still use part of your turn.
 
@@ -95,7 +99,7 @@ Choose one of three scoring styles:
 
 Example in Standard: you have two marks on 20 and hit T20. One mark closes 20. The other two score 40 points if an opponent still has 20 open. Once everyone has closed 20, further hits on it score nothing.
 
-**MPR** means marks per round: your average number of target marks per three darts. The marks beside a target progress from a slash (one) to a cross (two) to a circled cross (closed).
+**MPR** means marks per round: your average number of target marks per three darts. The board shows **Leg MPR** (the current leg) and **Game MPR** (all legs of the game). The marks beside a target progress from a slash (one) to a cross (two) to a circled cross (closed).
 
 Closing all your targets is not enough in Standard if you are behind on points. Keep scoring on targets your opponent has not closed. Legs and sets work as described above.
 

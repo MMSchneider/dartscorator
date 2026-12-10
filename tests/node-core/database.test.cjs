@@ -124,6 +124,8 @@ test("the receipt migration preserves the version 4 keypad queue and cursor", as
   const { file, open } = await fixture(t);
   const old = open(file);
   old.exec(`
+    DROP TRIGGER touch_game_settings;
+    ALTER TABLE game_settings DROP COLUMN bull_off;
     ALTER TABLE tournament_matches DROP COLUMN scoring_claim;
     DROP TABLE tournament_board_publishers;
     DROP TABLE remote_key_receipts;
@@ -145,6 +147,8 @@ test("the display migration preserves the newest running claim on each already a
   const { file, open } = await fixture(t);
   const old = open(file);
   old.exec(`
+    DROP TRIGGER touch_game_settings;
+    ALTER TABLE game_settings DROP COLUMN bull_off;
     ALTER TABLE tournament_matches DROP COLUMN scoring_claim;
     DROP TABLE tournament_board_publishers;
     PRAGMA user_version = 5;

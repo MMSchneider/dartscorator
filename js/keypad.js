@@ -99,16 +99,26 @@
     const connect = state.connect;
     app.dataset.game = connect ? "connect" : "x01";
     const pending = connect?.mode === "FIELD_SELECTION" ? connect.pending : null;
-    selectionKeys = pending?.candidates.map((_, i) => Number.isInteger(pending.numbers?.[i]) ? pending.numbers[i] : i + 1) ?? [];
+    // a bull-off at the start of the game: the keys 1..n of the players that are still open are the only keys (and Undo)
+    const bullOff = state.bull_off;
+    if (bullOff) {
+      selectionKeys = bullOff.players.map((_, i) => i + 1).filter((n) => !bullOff.picked.includes(n - 1));
+    } else {
+      selectionKeys = pending?.candidates.map((_, i) => Number.isInteger(pending.numbers?.[i]) ? pending.numbers[i] : i + 1) ?? [];
+    }
     const selecting = selectionKeys.length > 0;
     app.dataset.mode = connect ? connect.mode : "";
     document.querySelectorAll(".pad .k[data-key], .actions .undo").forEach((button) => {
       const key = button.dataset.key;
-      const allowed = !connect || pressable(key);
+      const allowed = (!connect && !bullOff) || pressable(key);
       button.classList.toggle("off", !allowed);
       button.classList.toggle("choice", button.classList.contains("num") && selectionKeys.includes(fieldKey(key)));
     });
-    document.querySelector(".actions .undo").textContent = t(selecting ? "Cancel" : "Undo");
+    document.querySelector(".actions .undo").textContent = t(selecting && !bullOff ? "Cancel" : "Undo");
+    if (bullOff) {
+      els.finish.innerHTML = `<span>${t("Bull-off: closest to the bull first")}</span><span>${t("Press {keys}", { keys: selectionKeys.join(", ") })}</span>`;
+      return;
+    }
     if (!connect) return;
     els.score.textContent = t(connect.prompt || "");
     els.roundSum.innerHTML = `<b>${current.score ?? 0}</b>${t("fields")}`;
@@ -265,6 +275,7 @@
     actions: document.getElementById("gate-actions"),
   };
   let pairing = null;
+  let pingTimer = null;
 
   const storedPairing = () => {
     try {
@@ -316,17 +327,38 @@
 
   const forgetPairing = () => localStorage.removeItem(PAIR_KEY);
 
-  // The server still knows this keypad (it may have been removed by the admin, or the tournament is over)
+  // The server still knows this keypad (it may have been removed by the admin, or the tournament is over). Only an answer of the
+  // server ends the pairing: a lost connection or a busy server must not turn the keypad into a normal one, it stays with its
+  // board and keeps trying.
   async function pairingValid(p) {
     try {
       await api({ action: "board_ping", id: p.t, board: p.board, role: "keypad", client_id: device.id });
       return true;
     } catch (error) {
-      return false;
+      if ([403, 404, 409].includes(error.status)) {
+        forgetPairing();
+        return false;
+      }
+      return true;
     }
   }
 
+  // The tournament is finished or aborted: the keypad is free again and works as a normal keypad
+  function tournamentOver() {
+    clearInterval(pingTimer);
+    forgetPairing();
+    pairing = null;
+    showContext();
+    showGate({
+      kind: "error",
+      title: "Tournament is over",
+      text: "This keypad is not tied to a board any more.",
+      actions: [{ label: "Normal keypad", primary: true, onClick: () => (location.href = "keypad.html?alone=1") }],
+    });
+  }
+
   function pairingLost(text) {
+    clearInterval(pingTimer);
     forgetPairing();
     pairing = null;
     showContext();
@@ -377,6 +409,7 @@
       localStorage.setItem(PAIR_KEY, JSON.stringify(p));
       startPaired(p);
     } catch (error) {
+      if (error.status === 409) return tournamentOver();
       const elsewhere = error.data && error.data.board;
       const actions = [];
       if (error.status === 403 && elsewhere) actions.push({ label: `Go to board ${elsewhere}`, primary: true, onClick: () => (location.href = boardUrl(tournamentId, elsewhere)) });
@@ -390,12 +423,13 @@
     pairing = p;
     hideGate();
     showContext();
-    setInterval(async () => {
+    pingTimer = setInterval(async () => {
       try {
         await api({ action: "board_ping", id: p.t, board: p.board, role: "keypad", client_id: device.id });
       } catch (error) {
         if (error.status === 403) pairingLost("This keypad was removed from the board. Pair it again with the QR code of the board.");
         else if (error.status === 404) pairingLost("The tournament does not exist any more.");
+        else if (error.status === 409) tournamentOver();
       }
     }, PING_MS);
     pollState();

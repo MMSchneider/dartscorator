@@ -210,7 +210,7 @@ body.d-around #ticker {
 
 .aw-player.is-active {
   border-color: var(--aw-player-color);
-  background: color-mix(in srgb, var(--aw-player-color) 11%, var(--aw-panel));
+  background: color-mix(in srgb, var(--aw-player-color) 28%, var(--aw-panel));
 }
 
 .aw-player-head,
