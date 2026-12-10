@@ -204,12 +204,13 @@ export function applyGameTypeUI() {
   document.getElementById("connect-group").classList.toggle("d-none", type !== "connect4");
   document.getElementById("cricket-group").classList.toggle("d-none", type !== "cricket");
   document.getElementById("royale-group").classList.toggle("d-none", type !== "royale");
-  // Dart Royale has rounds of its own: format, sets and legs do not apply
-  ["game-format", "sets", "legs"].forEach((id) => document.getElementById(id).closest(".setting").classList.toggle("d-none", type === "royale"));
+  document.getElementById("arcade-group").classList.toggle("d-none", type !== "arcade");
+  const usesRounds = type === "royale" || type === "arcade";
+  ["game-format", "sets", "legs"].forEach((id) => document.getElementById(id).closest(".setting").classList.toggle("d-none", usesRounds));
   document.getElementById("cricket-custom-row").classList.toggle(
     "d-none", type !== "cricket" || document.getElementById("cricket-numbers").value !== "custom");
   document.getElementById("around-group").classList.toggle("d-none", type !== "around");
-  document.getElementById("rules-group").classList.toggle("d-none", ["connect4", "cricket", "around", "royale"].includes(type));
+  document.getElementById("rules-group").classList.toggle("d-none", usesRounds || ["connect4", "cricket", "around"].includes(type));
 }
 
 /** Load the game form from either fresh defaults or saved database settings. */

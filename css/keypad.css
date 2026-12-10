@@ -474,24 +474,14 @@ body {
   height: clamp(3.4rem, 12vmin, 5.5rem);
 }
 
+.app[data-game="royale"] .actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .undo {
   background: linear-gradient(180deg, rgba(245, 166, 35, 0.24), rgba(245, 166, 35, 0.1));
   border-color: rgba(245, 166, 35, 0.5);
   font-size: clamp(1rem, 4.2vmin, 1.8rem);
-}
-
-/* Dart Royale: the third key of the row banks the pot (hidden in the other games) */
-.actions.has-bank {
-  grid-template-columns: 1fr 1fr 1fr;
-}
-
-.actions.has-bank .k {
-  font-size: clamp(0.85rem, 3.3vmin, 1.4rem);
-  padding-inline: 0.2em;
-}
-
-.actions.has-bank .ok .k-main {
-  overflow-wrap: normal;
 }
 
 /* the prompt of the game takes the place of the score; the dart slots and the round sum are not used */
@@ -507,19 +497,16 @@ body {
   display: none;
 }
 
-.bank {
+/* Dart Royale and the minigames: while a decision is open the 0 (Miss) key is the Bank key */
+.k.miss.is-bank {
   background: linear-gradient(180deg, #d9b44a, #a98424);
   border-color: rgba(255, 255, 255, 0.35);
   color: #1b1403;
-  font-size: clamp(1rem, 4.2vmin, 1.8rem);
+  opacity: 1;
 }
 
-.bank small {
+.k.miss.is-bank small {
   color: rgba(27, 20, 3, 0.7);
-}
-
-.bank[hidden] {
-  display: none;
 }
 
 .ok {

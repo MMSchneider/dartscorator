@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minigame view demo</title>
+<!--
+  Development page (not shipped in the app): the gameplay view of the Dart Royale minigames (js/minigameView.js, css/minigames.css).
+  Open it from the repository root over file:// or any static server. It lists every registered minigame and one hand-made sample per
+  widget type, steps through intro / play / done and can throw random or aimed darts so the animations can be watched.
+-->
+<link rel="stylesheet" href="../css/minigames.css">
+<link rel="stylesheet" href="../css/minigameCards.css">
+<style>
+  :root {
+    --player-0: #69cdff; --player-1: #ff8ca7; --player-2: #bb9aff; --player-3: #ffb372; --player-4: #72dfac; --player-5: #f0db7b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; color: #eef4ee; background: #050c08; font: 14px system-ui, sans-serif; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; background: #0d1d15; border-bottom: 1px solid #2d5a42; }
+  .bar label { display: inline-flex; align-items: center; gap: 4px; color: #a9c2b3; }
+  .bar select, .bar input[type=number], .bar button { min-height: 32px; padding: 2px 8px; color: #eef4ee; background: #1a3326; border: 1px solid #2d5a42; border-radius: 6px; font: inherit; }
+  .bar button { cursor: pointer; }
+  .bar button.on { color: #08140e; background: #d9b44a; }
+  .bar .sep { width: 1px; align-self: stretch; background: #2d5a42; }
+  #log { flex: 1 1 12em; min-width: 8em; max-height: 2.6em; overflow: hidden; color: #a9c2b3; font-size: 12px; }
+  .wrap { flex: 1; min-height: 0; display: grid; place-items: center; padding: 10px; overflow: auto; }
+  #frame { position: relative; transform-origin: top left; }
+  #stage { width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div class="bar" role="toolbar" aria-label="Demo controls">
+  <label>Game <select id="game"></select></label>
+  <label>Players <select id="players"></select></label>
+  <label>Size <select id="size">
+    <option value="fill">fill window</option>
+    <option value="390x844">390 x 844 phone</option>
+    <option value="844x390">844 x 390 phone landscape</option>
+    <option value="800x1280">800 x 1280 tablet</option>
+    <option value="1280x800">1280 x 800 desktop</option>
+    <option value="1920x1080">1920 x 1080 TV</option>
+  </select></label>
+  <button id="de" type="button" title="Language">EN</button>
+  <button id="compact" type="button">compact</button>
+  <button id="rm" type="button">reduced motion</button>
+  <label>autoReady <input id="autoReady" type="number" min="0" max="30" value="0" style="width:4em"></label>
+  <span class="sep"></span>
+  <button id="bIntro" type="button">Intro</button>
+  <button id="bPlay" type="button">Play</button>
+  <button id="bDone" type="button">Done</button>
+  <button id="bNext" type="button" title="Sample widgets: change the state">Next state</button>
+  <span class="sep"></span>
+  <button id="bDart" type="button">Throw dart</button>
+  <button id="auto" type="button">Auto play</button>
+  <label>speed <select id="speed"><option value="1500">slow</option><option value="800" selected>normal</option><option value="300">fast</option></select></label>
+  <label><input id="aim" type="checkbox" checked> aimed</label>
+  <label><input id="loop" type="checkbox" checked> loop</label>
+  <span id="log" role="status"></span>
+</div>
+<div class="wrap"><div id="frame"><div id="stage"></div></div></div>
+
+<!-- the framework and the handlers; the ones that do not exist (yet) are ignored -->
+<script src="../js/minigames/core.js"></script>
+<script src="../js/minigames/tug.js" onerror="void 0"></script>
+<script src="../js/minigames/duelsA.js" onerror="void 0"></script>
+<script src="../js/minigames/duelsB.js" onerror="void 0"></script>
+<script src="../js/minigames/duelsC.js" onerror="void 0"></script>
+<script src="../js/minigames/multi.js" onerror="void 0"></script>
+<script src="../js/minigameCards.js" onerror="void 0"></script>
+<script src="../js/minigameView.js"></script>
+<script>
+(function () {
+  "use strict";
+  const M = window.Minigames;
+  const V = window.MinigameView;
+  const T = M.T;
+  const $ = (id) => document.getElementById(id);
+
+  /** German translations of the view (see de-minigames-view.json) and of the demo's own texts. */
+  const DE = {
+    "{a} against {b}": "{a} gegen {b}", "{n} bricks": "{n} Steine", "{n} lives": "{n} Leben", "{n} to go": "noch {n}", "{name}: {n} bricks": "{name}: {n} Steine",
+    "Boss": "Boss", "Bull": "Bull", "Bull 25": "Bull 25", "Bull 50": "Bull 50", "Bust!": "Überworfen!", "Cancelled": "Abgebrochen", "Combination": "Kombination",
+    "Continue": "Weiter", "Contribution": "Beitrag", "Cooperative": "Gemeinsam", "Countdown {n}": "Countdown {n}", "Dartboard": "Dartscheibe",
+    "Difficulty {n} of 3": "Schwierigkeit {n} von 3", "Done": "Erledigt", "Double": "Double", "Draw": "Unentschieden", "Enter the dart": "Dart eingeben",
+    "Forbidden": "Verboten", "Found": "Gefunden", "Group Challenge": "Gruppen-Challenge", "Head-to-Head": "Duell", "Health": "Lebenspunkte", "Hidden": "Verdeckt",
+    "Hit {n}!": "Triff die {n}!", "Memorise the numbers": "Zahlen merken", "Mine": "Mine", "Miss": "Fehlwurf", "Out": "Raus", "Outcome": "Ergebnis",
+    "Player {n}": "Spieler {n}", "Players": "Spieler", "Ready": "Bereit", "Rules": "Regeln", "Score": "Punkte", "Settings": "Einstellungen", "Single": "Single",
+    "Stake": "Einsatz", "Starting in {n} s": "Start in {n} s", "Step {n} of {max}": "Stufe {n} von {max}", "Target": "Ziel", "Target {n}": "Ziel {n}",
+    "Team {n}": "Team {n}", "Trap": "Falle", "Treasure": "Schatz", "Triple": "Triple", "vs": "gegen", "Winner": "Gewinner", "Winners": "Gewinner",
+    "You lose": "Du verlierst", "You win": "Du gewinnst", "Your numbers": "Deine Zahlen",
+    "Winner gets {n} points": "Der Gewinner erhält {n} Punkte", "The loser loses nothing": "Der Verlierer verliert nichts", "{name} wins {n} points": "{name} gewinnt {n} Punkte",
+    "Hit {n} to pull the rope": "Triff die {n}, um am Seil zu ziehen", "Sample": "Beispiel",
+  };
+  const state = { lang: "en", compact: false, rm: false, game: null, m: null, sample: null, k: 0, timer: null, log: [] };
+
+  /** Translation of the demo (English keys, {placeholders}). */
+  function t(key, values) {
+    let out = state.lang === "de" && DE[key] ? DE[key] : key;
+    out = out.replace(/\{(\w+)\}/g, (match, name) => (values && values[name] !== undefined ? String(values[name]) : match));
+    return out;
+  }
+  const log = (message) => {
+    state.log.unshift(message);
+    $("log").textContent = state.log.slice(0, 3).join("  ·  ");
+  };
+
+  // ------------------------------------------------------------------ hand-made samples, one per widget type
+  const NAMES = ["Anna", "Ben", "Carla", "Dieter", "Emma", "Frank"];
+  const BOARD = M.BOARD;
+  const pick = (list, k) => list[k % list.length];
+
+  /** The widgets of a sample for step k (every step changes something, so the animations can be watched). */
+  const SAMPLES = {
+    target: (k) => [{ type: "target", label: T("Hit {n}!", { n: pick([17, 20, 3, 14, 25], k) }), n: pick([17, 20, 3, 14, 25], k), m: pick(["any", "D", "T", "S"], k), tone: k % 5 === 4 ? "cool" : "hot" }],
+    rope: (k) => [{ type: "target", label: T("Hit {n}!", { n: 17 }), n: 17, tone: "hot" }, { type: "rope", pos: pick([0, -1, -3, 2, 4, -5, 1], k), max: 5, left: 0, right: 1, target: 17, last: { slot: k % 2, move: 2, text: T("{name}: {move}", { name: NAMES[k % 2], move: "+" + (1 + (k % 3)) }) } }],
+    numbers: (k) => [{ type: "numbers", mode: "ring", center: T("Treasure hunt"), items: BOARD.map((n, i) => ({ n, state: pick(["normal", "hot", "done", "found", "forbidden", "trap", "treasure", "hidden", "mine"], i + k), label: i % 7 === 0 ? T("+{n}", { n: i + 1 }) : undefined, owner: i % 9 === 0 ? i % 2 : undefined })).concat([{ n: 25, state: pick(["normal", "treasure", "hot"], k) }]) }],
+    "numbers-row": (k) => [{ type: "numbers", mode: "row", center: T("Forbidden numbers"), items: [3, 7, 11, 14, 18].map((n, i) => ({ n, state: pick(["forbidden", "mine", "trap", "done", "hot"], i + k) })) }],
+    bomb: (k) => [{ type: "bomb", holder: k % 3, count: 5 - (k % 5), max: 5, fuse: T("{n} left", { n: 5 - (k % 5) }) }],
+    bricks: (k) => [{ type: "bricks", walls: [{ slot: 0, bricks: Math.max(0, 5 - (k % 6)), max: 5 }, { slot: 1, bricks: Math.max(0, 5 - ((k + 3) % 6)), max: 5 }] }],
+    sequence: (k) => [{ type: "sequence", items: k % 2 === 0 ? [7, 12, 3] : [null, null, null], visible: k % 2 === 0, seconds: 5, entered: k % 2 ? [7, 3].slice(0, 1 + (k % 3 ? 1 : 0)) : [] }],
+    boss: (k) => [{ type: "boss", name: T("The Dartmaster"), hp: Math.max(0, 20 - 4 * (k % 6)), max: 20, last: { slot: 0, damage: 4 } }],
+    vault: (k) => [{ type: "vault", digits: [14, 3, 20].map((d, i) => (i < k % 4 ? d : null)), index: k % 4 }],
+    meter: (k) => [{ type: "meter", value: pick([7, 13, 17, 21, 24], k), goal: 21, over: pick([7, 13, 17, 21, 24], k) > 21, slot: k % 2, label: T("Blackjack") }],
+    ladder: (k) => [{ type: "ladder", step: k % 9, max: 8, label: T("Next number: {n}", { n: (k % 9) + 1 }) }],
+    darts: (k) => [{ type: "darts", rows: [{ slot: 0, darts: [{ n: 20, m: "T", tone: "good" }, { n: 5, m: "S" }, { n: 0, m: "S", tone: "bad" }].slice(0, 1 + (k % 3)) }, { slot: 1, darts: [{ n: 25, m: "D", tone: "good" }, { n: 1, m: "D" }].slice(0, 1 + (k % 2)) }] }],
+    teams: (k) => [{ type: "teams", teams: [{ name: T("Team Red"), slots: [0, 2], progress: Math.min(5, k % 7), goal: 5 }, { name: T("Team Blue"), slots: [1, 3], progress: Math.min(5, (k + 2) % 7), goal: 5 }] }],
+    list: (k) => [{ type: "list", title: T("Standings"), rows: [{ label: T("Anna"), value: 12 + k, slot: 0 }, { label: T("Ben"), value: 9, slot: 1, tone: "warn" }, { label: T("Bonus"), value: T("+{n} points", { n: 5 }), tone: "good" }, { label: T("Penalty"), value: -3, tone: "bad" }] }],
+    banner: (k) => [{ type: "banner", text: pick([T("Bullseye!"), T("Missed!"), T("Careful: the bomb is ticking"), T("Round {n}", { n: k })], k), tone: pick(["good", "bad", "warn", "info"], k) }, { type: "mystery", whatever: true }],
+  };
+
+  /** A complete descriptor around the widgets of a sample, like Minigames.view() would return it. */
+  function sampleView(type, stage, k, n) {
+    const names = NAMES.slice(0, n);
+    return {
+      id: 99, key: "sample", name: `Sample: ${type}`, category: n > 2 ? "multi" : "duel", art: "sample", stage, n, names, players: names.map((_, i) => i),
+      summary: "A hand-made sample of one widget type.", rules: ["Throw darts at the board.", "The widget shows the state of the game.", "Press Next state to change it."],
+      difficulty: 2, params: { winDistance: 5, fast: true },
+      prompt: stage === "play" ? T("{name} throws", { name: names[k % n] }) : null, hint: stage === "play" ? T("Hit {n} to pull the rope", { n: 17 }) : null,
+      active: stage === "play" ? k % n : null,
+      slots: names.map((_, i) => ({ score: (k + i) % 9, lives: type === "boss" || type === "bricks" ? undefined : 3 - ((k + i) % 4 === 3 ? 3 : (k + i) % 4), maxLives: 3, out: type === "darts" && i === n - 1 && k % 2 === 1, tag: i === 0 && k % 3 === 0 ? T("King") : undefined })).map((s, i) => (type === "rope" ? { score: s.score } : s)),
+      widgets: SAMPLES[type](k),
+      input: stage === "play" ? { dart: true, choices: [{ key: 1, label: T("Single"), action: "pick", payload: 1 }, { key: 2, label: T("Double"), action: "pick", payload: 2 }, { key: 3, label: T("Triple"), action: "pick", payload: 3, enabled: false }], buttons: [{ id: "bank", label: T("Bank"), key: "M", enabled: false }, { id: "go", label: T("Go on"), key: "R", enabled: true, primary: true }] } : { dart: false, choices: [], buttons: [] },
+      result: stage === "done" ? { winners: [0], losers: names.slice(1).map((_, i) => i + 1), draw: false, scores: { 0: 42, 1: 17 }, contributions: null, note: T("Out of darts: the rope decides"), extra: null, cancelled: false } : null,
+      last: { slot: 0, dart: { n: 20, m: "T" } },
+    };
+  }
+
+  // ------------------------------------------------------------------ the game list
+  function fillGames() {
+    const select = $("game");
+    const defs = M.list();
+    select.innerHTML = defs.map((d) => `<option value="g:${d.id}">${String(d.id).padStart(2, "0")} ${d.name} (${d.category})</option>`).join("") + V.widgetTypes.concat(["numbers-row"]).map((w) => `<option value="s:${w}">Sample: ${w}</option>`).join("");
+    if (!defs.length) log("No handlers registered (core.js only)");
+  }
+
+  function fillPlayers() {
+    $("players").innerHTML = [2, 3, 4, 5, 6].map((n) => `<option value="${n}">${n}</option>`).join("");
+    $("players").value = "2";
+  }
+
+  /** The number of players the selected game accepts closest to the selection. */
+  function playersFor(def) {
+    const wanted = Number($("players").value);
+    return def ? Math.min(def.maxPlayers, Math.max(def.minPlayers, wanted)) : wanted;
+  }
+
+  function newGame(keepAuto) {
+    if (keepAuto !== true) stopAuto(true);
+    const value = $("game").value || "";
+    state.k = 0;
+    if (value.startsWith("s:")) {
+      state.sample = { type: value.slice(2), stage: "intro", n: Number($("players").value) };
+      state.m = null;
+    } else if (value.startsWith("g:")) {
+      const def = M.get(Number(value.slice(2)));
+      const n = playersFor(def);
+      state.sample = null;
+      state.m = M.create(def.id, { players: Array.from({ length: n }, (_, i) => i), names: NAMES.slice(0, n), seed: (Math.random() * 1e9) | 0 });
+    }
+    draw();
+  }
+
+  // ------------------------------------------------------------------ drawing
+  function currentView() {
+    if (state.sample) return sampleView(state.sample.type, state.sample.stage, state.k, state.sample.n);
+    return state.m ? M.view(state.m) : null;
+  }
+
+  function ctx() {
+    return {
+      t,
+      stake: { lines: [T("Winner gets {n} points", { n: 5 }), T("The loser loses nothing")] },
+      outcome: { lines: [T("{name} wins {n} points", { name: "Anna", n: 5 })] },
+      compact: state.compact,
+      reducedMotion: state.rm,
+      autoReady: Number($("autoReady").value) || 0,
+      me: undefined,
+      onAction,
+    };
+  }
+
+  function draw() {
+    const view = currentView();
+    if (view) V.render($("stage"), view, ctx());
+    document.body.dataset.stage = view ? view.stage : "";
+  }
+
+  /** The host side of the contract: ready / continue are stage changes, everything else goes to Minigames.action(). */
+  function onAction(id, payload) {
+    log(`action ${id}${payload === undefined ? "" : " " + JSON.stringify(payload)}`);
+    if (state.sample) {
+      if (id === "ready") state.sample.stage = "play";
+      else if (id === "continue") state.sample.stage = "intro";
+      else if (id === "hide") state.k++;
+      return draw();
+    }
+    const m = state.m;
+    if (!m) return;
+    if (id === "ready") M.ready(m);
+    else if (id === "continue") return newGame(true);
+    else {
+      const answer = M.action(m, id, payload);
+      if (answer && answer.ok === false) log(`action refused: ${answer.reason}`);
+    }
+    draw();
+  }
+
+  // ------------------------------------------------------------------ stepping and darts
+  function toStage(stage) {
+    if (state.sample) {
+      state.sample.stage = stage;
+      return draw();
+    }
+    if (!state.m) return;
+    if (stage === "intro") return newGame();
+    if (stage === "play") M.ready(state.m);
+    if (stage === "done") {
+      if (state.m.stage === "intro") M.ready(state.m);
+      const slots = Array.from({ length: state.m.n }, (_, i) => i);
+      M.finish(state.m, state.m.category === "duel" ? { winners: [0], note: T("Finished by the demo") } : { winners: slots.slice(0, 1), note: T("Finished by the demo") });
+    }
+    draw();
+  }
+
+  /** A dart: aimed at the target of the view (when there is one) or random. */
+  function dartFor(view, aimed) {
+    const ring = () => pick(["S", "S", "S", "D", "T"], Math.floor(Math.random() * 5));
+    let target = null;
+    for (const w of view.widgets) {
+      if (w.type === "target" && w.n) target = w.n;
+      if (!target && w.type === "numbers") target = (w.items.find((i) => i.state === "hot") || {}).n || null;
+      if (!target && w.type === "rope" && w.target) target = w.target;
+    }
+    if (aimed && target && Math.random() < 0.55) return { n: target, m: ring() };
+    if (Math.random() < 0.2) return { n: 0, m: "S" };
+    return { n: Math.random() < 0.06 ? 25 : 1 + Math.floor(Math.random() * 20), m: ring() };
+  }
+
+  /** One step of the demo player: the decision buttons / choices when the game asks for them, else a dart. */
+  function step() {
+    const m = state.m;
+    if (state.sample) {
+      state.k++;
+      return draw();
+    }
+    if (!m) return;
+    if (m.stage === "intro") return onAction("ready");
+    if (m.stage === "done") {
+      if ($("loop").checked) {
+        newGame(true);
+        if (state.m && state.m.stage === "intro") onAction("ready");
+        return;
+      }
+      return stopAuto();
+    }
+    const view = M.view(m);
+    const input = view.input;
+    const buttons = input.buttons.filter((b) => b.enabled !== false);
+    if (!input.dart && input.choices.length) {
+      const c = input.choices[Math.floor(Math.random() * input.choices.length)];
+      return onAction(c.action, c.payload);
+    }
+    if (!input.dart && buttons.length) return onAction(buttons[Math.floor(Math.random() * buttons.length)].id);
+    const wait = view.widgets.find((w) => w.type === "sequence" && w.visible);
+    if (wait) return;
+    if (!input.dart) return;
+    const answer = M.dart(m, dartFor(view, $("aim").checked));
+    if (answer.ok === false) log(`dart refused: ${answer.reason}`);
+    draw();
+  }
+
+  function stopAuto(silent) {
+    if (state.timer) clearInterval(state.timer);
+    state.timer = null;
+    $("auto").classList.remove("on");
+    if (!silent) log("auto play stopped");
+  }
+
+  function toggleAuto() {
+    if (state.timer) return stopAuto();
+    $("auto").classList.add("on");
+    state.timer = setInterval(step, Number($("speed").value));
+  }
+
+  // ------------------------------------------------------------------ window size presets
+  function resize() {
+    const frame = $("frame");
+    const [w, h] = $("size").value.split("x").map(Number);
+    const wrap = frame.parentElement;
+    if (!w) {
+      frame.style.cssText = `width:${wrap.clientWidth - 20}px;height:${wrap.clientHeight - 20}px`;
+      return;
+    }
+    const scale = Math.min(1, (wrap.clientWidth - 20) / w, (wrap.clientHeight - 20) / h);
+    frame.style.cssText = `width:${w}px;height:${h}px;transform:scale(${scale});margin:0 ${-(w * (1 - scale))}px ${-(h * (1 - scale))}px 0`;
+  }
+
+  // ------------------------------------------------------------------ wiring
+  fillGames();
+  fillPlayers();
+  const query = new URLSearchParams(location.search);
+  if (query.get("game")) $("game").value = query.get("game");
+  if (query.get("size")) $("size").value = query.get("size");
+  if (query.get("players")) $("players").value = query.get("players");
+  if (query.has("bare")) {
+    document.querySelector(".bar").style.display = "none";
+    document.querySelector(".wrap").style.padding = "0";
+  }
+  $("game").addEventListener("change", () => newGame());
+  $("players").addEventListener("change", () => newGame());
+  $("size").addEventListener("change", resize);
+  $("autoReady").addEventListener("change", () => newGame());
+  $("de").addEventListener("click", () => { state.lang = state.lang === "en" ? "de" : "en"; $("de").textContent = state.lang.toUpperCase(); draw(); });
+  $("compact").addEventListener("click", (e) => { state.compact = !state.compact; e.target.classList.toggle("on", state.compact); draw(); });
+  $("rm").addEventListener("click", (e) => { state.rm = !state.rm; e.target.classList.toggle("on", state.rm); draw(); });
+  $("bIntro").addEventListener("click", () => toStage("intro"));
+  $("bPlay").addEventListener("click", () => toStage("play"));
+  $("bDone").addEventListener("click", () => toStage("done"));
+  $("bNext").addEventListener("click", () => { state.k++; draw(); });
+  $("bDart").addEventListener("click", step);
+  $("auto").addEventListener("click", toggleAuto);
+  $("speed").addEventListener("change", () => { if (state.timer) { stopAuto(true); toggleAuto(); } });
+  window.addEventListener("resize", resize);
+  window.demo = state; // for the browser tests
+  resize();
+  newGame();
+})();
+</script>
+</body>
+</html>

@@ -21,7 +21,7 @@
 // The whole state of the engine (deck, discard pile, random counter, pot, protections of every player) is part of every snapshot:
 // undo / redo, a saved game and a resumed game continue with exactly the same cards.
 // Input: darts come in like in every other game (number key, with x2 / x3 before it; also from the camera). The decisions are the
-// keypad keys P (bank) and R (continue / darts out of the board); an opponent is chosen with the number of the player.
+// keypad keys 0 (bank; the Miss key, no dart is accepted while a decision is open) and R (continue / darts out of the board); an opponent is chosen with the number of the player.
 (function () {
   "use strict";
 
@@ -51,8 +51,9 @@
     static from(base) {
       const game = new RoyaleGame();
       Object.assign(game, base);
-      game.gameType = "royale";
-      game.royaleConfig = R.normalizeConfig(game.royaleConfig);
+      const arcade = base.gameType === "arcade";
+      game.royaleConfig = R.normalizeConfig({ ...(game.royaleConfig || {}), kind: arcade ? "arcade" : "royale" });
+      game.gameType = arcade ? "arcade" : "royale";
       game.emailSummary = false;
       return game;
     }
@@ -61,11 +62,17 @@
       return true;
     }
 
+    /** The Minigame Arcade runs on the same class and engine (config.kind "arcade"): minigames in a row, no card deck. */
+    get isArcade() {
+      return Boolean(this.royaleConfig && this.royaleConfig.kind === "arcade");
+    }
+
     // ------------------------------------------------------------ start
     gameInit() {
       this.royaleConfig = R.normalizeConfig(this.royaleConfig);
+      if (this.isArcade && this.royaleConfig.arcade.mode === "single") this.royaleConfig.arcade.rounds = 1;
       this.checkinRule = "-";
-      this.checkoutRule = `Royale ${this.presetLabel()}`;
+      this.checkoutRule = this.isArcade ? "Arcade" : `Royale ${this.presetLabel()}`;
       this.currentLeg = 1;
       this.currentSet = 1;
       this.currentRound = 1;
@@ -74,7 +81,7 @@
       this._initializing = true;
       super.gameInit();
       this._initializing = false;
-      this.gameType = "royale";
+      this.gameType = this.isArcade ? "arcade" : "royale";
       this.gameStartDateTime = new Date().toISOString();
       this.startRoyale(0);
       this.syncCurrent();
@@ -168,6 +175,13 @@
         this.choosePlayer(n - 1);
         return;
       }
+      // A minigame: the keys that are not darts (number choices, the 0 key as Bank / Pass) act on the minigame
+      if (r.phase === R.PHASE.MINI && this.handleMiniInput(n)) return;
+      // While a decision is open no dart is accepted: the 0 key (Miss) banks, or declines the gamble
+      if (n === 0 && (r.phase === R.PHASE.DECISION || r.phase === R.PHASE.GAMBLE) && !r.retrieve) {
+        this.handleBankKey();
+        return;
+      }
       if (n === 25 && this.currentMultiplier === 3) {
         this.refuse("Triple 25 is not allowed!");
         this.resetMultiplier();
@@ -203,10 +217,80 @@
       this.afterAction(R.retrieved(this.royale));
     }
 
+    // ------------------------------------------------------------ minigames (docs/minigames.md)
+    miniView() {
+      return this.royale && this.royale.mini ? R.Minigames.view(this.royale.mini.m) : null;
+    }
+
+    miniReady() {
+      if (!this.royale || this.pendingWin) return;
+      this.afterAction(R.miniReady(this.royale));
+    }
+
+    miniContinue() {
+      if (!this.royale || this.pendingWin) return;
+      this.afterAction(R.miniContinue(this.royale));
+    }
+
+    /** End the current minigame without a new reward. Collected Gold Rush points stay banked. */
+    miniCancel() {
+      if (!this.royale || this.pendingWin) return;
+      this.afterAction(R.miniCancel(this.royale));
+    }
+
+    /** Mark a named participant who has left while the scorer keeps the game running for the others. */
+    miniForfeit(slot) {
+      if (!this.royale || this.pendingWin) return;
+      this.afterAction(R.miniForfeit(this.royale, slot));
+    }
+
+    /** A button or a number choice of the minigame (view.input), e.g. bank, pass, bid, hide. */
+    miniAction(name, payload) {
+      if (!this.royale || this.pendingWin) return;
+      this.afterAction(R.miniAction(this.royale, name, payload));
+    }
+
+    /** The key n (0-25) of the keypad during a minigame: true when it was used as a choice or a button, false = it is a dart. */
+    handleMiniInput(n) {
+      const view = this.miniView();
+      if (!view) return false;
+      if (view.stage === "intro") {
+        this.refuse("Press OK when everybody is ready");
+        return true;
+      }
+      if (view.stage === "done") {
+        this.refuse("Press OK to go on");
+        return true;
+      }
+      if (view.input.dart) return false;
+      const choice = view.input.choices.find((c) => Number(c.key) === n);
+      if (choice) {
+        this.miniAction(choice.action, choice.payload);
+        return true;
+      }
+      const button = n === 0 ? view.input.buttons.find((b) => b.key === "M" && b.enabled !== false) : null;
+      if (button) {
+        this.miniAction(button.id, button.payload);
+        return true;
+      }
+      this.refuse("Not possible now");
+      return true;
+    }
+
     // The key R of the keypad (OK): the darts are out, or continue; false = nothing to do (the key then means redo)
     handleOkKey() {
       const r = this.royale;
       if (!r || this.gameFinished || this.pendingWin) return false;
+      if (r.phase === R.PHASE.MINI) {
+        const view = this.miniView();
+        const button = view.stage === "play" ? view.input.buttons.find((b) => b.key === "R" && b.enabled !== false) : null;
+        if (view.stage === "intro") this.miniReady();
+        else if (view.stage === "done") this.miniContinue();
+        else if (button) this.miniAction(button.id, button.payload);
+        else if (r.retrieve) this.dartsRetrieved();
+        else return false;
+        return true;
+      }
       if (r.retrieve) this.dartsRetrieved();
       else if (r.phase === R.PHASE.DECISION) this.continueTurn();
       else if (r.phase === R.PHASE.GAMBLE) this.answerGamble(true);
@@ -214,7 +298,21 @@
       return true;
     }
 
-    // The key P of the keypad: bank (or decline the gamble)
+    /** True when a keypad can replay the next action from the saved timeline. */
+    canRedoMinigameAction() {
+      return !this.gameFinished && !this.pendingWin && !this.startOrder && this.currentSnapshotIndex < this.snapshots.length - 1;
+    }
+
+    /** Rewind the scorer and discard queued announcements from the action being undone. */
+    undo() {
+      if (!this.gameFinished && this.currentSnapshotIndex > 0) {
+        clearGameAudio();
+        this._announcedMini = null;
+      }
+      super.undo();
+    }
+
+    // The key 0 (Miss) of the keypad while a decision is open: bank (or decline the gamble)
     handleBankKey() {
       const r = this.royale;
       if (!r || this.gameFinished || this.pendingWin) return false;
@@ -232,8 +330,9 @@
         if (result.reason === "invalid-dart" || result.reason === "game-over") return;
         const byPhase = {
           DECISION: "Bank or continue first",
-          GAMBLE_OFFER: "Gamble or not? Press OK to gamble, P to decline",
+          GAMBLE_OFFER: "Gamble or not? Press OK to gamble, 0 to decline",
           CHOOSE_OPPONENT: "Choose an opponent first: press the number of the player",
+          MINIGAME: "Minigame: follow the instructions on the screen",
         };
         this.refuse(REFUSALS[result.reason] || byPhase[r.phase] || "Not possible now");
         return;
@@ -264,32 +363,78 @@
         if (board.FX[ev.type] && window.RoyaleView) window.RoyaleView.effect(ev.type, line);
         const spoken = sound.phrase(ev, ctx);
         if (spoken) sound.play(spoken, ctx.name(ev.player));
+        if (ev.type === "miniResult") {
+          for (const change of ev.changes.slice(r.mini?.earned?.length ?? 0)) {
+            sound.play(sound.phrase({ ...change, type: "miniReward" }, ctx), ctx.name(change.player));
+          }
+        }
       }
       // the target of the card that was turned over, once everything else is said
       if (newCard && THROWING.includes(r.phase) && r.challenge && !r.over) {
         sound.play(sound.phrase({ type: "target", player: r.current }, ctx), ctx.name(r.current));
       }
       this.blinkKeypad();
+      this.announceMinigameProgress(ctx);
+    }
+
+    /** Speak new minigame prompts and state changes without repeating unchanged targets on every render. */
+    announceMinigameProgress(ctx) {
+      const view = this.miniView();
+      if (view?.stage !== "play") {
+        this._announcedMini = null;
+        return;
+      }
+      const sound = window.RoyaleSound;
+      const player = view.players[view.active];
+      const target = view.widgets.find((item) => item.type === "target");
+      const bomb = view.widgets.find((item) => item.type === "bomb");
+      const sequence = view.widgets.find((item) => item.type === "sequence");
+      const out = view.slots.map((slot) => Boolean(slot.out));
+      const signature = JSON.stringify([view.active, view.prompt?.key, target?.n, target?.m]);
+      const previous = this._announcedMini;
+      const say = (event) => sound.play(sound.phrase(event, ctx), ctx.name(event.player));
+      out.forEach((value, slot) => {
+        if (value && previous && !previous.out[slot]) say({ type: "miniEliminated", player: view.players[slot] });
+      });
+      if (signature !== previous?.signature && player !== undefined) say({ type: "miniTurn", player, prompt: target?.label ?? view.prompt, prefixName: Boolean(target) });
+      if (bomb && previous && bomb.count !== previous.fuse) say({ type: "miniCountdown", player, label: R.Minigames.T("Fuse: {n}", { n: bomb.count }) });
+      if (sequence?.visible && !previous?.sequence) say({ type: "miniCountdown", player, label: R.Minigames.T("Memorise the numbers") });
+      this._announcedMini = { signature, out, fuse: bomb?.count, sequence: sequence?.visible };
     }
 
     /** The first card of the game is announced when the game starts (js/game.js, js/bullOff.js). */
     announceTurn() {
       const r = this.royale;
-      if (!r || r.over || !r.challenge) return;
-      const ctx = { name: (i) => r.players[i].name, challenge: r.challenge, humor: this.royaleConfig.humor };
+      if (!r || r.over) return;
+      const ctx = { name: (i) => r.players[i]?.name ?? "", challenge: r.challenge, humor: this.royaleConfig.humor };
+      if (r.mini) {
+        if (r.mini.m.stage === "intro" && this.isArcade) window.RoyaleSound.play(window.RoyaleSound.phrase({ type: "mini", player: r.current, game: r.mini.key }, ctx), ctx.name(r.current));
+        this.announceMinigameProgress(ctx);
+        return;
+      }
+      if (!r.challenge) return;
       window.RoyaleSound.play(window.RoyaleSound.phrase({ type: "target", player: r.current }, ctx), ctx.name(r.current));
     }
 
-    // The keys of the hardware keypad that make sense now blink: P (bank) and R (continue / darts out), or the numbers of the players
+    // The keys of the hardware keypad that make sense now blink: 0 / Miss (bank) and R (continue / darts out), or the numbers of the players
     blinkKeypad() {
       const r = this.royale;
       if (!r || !this.keyserverConnected || typeof blinkButton !== "function") return;
       const keys = [];
       if (r.over || this.pendingWin) keys.push(28);
+      else if (this.canRedoMinigameAction()) keys.push(28);
       else if (r.retrieve) keys.push(28);
-      else if (r.phase === R.PHASE.DECISION) keys.push(...(r.mustContinue ? [28] : [26, 28]));
-      else if (r.phase === R.PHASE.GAMBLE) keys.push(26, 28);
+      else if (r.phase === R.PHASE.DECISION) keys.push(...(r.mustContinue ? [28] : [23, 28]));
+      else if (r.phase === R.PHASE.GAMBLE) keys.push(23, 28);
       else if (r.phase === R.PHASE.CHOOSE) keys.push(...r.pending.options.map((index) => index + 1));
+      else if (r.phase === R.PHASE.MINI) {
+        const view = this.miniView();
+        if (view.stage !== "play") keys.push(28);
+        else {
+          view.input.choices.forEach((c) => keys.push(Number(c.key)));
+          view.input.buttons.filter((b) => b.enabled !== false).forEach((b) => keys.push(b.key === "M" ? 23 : 28));
+        }
+      }
       const signature = `${r.eventSeq}:${keys.join(",")}`;
       if (signature === this._ledSignature) return;
       this._ledSignature = signature;
@@ -356,11 +501,18 @@
     }
 
     restoreState(snapshot) {
-      this.royale = JSON.parse(snapshot).royale;
+      this.royale = R.restoreMinigames(JSON.parse(snapshot).royale);
       this.syncRetrieve();
       super.restoreState(snapshot);
       this.syncCurrent();
       this._ledSignature = "";
+    }
+
+    /** Upgrade an older checkpoint or snapshot before resuming the rules and input state. */
+    restoreMinigameState() {
+      this.royale = R.restoreMinigames(this.royale);
+      this.syncRetrieve();
+      this.syncCurrent();
     }
 
     syncWinnerModal() {
@@ -383,7 +535,8 @@
         over: r.over,
         winners: r.winners.slice(),
         mode: cfg.mode,
-        limit: cfg.mode === "rounds" ? cfg.rounds : cfg.mode === "target" ? cfg.target : cfg.lives,
+        arcade: cfg.kind === "arcade",
+        limit: cfg.kind === "arcade" ? cfg.arcade.rounds : cfg.mode === "rounds" ? cfg.rounds : cfg.mode === "target" ? cfg.target : cfg.lives,
         sudden: Boolean(r.tiebreak),
         current: r.current,
         thrower: R.actions(r).thrower,
@@ -398,11 +551,38 @@
         challenge: r.challenge ? { kind: r.challenge.kind, target: r.challenge.target, seg: r.challenge.seg, need: r.challenge.need, done: r.challenge.done, attemptsLeft: r.challenge.attemptsLeft } : null,
         duel: r.duel ? { challenger: r.duel.challenger, opponent: r.duel.opponent, target: r.duel.target, step: r.duel.step } : null,
         options: r.phase === R.PHASE.CHOOSE ? r.pending.options.slice() : null,
+        pendingGame: r.phase === R.PHASE.CHOOSE && r.pending.game ? r.pending.game : null,
+        pendingGameName: r.phase === R.PHASE.CHOOSE && r.pending.game && R.Minigames.get(r.pending.game) ? R.Minigames.get(r.pending.game).name : null,
+        mini: r.phase === R.PHASE.MINI ? this.liveMini() : null,
         rewards: R.nextRewards(r),
         canBank: R.actions(r).canBank,
         canContinue: R.actions(r).canContinue,
         players: r.players.map((p) => ({ name: p.name, banked: p.banked, lives: p.lives, shield: p.shield, secondChance: p.secondChance, lock: p.lock })),
         events: r.events.slice(-14),
+      };
+    }
+
+    /** The running minigame for the screens: the view of the framework, the stake and what the result changed (read-only copies). */
+    liveMini() {
+      const r = this.royale;
+      const mini = r.mini;
+      const m = mini.m;
+      const applied = mini.applied;
+      const name = (index) => r.players[index].name;
+      const lines = [];
+      if (applied) {
+        for (const change of applied.changes) {
+          const who = name(change.player);
+          if (change.kind === "points" || change.kind === "pot") lines.push({ key: change.amount >= 0 ? "{name} +{amount} points" : "{name} {amount} points", values: { name: who, amount: change.amount } });
+          else if (change.kind === "shield") lines.push({ key: "{name} gets a shield", values: { name: who } });
+          else if (change.kind === "life") lines.push({ key: change.amount >= 0 ? "{name} gains a life" : "{name} loses a life", values: { name: who } });
+        }
+        if (mini.after === "lose") lines.push({ key: "The pot is lost", values: {} });
+      }
+      return {
+        key: mini.key, kind: mini.kind, hosts: m.players.slice(), view: R.Minigames.view(m),
+        stake: mini.plan.lines, outcome: applied ? { lines, winners: applied.winners, draw: applied.draw } : null,
+        autoReady: r.config.minigames.autoReady,
       };
     }
 
@@ -422,17 +602,26 @@
         entry.n140 = 0;
         entry.n100 = 0;
       });
-      state.game.type = "Dart Royale";
+      state.game.type = this.isArcade ? "Minigame Arcade" : "Dart Royale";
       state.game.kind = "royale";
       state.game.checkin = `Royale ${this.presetLabel()}`;
       state.game.checkout = "";
       state.royale = this.liveRoyale();
+      state.controls.redo = this.canRedoMinigameAction();
       // the OK key of the phone keypad: darts out of the board, continue or the gamble
       if (!this.gameFinished && !this.pendingWin) {
         if (r.retrieve) state.controls.ok = { action: "retrieved", label: "Darts out", enabled: true };
         else if (r.phase === R.PHASE.DECISION) state.controls.ok = { action: "continue", label: "Continue", enabled: true };
         else if (r.phase === R.PHASE.GAMBLE) state.controls.ok = { action: "gamble", label: "Gamble", enabled: true };
+        else if (r.phase === R.PHASE.MINI) {
+          const view = this.miniView();
+          const button = view.stage === "play" ? view.input.buttons.find((b) => b.key === "R" && b.enabled !== false) : null;
+          if (view.stage === "intro") state.controls.ok = { action: "ready", label: "Ready", enabled: true };
+          else if (view.stage === "done") state.controls.ok = { action: "continue", label: "Continue", enabled: true };
+          else if (button) state.controls.ok = { action: "minigame", label: button.label && button.label.key ? button.label.key : "OK", enabled: true };
+        }
       }
+      if (state.controls.redo) state.controls.ok = { action: "redo", label: "Redo", enabled: true };
       return state;
     }
 
@@ -440,11 +629,28 @@
     keyserverPayload() {
       const r = this.royale;
       if (!r) return null;
-      const player = r.players[r.current];
+      const mini = this.miniView();
+      const player = r.players[mini?.players[mini.active] ?? r.current];
+      if (mini) {
+        const target = mini.widgets.find((item) => item.type === "target");
+        const progress = mini.slots[mini.active];
+        const action = mini.input.buttons.find((button) => button.enabled !== false);
+        const destination = target?.n ? `${["D", "T"].includes(target.m) ? target.m : ""}${target.n}` : target?.m === "any" ? "ANY" : target?.m || "";
+        return {
+          cmd: "displayPlayer", playerName: player.name,
+          remainingScore: String(progress?.lives ?? progress?.score ?? 0),
+          roundSums: String(player.banked),
+          box1: destination, color1: "black",
+          box2: mini.name, color2: "black",
+          box3: r.retrieve ? "DARTS" : this.canRedoMinigameAction() ? "REDO" : mini.stage === "intro" ? "READY"
+            : mini.stage === "done" ? "END" : mini.input.dart ? "DART" : action?.label?.key?.slice(0, 6).toUpperCase() || "BID",
+          color3: "black",
+        };
+      }
       const ch = r.challenge;
       const target = !ch ? "" : ch.kind === "bull" ? "BULL" : ch.kind === "wildcard" ? "ANY" : ch.kind === "anyDouble" ? "D?" : ch.kind === "anyTriple" ? "T?"
         : ch.kind === "exact" ? `${ch.seg.m}${ch.seg.n}` : ch.kind === "multi" ? `${ch.target}x${ch.need}` : String(ch.target);
-      const phase = r.retrieve ? "DARTS" : r.phase === R.PHASE.DECISION ? "BANK?" : r.phase === R.PHASE.CHOOSE ? "PICK" : r.phase === R.PHASE.GAMBLE ? "GAMBLE" : "";
+      const phase = r.retrieve ? "DARTS" : r.phase === R.PHASE.DECISION ? "BANK?" : r.phase === R.PHASE.CHOOSE ? "PICK" : r.phase === R.PHASE.GAMBLE ? "GAMBLE" : r.phase === R.PHASE.MINI ? "GAME" : "";
       return {
         cmd: "displayPlayer",
         playerName: player.name,

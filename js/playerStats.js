@@ -213,6 +213,7 @@ function buildFinishPayload() {
       gameEndDateTime: end,
       gameDuration: Math.max(0, Math.floor((new Date(end) - new Date(start)) / 1000)),
       winnerId: winner ? winner.id : null,
+      minigameRecords: gameData.isRoyale ? gameData.royale?.minigameRecords : undefined,
     },
     players: gameData.players.map((player) => ({
       id: player.id,
@@ -220,8 +221,8 @@ function buildFinishPayload() {
       playerStats: player.playerStats,
       cricketTargetHits: gameData.gameType === "cricket" ? player.crTargetHits || {} : undefined,
       cricketMarks: gameData.gameType === "cricket" ? player.crMarks || 0 : undefined,
-      royaleBanked: gameData.gameType === "royale" && player.royale ? player.royale.banked : undefined,
-      royaleStats: gameData.gameType === "royale" ? player.royale || undefined : undefined,
+      royaleBanked: (gameData.gameType === "royale" || gameData.gameType === "arcade") && player.royale ? player.royale.banked : undefined,
+      royaleStats: gameData.gameType === "royale" || gameData.gameType === "arcade" ? player.royale || undefined : undefined,
     })),
   };
 }

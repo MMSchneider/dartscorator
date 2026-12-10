@@ -259,10 +259,12 @@ the settings to keep the scoreboard on screen during a game.
 | Part | Status | Notes |
 | --- | --- | --- |
 | Rules engine | **done** | `js/royale.js` (pure, seeded, snapshot-safe) with `tests/js/royale_test.js` (rules, presets, retrieve flow, undo determinism, fuzz games). |
-| Game page, display, phone keypad, Dartkeypad | **done** | `js/royaleGame.js`, `royaleView.js`, `royaleBoard.js`, `displayRoyale.js`, keypad keys P (bank) / R (continue / darts out). |
+| Game page, display, phone keypad, Dartkeypad | **done** | `js/royaleGame.js`, `royaleView.js`, `royaleBoard.js`, `displayRoyale.js`, keypad keys 0 (Miss key: bank) / R (continue / darts out). |
 | Settings and storage | **done** | Start page group, deck and handicap dialogs; `game_settings.royale_config` and `royale_player_stats` (migration 011). |
 | Sounds | **done** | 15 `royale_*` sound events, spoken phrases (EN/DE, optional humour). |
 | Statistics views | **open** | Stats are stored per game; no Royale report page or career view yet. Tournaments stay with 301 / 501 / 701. |
+| Minigame expansion and Arcade | **done** | 36 shared rules handlers and card designs, live scoring, dashboard settings and practice, standalone single games and random tournaments, deterministic recovery and SQLite result journals. See [the minigame guide](minigames.md). Camera integration is deferred. |
+| Minigame balancing | **done** | Seeded 100,000-game validation through the production engine. The simulator reports draw frequency, fairness, throw counts, rewards, and player skill and risk comparisons. |
 
 ### Connect Four Darts (game type "Connect Four", `docs/connectFourGame.md`)
 

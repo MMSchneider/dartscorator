@@ -56,7 +56,7 @@
   }
 
   // ---------------------------------------------------------------- buttons
-  function onClick(event) {
+  async function onClick(event) {
     const g = game();
     if (!g || !g.royale) return;
     const button = event.target.closest("[data-act]");
@@ -67,6 +67,20 @@
         case "retrieved": g.dartsRetrieved(); break;
         case "gamble-yes": g.answerGamble(true); break;
         case "gamble-no": g.answerGamble(false); break;
+        case "mini-cancel": {
+          const current = g.royale.mini;
+          if (await window.DartScoratorMessages.confirm("Cancel this minigame?", "Cancel minigame") && g.royale.mini === current) g.miniCancel();
+          break;
+        }
+        case "mini-leave": {
+          const current = g.royale.mini;
+          const choice = document.getElementById("mini-leaving-player");
+          if (!choice || choice.value === "") break;
+          const slot = Number(choice.value);
+          if (await window.DartScoratorMessages.confirm("{name} is leaving this minigame?", "Mark as left", { name: current.m.names[slot] })
+            && g.royale.mini === current) g.miniForfeit(slot);
+          break;
+        }
         default: break;
       }
       return;
@@ -75,12 +89,31 @@
     if (option) g.choosePlayer(Number(option.dataset.p));
   }
 
+  /** A button of the minigame stage (Ready, Continue, Bank, Pass, a bid ...) is pressed. */
+  function miniAction(id, payload) {
+    const g = game();
+    if (!g || !g.royale) return;
+    if (id === "ready") g.miniReady();
+    else if (id === "continue") g.miniContinue();
+    else g.miniAction(id, payload);
+  }
+
   // The buttons below the board depend on what the game expects now
   function actionsHtml(r) {
     const btn = (act, cls, title, sub, disabled = false) =>
       `<button type="button" class="ry-btn ${cls}" data-act="${act}"${disabled ? " disabled" : ""}><b>${esc(title)}</b><small>${esc(sub)}</small></button>`;
     if (r.over) return `<p class="ry-hint">${esc(t("Press OK on the result to start a new game"))}</p>`;
     if (r.retrieve) return btn("retrieved", "is-continue ry-wide", t("Darts are out"), t("Press OK or this button"));
+    if (r.mini) {
+      if (r.mini.view.stage === "done") return "";
+      const { view } = r.mini;
+      const options = view.names.map((name, slot) => view.forfeits.includes(slot) || view.slots[slot]?.out ? "" :
+        `<option value="${slot}">${esc(name)}</option>`).join("");
+      return `<select class="form-select form-select-sm ry-leaver" id="mini-leaving-player" aria-label="${esc(t("Player who left"))}">
+        <option value="">${esc(t("Player who left"))}</option>${options}</select>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-act="mini-leave">${esc(t("Mark as left"))}</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-act="mini-cancel">${esc(t("Cancel minigame"))}</button>`;
+    }
     switch (r.phase) {
       case "DECISION":
         return btn("bank", "is-bank", t("BANK {pot}", { pot: r.pot }), t("Next player"), !r.canBank) + btn("continue", "is-continue", t("CONTINUE"), t("Draw next card"));
@@ -140,12 +173,16 @@
     const box = document.getElementById("buttonContainer");
     if (!box) return;
     const choose = r.phase === "CHOOSE_OPPONENT";
-    const throwing = (r.phase === "THROW" || r.phase === "DUEL") && !r.retrieve && !r.over;
+    const mini = r.mini ? r.mini.view : null;
+    const throwing = ((r.phase === "THROW" || r.phase === "DUEL") || (mini && mini.input.dart)) && !r.retrieve && !r.over;
+    const choices = mini ? mini.input.choices.map((c) => Number(c.key)) : [];
+    const zeroButton = Boolean(mini && mini.input.buttons.some((b) => b.key === "M" && b.enabled !== false));
     box.querySelectorAll(".rk-num, .rk-miss, .rk-mult").forEach((key) => {
       const n = Number(key.dataset.n);
       if (choose && key.dataset.n !== undefined) key.disabled = !(r.options || []).includes(n - 1);
+      else if (mini && !throwing) key.disabled = !(choices.includes(n) || (n === 0 && zeroButton));
       else key.disabled = !throwing;
-      key.classList.toggle("is-choice", choose && !key.disabled);
+      key.classList.toggle("is-choice", (choose || (mini && !throwing)) && !key.disabled);
     });
     box.querySelector(".rk-ok").disabled = Boolean(g.gameFinished);
     box.querySelector(".rk-undo").disabled = g.gameFinished;
@@ -157,7 +194,7 @@
     if (!el || !g.royale) return;
     const r = g.liveRoyale();
     const board = document.getElementById("rbBoard");
-    const cardId = window.RoyaleBoard.render(board, r);
+    const cardId = window.RoyaleBoard.render(board, r, { onAction: miniAction, autoTimers: !g.canRedoMinigameAction() });
     document.getElementById("ryActions").innerHTML = actionsHtml(r);
     document.body.dataset.ryPhase = r.retrieve ? "RETRIEVE" : r.phase;
     // a new card is turned over (not after an undo to a card that was shown already)

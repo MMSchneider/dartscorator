@@ -21,6 +21,8 @@
 // players. The rules and the limits are those of js/royale.js (window.Royale, loaded by index.html); the server keeps the
 // result as game_settings.royale_config (src/games/settings.ts cleanRoyale).
 
+import { readArcade, setupMinigameSettings, showArcade } from "./minigameSettings.js";
+
 const LIMIT_CHOICES = {
   rounds: { label: "Rounds", values: [5, 10, 15, 20], key: "rounds", suffix: "" },
   target: { label: "Target score", values: [50, 100, 150, 200], key: "target", suffix: " points" },
@@ -34,6 +36,7 @@ const CARD_GROUPS = [
   ["negative", "Negative cards"],
   ["interactive", "Interactive cards"],
   ["freeze", "Freeze"],
+  ["minigame", "Minigame cards"],
   ["gamble", "Optional"],
 ];
 const CARD_NOTES = { number: "spread over 1-20", bonus: "values +1 to +10", gamble: "double the pot or lose it" };
@@ -60,6 +63,7 @@ export function readRoyaleConfig() {
     rotation: byId("royale-rotation").value,
     tiebreak: byId("royale-tiebreak").value,
     humor: byId("royale-humor").value === "1",
+    arcade: readArcade(),
     // the deck of a preset is expanded by the game itself; only a custom deck is stored
     cards: byId("royale-preset").value === "custom" ? state.cards : null,
   };
@@ -81,15 +85,15 @@ function showSummary() {
   const config = readRoyaleConfig();
   const normalized = R().normalizeConfig(config);
   const total = R().deckOf(normalized).length;
+  const miniShare = total ? (100 * (normalized.cards.miniDuel + normalized.cards.miniEvent) / total).toFixed(1) : "0";
   const extras = [config.potLimit ? text("pot limit {n}", { n: config.potLimit }) : "", Object.keys(config.handicaps || {}).length ? text("handicaps") : ""].filter(Boolean);
-  byId("royale-deck-summary").textContent = [text("{n} cards", { n: total }), ...extras].join(" · ");
+  byId("royale-deck-summary").textContent = [text("{n} cards", { n: total }), text("{n}% minigame cards", { n: miniShare }), ...extras].join(" · ");
 }
 
 /** Put a saved configuration into the form. */
 export function showRoyaleConfig(config) {
   state = clone(R().normalizeConfig(config || {}));
-  // the form shows what the player chose; a preset that is not custom has its own deck
-  if (!config || config.preset !== "custom") state.cards = clone(R().normalizeConfig({ preset: state.preset }).cards);
+  showArcade(state.arcade, state.minigames);
   byId("royale-preset").value = state.preset;
   byId("royale-mode").value = state.mode;
   fillLimit(state.mode, state);
@@ -179,7 +183,9 @@ export function setupRoyaleSettings(save) {
     const value = preset.value;
     state.preset = value;
     // a preset brings its own deck and number of darts; a custom deck starts from the classic one and is edited at once
-    state.cards = clone(R().normalizeConfig({ preset: value === "custom" ? "classic" : value }).cards);
+    const base = R().normalizeConfig({ preset: value === "custom" ? "classic" : value });
+    state.minigames.frequency = base.minigames.frequency;
+    state.cards = clone(base.cards);
     state.disabled = [];
     byId("royale-attempts").value = String(Math.min(3, R().normalizeConfig({ preset: value === "custom" ? "classic" : value }).attempts));
     changed();
@@ -191,10 +197,13 @@ export function setupRoyaleSettings(save) {
   });
   ["royale-limit", "royale-attempts", "royale-rotation", "royale-tiebreak", "royale-humor"].forEach((id) => byId(id).addEventListener("change", changed));
 
-  byId("royale-deck-open").addEventListener("click", () => openDeckEditor(readRoyaleConfig().cards || state.cards, readRoyaleConfig()));
+  byId("royale-deck-open").addEventListener("click", () => {
+    const config = R().normalizeConfig(readRoyaleConfig());
+    openDeckEditor(config.cards, config);
+  });
   byId("royale-deck-list").addEventListener("input", updateShares);
   byId("royale-deck-reset").addEventListener("click", () => {
-    const base = R().normalizeConfig({ preset: preset.value === "custom" ? "classic" : preset.value }).cards;
+    const base = R().normalizeConfig({ preset: preset.value === "custom" ? "classic" : preset.value, minigames: state.minigames }).cards;
     byId("royale-deck-list").innerHTML = deckRows(base);
     updateShares();
   });
@@ -204,6 +213,7 @@ export function setupRoyaleSettings(save) {
       cards[input.dataset.card] = Math.max(0, Math.min(500, Math.trunc(Number(input.value)) || 0));
     });
     state.cards = cards;
+    state.disabled = [];
     state.preset = "custom";
     preset.value = "custom";
     state.reward = { base: Math.max(1, Number(byId("royale-reward-base").value) || 1), step: Math.max(0, Number(byId("royale-reward-step").value) || 0) };
@@ -227,5 +237,19 @@ export function setupRoyaleSettings(save) {
     state.handicaps = handicaps;
     bootstrap.Modal.getInstance(byId("royaleHandicapModal"))?.hide();
     changed();
+  });
+  setupMinigameSettings({
+    read: readRoyaleConfig,
+    update(minigames, applyFrequency) {
+      if (state.preset === "custom" && applyFrequency) state.cards = R().rebalanceMinigameCards(state.cards, minigames.frequency);
+      state.minigames = minigames;
+      showArcade(readArcade(), minigames);
+      changed();
+    },
+    save: changed,
+    loadPlayers: async () => {
+      await loadSelectedPlayers();
+      return selectedPlayers;
+    },
   });
 }

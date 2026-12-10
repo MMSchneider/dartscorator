@@ -34,6 +34,22 @@ const equal = (actual, expected, message) => {
   assert.deepStrictEqual(actual, expected, message);
 };
 
+// A minigame in the middle of a game: the bot confirms, throws (aimed or random), takes the decisions and continues. Returns true when it acted.
+const F = require("./minigames_fuzz.js");
+function miniStep(g, a, rand, skill = 0.6) {
+  if (!a.mini) return false;
+  if (a.mustRetrieve) R.retrieved(g);
+  else if (a.mini.canReady) R.miniReady(g);
+  else if (a.mini.canContinue) R.miniContinue(g);
+  else if (a.canThrow) R.dart(g, F.botDart(R.Minigames.view(g.mini.m), rand, skill));
+  else {
+    const options = [...a.mini.choices.map((c) => [c.action, c.payload]), ...a.mini.buttons.filter((b) => b.enabled !== false).map((b) => [b.id, b.payload])];
+    if (!options.length) throw new Error(`stuck in the minigame ${g.mini.key}`);
+    const [name, payload] = options[Math.floor(rand() * options.length)];
+    R.miniAction(g, name, payload);
+  }
+  return true;
+}
 const people = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}` }));
 // A game with a prepared deck: the cards are drawn in the order of the list (the first one is the first number card of the turn)
 const game = (config, players, cards, starter = 0) => R.newGame(config, people(players), 7, starter, cards.slice().reverse());
@@ -48,7 +64,7 @@ const player = (g, i = 0) => g.players[i];
 
 // ---------------------------------------------------------------- deck and presets
 {
-  const classic = R.normalizeConfig({});
+  const classic = R.normalizeConfig({ minigames: { frequency: "off" } }); // the deck of the rules without minigame cards
   const deck = R.deckOf(classic);
   equal(deck.length, 200, "the classic deck has 200 cards");
   equal(deck.filter((c) => c.startsWith("number:")).length, 120, "120 number cards");
@@ -65,11 +81,27 @@ const player = (g, i = 0) => g.players[i];
   for (const [name, pct] of Object.entries({
     family: [75, 18, 2, 0, 5], classic: [68, 17, 7, 5, 3], casino: [55, 23, 10, 10, 2], expert: [80, 10, 7, 2, 1],
   })) {
-    const config = R.normalizeConfig({ preset: name });
+    const config = R.normalizeConfig({ preset: name, minigames: { frequency: "off" } });
     equal(R.deckOf(config).length, 200, `${name}: 200 cards`);
-    equal(R.CATEGORIES.map((c) => share(config, c) / 2), pct, `${name}: the shares of the categories`);
+    equal(R.CATEGORIES.map((c) => share(config, c) / 2), [...pct, 0], `${name}: the shares of the categories`);
   }
-  equal(R.normalizeConfig({ preset: "classic" }).cards, R.normalizeConfig({}).cards, "classic is the default deck");
+  equal(R.normalizeConfig({ preset: "classic", minigames: { frequency: "off" } }).cards, classic.cards, "classic without minigames is the deck of the rules");
+  {
+    // the default deck: 120 throwing, 34 positive, 14 negative, 6 freeze, 10 interactive, 12 duel, 4 event cards
+    const standard = R.normalizeConfig({});
+    equal(R.deckOf(standard).length, 200, "the default deck has 200 cards");
+    equal([standard.minigames.frequency, standard.cards.miniDuel, standard.cards.miniEvent], ["balanced", 12, 4], "the default: 12 duel and 4 event cards");
+    equal(R.CATEGORIES.map((c) => share(standard, c)), [120, 34, 14, 10, 6, 16], "the default deck by category");
+    equal(R.deckOf(standard).filter((c) => c === "miniDuel").length, 12, "the deck holds the duel cards");
+    // the minigame frequency presets: 0, 4, 8, 12 and 20 percent, the deck stays at 200 cards, the rest is rebalanced
+    equal(["off", "occasional", "balanced", "party", "madness"].map((frequency) => {
+      const c = R.normalizeConfig({ minigames: { frequency } });
+      return [R.deckOf(c).length, share(c, "minigame"), share(c, "throwing")];
+    }), [[200, 0, 136], [200, 8, 128], [200, 16, 120], [200, 24, 112], [200, 40, 96]], "minigame frequency presets");
+    equal([R.normalizeConfig({ preset: "family" }).minigames.frequency, share(R.normalizeConfig({ preset: "family" }), "minigame"), share(R.normalizeConfig({ preset: "casino" }), "minigame")], ["occasional", 8, 24], "presets have their own default frequency");
+    equal(share(R.normalizeConfig({ preset: "casino", minigames: { frequency: "off" } }), "minigame"), 0, "a chosen frequency beats the one of the preset");
+    equal(R.normalizeConfig({ cards: { number: 40, bull: 10 } }).cards.miniDuel, 0, "an explicit deck has no minigame cards unless it lists them");
+  }
   const family = R.normalizeConfig({ preset: "family" });
   equal([family.attempts, R.normalizeConfig({ preset: "casino" }).attempts], [3, 1], "attempts of the presets");
   check(["doubleHit", "tripleHit", "doubleChallenge", "tripleChallenge", "highRisk", "steal5", "steal10", "duel", "robinHood", "revenge", "lock", "gift"].every((t) => family.cards[t] === 0), "family: no advanced challenges and no stealing");
@@ -618,8 +650,10 @@ const at = (cards, setup) => {
   const g = R.newGame({}, people(3), 12345, 0);
   const before = R.clone(g);
   const play = (state) => {
+    const rand = F.botRandom(99);
     for (let i = 0; i < 40 && !state.over; i++) {
       const a = R.actions(state);
+      if (miniStep(state, a, rand)) continue;
       if (a.canThrow) {
         const wanted = state.challenge && state.challenge.target ? state.challenge.target : state.challenge && state.challenge.seg ? state.challenge.seg.n : 20;
         dart(state, state.phase === "DUEL" ? state.duel.target : wanted, "D");
@@ -659,6 +693,7 @@ const at = (cards, setup) => {
     while (!g.over && steps++ < 20000) {
       const a = R.actions(g);
       if (a.mustRetrieve) R.retrieved(g);
+      else if (miniStep(g, a, () => R.random(rng))) { /* a minigame step */ }
       else if (a.canThrow) {
         const ch = g.phase === "DUEL" ? { target: g.duel.target } : g.challenge;
         const want = ch.target || (ch.seg && ch.seg.n) || 1 + Math.floor(R.random(rng) * 20);

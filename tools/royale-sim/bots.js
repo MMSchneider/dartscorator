@@ -26,6 +26,7 @@
 const Royale = require("../../js/royale.js");
 
 const { PHASE } = Royale;
+const Mini = Royale.Minigames;
 const BANK = "bank";
 const CONTINUE = "continue";
 
@@ -398,6 +399,82 @@ function run(result, what) {
   return result.events;
 }
 
+/** Aim at a particular score, preferring a single where several segments score the same. */
+function scoreAim(score, doubleOut = false) {
+  const darts = Mini.dartsFor(score);
+  return doubleOut ? darts.find((dart) => dart.m === "D") : darts[0];
+}
+
+/** Choose an aim using the same targets, scores and revealed numbers that human players see. */
+function minigameAim(view, memory, rng) {
+  const target = view.widgets.find((item) => item.type === "target");
+  if (target?.n) return { n: target.n, m: target.m };
+  if (target?.m === "D" || target?.m === "T") return { n: 20, m: target.m };
+  const sequence = view.widgets.find((item) => item.type === "sequence");
+  if (sequence) return { n: memory[sequence.entered.length] || randomNumber(rng), m: "any" };
+  const numbers = view.widgets.find((item) => item.type === "numbers")?.items ?? [];
+  const hotspots = numbers.filter((item) => Number.isInteger(item.n) && ["hot", "treasure"].includes(item.state));
+  if (hotspots.length) {
+    const best = hotspots.reduce((a, b) => Number(b.label) > Number(a.label) ? b : a);
+    if (view.key === "colourBattle") return { n: best.n, m: "D" };
+    return { n: best.n, m: "any" };
+  }
+  const meter = view.widgets.find((item) => item.type === "meter" && item.slot === view.active);
+  if (view.key === "blackjack" && meter) {
+    const room = meter.goal - meter.value;
+    return scoreAim(room) ?? scoreAim(Math.min(20, room)) ?? { n: 1, m: "S" };
+  }
+  if (view.key === "checkoutDuel" && meter) {
+    const setup = Mini.DART_SCORES.filter((s) => s > 0 && s < meter.value - 1).find((s) => scoreAim(meter.value - s, true));
+    return scoreAim(meter.value, true) ?? scoreAim(setup) ?? { n: 1, m: "S" };
+  }
+  if (view.key === "sniper") return { n: 25, m: "any" };
+  if (view.key === "higherOrLower" && view.prompt.key.includes("lower")) return { n: 1, m: "S" };
+  if (["vault", "theVault", "trapDoor", "treasureHunt", "blindTarget"].includes(view.key)) return { n: randomNumber(rng), m: "any" };
+  if (view.key === "minefield") {
+    const safe = numbers.find((item) => item.state === "normal");
+    if (safe) return { n: safe.n, m: "any" };
+  }
+  return { n: 20, m: ["powerPull", "weakestLink", "beatMyScore", "higherOrLower", "bullseyePoker"].includes(view.key) ? "T" : "any" };
+}
+
+/** Resolve one minigame action with the production engine. Memory is limited to the last sequence the game displayed. */
+function playMini(state, bots, rng, memory) {
+  const game = state.mini.m;
+  const view = Mini.view(game);
+  if (view.stage === "intro") return Royale.miniReady(state);
+  if (view.stage === "done") return Royale.miniContinue(state);
+  const bot = bots[view.players[view.active]];
+  const aim = minigameAim(view, memory.sequence, rng);
+  if (view.input.dart) {
+    const challenge = ["D", "T"].includes(aim.m)
+      ? { kind: "exact", seg: aim }
+      : { kind: aim.n === 25 ? "bull" : "number", target: aim.n };
+    const dart = chooseDart(challenge, bot.profile, rng);
+    if (dart.n === 25 && dart.m === "T") dart.m = "S";
+    return Royale.dart(state, dart);
+  }
+  const buttons = view.input.buttons.filter((button) => button.enabled !== false);
+  const button = (id) => buttons.find((entry) => entry.id === id);
+  const sequence = view.widgets.find((item) => item.type === "sequence" && item.visible);
+  if (sequence) memory.sequence = sequence.items.slice();
+  const bid = view.input.choices.filter((choice) => choice.payload <= Math.max(1, Math.round(bot.profile.target * game.params.darts))).at(-1);
+  if (bid) return Royale.miniAction(state, bid.action, bid.payload);
+  const bankAt = bot.strategy === "aggressive" ? 20 : 17;
+  const shouldBank = (view.slots[view.active]?.score ?? 0) >= bankAt;
+  const shouldPass = aim.m === "D" || aim.m === "T";
+  const choice = (shouldBank && button("bank")) || (shouldPass && button("pass")) || buttons[0];
+  if (choice) {
+    const selected = choice.id === "bank" && !shouldBank ? (button("throw") ?? choice) : choice;
+    return Royale.miniAction(state, selected.id, selected.payload);
+  }
+  if (view.input.choices.length) {
+    const first = view.input.choices[0];
+    return Royale.miniAction(state, first.action, first.payload);
+  }
+  throw new Error(`No simulated action for ${view.key}`);
+}
+
 /**
  * Play one game to its end. The state is changed in place through the actions of the engine only.
  * @param {object} state a new game (Royale.newGame)
@@ -407,6 +484,7 @@ function run(result, what) {
  * @returns {object} the same state, game over
  */
 function playGame(state, bots, rng, observer) {
+  const memory = { sequence: [] };
   for (let guard = 0; !state.over; guard++) {
     if (guard > MAX_ACTIONS) throw new Error("A simulated game did not end");
     const actions = Royale.actions(state);
@@ -416,7 +494,9 @@ function playGame(state, bots, rng, observer) {
     }
     const bot = bots[state.current];
     let events;
-    if (actions.canThrow) {
+    if (state.phase === PHASE.MINI) {
+      events = run(playMini(state, bots, rng, memory), "a minigame action");
+    } else if (actions.canThrow) {
       const thrower = bots[actions.thrower];
       const challenge = state.phase === PHASE.DUEL ? { kind: "number", target: state.duel.target } : state.challenge;
       events = run(Royale.dart(state, chooseDart(challenge, thrower.profile, rng)), "a dart");

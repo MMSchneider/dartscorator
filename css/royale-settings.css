@@ -113,3 +113,57 @@
     grid-column: 1 / -1;
   }
 }
+.arcade-settings fieldset {
+  min-width: 0;
+}
+
+.arcade-pool,
+.minigame-admin-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .6rem 1rem;
+}
+
+.arcade-pool {
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.minigame-admin-fields {
+  margin: .75rem 0;
+  align-items: end;
+}
+
+.minigame-admin-game {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.minigame-admin-art svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+#minigame-test-panel {
+  margin-top: 1rem;
+}
+
+#minigame-test-stage {
+  min-height: 25rem;
+  border-radius: .75rem;
+  overflow: hidden;
+}
+
+.minigame-test-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+  margin-top: .5rem;
+}
+
+@media (max-width: 575px) {
+  .minigame-admin-game { grid-template-columns: 1fr; }
+  .minigame-admin-art { max-width: 9rem; }
+}

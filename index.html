@@ -22,6 +22,8 @@
     />
     <link rel="stylesheet" href="./css/settings.css" />
     <link rel="stylesheet" href="./css/royale-settings.css" />
+    <link rel="stylesheet" href="./css/minigames.css" />
+    <link rel="stylesheet" href="./css/minigameCards.css" />
     <link rel="stylesheet" href="./css/tournament.css" />
     <link rel="stylesheet" href="./css/powerMenu.css" />
     <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
@@ -172,6 +174,7 @@
                   <option value="cricket">Cricket</option>
                   <option value="around">Around the World (Around the Clock)</option>
                   <option value="royale">Dart Royale (cards and risk)</option>
+                  <option value="arcade">Minigame Arcade</option>
                 </select>
               </div>
 
@@ -334,6 +337,32 @@
             </div>
           </div>
 
+          <div class="settings-group d-none" id="arcade-group">
+            <h3 class="settings-group-title">Minigame Arcade</h3>
+            <div class="settings-grid arcade-settings">
+              <label class="setting" for="arcade-mode">Mode
+                <select id="arcade-mode" class="form-select">
+                  <option value="single">Single minigame</option>
+                  <option value="tournament">Random tournament</option>
+                </select>
+              </label>
+              <label class="setting" id="arcade-game-field" for="arcade-game">Minigame
+                <select id="arcade-game" class="form-select"></select>
+              </label>
+              <label class="setting d-none" id="arcade-rounds-field" for="arcade-rounds">Minigames per tournament
+                <input type="number" id="arcade-rounds" class="form-control" min="1" max="30" value="5" />
+              </label>
+              <fieldset class="setting settings-wide d-none" id="arcade-pool-field">
+                <legend class="form-label">Tournament games</legend>
+                <p class="panel-hint">Leave all boxes clear to use every eligible minigame.</p>
+                <div id="arcade-pool" class="arcade-pool"></div>
+              </fieldset>
+              <div class="setting settings-wide">
+                <button type="button" class="btn btn-outline-primary" id="arcade-minigames-open" aria-haspopup="dialog">Minigame settings</button>
+              </div>
+            </div>
+          </div>
+
           <!-- Dart Royale: shown instead of the rules of the other games (js/royaleSettings.js) -->
           <div class="settings-group d-none" id="royale-group">
             <h3 class="settings-group-title">Dart Royale</h3>
@@ -410,6 +439,7 @@
               <div class="setting settings-wide royale-buttons">
                 <button type="button" class="btn btn-outline-primary" id="royale-deck-open" aria-haspopup="dialog"><i class="fas fa-layer-group me-2" aria-hidden="true"></i><span>Cards and limits</span><small id="royale-deck-summary"></small></button>
                 <button type="button" class="btn btn-outline-primary" id="royale-handicap-open" aria-haspopup="dialog"><i class="fas fa-user-gear me-2" aria-hidden="true"></i><span>Player handicaps</span></button>
+                <button type="button" class="btn btn-outline-primary" id="royale-minigames-open" aria-haspopup="dialog">Minigame settings</button>
               </div>
 
               <div class="setting settings-wide">
@@ -849,6 +879,24 @@
       </div>
     </div>
 
+    <!-- Minigame settings, preview and simulator report (js/minigameSettings.js) -->
+    <div class="modal fade" id="minigameSettingsModal" tabindex="-1" aria-labelledby="minigame-settings-title" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="minigame-settings-title">Minigame settings</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body" id="minigame-settings-body"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary me-auto" id="minigame-reset">Restore defaults</button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-primary" id="minigame-save">Use these settings</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Dart Royale: the deck, rewards and limits (js/royaleSettings.js) -->
     <div class="modal fade" id="royaleDeckModal" tabindex="-1" aria-labelledby="royaleDeckModalLabel" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
@@ -1000,6 +1048,14 @@
     <script src="./js/activeGameSync.js"></script>
     <script src="./js/activeGame.js"></script>
     <script src="./js/gameFinish.js"></script>
+    <script src="./js/minigames/core.js"></script>
+    <script src="./js/minigames/tug.js"></script>
+    <script src="./js/minigames/duelsA.js"></script>
+    <script src="./js/minigames/duelsB.js"></script>
+    <script src="./js/minigames/duelsC.js"></script>
+    <script src="./js/minigames/multi.js"></script>
+    <script src="./js/minigameCards.js"></script>
+    <script src="./js/minigameView.js"></script>
     <script src="./js/royale.js"></script>
     <script src="./js/gameTheme.js"></script>
     <script src="./js/playerNameAudio.js"></script>

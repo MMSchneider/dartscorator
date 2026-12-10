@@ -45,8 +45,7 @@
     context: document.getElementById("context"),
     contextText: document.getElementById("context-text"),
     ok: document.getElementById("ok-action"),
-    bank: document.getElementById("bank-action"),
-    bankLabel: document.getElementById("bank-label"),
+    miss: document.querySelector(".pad .miss"),
     okLabel: document.getElementById("ok-label"),
     okHint: document.getElementById("ok-hint"),
   };
@@ -91,13 +90,23 @@
   // Connect Four: while a field is chosen only its numbers and Undo (= cancel) are keys; the others are dimmed and ignored
   let selectionKeys = [];
   const fieldKey = (key) => key >= "1" && key <= "9" ? Number(key) : key === "0" ? 10 : key >= "A" && key <= "J" ? key.charCodeAt(0) - 54 : 0;
-  // Dart Royale: while the decision, the gamble or the darts out of the board is open only Bank, OK and Undo are keys
+  // Dart Royale: while the decision, the gamble or the darts out of the board is open only Bank (the 0 key), OK and Undo are keys
   let royaleLocked = false;
+  let royaleBank = false;
   function pressable(key) {
-    if (royaleLocked) return key === "P" || key === "Q" || key === "R";
+    if (key === "Z") return !document.getElementById("keypad-redo").disabled;
+    if (royaleLocked) return key === "Q" || key === "R" || (key === "M" && royaleBank);
     if (!selectionKeys.length) return true;
-    if (key === "Q") return true;
+    if (key === "Q" || (key === "M" && royaleBank) || (key === "R" && !els.ok.disabled)) return true;
     return selectionKeys.includes(fieldKey(key));
+  }
+
+  /** The 0 (Miss) key shows "Bank" while a decision is open; null restores the Miss key. */
+  const missText = { main: els.miss.querySelector(".k-main").textContent, sub: els.miss.querySelector("small").textContent };
+  function showBankKey(label) {
+    els.miss.classList.toggle("is-bank", Boolean(label));
+    els.miss.querySelector(".k-main").textContent = label ? label.main : missText.main;
+    els.miss.querySelector("small").textContent = label ? label.sub : missText.sub;
   }
 
   function renderConnect(state, current) {
@@ -107,9 +116,22 @@
     // a bull-off at the start of the game: the keys 1..n of the players that are still open are the only keys (and Undo)
     const bullOff = state.bull_off;
     const royale = state.royale;
-    royaleLocked = Boolean(royale && !state.finished && (royale.retrieve || royale.phase === "DECISION" || royale.phase === "GAMBLE_OFFER"));
+    // Dart Royale: while a decision, the gamble, the darts out of the board or a minigame step without darts is open, only the keys
+    // that the game accepts are pressable; the 0 (Miss) key becomes the Bank key (or the Pass key of a minigame) while it is a decision.
+    const mini = royale && royale.mini && !state.finished ? royale.mini.view : null;
+    const miniDart = Boolean(mini && mini.stage === "play" && mini.input.dart);
+    const miniChoices = mini && mini.stage === "play" && !mini.input.dart ? mini.input.choices.map((c) => Number(c.key)) : [];
+    const miniZero = mini && mini.stage === "play" && !mini.input.dart ? mini.input.buttons.find((b) => b.key === "M" && b.enabled !== false) : null;
+    const redo = document.getElementById("keypad-redo");
+    redo.hidden = !royale;
+    redo.disabled = !state.controls?.redo;
+    redo.textContent = t("Redo");
+    royaleLocked = Boolean(royale && !state.finished && (royale.retrieve || royale.phase === "DECISION" || royale.phase === "GAMBLE_OFFER" || (mini && !miniDart && !miniChoices.length)));
+    royaleBank = Boolean(royale && !state.finished && !royale.retrieve && (royale.canBank || royale.phase === "GAMBLE_OFFER" || miniZero));
     if (royale && royale.phase === "CHOOSE_OPPONENT" && royale.options) {
       selectionKeys = royale.options.map((index) => index + 1);
+    } else if (miniChoices.length) {
+      selectionKeys = miniChoices;
     } else if (bullOff) {
       selectionKeys = bullOff.players.map((_, i) => i + 1).filter((n) => !bullOff.picked.includes(n - 1));
     } else {
@@ -124,18 +146,26 @@
       button.classList.toggle("choice", button.classList.contains("num") && selectionKeys.includes(fieldKey(key)));
     });
     document.querySelector(".actions .undo").textContent = t(selecting && !bullOff && !royale ? "Cancel" : "Undo");
-    // Dart Royale: the bank key shows the pot, the numbers of the opponents blink while one is chosen
-    const showBank = Boolean(royale && !state.finished && (royale.canBank || royale.phase === "GAMBLE_OFFER"));
-    els.bank.hidden = !showBank;
-    els.bank.closest(".actions").classList.toggle("has-bank", showBank);
-    if (showBank) els.bankLabel.textContent = royale.phase === "GAMBLE_OFFER" ? t("No thanks") : t("Bank {pot}", { pot: royale.pot });
+    const text = (x) => (x && x.key ? t(x.key, x.values) : String(x || ""));
+    showBankKey(!royaleBank ? null
+      : miniZero ? { main: text(miniZero.label), sub: "0" }
+      : royale.phase === "GAMBLE_OFFER" ? { main: t("No thanks"), sub: "0" } : { main: t("Bank"), sub: `0 · ${royale.pot}` });
     if (royale) {
       app.dataset.game = "royale";
+      if (mini) {
+        // the minigame: its prompt and hint, the stake before it starts and the result after it
+        const active = mini.slots[mini.active];
+        const choices = mini.input.choices.map((choice) => `${choice.key} · ${text(choice.label)}`);
+        els.finish.innerHTML = [mini.name, mini.stage === "intro" ? text(royale.mini.stake[0]) : text(mini.hint), text(active?.text), ...choices]
+          .filter(Boolean).map((line) => `<span>${line.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]))}</span>`).join("");
+        els.player.textContent = mini.names[mini.active] ?? current.name;
+        els.score.textContent = royale.retrieve ? t("Take your darts") : mini.stage === "intro" ? t("Ready?") : mini.stage === "done" ? t("Minigame over") : text(mini.prompt);
+        return;
+      }
       els.finish.innerHTML = `<span>${t("Pot {pot}", { pot: royale.pot })}</span><span>${t("Next reward")}: S${royale.rewards.single} D${royale.rewards.double} T${royale.rewards.triple}</span>${royale.mustContinue ? `<span>${t("Forced play")}</span>` : ""}`;
       els.score.textContent = royale.retrieve ? t("Take your darts") : royale.phase === "THROW" || royale.phase === "DUEL" ? (royale.challenge ? window.RoyaleBoard.challengeLine(royale) : "") : t(window.RoyaleBoard.prompt(royale).main);
       return;
-    }
-    if (bullOff) {
+    }    if (bullOff) {
       els.finish.innerHTML = `<span>${t("Bull-off: closest to the bull first")}</span><span>${t("Press {keys}", { keys: selectionKeys.join(", ") })}</span>`;
       return;
     }

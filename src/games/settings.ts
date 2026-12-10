@@ -30,13 +30,18 @@ const aroundDefault = { direction: "ascending", bull: true, announcements: "off"
 const royaleCardTypes = [
   "number", "bull", "doubleHit", "tripleHit", "doubleChallenge", "tripleChallenge", "wildcard", "bonus", "x2", "x3", "shield",
   "secondChance", "jackpot", "insurance", "freeze", "prison", "tax", "halfIt", "thief", "forcedPlay", "highRisk", "steal5", "steal10",
-  "duel", "robinHood", "lock", "gift", "revenge", "gamble",
+  "duel", "robinHood", "lock", "gift", "revenge", "gamble", "miniDuel", "miniEvent",
 ];
 const royalePresets = ["family", "classic", "casino", "expert", "custom"];
 const royaleDefault = {
   preset: "classic", mode: "rounds", rounds: 10, target: 100, lives: 3, maxRounds: 30, attempts: 1, cards: null, disabled: [] as string[],
   reward: { base: 1, step: 1 }, potLimit: 0, rotation: "rotate", tiebreak: "suddenDeath", humor: false, handicaps: {} as Record<string, unknown>,
+  minigames: {} as Record<string, unknown>, arcade: { mode: "single", game: "", rounds: 5, games: [] as string[] },
 };
+const minigameFrequencies = ["off", "occasional", "balanced", "party", "madness"];
+const minigameOpponents = ["manual", "random", "leader", "nearest", "leastRecent"];
+const minigameRewards = ["standard", "highStakes", "jackpot", "steal", "doubleOrNothing", "shield", "survival", "coop"];
+const minigameKey = /^[A-Za-z0-9]{1,30}$/;
 
 function configObject(input: unknown, strict: boolean, message = "Invalid input data"): Record<string, unknown> {
   let value = input;
@@ -117,12 +122,89 @@ function limited(input: unknown, min: number, max: number, fallback: number, str
   return fallback;
 }
 
+/**
+ * The minigame settings (js/minigames/core.js normalizeConfig has the same limits and fills in the defaults of every game): frequency,
+ * cooldown, limits, opponent mode, rewards, and per game enabled / weight / parameters / reward. Only the shape is checked here: the
+ * server does not know the games, so keys are limited to simple names and values to numbers, booleans and short words. A request
+ * (strict) with an invalid value is refused; stored settings are cleaned.
+ */
+function cleanMinigames(input: unknown, strict: boolean): Record<string, unknown> {
+  const config = jsonObject(input);
+  const result: Record<string, unknown> = {};
+  const refuse = () => { if (strict) throw new HttpError(400, "Invalid Dart Royale settings"); };
+  const choice = (name: string, allowed: string[]) => {
+    if (!Object.hasOwn(config, name)) return;
+    if (allowed.includes(config[name] as string)) result[name] = config[name];
+    else refuse();
+  };
+  const number = (name: string, min: number, max: number) => {
+    if (!Object.hasOwn(config, name)) return;
+    const value = legacyInt(config[name]);
+    if (value !== undefined && value >= min && value <= max) result[name] = value;
+    else refuse();
+  };
+  choice("frequency", minigameFrequencies);
+  choice("opponent", minigameOpponents);
+  choice("duelReward", minigameRewards);
+  choice("eventReward", ["standard", "highStakes", "jackpot"]);
+  number("cooldown", 0, 20);
+  number("maxPerRound", 0, 20);
+  number("repeatProtection", 0, 20);
+  number("autoReady", 0, 30);
+  if (Object.hasOwn(config, "fair")) {
+    const value = legacyBool(config.fair);
+    if (value !== undefined) result.fair = value;
+    else refuse();
+  }
+  const points = jsonObject(config.points);
+  result.points = Object.fromEntries(["standard", "highStakes", "jackpot", "steal", "coop"]
+    .filter(name => Object.hasOwn(points, name)).map(name => [name, limited(points[name], 1, 100, 5, strict)]));
+  const perGame = (name: string, clean: (value: unknown) => unknown) => {
+    const source = jsonObject(config[name]);
+    result[name] = Object.fromEntries(Object.entries(source).slice(0, 60).filter(([key]) => minigameKey.test(key))
+      .map(([key, value]) => [key, clean(value)]).filter(([, value]) => value !== undefined));
+  };
+  perGame("enabled", value => (legacyBool(value) === undefined ? undefined : legacyBool(value)));
+  perGame("weights", value => { const n = legacyInt(value); return n !== undefined && n >= 0 && n <= 100 ? n : undefined; });
+  perGame("rewardOf", value => (minigameRewards.includes(value as string) ? value : undefined));
+  perGame("params", value => {
+    const params = jsonObject(value);
+    return Object.fromEntries(Object.entries(params).slice(0, 30).filter(([key]) => minigameKey.test(key)).map(([key, entry]) => {
+      if (typeof entry === "boolean") return [key, entry];
+      if (typeof entry === "number" && Number.isFinite(entry)) return [key, Math.max(-100000, Math.min(100000, Math.trunc(entry)))];
+      if (typeof entry === "string" && /^[A-Za-z0-9_-]{1,30}$/.test(entry)) return [key, entry];
+      return [key, undefined];
+    }).filter(([, entry]) => entry !== undefined));
+  });
+  const difficulty = jsonObject(config.difficulty);
+  result.difficulty = Object.fromEntries(Object.entries(difficulty).slice(0, 100)
+    .filter(([id, level]) => /^\d{1,9}$/.test(id) && [-1, 1].includes(Number(level))).map(([id, level]) => [id, Number(level)]));
+  return result;
+}
+
+/** The Minigame Arcade (standalone minigames without Dart Royale): one game or a random tournament of n minigames. */
+function cleanArcade(input: unknown, strict: boolean) {
+  const config = jsonObject(input);
+  const result = { ...royaleDefault.arcade, games: [] as string[] };
+  if (Object.hasOwn(config, "mode")) {
+    if (["single", "tournament"].includes(config.mode as string)) result.mode = config.mode as string;
+    else if (strict) throw new HttpError(400, "Invalid Dart Royale settings");
+  }
+  if (typeof config.game === "string" && (config.game === "" || minigameKey.test(config.game))) result.game = config.game;
+  else if (config.game !== undefined && strict) throw new HttpError(400, "Invalid Dart Royale settings");
+  result.rounds = limited(config.rounds, 1, 30, royaleDefault.arcade.rounds, strict);
+  if (Array.isArray(config.games)) result.games = [...new Set(config.games.filter((key): key is string => typeof key === "string" && minigameKey.test(key)))].slice(0, 40);
+  return result;
+}
+
 /** The settings of Dart Royale: modes, limits, deck quantities, handicaps. Same rules as Royale.normalizeConfig (js/royale.js). */
 function cleanRoyale(input: unknown, strict: boolean) {
   const message = "Invalid Dart Royale settings";
   const config = configObject(input, strict, message);
   const refuse = () => { if (strict) throw new HttpError(400, message); };
   const result = { ...royaleDefault, reward: { ...royaleDefault.reward }, disabled: [] as string[], handicaps: {} as Record<string, unknown> };
+  result.minigames = cleanMinigames(config.minigames, strict);
+  result.arcade = cleanArcade(config.arcade, strict);
   if (Object.hasOwn(config, "preset")) {
     if (royalePresets.includes(config.preset as string)) result.preset = config.preset as string;
     else refuse();

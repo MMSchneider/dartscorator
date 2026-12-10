@@ -25,6 +25,16 @@
 
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
+  /** Format a rules descriptor for the selected speech language, independent of the screen language. */
+  function speak(label, german = false) {
+    const key = typeof label === "string" ? label : label?.key ?? "";
+    const source = german ? window.DartScoratorGerman?.[key] ?? key : key;
+    return source.replace(/\{(\w+)\}/g, (match, name) => {
+      const value = label?.values?.[name];
+      return typeof value === "object" ? speak(value, german) : value ?? match;
+    });
+  }
+
   /** The challenge in words: "hit 20", "hit any double", ... */
   function targetPhrase(ch, german) {
     if (!ch) return "";
@@ -67,6 +77,42 @@
       case "steal": return ev.amount > 0
         ? { id: "royale_steal", en: `${who} steals ${ev.amount} from ${ctx.name(ev.victim)}.`, de: `${who} klaut ${ev.amount} von ${ctx.name(ev.victim)}.` } : null;
       case "duel": return { id: "royale_duel", en: `Duel! ${who} against ${ctx.name(ev.opponent)}. Hit ${ev.target}.`, de: `Duell! ${who} gegen ${ctx.name(ev.opponent)}. Triff die ${ev.target}.` };
+      case "miniDraw": {
+        const game = ev.name || ev.game;
+        const german = speak(game, true);
+        return { id: "minigame_card", en: humor ? `${who} drew a minigame: ${game}. Let the games begin!` : `${who} drew a minigame: ${game}.`, de: humor ? `${who} hat ein Minispiel gezogen: ${german}. Auf die Plätze!` : `${who} hat ein Minispiel gezogen: ${german}.` };
+      }
+      case "mini": {
+        const def = window.Minigames.get(ev.game);
+        if (!def) return null;
+        return { id: "minigame_intro", en: speak(def.summary), de: speak(def.summary, true) };
+      }
+      case "miniReady": return { id: "minigame_start", en: "Let the game begin!", de: "Das Spiel beginnt!" };
+      case "miniTurn": {
+        const prefix = ev.prefixName ? `${who}, ` : "";
+        return { id: "minigame_turn", en: prefix + (speak(ev.prompt) || `${who} throws.`), de: prefix + (speak(ev.prompt, true) || `${who} wirft.`) };
+      }
+      case "miniHit": {
+        const score = window.Minigames.scoreOf(ev.dart);
+        return { id: "minigame_hit", en: `${score}.`, de: `${score}.` };
+      }
+      case "miniMiss": return { id: "minigame_miss", en: "Miss.", de: "Fehlwurf." };
+      case "miniEarned": return { id: "minigame_reward", en: `${who} banks ${ev.amount} points.`, de: `${who} sichert ${ev.amount} Punkte.` };
+      case "miniReward":
+        if (ev.kind === "shield") return { id: "minigame_reward", en: `${who} gets a shield.`, de: `${who} erhält ein Schild.` };
+        if (ev.kind === "life") return ev.amount > 0
+          ? { id: "minigame_reward", en: `${who} gains a life.`, de: `${who} erhält ein Leben.` }
+          : { id: "minigame_lose", en: `${who} loses a life.`, de: `${who} verliert ein Leben.` };
+        return ev.amount > 0 ? { id: "minigame_reward", en: `${who}, plus ${ev.amount} points.`, de: `${who}, plus ${ev.amount} Punkte.` } : null;
+      case "miniEliminated": return { id: "minigame_eliminated", en: `${who} is out.`, de: `${who} scheidet aus.` };
+      case "miniCountdown": return { id: "minigame_countdown", en: speak(ev.label), de: speak(ev.label, true) };
+      case "miniResult": {
+        if (ev.cancelled) return { id: "minigame_draw", en: "The minigame was cancelled.", de: "Das Minispiel wurde abgebrochen." };
+        if (ev.draw || !ev.winners.length) return { id: "minigame_draw", en: "The minigame is a draw.", de: "Das Minispiel ist unentschieden." };
+        const names = ev.winners.map(ctx.name).join(" and ");
+        const namesDe = ev.winners.map(ctx.name).join(" und ");
+        return { id: "minigame_win", en: `${names} win${ev.winners.length === 1 ? "s" : ""} the minigame.`, de: `${namesDe} ${ev.winners.length === 1 ? "gewinnt" : "gewinnen"} das Minispiel.` };
+      }
       case "retrieve": return { id: "royale_retrieve", en: "Please take your darts.", de: "Bitte die Darts ziehen." };
       case "round": return ev.number > 1 ? { id: "royale_round", en: `Round ${ev.number}.`, de: `Runde ${ev.number}.` } : null;
       case "gameOver": return { id: "royale_win", en: `${ev.winners.map(ctx.name).join(" and ")} win${ev.winners.length === 1 ? "s" : ""} the game.`, de: `${ev.winners.map(ctx.name).join(" und ")} gewinnt das Spiel.` };
@@ -77,7 +123,7 @@
   /** Queue the sound and the words of one phrase on the audio queue of the scoring page. */
   function play(spoken, playerName) {
     if (typeof queueAudioFile !== "function" || !spoken) return;
-    const replace = ["royale_bust", "royale_win", "royale_prison", "royale_freeze"].includes(spoken.id);
+    const replace = ["royale_bust", "royale_win", "royale_prison", "royale_freeze", "minigame_win"].includes(spoken.id);
     if (replace) clearGameAudio();
     const { players, currentPlayer, speechType, speechLanguage } = gameData;
     const name = playerName ?? currentPlayer?.name ?? "";
@@ -91,7 +137,7 @@
       const mode = announcementMode(settings, speechType);
       if (mode !== "AI" && mode !== "Hybrid") return recorded;
       const text = germanSpeech(settings, speechLanguage) ? spoken.de : spoken.en;
-      if (mode === "AI") return speech(text, signal, expiresAt).then((file) => file ?? recorded);
+      if (mode === "AI" || (spoken.id.startsWith("minigame_") && !recorded)) return speech(text, signal, expiresAt).then((file) => file ?? recorded);
       return withHybridName(settings, player, speechLanguage, recorded, recorded, signal, expiresAt);
     });
   }

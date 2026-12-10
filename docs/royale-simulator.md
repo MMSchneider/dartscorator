@@ -22,7 +22,7 @@ node tools/royale-simulator.js --compare classic.json my-deck.json --games 20000
 
 | Option | Meaning |
 | --- | --- |
-| `--games N` | Games of the main block (default 10000). 100000 games with all blocks take about 40 s on a 4-core PC. |
+| `--games N` | Games of the main block (default 10000). Run time varies with the selected deck, minigame frequency and available cores. |
 | `--seed S` | Seed of all random numbers (default 1). The same seed gives identical results. |
 | `--players N` | 2-6 players (default 4). With `--lineup` the number of entries; a longer or shorter lineup is cut or repeated. |
 | `--preset NAME` | `family`, `classic`, `casino` or `expert` (the presets of the game). |
@@ -41,6 +41,10 @@ node tools/royale-simulator.js --compare classic.json my-deck.json --games 20000
 The module can be used from code as well: `const { simulate, simulateAsync, PROFILES, STRATEGIES, compareResults, renderHtml } = require("./tools/royale-simulator.js")`.
 `simulate(options)` runs on one thread and returns the result object; `simulateAsync(options, {workers})` returns the same result
 using worker threads.
+
+The minigame report shows actual plays per Royale game, skipped cards by reason, draws, average and maximum throws, first-participant win rates, and points awarded or transferred. Win rates by bot skill are included alongside the overall risk-strategy comparisons. The bots choose segments from visible rule prompts, use the displayed sequence in Memory Master, and guess when the game hides its target. These are modeled throwing opportunities, so the duration column counts darts instead of elapsed time.
+
+Load the simulator's JSON into **Minigame settings → Simulation results** to view the per-game table in the dashboard.
 
 ## Simulated players
 

@@ -70,7 +70,7 @@ export function remoteKeyRoutes(db: DatabaseSync, { keypadAllowed }: ReturnType<
     const action = fields.get("action") ?? queryField(request, "action") ?? "poll";
     if (request.method === "POST" && action === "press") {
       const key = fields.get("key") ?? "";
-      if (!/^[0-9A-KMNOQR]$/.test(key)) throw new HttpError(400, "Unknown key");
+      if (!/^[0-9A-KMNOQRZ]$/.test(key)) throw new HttpError(400, "Unknown key");
       const pressId = fields.get("press_id");
       if (pressId !== undefined && !pressIdPattern.test(pressId)) throw new HttpError(400, "Invalid press ID");
       const boardScope = /^t(\d+)-b(\d)$/.exec(channel);

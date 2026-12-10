@@ -157,7 +157,7 @@ Choose **Dart Royale (cards and risk)** in **Game type**. Every turn is a series
 4. The optional **Gamble** card (not part of the ready-made decks, add it under **Cards and limits**) lets you hit a number to double the pot or lose it.
 5. While **Vision 1 or Vision 2 is on**, the game asks you after every third dart to take your darts out of the board, so the camera sees the empty board. Press **OK** (or the key **R**) when they are out. Without Vision this step is skipped.
 
-Enter the darts on the keypad as in the other games. **BANK** and **CONTINUE** are buttons on the game page, on the phone keypad (**Bank** and **Continue**) and the hardware keys **P** (bank) and **R** (continue). When a card needs an opponent, the numbers of the possible players blink on the keypad: press the number of the player.
+Enter the darts on the keypad as in the other games. **BANK** and **CONTINUE** are buttons on the game page, on the phone keypad (**Bank** and **Continue**) and the hardware keys **0** (the Miss key: bank) and **R** (continue). When a card needs an opponent, the numbers of the possible players blink on the keypad: press the number of the player.
 
 ### Settings
 
@@ -169,6 +169,8 @@ Enter the darts on the keypad as in the other games. **BANK** and **CONTINUE** a
 The result view shows the points, hit rate, busts and the highest pot of every player. Achievements (**Gambler**, **Banker**, **Thief**, **Jailbird**, **Ice Cold**, **The Lucky One**) are listed there. Change the sounds under **Settings → Sounds → Dart Royale**. A game can be paused and resumed like every other game. Dart Royale is not available in tournaments.
 
 The rules, the card list and the state machine are documented in [royale.md](royale.md). To try out card balances use the [simulator](royale-simulator.md).
+
+**Duel** and **Event** cards start one of 36 [minigames](minigames.md). You can also choose **Minigame Arcade** from the **Game type** list and play a single minigame or a random tournament. Open **Minigame settings** in either mode to adjust the rules or try a card in practice.
 
 ## Phone and hardware keypads
 

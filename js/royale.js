@@ -31,10 +31,16 @@
 // or not), DUEL (the darts of a duel), OVER (the game is finished). state.retrieve is set after every third physical dart: no dart
 // is accepted until retrieved() confirms that the darts are out of the board. The step only matters while a camera watches the board
 // (it must see the board without darts): setRetrieve(state, false) turns it off for games without Vision.
+//
+// Minigames: the cards miniDuel and miniEvent suspend the game (phase MINI, the interrupted turn stays untouched) and play a minigame
+// of the framework js/minigames/ (docs/minigames.md): choose a game by weight, choose an opponent (duels), introduction + Ready, play,
+// result. The rewards are applied exactly once when the game is decided; "continue" then resumes the turn with the decision (or ends it
+// when a Double-or-Nothing duel was lost). Minigame darts never touch the throwing streak or the reward level of the turn.
 (function (root) {
   "use strict";
 
-  const PHASE = { THROW: "THROW", DECISION: "DECISION", CHOOSE: "CHOOSE_OPPONENT", GAMBLE: "GAMBLE_OFFER", DUEL: "DUEL", OVER: "GAME_OVER" };
+  const Mini = typeof module !== "undefined" && module.exports ? require("./minigames/index.js") : root.Minigames;
+  const PHASE = { THROW: "THROW", DECISION: "DECISION", CHOOSE: "CHOOSE_OPPONENT", GAMBLE: "GAMBLE_OFFER", DUEL: "DUEL", MINI: "MINIGAME", OVER: "GAME_OVER" };
   const MULT = { S: 1, D: 2, T: 3 };
   const BULL = 25;
   const EVENT_LOG_SIZE = 60;
@@ -72,23 +78,28 @@
     highRisk: { category: "negative", count: 1, title: "High Risk", text: "Hit a given double or triple", advanced: true },
     steal5: { category: "interactive", count: 3, title: "Steal 5", text: "Take up to 5 points from an opponent", stealing: true },
     steal10: { category: "interactive", count: 1, title: "Steal 10", text: "Take up to 10 points from an opponent", stealing: true },
-    duel: { category: "interactive", count: 2, title: "Duel", text: "Challenge an opponent for 5 points", stealing: true },
+    duel: { category: "interactive", count: 2, title: "Target Duel", text: "Challenge an opponent for 5 points", stealing: true },
     robinHood: { category: "interactive", count: 1, title: "Robin Hood", text: "Take up to 5 points from the leader", stealing: true },
     lock: { category: "interactive", count: 1, title: "Lock", text: "Protects your banked points from the next theft" },
     gift: { category: "interactive", count: 1, title: "Gift", text: "+5 in the pot, give 3 points to the last" },
     revenge: { category: "interactive", count: 1, title: "Revenge", text: "Challenge somebody who stole from you", stealing: true },
     gamble: { category: "gamble", count: 0, title: "Gamble", text: "Hit a number: double the pot or lose it" },
+    miniDuel: { category: "minigame", count: 12, title: "Duel", text: "Challenge an opponent to a minigame", minigame: "duel" },
+    miniEvent: { category: "minigame", count: 4, title: "Event", text: "Everybody plays a minigame", minigame: "event" },
   };
   const TYPE_NAMES = Object.keys(CARD_TYPES);
-  const CATEGORIES = ["throwing", "positive", "negative", "interactive", "freeze"];
+  const CATEGORIES = ["throwing", "positive", "negative", "interactive", "freeze", "minigame"];
   const DECK_SIZE = 200;
 
-  // The share of every category in the deck (percent of 200 cards). Family: 3 attempts, no advanced challenges, no stealing.
+  // The share of every category in the deck (percent of 200 cards) WITHOUT minigames. Family: 3 attempts, no advanced challenges,
+  // no stealing. The minigame cards (Duel and Event) are added on top by the minigame frequency of the configuration (config.minigames.
+  // frequency, default `minigames` of the preset): their share is taken from the throwing cards, so the default Classic deck is
+  // 60 / 17 / 7 / 3 / 5 / 8 percent throwing / positive / negative / freeze / interactive / minigame cards.
   const PRESETS = {
-    family: { label: "Family", attempts: 3, pct: { throwing: 75, positive: 18, negative: 2, interactive: 0, freeze: 5 }, noAdvanced: true, noStealing: true },
-    classic: { label: "Classic", attempts: 1, pct: { throwing: 68, positive: 17, negative: 7, interactive: 5, freeze: 3 } },
-    casino: { label: "Casino", attempts: 1, pct: { throwing: 55, positive: 23, negative: 10, interactive: 10, freeze: 2 } },
-    expert: { label: "Expert", attempts: 1, pct: { throwing: 80, positive: 10, negative: 7, interactive: 2, freeze: 1 } },
+    family: { label: "Family", attempts: 3, minigames: "occasional", pct: { throwing: 75, positive: 18, negative: 2, interactive: 0, freeze: 5 }, noAdvanced: true, noStealing: true },
+    classic: { label: "Classic", attempts: 1, minigames: "balanced", pct: { throwing: 68, positive: 17, negative: 7, interactive: 5, freeze: 3 } },
+    casino: { label: "Casino", attempts: 1, minigames: "party", pct: { throwing: 55, positive: 23, negative: 10, interactive: 10, freeze: 2 } },
+    expert: { label: "Expert", attempts: 1, minigames: "occasional", pct: { throwing: 80, positive: 10, negative: 7, interactive: 2, freeze: 1 } },
   };
 
   const DEFAULT_CONFIG = {
@@ -145,16 +156,22 @@
     return result;
   }
 
-  /** The quantities of a preset: its percentages per category on 200 cards, spread over the allowed cards of the category. */
-  function presetCards(name) {
+  /**
+   * The quantities of a preset: its percentages per category on 200 cards, spread over the allowed cards of the category.
+   * frequency = the minigame frequency (off / occasional / balanced / party / madness, default: the preset's own): that share of
+   * the deck are Duel and Event cards (3 : 1), taken from the throwing cards so the deck stays at 200 cards.
+   */
+  function presetCards(name, frequency) {
     const preset = PRESETS[name] || PRESETS.classic;
+    const share = Mini.FREQUENCY[Object.hasOwn(Mini.FREQUENCY, frequency) ? frequency : preset.minigames] || 0;
+    const pct = { ...preset.pct, throwing: Math.max(10, preset.pct.throwing - share), minigame: share };
     const cards = Object.fromEntries(TYPE_NAMES.map((type) => [type, 0]));
     for (const category of CATEGORIES) {
       const types = TYPE_NAMES.filter((type) => {
         const info = CARD_TYPES[type];
         return info.category === category && !(preset.noAdvanced && info.advanced) && !(preset.noStealing && (info.stealing || category === "interactive"));
       });
-      const counts = allocate(Math.round((preset.pct[category] * DECK_SIZE) / 100), types.map((type) => CARD_TYPES[type].count));
+      const counts = allocate(Math.round((pct[category] * DECK_SIZE) / 100), types.map((type) => CARD_TYPES[type].count));
       types.forEach((type, index) => (cards[type] = counts[index]));
     }
     return cards;
@@ -165,10 +182,13 @@
     const c = input && typeof input === "object" ? input : {};
     const preset = c.preset === "custom" || PRESETS[c.preset] ? c.preset : DEFAULT_CONFIG.preset;
     const base = PRESETS[preset] || PRESETS.classic;
-    let cards = presetCards(preset === "custom" ? "classic" : preset);
+    const minigames = Mini.normalizeConfig(c.minigames);
+    const asked = c.minigames && Object.hasOwn(Mini.FREQUENCY, c.minigames.frequency) ? c.minigames.frequency : base.minigames || "balanced";
+    minigames.frequency = asked;
+    let cards = presetCards(preset === "custom" ? "classic" : preset, asked);
     if (c.cards && typeof c.cards === "object") {
       const given = Object.fromEntries(TYPE_NAMES.map((type) => [type, clampInt(c.cards[type], 0, 500, 0)]));
-      if (given.number > 0 || given.bull > 0) cards = given;
+      if (given.number > 0 || given.bull > 0 || given.wildcard > 0) cards = given;
     }
     const disabled = Array.isArray(c.disabled) ? c.disabled.filter((type) => TYPE_NAMES.includes(type)) : [];
     disabled.forEach((type) => (cards[type] = 0));
@@ -198,7 +218,16 @@
       rotation: ["rotate", "fixed", "random"].includes(c.rotation) ? c.rotation : DEFAULT_CONFIG.rotation,
       tiebreak: c.tiebreak === "shared" ? "shared" : "suddenDeath",
       humor: c.humor === true || c.humor === "1" || c.humor === 1, // funny announcements (presentation only)
+      minigames,
       handicaps,
+      // "arcade": the Minigame Arcade (a sequence of minigames, no deck); the client sets it, it is not a saved setting
+      kind: c.kind === "arcade" ? "arcade" : "royale",
+      arcade: {
+        mode: c.arcade && c.arcade.mode === "tournament" ? "tournament" : "single",
+        game: c.arcade && typeof c.arcade.game === "string" ? c.arcade.game : "",
+        rounds: clampInt(c.arcade && c.arcade.rounds, 1, 30, 5),
+        games: c.arcade && Array.isArray(c.arcade.games) ? c.arcade.games.filter((key) => typeof key === "string").slice(0, 40) : [],
+      },
     };
   }
 
@@ -233,6 +262,26 @@
     return Object.fromEntries(TYPE_NAMES.map((type) => [type, (100 * (config.cards[type] || 0)) / total]));
   }
 
+  /** Apply a frequency to a custom deck, preserving its size and existing card ratios where possible. */
+  function rebalanceMinigameCards(cards, frequency) {
+    const regular = TYPE_NAMES.filter((type) => !CARD_TYPES[type].minigame);
+    const total = deckOf({ cards }).length;
+    const miniTotal = clampInt(Math.round(total * Mini.FREQUENCY[frequency] / 100), Math.max(0, total - 500 * regular.length), Math.min(1000, total - 1), 0);
+    const [duels] = allocate(miniTotal, [3, 1]);
+    const miniDuel = Math.max(miniTotal - 500, Math.min(500, duels));
+    const miniEvent = miniTotal - miniDuel;
+    const starter = ["number", "bull", "wildcard"].find((type) => cards[type]) || "number";
+    const quantities = allocate(total - miniTotal - 1, regular.map((type) => cards[type] || 0));
+    const next = Object.fromEntries(regular.map((type, i) => [type, Math.min(500, quantities[i] + Number(type === starter))]));
+    let remaining = total - miniTotal - Object.values(next).reduce((sum, quantity) => sum + quantity, 0);
+    for (const type of regular.sort((a, b) => (cards[b] || 0) - (cards[a] || 0))) {
+      const added = Math.min(remaining, 500 - next[type]);
+      next[type] += added;
+      remaining -= added;
+    }
+    return { ...next, miniDuel, miniEvent };
+  }
+
   // ------------------------------------------------------------------ the game
   function newStats() {
     return {
@@ -241,6 +290,7 @@
       pointsGained: 0, pointsLost: 0, pointsStolen: 0, pointsStolenFrom: 0, pointsGiven: 0,
       freezes: 0, freezePotMax: 0, prisons: 0, shieldsUsed: 0, secondChancesUsed: 0, lockHeld: 0, duelsWon: 0, duelsLost: 0,
       positiveInTurnMax: 0, cards: {},
+      minigames: 0, minigamesWon: 0, minigamesLost: 0, minigamesDrawn: 0, minigamePoints: 0, minigameDarts: 0, minigameHits: 0, minigameKinds: {},
     };
   }
 
@@ -277,6 +327,13 @@
       challenge: null,
       pending: null,
       duel: null,
+      mini: null, // the running minigame while phase is MINI, see startMinigame
+      minigameRecords: [], // completed minigames and their inputs, included in checkpoints and the final record
+      miniHistory: [], // keys of the minigames played, newest first (no repeats within the protection window)
+      miniTurn: null, // turnCount of the last minigame (cooldown)
+      miniRound: 0, // minigames started in this round (limit per round)
+      miniChallenged: {}, // player index -> turnCount at which the player was last challenged (opponent mode "least recently")
+      turnCount: 0,
       deck: [],
       discard: [],
       darts: 0,
@@ -291,8 +348,29 @@
       winners: [],
     };
     state.rng = state.seed;
+    if (config.kind === "arcade") {
+      state.deck = [];
+      state.arcade = { pair: 0 };
+      state.order = state.players.map((_, index) => index);
+      startArcadeGame(state);
+      return state;
+    }
     state.deck = Array.isArray(deck) ? deck.slice() : shuffle(state, deckOf(config));
     startRound(state, false);
+    return state;
+  }
+
+  /** Fill fields on pre-expansion Royale checkpoints while preserving the deck and random state. */
+  function restoreMinigames(state) {
+    if (!state) return state;
+    state.config.minigames ??= normalizeConfig({ preset: state.config.preset }).minigames;
+    state.config.kind ??= "royale";
+    state.miniHistory ??= [];
+    state.miniTurn ??= null;
+    state.miniRound ??= 0;
+    state.miniChallenged ??= {};
+    state.minigameRecords ??= [];
+    for (const player of state.players) player.stats = { ...newStats(), ...player.stats };
     return state;
   }
 
@@ -346,6 +424,7 @@
 
   function startRound(state, advanceStarter) {
     const count = state.players.length;
+    state.miniRound = 0;
     const eligible = state.players.map((_, index) => index).filter((index) => alive(state, index) && (!state.tiebreak || state.tiebreak.players.includes(index)));
     if (advanceStarter) {
       if (state.config.rotation === "rotate") state.starter = (state.starter + 1) % count;
@@ -368,6 +447,8 @@
     state.challenge = null;
     state.pending = null;
     state.duel = null;
+    state.mini = null;
+    state.turnCount++;
     cur(state).stats.turns++;
     emit(state, "turn", { player: state.current });
     beginCard(state, drawNumberCard(state));
@@ -375,7 +456,7 @@
 
   function endTurn(state, reason) {
     const player = cur(state);
-    player.shield = false;
+    player.shield = Boolean(player.miniShield);
     player.secondChance = false;
     player.stats.positiveInTurnMax = Math.max(player.stats.positiveInTurnMax, state.positiveInTurn);
     discardCard(state);
@@ -501,6 +582,8 @@
       case "tripleHit": return setChallenge(state, "multi", { target: randomNumber(), need: 3, fixedMult: 3 });
       case "highRisk": return setChallenge(state, "exact", { seg: { n: randomNumber(), m: random(state) < 0.5 ? "D" : "T" } });
       case "gamble": state.phase = PHASE.GAMBLE; return undefined;
+      case "miniDuel": return startMinigame(state, "duel");
+      case "miniEvent": return startMinigame(state, "event");
       default: return special(state, card);
     }
   }
@@ -668,6 +751,335 @@
     }
   }
 
+  // ---- minigames
+  /** The configuration of the minigames, in the form of the framework (config.minigames is already normalised). */
+  const miniConfig = (state) => state.config.minigames;
+
+  /**
+   * A Duel or Event card was drawn: draw the minigame (by weight, within the limits of the configuration), then ask for the
+   * opponent (duel, mode "manual") or start at once. When nothing can be played (no opponent, cooldown, no eligible game) the card
+   * does nothing and the turn goes on with the decision.
+   */
+  function startMinigame(state, kind) {
+    const cfg = miniConfig(state);
+    const skip = (reason) => {
+      emit(state, "miniSkipped", { player: state.current, kind, reason });
+      state.phase = PHASE.DECISION;
+    };
+    const others = opponents(state);
+    const participants = kind === "duel" ? 2 : 1 + others.length;
+    if (others.length === 0) return skip("noTarget");
+    if (cfg.cooldown > 0 && state.miniTurn !== null && state.turnCount - state.miniTurn <= cfg.cooldown) return skip("cooldown");
+    if (cfg.maxPerRound > 0 && state.miniRound >= cfg.maxPerRound) return skip("limit");
+    const env = { category: kind, players: participants, history: state.miniHistory, camera: state.retrieveDarts !== false };
+    const def = Mini.pickGame(cfg, env, () => random(state));
+    if (!def) return skip("noGame");
+    state.miniRound++;
+    state.miniTurn = state.turnCount;
+    state.miniHistory.unshift(def.key);
+    state.miniHistory.length = Math.min(state.miniHistory.length, 20);
+    if (kind === "event") return beginMinigame(state, def.key, kind, [state.current, ...others.slice().sort((a, b) => afterCurrent(state, a) - afterCurrent(state, b))]);
+    const choice = chooseOpponent(state, others, cfg.opponent);
+    if (choice === null) {
+      state.pending = { kind: "mini", options: others, limit: 0, game: def.key };
+      state.phase = PHASE.CHOOSE;
+      emit(state, "miniDraw", { player: state.current, kind, game: def.key, name: def.name });
+      if (others.length === 1) doChoose(state, others[0]);
+      return undefined;
+    }
+    emit(state, "miniDraw", { player: state.current, kind, game: def.key, name: def.name });
+    return beginMinigame(state, def.key, kind, [state.current, choice]);
+  }
+
+  /** The opponent of a duel by the configured mode; null = the player chooses (manual). */
+  function chooseOpponent(state, options, mode) {
+    if (mode === "manual" || options.length === 1) return options.length === 1 ? options[0] : null;
+    const player = cur(state);
+    const bySeat = (a, b) => afterCurrent(state, a) - afterCurrent(state, b);
+    if (mode === "random") return options[randomInt(state, options.length)];
+    if (mode === "leader") return options.slice().sort((a, b) => state.players[b].banked - state.players[a].banked || bySeat(a, b))[0];
+    if (mode === "nearest") {
+      return options.slice().sort((a, b) => Math.abs(state.players[a].banked - player.banked) - Math.abs(state.players[b].banked - player.banked) || bySeat(a, b))[0];
+    }
+    const last = (i) => (state.miniChallenged[i] === undefined ? -1 : state.miniChallenged[i]); // leastRecent
+    return options.slice().sort((a, b) => last(a) - last(b) || bySeat(a, b))[0];
+  }
+
+  /** The reward plan of a minigame: what is at stake (shown before the start) and how the result is applied. */
+  function miniPlan(state, def, kind, participants, game) {
+    const cfg = miniConfig(state);
+    const points = cfg.points;
+    let type = cfg.rewardOf[def.key] || (kind === "duel" ? cfg.duelReward : cfg.eventReward);
+    if (def.key === "bossBattle") type = "coop";
+    if (def.key === "bountyHunter") type = "bounty";
+    if (kind === "event" && ["steal", "doubleOrNothing", "survival"].includes(type)) type = "standard";
+    if (kind === "duel" && type === "coop") type = "standard";
+    if (state.config.kind === "arcade" && ["steal", "doubleOrNothing", "shield", "survival"].includes(type)) type = "standard";
+    if (type === "survival" && state.config.mode !== "survival") type = "standard";
+    const P = type === "highStakes" ? points.highStakes : type === "jackpot" ? points.jackpot : type === "steal" ? points.steal : type === "coop" ? points.coop : points.standard;
+    const name = state.players[participants[0]].name;
+    const lines = [];
+    if (type === "doubleOrNothing") lines.push({ key: "{name}: win and the pot of {pot} doubles, lose and it is gone", values: { name, pot: state.pot } });
+    else if (type === "steal") lines.push({ key: "The winner takes up to {points} points from the loser", values: { points: P } });
+    else if (type === "shield") lines.push({ key: kind === "duel" ? "The winner gets a shield" : "The winners get a shield", values: {} });
+    else if (type === "survival") lines.push({ key: "The winner gains a life, the loser loses one", values: {} });
+    else if (type === "coop") lines.push({ key: "Win together: {points} points, shared by contribution", values: { points: P } });
+    else if (type === "bounty") lines.push({ key: "Successful hunters share up to {points} points from {name}", values: { points: game.data.bounty, name: game.names[game.data.leader] } });
+    else lines.push({ key: kind === "duel" ? "The winner gets {points} points" : "Each winner gets {points} points", values: { points: P } });
+    if (def.key === "goldRush") lines.push({ key: "Collected treasure is banked immediately and kept even on a draw", values: {} });
+    else lines.push({ key: "A draw changes nothing", values: {} });
+    return { type, points: P, lines };
+  }
+
+  /** Create the minigame, show its introduction. players = host player indexes (the current player first). */
+  function beginMinigame(state, key, kind, players) {
+    const cfg = miniConfig(state);
+    const def = Mini.get(key);
+    const seed = Math.floor(random(state) * 4294967296) >>> 0;
+    const m = Mini.create(key, {
+      players, names: players.map((i) => state.players[i].name), config: cfg, seed,
+      assist: players.map((i) => cfg.difficulty[String(state.players[i].id)] || 0),
+      context: { banked: players.map((i) => state.players[i].banked), pot: state.pot },
+    });
+    if (kind === "duel") state.miniChallenged[players[1]] = state.turnCount;
+    state.mini = { key, kind, m, plan: miniPlan(state, def, kind, players, m), applied: null, earned: [], after: "decision" };
+    state.phase = PHASE.MINI;
+    state.challenge = null;
+    emit(state, "mini", { player: state.current, kind, game: key, players: players.slice(), plan: state.mini.plan });
+    return undefined;
+  }
+
+  const hostOf = (state, slot) => state.mini.m.players[slot];
+
+  // ---- the Minigame Arcade: the same minigames without the card game (config.kind "arcade")
+
+  /** Eligible arcade games for the selected roster and mode. A directly chosen game may have zero draw weight. */
+  function arcadeGames(arcade, config, count, history = []) {
+    if (count < 2) return [];
+    if (arcade.mode === "single") {
+      const def = Mini.get(arcade.game);
+      const size = def?.category === "duel" ? 2 : count;
+      return def && config.enabled[def.key] && size >= def.minPlayers && size <= def.maxPlayers ? [def] : [];
+    }
+    const { games } = arcade;
+    const enabled = games.length ? Object.fromEntries(games.map((key) => [key, config.enabled[key]])) : config.enabled;
+    return Mini.eligible({ ...config, enabled }, { category: "any", players: count, history });
+  }
+  /**
+   * Start the next minigame of the arcade: the chosen game (single mode) or a game drawn by weight from the selection (tournament).
+   * A duel is played by two players, taken from all pairs in turn (the starter alternates); every other game by all players, the
+   * starter rotates. Points are the rewards of the minigame (the "standard" reward and its siblings).
+   */
+  function startArcadeGame(state) {
+    const cfg = miniConfig(state);
+    const arcade = state.config.arcade;
+    const count = state.players.length;
+    const pool = arcadeGames(arcade, cfg, count, state.miniHistory);
+    const def = arcade.mode === "single" ? pool[0] : Mini.pickFrom(pool, cfg.weights, () => random(state));
+    if (!def) return finish(state, topBanked(state, state.order));
+    state.miniHistory.unshift(def.key);
+    state.miniHistory.length = Math.min(state.miniHistory.length, 20);
+    let players;
+    if (def.category === "duel") {
+      const pairs = [];
+      for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) pairs.push([i, j]);
+      const index = state.arcade.pair++;
+      const pair = pairs[index % pairs.length];
+      players = Math.floor(index / pairs.length) % 2 ? [pair[1], pair[0]] : pair;
+    } else {
+      const first = (state.round - 1) % count;
+      players = state.players.map((_, i) => (first + i) % count);
+    }
+    state.current = players[0];
+    emit(state, "round", { number: state.round, starter: state.current });
+    emit(state, "miniDraw", { player: state.current, kind: def.category === "duel" ? "duel" : "event", game: def.key, name: def.name });
+    return beginMinigame(state, def.key, def.category === "duel" ? "duel" : "event", players);
+  }
+
+  /** The last minigame of the arcade is over: the player with the most points wins (a tie is shared). */
+  function finishArcade(state) {
+    const single = state.config.arcade.mode === "single" && state.config.arcade.rounds === 1;
+    const last = state.mini;
+    state.mini = null;
+    if (single && last?.applied) return finish(state, last.applied.winners.length ? last.applied.winners : last.m.players.slice());
+    return finish(state, topBanked(state, state.players.map((_, index) => index)));
+  }
+
+  /** The introduction is confirmed: the minigame starts. */
+  function miniReady(state) {
+    return act(state, () => {
+      if (state.phase !== PHASE.MINI || state.mini.m.stage !== "intro") return reject("no-intro");
+      Mini.ready(state.mini.m);
+      emit(state, "miniReady", { game: state.mini.key });
+      if (state.mini.m.done) finishMinigame(state);
+      return undefined;
+    });
+  }
+
+  /** A non-dart input of the minigame (bank, pass, bid, hide, confirm ...). */
+  function miniAction(state, name, payload) {
+    return act(state, () => {
+      if (state.phase !== PHASE.MINI) return reject("no-minigame");
+      const answer = Mini.action(state.mini.m, name, payload);
+      if (answer.ok === false) return answer;
+      if (state.mini.m.done) finishMinigame(state);
+      return undefined;
+    });
+  }
+
+  /** A participant leaves the minigame (disconnected remote player): see Minigames.forfeit. */
+  function miniForfeit(state, slot) {
+    return act(state, () => {
+      if (state.phase !== PHASE.MINI || state.mini.m.done) return reject("no-minigame");
+      if (!Number.isInteger(slot) || slot < 0 || slot >= state.mini.m.n) return reject("invalid-player");
+      if (state.mini.m.forfeits?.includes(slot)) return reject("invalid-player");
+      Mini.forfeit(state.mini.m, slot);
+      if (state.mini.m.done) finishMinigame(state);
+      return undefined;
+    });
+  }
+
+  /** Cancel the running minigame: a draw, nothing is rewarded. */
+  function miniCancel(state) {
+    return act(state, () => {
+      if (state.phase !== PHASE.MINI || state.mini.m.done) return reject("no-minigame");
+      Mini.cancel(state.mini.m);
+      finishMinigame(state);
+      return undefined;
+    });
+  }
+
+  /** The result was seen: the interrupted turn goes on (decision), or ends when a Double-or-Nothing duel was lost. */
+  function miniContinue(state) {
+    return act(state, () => {
+      if (state.phase !== PHASE.MINI || !state.mini.m.done) return reject("no-result");
+      if (state.config.kind === "arcade") {
+        if (state.round >= state.config.arcade.rounds) return finishArcade(state);
+        state.mini = null;
+        state.round++;
+        return startArcadeGame(state);
+      }
+      const { after } = state.mini;
+      state.mini = null; // the Duel / Event card stays on the table while the turn goes on
+      if (!alive(state, state.current)) return endTurn(state, "eliminated");
+      if (after === "lose") {
+        const player = cur(state);
+        if (player.shield) {
+          player.shield = false;
+          player.miniShield = false;
+          player.stats.shieldsUsed++;
+          emit(state, "shieldUsed", { player: state.current });
+        } else {
+          emit(state, "failed", { player: state.current, kind: "miniDuel" });
+          return bust(state, "miniDuel");
+        }
+      }
+      state.phase = PHASE.DECISION;
+      return undefined;
+    });
+  }
+
+  /** Add banked points to a player (a minigame reward is banked at once); never negative, returns the amount. */
+  function award(state, index, amount) {
+    const given = Math.max(0, Math.floor(amount));
+    const player = state.players[index];
+    player.banked += given;
+    player.stats.pointsGained += given;
+    player.stats.minigamePoints += given;
+    return given;
+  }
+
+  /** Transfer banked points from one player to another (a Lock stops one transfer); returns the amount moved. */
+  function transfer(state, from, to, limit, cause) {
+    const victim = state.players[from];
+    if (victim.lock) {
+      victim.lock = false;
+      victim.stats.lockHeld++;
+      emit(state, "lockHeld", { player: to, victim: from });
+      return 0;
+    }
+    const amount = Math.max(0, Math.min(Math.floor(limit), victim.banked));
+    victim.banked -= amount;
+    victim.stats.pointsStolenFrom += amount;
+    const thief = state.players[to];
+    thief.banked += amount;
+    thief.stats.pointsStolen += amount;
+    thief.stats.minigamePoints += amount;
+    victim.stolenBy[to] = (victim.stolenBy[to] || 0) + amount;
+    emit(state, "steal", { player: to, victim: from, amount, cause });
+    return amount;
+  }
+
+  /** The minigame is decided: statistics and rewards, exactly once (state.mini.applied guards against a second call). */
+  function finishMinigame(state) {
+    const mini = state.mini;
+    if (mini.applied) return;
+    const { m, plan } = mini;
+    const res = m.result;
+    const winners = res.winners.map((slot) => hostOf(state, slot));
+    const losers = res.losers.map((slot) => hostOf(state, slot));
+    const changes = (mini.earned || []).slice();
+    const note = (player, kind, amount) => changes.push({ player, kind, amount });
+    m.players.forEach((index) => {
+      const stats = state.players[index].stats;
+      stats.minigames++;
+      stats.minigameKinds[mini.key] = stats.minigameKinds[mini.key] || { played: 0, won: 0 };
+      stats.minigameKinds[mini.key].played++;
+      if (res.cancelled) return;
+      if (winners.includes(index)) { stats.minigamesWon++; stats.minigameKinds[mini.key].won++; }
+      else if (res.draw) stats.minigamesDrawn++;
+      else stats.minigamesLost++;
+    });
+    if (!res.draw && !res.cancelled && winners.length) {
+      const transfers = (res.extra && res.extra.transfers) || null;
+      if (transfers) {
+        transfers.forEach((t) => {
+          const moved = transfer(state, hostOf(state, t.from), hostOf(state, t.to), t.amount, mini.key);
+          if (moved) { note(hostOf(state, t.from), "points", -moved); note(hostOf(state, t.to), "points", moved); }
+        });
+      } else if (plan.type === "coop") {
+        if (!res.extra || res.extra.bossDefeated !== false) {
+          const weights = m.players.map((_, slot) => Math.max(0, (res.contributions && res.contributions[slot]) || 0));
+          const shares = allocate(plan.points, weights.some((w) => w > 0) ? weights : m.players.map((_, slot) => (res.winners.includes(slot) ? 1 : 0)));
+          shares.forEach((share, slot) => { if (share > 0) note(hostOf(state, slot), "points", award(state, hostOf(state, slot), share)); });
+        }
+      } else if (plan.type === "steal") {
+        const moved = transfer(state, losers[0], winners[0], plan.points, mini.key);
+        if (moved) { note(losers[0], "points", -moved); note(winners[0], "points", moved); }
+      } else if (plan.type === "doubleOrNothing") {
+        if (winners.includes(state.current)) {
+          const before = state.pot;
+          const added = addPot(state, state.pot);
+          state.players[state.current].stats.pointsGained += added;
+          emit(state, "multiplier", { player: state.current, factor: 2, from: before, to: state.pot });
+          note(state.current, "pot", added);
+        } else if (losers.includes(state.current)) mini.after = "lose";
+      } else if (plan.type === "shield") {
+        winners.forEach((index) => {
+          const winner = state.players[index];
+          const already = Boolean(winner.miniShield);
+          winner.shield = true;
+          winner.miniShield = true; // a card awarded to another player stays with them until they need it
+          if (!already) note(index, "shield", 1);
+          emit(state, "shield", { player: index, already });
+        });
+      } else if (plan.type === "survival") {
+        winners.forEach((index) => { state.players[index].lives++; note(index, "life", 1); });
+        losers.forEach((index) => {
+          const loser = state.players[index];
+          loser.lives = Math.max(0, loser.lives - 1);
+          note(index, "life", -1);
+          if (loser.lives === 0) emit(state, "eliminated", { player: index });
+        });
+      } else {
+        winners.forEach((index) => note(index, "points", award(state, index, plan.points)));
+      }
+    }
+    mini.applied = { winners, losers, draw: res.draw, cancelled: res.cancelled, changes, scores: res.scores || null, note: res.note || null };
+    (state.minigameRecords ??= []).push({ round: state.round, turn: state.turnCount, game: m, rewards: plan, outcome: mini.applied });
+    emit(state, "miniResult", { player: state.current, game: mini.key, winners, losers, draw: res.draw, changes, cancelled: res.cancelled });
+  }
+
   // ---- actions of the player
   /** The player on turn chooses an opponent (a steal or a duel). */
   function choose(state, index) {
@@ -676,8 +1088,12 @@
 
   function doChoose(state, index) {
     if (state.phase !== PHASE.CHOOSE || !state.pending || !state.pending.options.includes(index)) return reject("invalid-choice");
-    const { kind, limit } = state.pending;
+    const { kind, limit, game } = state.pending;
     state.pending = null;
+    if (kind === "mini") {
+      beginMinigame(state, game, "duel", [state.current, index]);
+      return undefined;
+    }
     if (kind === "steal") {
       steal(state, index, limit, state.card.type);
       state.phase = PHASE.DECISION;
@@ -767,16 +1183,33 @@
     return act(state, () => {
       if (state.over) return reject("game-over");
       if (state.retrieve) return reject("retrieve-darts");
-      if (state.phase !== PHASE.THROW && state.phase !== PHASE.DUEL) return reject("not-throwing");
+      if (state.phase !== PHASE.THROW && state.phase !== PHASE.DUEL && state.phase !== PHASE.MINI) return reject("not-throwing");
+      if (state.phase === PHASE.MINI && !Mini.view(state.mini.m).input.dart) return reject("not-throwing");
       const n = Number(d && d.n);
       const m = d && MULT[d.m] ? d.m : "S";
       if (!Number.isInteger(n) || !((n >= 0 && n <= 20) || n === BULL) || (n === BULL && m === "T")) return reject("invalid-dart");
       const thrown = { n, m: n === 0 ? "S" : m };
-      const thrower = state.phase === PHASE.DUEL ? (state.duel.step === 0 ? state.duel.challenger : state.duel.opponent) : state.current;
+      const thrower = state.phase === PHASE.MINI ? hostOf(state, state.mini.m.active)
+        : state.phase === PHASE.DUEL ? (state.duel.step === 0 ? state.duel.challenger : state.duel.opponent) : state.current;
+      const mini = state.phase === PHASE.MINI ? state.mini : null;
+      const played = mini && Mini.dart(mini.m, d && d.dist !== undefined ? { ...thrown, dist: d.dist } : thrown);
+      if (played && !played.ok) return played;
       state.players[thrower].stats.darts++;
       state.darts++;
       emit(state, "dart", { player: thrower, dart: thrown });
-      if (state.phase === PHASE.DUEL) duelDart(state, thrown);
+      if (mini) {
+        // a minigame dart: no streak, no reward level, no challenge statistics of the turn
+        const stats = state.players[thrower].stats;
+        stats.minigameDarts++;
+        if (n !== 0) stats.minigameHits++;
+        if (played.effect?.points) {
+          const amount = award(state, thrower, played.effect.points);
+          (mini.earned ??= []).push({ player: thrower, kind: "points", amount });
+          emit(state, "miniEarned", { player: thrower, amount });
+        }
+        emit(state, n === 0 ? "miniMiss" : "miniHit", { player: thrower, dart: thrown });
+        if (mini.m.done) finishMinigame(state);
+      } else if (state.phase === PHASE.DUEL) duelDart(state, thrown);
       else throwDart(state, thrown);
       if (state.darts % 3 === 0 && !state.over && state.retrieveDarts !== false) {
         state.retrieve = true;
@@ -848,6 +1281,7 @@
     state.streak = 0;
     if (player.shield) {
       player.shield = false;
+      player.miniShield = false;
       player.stats.shieldsUsed++;
       emit(state, "shieldUsed", { player: state.current });
       state.challenge = null;
@@ -885,15 +1319,18 @@
   function actions(state) {
     const phase = state.phase;
     const blocked = state.over || state.retrieve;
+    const mini = phase === PHASE.MINI ? Mini.view(state.mini.m) : null;
     return {
       phase,
-      canThrow: (phase === PHASE.THROW || phase === PHASE.DUEL) && !blocked,
+      mini: mini ? { stage: mini.stage, canReady: mini.stage === "intro", canContinue: mini.stage === "done", buttons: mini.input.buttons, choices: mini.input.choices } : null,
+      canThrow: (phase === PHASE.THROW || phase === PHASE.DUEL || (mini && mini.input.dart)) && !blocked,
       canBank: phase === PHASE.DECISION && !state.mustContinue,
       canContinue: phase === PHASE.DECISION,
       canChoose: phase === PHASE.CHOOSE ? state.pending.options.slice() : [],
       canAnswerGamble: phase === PHASE.GAMBLE,
       mustRetrieve: state.retrieve && !state.over,
-      thrower: phase === PHASE.DUEL ? (state.duel.step === 0 ? state.duel.challenger : state.duel.opponent) : state.current,
+      thrower: mini ? (mini.active === null ? state.current : hostOf(state, mini.active))
+        : phase === PHASE.DUEL ? (state.duel.step === 0 ? state.duel.challenger : state.duel.opponent) : state.current,
     };
   }
 
@@ -906,6 +1343,12 @@
     if (stats.prisons >= 2) earned.push("jailbird");
     if (stats.freezePotMax >= 15) earned.push("iceCold");
     if (stats.positiveInTurnMax >= 3) earned.push("lucky");
+    if (stats.minigamesWon >= 3) earned.push("arcade");
+    if (stats.minigames >= 3 && stats.minigamesWon === stats.minigames) earned.push("unbeaten");
+    const kinds = stats.minigameKinds || {};
+    if (kinds.tugOfWar?.won && kinds.powerPull?.won) earned.push("ropeMaster");
+    if (kinds.bossBattle?.won) earned.push("bossSlayer");
+    if (kinds.goldRush?.won) earned.push("treasureCollector");
     return earned;
   }
 
@@ -919,6 +1362,7 @@
       banked: player.banked,
       won: state.winners.includes(index),
       targetAccuracy: s.normalThrows ? s.normalHits / s.normalThrows : 0,
+      minigameAccuracy: s.minigameDarts ? s.minigameHits / s.minigameDarts : 0,
       riskIndex: decisions ? s.continues / decisions : 0,
       bankingEfficiency: s.potBanked + s.potLost ? s.potBanked / (s.potBanked + s.potLost) : 0,
       bustRate: s.turns ? s.busts / s.turns : 0,
@@ -928,7 +1372,8 @@
 
   const api = {
     PHASE, MULT, BULL, CARD_TYPES, TYPE_NAMES, CATEGORIES, PRESETS, DEFAULT_CONFIG, DECK_SIZE, JACKPOT,
-    normalizeConfig, presetCards, deckOf, deckShares, parseCard, cardCode, allocate, clone,
+    normalizeConfig, presetCards, deckOf, deckShares, rebalanceMinigameCards, parseCard, cardCode, allocate, clone,
+    Minigames: Mini, restoreMinigames, arcadeGames, miniReady, miniAction, miniForfeit, miniCancel, miniContinue,
     newGame, dart, bank, next, choose, gamble, retrieved, setRetrieve, actions, nextRewards, rewardAt, playerReport, achievements, random, randomInt,
   };
 

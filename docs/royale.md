@@ -41,7 +41,7 @@ Actions mutate the state in place and return `{ok, events}` or a refusal:
 | `actions(state)`, `nextRewards(state)` | What is allowed now (for the buttons and the keypad) and the next rewards. |
 | `playerReport`, `achievements` | Statistics and achievements of a player. |
 
-Phases: `THROW`, `DECISION`, `CHOOSE_OPPONENT`, `GAMBLE_OFFER`, `DUEL`, `GAME_OVER`. After every third physical dart `state.retrieve` is set; the engine accepts nothing but `retrieved` until then, whatever the phase. The step is only for games with a camera: `setRetrieve(state, false)` (`state.retrieveDarts`) skips it and releases a waiting step. `RoyaleGame.syncRetrieve` sets it from `window.DartScoratorVisionMode.active()` (Vision 1 or Vision 2 switched on, [js/visionMode.js](../js/visionMode.js)) when a game is created or restored and before every dart. Every state change is also reported as an event (`state.events`), which the UI turns into messages, sounds and animations (`RoyaleBoard.eventText`).
+The phases are `THROW`, `DECISION`, `CHOOSE_OPPONENT`, `GAMBLE_OFFER`, `DUEL`, `MINIGAME`, and `GAME_OVER`. The `MINIGAME` phase has its own introduction, play and result stages. It preserves the interrupted turn's pot and reward progression. In camera-assisted Royale play, `state.retrieve` marks the dart retrieval step after every third dart. `RoyaleGame.syncRetrieve` uses the enabled Vision mode when a game is created or restored and before each dart. Automatic minigame recognition is deferred. Events in `state.events` drive on-screen messages, sounds and animations.
 
 ### Configuration
 
@@ -49,14 +49,16 @@ The saved `royale_config` (column of `game_settings`, normalised by `Royale.norm
 
 `preset`, `cards` (per card type quantity, `null` = the preset), `mode` (`rounds`, `target`, `survival`), `rounds`, `target`, `lives`, `attempts` (darts per target), `rotation` (`rotate`, `fixed`, `random`), `tiebreak` (`suddenDeath`, `shared`), `reward` (`{base, step}`), `potLimit` (0 = none), `handicaps` (player id → `{points, attempts}`) and `humor`.
 
+The `minigames` and `arcade` settings control the expansion and standalone mode. See [Minigames and Arcade](minigames.md) for the controls, reward rules and recovery.
+
 ### Keys
 
 The camera, the phone keypad and the Dartkeypad use the same key path as every other game: number keys, `K` (bull), `M` (miss), `N`/`O` (double/triple) and the actions below. The keys are only active while the engine accepts them (the phone keypad greys out the others).
 
 | Key | Dart Royale |
 | --- | --- |
-| `P` (LED 26) | Bank (or "No thanks" at a gamble offer). |
-| `R` (LED 28) | Darts are out / continue / accept a gamble. Without anything to do it is redo, as elsewhere. |
+| `0` / Miss (`M`, LED 23) | Bank (or "No thanks" at a gamble offer). No dart is accepted while a decision is open, so the Miss key is free; on the phone keypad it is relabelled **Bank**. |
+| `R` (LED 28) | Ready, darts out, continue, or the current confirmation. After Undo it redoes the pending action. |
 | `Q` (LED 27) | Undo. |
 | `1`..`n` | The number of the player while an opponent is chosen. The LEDs of the possible players blink. |
 
@@ -70,11 +72,12 @@ When a game ends, the finish payload contains `royaleStats` per player. `src/gam
 
 - `node tests/js/royale_test.js`: rules, presets, the retrieve flow, undo determinism and 600 randomised fuzz games.
 - `node --test tests/node-core/royale.test.cjs`: settings round trip, migration and result storage.
+- `node tests/js/royale_minigames_test.js` covers the minigame transitions, reward handling, persistence and Arcade.
 - The balancing simulator is described in [royale-simulator.md](royale-simulator.md).
 
 ## Limitations
 
-- No tournament support (matches in tournaments use 301, 501 or 701, Cricket, Connect Four and Around the World).
+- Arcade supports its own random minigame tournament. The shared dashboard tournament workflow uses 301, 501 or 701, Cricket, Connect Four and Around the World.
 - The Royale statistics are saved per game, but there is no report page, career statistics view or aggregated endpoint for them yet.
 - Quantities in a custom deck are per card type; the number cards are always spread evenly over 1-20 and cannot be set per number.
 - The Dynamic Commentary system has no Royale events; sounds and the spoken phrases of the game are used instead.

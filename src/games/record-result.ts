@@ -87,9 +87,9 @@ const royaleCounters = [
   "turns", "darts", "normalThrows", "normalHits", "challenges", "challengesWon", "longestStreak", "busts", "banks", "continues",
   "bigContinues", "potBanked", "potLost", "highestPot", "highestBank", "pointsGained", "pointsLost", "pointsStolen", "pointsStolenFrom",
   "pointsGiven", "freezes", "freezePotMax", "prisons", "shieldsUsed", "secondChancesUsed", "lockHeld", "duelsWon", "duelsLost",
-  "positiveInTurnMax",
+  "positiveInTurnMax", "minigames", "minigamesWon", "minigamesLost", "minigamesDrawn", "minigamePoints", "minigameDarts", "minigameHits",
 ];
-const royaleAchievements = ["gambler", "banker", "thief", "jailbird", "iceCold", "lucky"];
+const royaleAchievements = ["gambler", "banker", "thief", "jailbird", "iceCold", "lucky", "arcade", "unbeaten", "ropeMaster", "bossSlayer", "treasureCollector"];
 
 /** Only the known counters are stored, as limited whole numbers; the cards are counted per type of card. */
 function royaleStats(input: unknown) {
@@ -98,8 +98,15 @@ function royaleStats(input: unknown) {
   const cards = Object.fromEntries(Object.entries(jsonObject(stats.cards)).slice(0, 40)
     .filter(([name]) => /^[A-Za-z0-9]{1,20}$/.test(name))
     .map(([name, count]) => [name, Math.max(0, Math.min(100_000, Math.trunc(numberField(count))))]));
+  // played and won per minigame (the Minigame Arcade and the minigame cards of Dart Royale)
+  const minigameKinds = Object.fromEntries(Object.entries(jsonObject(stats.minigameKinds)).slice(0, 40)
+    .filter(([name]) => /^[A-Za-z0-9]{1,30}$/.test(name))
+    .map(([name, entry]) => {
+      const kind = jsonObject(entry);
+      return [name, { played: Math.max(0, Math.min(100_000, Math.trunc(numberField(kind.played)))), won: Math.max(0, Math.min(100_000, Math.trunc(numberField(kind.won)))) }];
+    }));
   const achievements = Array.isArray(stats.achievements) ? stats.achievements.filter(name => royaleAchievements.includes(String(name))) : [];
-  return { ...counters, cards, achievements };
+  return { ...counters, cards, minigameKinds, achievements };
 }
 
 function careers(old: Record<string, SQLOutputValue>, row: GameStats, fields: Record<string, unknown>) {
@@ -133,6 +140,7 @@ export function resultRecorder(db: DatabaseSync) {
   `);
   const cricket = db.prepare("INSERT INTO cricket_player_stats VALUES (?, ?, ?, ?)");
   const royale = db.prepare("INSERT INTO royale_player_stats VALUES (?, ?, ?, ?)");
+  const minigames = db.prepare("INSERT INTO royale_minigame_records VALUES (?, ?)");
   const player = db.prepare("SELECT * FROM players WHERE id = ?");
   const careerColumns = [...Object.keys(careerCounters), "allTimeHighestTotal", "allTimeCheckoutQuote", "allTimeAverage", "allTimeGamesPlayed"];
   const career = db.prepare(`UPDATE players SET ${careerColumns.map(column => column + " = ?").join(", ")} WHERE id = ?`);
@@ -158,6 +166,15 @@ export function resultRecorder(db: DatabaseSync) {
       history.run(id, gameType, legacyText(info.gameFormat), legacyText(info.checkinRule), legacyText(info.checkoutRule),
         rounded(numberField(info.numSets)), rounded(numberField(info.numLegs)),
         utcText(start), utcText(end), duration, winner > 0 ? winner : null, tournament?.id ?? null, tournament?.matchId ?? null);
+      if ((gameType === "royale" || gameType === "arcade") && Array.isArray(info.minigameRecords) && info.minigameRecords.length) {
+        const records = info.minigameRecords.filter((entry) => {
+          const record = jsonObject(entry);
+          const game = jsonObject(record.game);
+          return Number.isInteger(game.id) && game.done === true && Array.isArray(game.inputs) && game.inputs.length <= 1200
+            && Array.isArray(game.players) && game.players.length >= 2 && game.players.length <= 8 && Boolean(record.outcome);
+        });
+        if (records.length) minigames.run(id, JSON.stringify(records));
+      }
       let recorded = 0;
       for (const entry of players) {
         const row = jsonObject(entry);
@@ -173,7 +190,7 @@ export function resultRecorder(db: DatabaseSync) {
         if (gameType === "cricket") {
           cricket.run(id, playerId, Math.max(0, rounded(numberField(row.cricketMarks))), JSON.stringify(targets(row.cricketTargetHits)));
         }
-        if (gameType === "royale") {
+        if (gameType === "royale" || gameType === "arcade") {
           royale.run(id, playerId, Math.max(0, Math.min(100_000, rounded(numberField(row.royaleBanked)))), JSON.stringify(royaleStats(row.royaleStats)));
         }
         if (!nonCareerGameTypes.includes(gameType)) {

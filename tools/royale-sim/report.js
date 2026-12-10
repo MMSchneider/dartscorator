@@ -129,6 +129,13 @@ function formatSummary(result, { markdown = false } = {}) {
   table(["Pot", "At banking", "Lost at a bust"], main.bankPots.bins.map((bin, i) => [bin.label, pct(bin.share), pct(main.bustPots.bins[i].share)]));
   out.push(`Average pot at banking ${num(main.bankPots.average)}, average pot lost at a bust ${num(main.bustPots.average)}.`);
 
+  if (main.minigames?.played) {
+    heading("Minigames");
+    out.push(minigameSummary(main.minigames));
+    table(minigameHeaders, minigameRows(main.minigames));
+    table(["Skill", "Minigames played", "Win rate", "Points received"], main.byProfile.map((p) => [p.name, p.minigames, pct(p.minigameWinRate), p.minigamePoints]));
+  }
+
   heading("Recommendations");
   out.push(...result.recommendations.map((r) => `${markdown ? "- " : ""}[${r.severity}] ${r.area}: ${r.text}`));
   out.push(`(${NOTICE})`);
@@ -367,6 +374,11 @@ function renderHtml(result) {
     ["Longest challenge streak of all games", main.overall.longestStreak],
   ]));
 
+  if (main.minigames?.played) {
+    sections.push(`<h2>Minigames</h2><p>${esc(minigameSummary(main.minigames))}</p>`);
+    sections.push(htmlTable(minigameHeaders, minigameRows(main.minigames)));
+    sections.push(htmlTable(["Skill", "Minigames played", "Win rate", "Points received"], main.byProfile.map((p) => [p.name, p.minigames, pct(p.minigameWinRate), p.minigamePoints])));
+  }
   sections.push("<h2>Configuration used</h2>");
   sections.push(`<p>${esc(configLine(result))}</p>`);
   sections.push(htmlTable(["Card", "Category", "Quantity", "% of the deck"], result.deck.filter((c) => c.quantity > 0).map((c) => [c.title, c.category, c.quantity, num(c.percent, 1)])));
@@ -389,6 +401,21 @@ ${sections.join("\n")}
 </body>
 </html>
 `;
+}
+
+const minigameHeaders = ["Minigame", "Played", "Draws", "Avg darts", "Most darts", "1st participant wins", "Points received", "Points taken"];
+
+/** Present the host rewards and measured throw counts for minigames that were played. */
+function minigameRows(stats) {
+  return stats.games.filter((game) => game.played).map((game) => [
+    game.name, game.played, game.draws, num(game.avgThrows, 1), game.maxThrows,
+    pct(game.firstSeatWinRate), game.pointsAwarded, game.pointsTaken,
+  ]);
+}
+
+/** Describe the actual draw rate and the number of skipped cards in the same block. */
+function minigameSummary(stats) {
+  return `${stats.played} played (${num(stats.perGame, 2)} per game), ${stats.skipped} skipped. First-participant wins exclude draws.`;
 }
 
 module.exports = { formatSummary, formatComparison, renderHtml, barChart, hBarChart, textTable, cardRows, configLine };

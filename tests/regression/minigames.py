@@ -1,0 +1,213 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Verify Arcade setup, phone keypad input and checkpoint recovery against the native Node web app."""
+
+import argparse
+import json
+import os
+import socket
+import sqlite3
+import subprocess
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+from support import create_player, eventually, post
+
+
+def verify_minigames(browser, origin, api, players):
+    """Play one Power Pull through the dashboard and recover its undone final throw."""
+    assert post(api, "/php/save_selected_players.php", [{"id": player} for player in players[:2]]) == {"success": True}
+    errors = []
+    with browser.new_context(base_url=origin) as desktop, browser.new_context(
+        base_url=origin, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True
+    ) as remote:
+        page = desktop.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto("/index.html", wait_until="domcontentloaded")
+        page.wait_for_function("() => document.querySelectorAll('#arcade-game option').length === 36")
+        page.locator("#game-type").select_option("arcade")
+        page.locator("#arcade-game").select_option("powerPull")
+        page.locator("#arcade-minigames-open").click()
+        expect(page.locator("#minigameSettingsModal")).to_be_visible()
+        report = {"kind": "royale-simulation", "main": {"games": 100000, "minigames": {
+            "played": 100, "skipped": 0, "games": [{"key": "powerPull", "played": 100,
+                "draws": 2, "avgThrows": 20, "maxThrows": 40, "firstSeatWinRate": 0.5,
+                "pointsAwarded": 490, "pointsTaken": 0}],
+        }}}
+        page.locator("#minigame-report").set_input_files({
+            "name": "simulation.json", "mimeType": "application/json", "buffer": json.dumps(report).encode()
+        })
+        expect(page.locator("#minigame-report-output tr").last).to_contain_text("Power Pull")
+        page.locator("#minigame-entry").select_option("powerPull")
+        expect(page.locator(".minigame-admin-art svg")).to_be_visible()
+        page.locator("[name='params.winDistance']").fill("20")
+        page.locator("[name='params.fast']").check()
+        page.locator("#minigame-test").click()
+        page.locator("#minigame-test-stage").get_by_role("button", name="Ready").click()
+        page.locator("[data-test-dart='20']").click()
+        expect(page.locator("#minigame-test-stage")).to_have_attribute("data-stage", "done")
+        page.locator("#minigame-save").click()
+        expect(page.locator("#minigameSettingsModal")).to_be_hidden()
+        page.locator("#start-game-button").click()
+        page.wait_for_url("**/game.html?new=1")
+        page.wait_for_function("() => gameData?.royale?.mini?.m.stage === 'intro'")
+        assert page.evaluate("gameData.gameType === 'arcade' && gameData.royale.config.arcade.rounds === 1 && gameData.royale.mini.m.params.winDistance === 20")
+        expect(page.locator("#rbBoard .mg-card-art svg")).to_be_visible()
+
+        keypad = remote.new_page()
+        keypad.on("pageerror", lambda error: errors.append(str(error)))
+        keypad.goto("/keypad.html", wait_until="domcontentloaded")
+        expect(keypad.locator("#ok-action")).to_contain_text("Ready", timeout=20000)
+        display = remote.new_page()
+        display.on("pageerror", lambda error: errors.append(str(error)))
+        display.goto("/display.html", wait_until="domcontentloaded")
+        expect(display.locator("#ry-display")).to_contain_text("Power Pull", timeout=20000)
+        keypad.locator("#ok-action").tap()
+        page.wait_for_function("() => gameData.royale.mini.m.stage === 'play'")
+        page.evaluate("processKeypadData('J')")
+        page.wait_for_function("() => gameData.royale.mini.m.done")
+        assert page.evaluate("gameData.royale.players[0].banked === 5")
+        expect(keypad.locator("#ok-action")).to_contain_text("Continue", timeout=20000)
+        keypad.locator(".actions [data-key='Q']").tap()
+        page.wait_for_function("() => !gameData.royale.mini.m.done")
+        assert page.evaluate("gameData.royale.players[0].banked === 0")
+
+        # A fresh visit without ?new=1 resumes the current checkpoint and its redo history.
+        page.evaluate("() => window.DartScoratorSaveBeforeExit()")
+        page.goto("/game.html?resume=1", wait_until="domcontentloaded")
+        page.wait_for_function("() => gameData?.royale?.mini?.m.stage === 'play'")
+        expect(keypad.locator("#keypad-redo")).to_be_enabled(timeout=20000)
+        keypad.locator("#keypad-redo").tap()
+        page.wait_for_function("() => gameData.royale.mini.m.done && gameData.royale.players[0].banked === 5")
+        expect(keypad.locator("#ok-action")).to_contain_text("Continue", timeout=20000)
+        keypad.locator("#ok-action").tap()
+        page.wait_for_function("() => gameData.gameFinished")
+        assert not errors, errors
+        return page.evaluate("gameData.gameId")
+
+
+def verify_royale_interruption(browser, origin, api, players):
+    """Draw a Duel through the public scoring page and resume the original pot and turn."""
+    config = {
+        "preset": "custom", "rounds": 1, "cards": {"number": 1, "miniDuel": 1},
+        "minigames": {
+            "opponent": "manual",
+            "params": {"powerPull": {"fast": True, "winDistance": 20}},
+        },
+    }
+    assert post(api, "/php/save_selected_players.php", [{"id": player} for player in players]) == {"success": True}
+    with browser.new_context(base_url=origin, viewport={"width": 1280, "height": 800}) as scorer:
+        page = scorer.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto("/index.html", wait_until="domcontentloaded")
+        config["minigames"]["enabled"] = page.evaluate(
+            "() => Object.fromEntries(Minigames.list().map(({ key }) => [key, key === 'powerPull']))"
+        )
+        assert post(api, "/php/save_settings.php", {
+            "gameType": "royale", "royaleConfig": config, "bullOff": False,
+        }) == {"success": True}
+        page.goto("/game.html?new=1", wait_until="domcontentloaded")
+        page.wait_for_function("() => gameData?.royale?.phase === 'THROW'")
+        page.evaluate("processKeypadData('J')")
+        page.wait_for_function("() => gameData.royale.phase === 'DECISION'")
+        before = page.evaluate("() => { const r = gameData.royale; return [r.current, r.pot, r.level, r.streak]; }")
+        page.evaluate("processKeypadData('R')")
+        page.wait_for_function("() => gameData.royale.phase === 'CHOOSE_OPPONENT'")
+        page.evaluate("processKeypadData('2')")
+        expect(page.locator("#rbBoard .mg-card-art svg")).to_be_visible()
+        page.evaluate("processKeypadData('R')")
+        page.evaluate("processKeypadData('J')")
+        page.wait_for_function("() => gameData.royale.mini.m.done")
+        page.evaluate("processKeypadData('R')")
+        page.wait_for_function("() => gameData.royale.phase === 'DECISION'")
+        assert page.evaluate("() => { const r = gameData.royale; return [r.current, r.pot, r.level, r.streak]; }") == before
+        assert page.evaluate("gameData.royale.players[0].banked") == 5
+        page.evaluate("processKeypadData('M')")
+        page.evaluate("processKeypadData('M')")
+        page.evaluate("processKeypadData('M')")
+        page.wait_for_function("() => gameData.gameFinished")
+        assert not errors, errors
+
+
+def main():
+    """Start the compiled native app with isolated data and run both browser flows."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--node", default="node", help="Path to the project's Node.js executable")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[2]
+    with tempfile.TemporaryDirectory(prefix="dartscorator-minigames-") as directory, sync_playwright() as playwright:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        origin = f"http://127.0.0.1:{port}"
+        path = Path(directory)
+        database = path / "game.db"
+        environment = os.environ | {
+            "DARTSCORATOR_DB_PATH": str(database),
+            "DARTS_DATA_DIR": directory,
+            "DARTS_SOUND_LIBRARY_DIR": str(path / "sounds"),
+            "DARTSCORATOR_CORE_HOST": "127.0.0.1",
+            "DARTSCORATOR_CORE_PORT": str(port),
+            "DARTSCORATOR_PUBLIC_WEB": "1",
+        }
+        with (path / "server.log").open("w+", encoding="utf-8") as log:
+            server = subprocess.Popen(
+                [args.node, "dist/core/src/server/main.js"], cwd=root, env=environment, stdout=log, stderr=log
+            )
+            try:
+                api = playwright.request.new_context(base_url=origin)
+
+                def healthy():
+                    """Check the disposable HTTP listener while the app migrates the database."""
+                    try:
+                        return api.get("/api/health", timeout=1000).ok
+                    except Exception:
+                        return False
+
+                eventually(healthy, bool, "native health check")
+                browser = playwright.chromium.launch()
+                try:
+                    players = [create_player(api, f"ZZ Arcade {name}") for name in ("One", "Two", "Three")]
+                    game_id = verify_minigames(browser, origin, api, players)
+
+                    def journal():
+                        """Read the Arcade result after the scorer's asynchronous finish request."""
+                        with closing(sqlite3.connect(database)) as conn:
+                            row = conn.execute("SELECT records FROM royale_minigame_records WHERE game_id = ?", (game_id,)).fetchone()
+                        return json.loads(row[0]) if row else None
+
+                    records = eventually(journal, bool, "Arcade journal committed to SQLite")
+                    assert ["dart", 0, 20, "S"] in records[0]["game"]["inputs"]
+                    verify_royale_interruption(browser, origin, api, players)
+                finally:
+                    browser.close()
+            except Exception:
+                log.seek(0)
+                print(log.read())
+                raise
+            finally:
+                server.terminate()
+                server.wait(timeout=10)
+    print("Native Arcade, TV display, phone keypad, resume, archived result and Royale interruption passed.")
+
+
+if __name__ == "__main__":
+    main()

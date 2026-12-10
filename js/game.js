@@ -16,8 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-//import { GameData } from "./GameData.js";
-// Ensure GameData is available
+// Start or recover the scoring page, select its game class and update the live scoring UI.
 if (typeof GameData === "undefined") {
   throw new Error("GameData class not loaded");
 }
@@ -34,7 +33,7 @@ function gameFor(type, base) {
   if (type === "connect4") return base.isConnectFour ? base : ConnectFourGame.from(base);
   if (type === "cricket") return base.isCricket ? base : CricketGame.from(base);
   if (type === "around") return base.isAroundWorld ? base : AroundWorldGame.from(base);
-  if (type === "royale") return base.isRoyale ? base : RoyaleGame.from(base);
+  if (type === "royale" || type === "arcade") return base.isRoyale && base.gameType === type ? base : RoyaleGame.from(base);
   return base.isConnectFour || base.isCricket || base.isAroundWorld || base.isRoyale ? Object.assign(new GameData(), base) : base;
 }
 
@@ -202,12 +201,18 @@ function updateGameSettings() {
       const caption = element.closest(".settings-group").querySelector(".settings-label");
       if (caption) caption.textContent = gameText(label);
     };
-    relabel("gameTypeDisplay", "Game Type:", "Dart Royale");
-    document.getElementById("gameFormatDisplay").textContent = c.mode === "target"
-      ? gameText("First to {n} points", { n: c.target }) : c.mode === "survival" ? gameText("Survival · {lives} lives", { lives: c.lives })
-      : gameText("{n} rounds", { n: c.rounds });
-    relabel("checkinDisplay", "Deck:", gameData.presetLabel());
-    relabel("checkoutDisplay", "Darts per target:", String(c.attempts));
+    relabel("gameTypeDisplay", "Game Type:", gameData.isArcade ? "Minigame Arcade" : "Dart Royale");
+    if (gameData.isArcade) {
+      document.getElementById("gameFormatDisplay").textContent = gameText(c.arcade.rounds === 1 ? "Single minigame" : "{n} minigames", { n: c.arcade.rounds });
+      relabel("checkinDisplay", "Mode:", c.arcade.mode === "tournament" ? "Random tournament" : (window.Minigames.get(c.arcade.game) || { name: "Minigame" }).name);
+      document.getElementById("checkoutDisplay").closest(".settings-group").style.display = "none";
+    } else {
+      document.getElementById("gameFormatDisplay").textContent = c.mode === "target"
+        ? gameText("First to {n} points", { n: c.target }) : c.mode === "survival" ? gameText("Survival · {lives} lives", { lives: c.lives })
+        : gameText("{n} rounds", { n: c.rounds });
+      relabel("checkinDisplay", "Deck:", gameData.presetLabel());
+      relabel("checkoutDisplay", "Darts per target:", String(c.attempts));
+    }
   } else if (gameData.isCricket || gameData.isAroundWorld) {
     const relabel = (id, label, value) => {
       const element = document.getElementById(id);

@@ -123,26 +123,28 @@ function processKeypadData(value) {
   // a match that another device took over is not scored here any more, a finished match is final (js/matchMode.js)
   const matchMode = window.DartScoratorMatchMode;
   if (matchMode && (matchMode.blocked || (matchMode.finished && dataString !== "R"))) return;
+  const canMultiply = !gameData.isRoyale || !gameData.royale || window.Royale.actions(gameData.royale).canThrow;
 
   if (dataString.length === 1 && KEYPAD_NUMBERS[dataString]) {
     blinkingOff();
+    // M is the 0 key: a miss, or the Bank key of Dart Royale and the minigames while a decision is open (js/royaleGame.js)
     gameData.handleThrow(parseInt(KEYPAD_NUMBERS[dataString]));
   }
 
   if (dataString === "N") {
-    handleMultiplier(2);
+    if (canMultiply) handleMultiplier(2);
     console.log(
       `2x button clicked, multiplier set to ${gameData.currentMultiplier}`
     );
   } else if (dataString === "O") {
-    handleMultiplier(3);
+    if (canMultiply) handleMultiplier(3);
     console.log(
       `3x button clicked, multiplier set to ${gameData.currentMultiplier}`
     );
-  } else if (dataString === "P") {
-    console.log(`P Button`);
-    // Dart Royale: bank the pot
-    if (gameData.isRoyale) gameData.handleBankKey();
+  } else if (dataString === "P" && gameData.isRoyale) {
+    gameData.handleBankKey(); // retain the dedicated Bank key used by earlier DartPad layouts
+  } else if (dataString === "Z" && gameData.isRoyale) {
+    gameData.redo();
   } else if (dataString === "Q") {
     console.log(`Q Button`);
     gameData.undo();
@@ -151,6 +153,7 @@ function processKeypadData(value) {
     // OK of the result of a leg / set / game, otherwise redo
     if (gameData.pendingWin) DartScoratorResult.ok();
     // Dart Royale: the darts are out of the board / continue; otherwise redo
+    else if (gameData.isRoyale && gameData.canRedoMinigameAction()) gameData.redo();
     else if (gameData.isRoyale && gameData.handleOkKey()) return;
     else gameData.redo();
   }

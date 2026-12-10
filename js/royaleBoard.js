@@ -57,6 +57,8 @@
     revenge: { tone: "orange", suit: "♦", icon: "fa-hand-fist" },
     gift: { tone: "orange", suit: "♦", icon: "fa-gift" },
     gamble: { tone: "pink", suit: "♥", icon: "fa-dice" },
+    miniDuel: { tone: "violet", suit: "⚔", icon: "fa-hand-fist" },
+    miniEvent: { tone: "violet", suit: "★", icon: "fa-users" },
   };
 
   const SEGMENT = (seg) => `${seg.m === "D" ? "D" : seg.m === "T" ? "T" : ""}${seg.n}`;
@@ -93,12 +95,20 @@
       case "steal5": return { ...out, title: "Steal", big: "−5", text: "Attack an opponent" };
       case "steal10": return { ...out, title: "Steal", big: "−10", text: "Attack an opponent" };
       case "robinHood": return { ...out, title: "Robin Hood", text: "Take from the leader" };
-      case "duel": return { ...out, title: "Duel", text: "Challenge an opponent" };
+      case "duel": return { ...out, title: "Target Duel", text: "Challenge an opponent" };
+      case "miniDuel": return { ...out, title: "Duel", big: "VS", text: "Challenge an opponent to a minigame" };
+      case "miniEvent": return { ...out, title: "Event", big: "?", text: "Everybody plays a minigame" };
       case "revenge": return { ...out, title: "Revenge", text: "Challenge a thief" };
       case "gift": return { ...out, title: "Gift", big: "+5", text: "Give 3 to the last" };
       case "gamble": return { ...out, title: "Gamble", big: "×2?", text: "Double the pot or lose it" };
       default: return { ...out, title: card.type, big: "?", text: "" };
     }
+  }
+
+  /** The English name of a minigame by its key ("tugOfWar" -> "Tug of War"); translated by the caller. */
+  function gameName(key) {
+    const def = window.Minigames && window.Minigames.get(key);
+    return def ? def.name : key;
   }
 
   /** What the player has to do with the darts now: {main, sub}. */
@@ -110,7 +120,8 @@
       case "THROW": return { main: "ENTER DART", sub: challengeLine(r) };
       case "DUEL": return { main: "DUEL", sub: t("{name} · hit {target}", { name: name(r.thrower), target: r.duel ? r.duel.target : "" }) };
       case "DECISION": return r.mustContinue ? { main: "CONTINUE", sub: "You have to play on" } : { main: "BANK OR CONTINUE?", sub: `${name(r.current)}` };
-      case "CHOOSE_OPPONENT": return { main: "CHOOSE AN OPPONENT", sub: "Press the number of the player" };
+      case "CHOOSE_OPPONENT": return { main: "CHOOSE AN OPPONENT", sub: r.pendingGame ? (r.pendingGameName || gameName(r.pendingGame)) : "Press the number of the player" };
+      case "MINIGAME": return { main: "MINIGAME", sub: r.mini ? r.mini.view.name : "" };
       case "GAMBLE_OFFER": return { main: "GAMBLE?", sub: "Hit the number: double the pot, or lose it" };
       default: return { main: "", sub: "" };
     }
@@ -176,6 +187,10 @@
       case "suddenDeath": return { key: "Sudden death: {players}", values: { players: ev.players.map(n).join(", ") } };
       case "eliminated": return { key: "{name} is out", values: { name: who } };
       case "retrieve": return { key: "Take your darts out of the board", values: {} };
+      case "miniDraw": return { key: ev.kind === "event" ? "{name} drew an event: {game}" : "{name} drew a duel: {game}", values: { name: who, game: t(ev.name || gameName(ev.game)) } };
+      case "miniSkipped": return { key: { noTarget: "Minigame skipped: nobody to play with", cooldown: "Minigame skipped: too soon after the last one", limit: "Minigame skipped: enough in this round", noGame: "Minigame skipped: no game available" }[ev.reason] || "Minigame skipped", values: {} };
+      case "miniResult": return ev.draw || !ev.winners.length ? { key: "The minigame is a draw", values: {} }
+        : { key: ev.winners.length === 1 ? "{names} wins the minigame" : "{names} win the minigame", values: { names: ev.winners.map(n).join(" & ") } };
       case "gameOver": return ev.winners.length === 1
         ? { key: "{name} wins!", values: { name: n(ev.winners[0]) } }
         : { key: "{names} win!", values: { names: ev.winners.map(n).join(" & ") } };
@@ -206,6 +221,11 @@
 
   function cardHtml(r, card) {
     if (!card) return '<div class="rb-card rb-card-empty"></div>';
+    // the cards that start a minigame have their own artwork (js/minigameCards.js)
+    if ((card.type === "miniDuel" || card.type === "miniEvent") && window.MinigameCards) {
+      const kind = card.type === "miniDuel" ? "duel" : "event";
+      return `<div class="rb-card rb-card-art tone-violet" data-type="${esc(card.type)}" role="img" aria-label="${esc(t(card.title))}">${window.MinigameCards.generic(kind, { title: t(card.title), text: t(card.text), idPrefix: "rbc" })}</div>`;
+    }
     return `<div class="rb-card tone-${card.tone}" data-type="${esc(card.type)}" role="img" aria-label="${esc(t(card.title))} ${esc(card.big)}">
       <span class="rb-suit rb-suit-top">${card.suit}</span>
       <span class="rb-card-title">${esc(t(card.title))}</span>
@@ -217,9 +237,19 @@
   }
 
   function modeText(r) {
+    if (r.arcade) return t("Game {round} of {rounds}", { round: Math.min(r.round, r.limit), rounds: r.limit });
     if (r.mode === "target") return t("First to {target} points", { target: r.limit });
     if (r.mode === "survival") return t("Survival · {lives} lives", { lives: r.limit });
     return t("Round {round} of {rounds}", { round: Math.min(r.round, r.limit), rounds: r.limit });
+  }
+
+  /** The inside of the title bar: the name of the game, the mode and the cards left. */
+  function topHtml(r) {
+    return r.arcade
+      ? `<div class="rb-brand"><strong>${esc(t("MINIGAME ARCADE"))}</strong></div>
+        <div class="rb-meta"><span>${esc(modeText(r))}</span></div>`
+      : `<div class="rb-brand"><strong>DART ROYALE</strong><small>${esc(t("RISK · THROW · BANK"))}</small></div>
+        <div class="rb-meta"><span>${esc(modeText(r))}</span><span>${esc(t("Deck {n}", { n: r.deckLeft }))}</span></div>`;
   }
 
   /** The HTML of the whole field for the live state r (state.royale). */
@@ -237,10 +267,7 @@
       r.mustContinue ? `<span class="rb-badge is-hot">${esc(t("Forced play"))}</span>` : "",
     ].join("");
     return `
-      <div class="rb-top">
-        <div class="rb-brand"><strong>DART ROYALE</strong><small>${esc(t("RISK · THROW · BANK"))}</small></div>
-        <div class="rb-meta"><span>${esc(modeText(r))}</span><span>${esc(t("Deck {n}", { n: r.deckLeft }))}</span></div>
-      </div>
+      <div class="rb-top">${topHtml(r)}</div>
       <div class="rb-players" style="--n:${r.players.length}">${r.players.map((p, i) => playerHtml(r, p, i)).join("")}</div>
       <div class="rb-stage">
         <div class="rb-pot"><small>${esc(t("POINTS AT RISK"))}</small><b class="rb-pot-value">${r.pot}</b><div class="rb-status">${status}</div></div>
@@ -254,11 +281,55 @@
       <ul class="rb-events" aria-label="${esc(t("Recent events"))}">${events}</ul>`;
   }
 
+  /**
+   * A minigame is running: the players and the recent events stay, the stage is the minigame (js/minigameView.js). The minigame
+   * container is kept between renders so that its animations (rope, hearts, bricks ...) can run from state to state.
+   * options.onAction(id, payload) is called by the buttons of the minigame (the screens that only show it pass none).
+   */
+  function renderMini(element, r, options) {
+    if (element.dataset.mode !== "mini") {
+      element.innerHTML = `<div class="rb-top"></div><div class="rb-players"></div><div class="rb-minibox"></div><ul class="rb-events"></ul>`;
+      element.dataset.mode = "mini";
+    }
+    element.querySelector(".rb-top").innerHTML = topHtml(r);
+    const players = element.querySelector(".rb-players");
+    players.style.setProperty("--n", r.players.length);
+    const mini = r.mini;
+    players.innerHTML = r.players.map((p, i) => playerHtml({ ...r, options: null }, p, i)).join("");
+    players.querySelectorAll(".rb-player").forEach((card, i) => {
+      card.classList.toggle("is-active", mini.view.active !== null && mini.hosts[mini.view.active] === i);
+      card.classList.toggle("is-in-mini", mini.hosts.includes(i));
+    });
+    element.querySelector(".rb-events").innerHTML = r.events.map((ev) => {
+      const line = eventText(ev, r.players);
+      return line ? `<li data-type="${esc(ev.type)}">${esc(t(line.key, line.values))}</li>` : "";
+    }).filter(Boolean).slice(-4).reverse().join("");
+    const box = element.querySelector(".rb-minibox");
+    if (window.MinigameView) {
+      window.MinigameView.render(box, mini.view, {
+        t, color: (slot) => `var(--player-${mini.hosts[slot] % 6}, #d6b04c)`,
+        stake: { lines: mini.stake }, outcome: mini.outcome ? { lines: mini.outcome.lines } : null,
+        onAction: options && options.onAction, compact: Boolean(options && options.compact), autoReady: mini.autoReady,
+        autoTimers: options?.autoTimers,
+        reducedMotion: window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      });
+    } else {
+      box.textContent = mini.view.name;
+    }
+  }
+
   /** Draw the field into the element. Returns the id of the card that is shown (the view flips the card when it changes). */
-  function render(element, r) {
+  function render(element, r, options) {
+    if (r.mini) {
+      renderMini(element, r, options);
+      return r.cardId;
+    }
+    const minigame = element.querySelector(".rb-minibox");
+    if (minigame) window.MinigameView?.clear(minigame);
+    delete element.dataset.mode;
     element.innerHTML = html(r);
     return r.cardId;
   }
 
-  window.RoyaleBoard = { render, html, describeCard, prompt, challengeLine, eventText, FX, modeText };
+  window.RoyaleBoard = { render, html, describeCard, prompt, challengeLine, eventText, FX, modeText, gameName };
 })();

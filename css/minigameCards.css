@@ -1,0 +1,166 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/*
+ * Presentation of the Dart Royale minigame cards (js/minigameCards.js) in the app: the card box with hover, selected and
+ * disabled states, a focus outline, an optional shine animation and a responsive card grid.
+ *
+ * Markup: <div class="mgc-grid"><button type="button" class="mgc" aria-pressed="false">...inline SVG card...</button></div>
+ * The card itself is an <svg viewBox="0 0 300 420">, so the box keeps the 5:7 ratio at every width. Self-contained: it only reads
+ * optional CSS variables (with fallbacks) so it fits settings-style pages (--accent) and the dark game pages.
+ *   --mgc-min    smallest card width of the grid (default 9rem)
+ *   --mgc-gap    gap between the cards (default .75rem)
+ *   --mgc-focus  colour of the focus outline (default --accent, then #4c9aff)
+ *   --mgc-glow   colour of the hover / selected glow (default gold)
+ * Classes: .mgc (card), .is-selected / [aria-pressed="true"] / [aria-selected="true"] (chosen), .is-disabled / [disabled] /
+ * [aria-disabled="true"] (not available), .mgc-shine (slow shine sweep), .mgc-grid (grid), .mgc-grid--compact (smaller cards).
+ */
+
+.mgc {
+  --mgc-radius: 6.4% / 4.6%;
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mgc-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 0;
+  text-align: inherit;
+  cursor: default;
+  transition: transform 0.18s ease, filter 0.18s ease, opacity 0.18s ease;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45));
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mgc svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+button.mgc,
+a.mgc,
+.mgc[role="button"],
+.mgc[tabindex] {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  button.mgc:hover:not(:disabled):not(.is-disabled):not([aria-disabled="true"]),
+  a.mgc:hover:not(.is-disabled):not([aria-disabled="true"]),
+  .mgc[role="button"]:hover:not(.is-disabled):not([aria-disabled="true"]) {
+    transform: translateY(-3px) scale(1.02);
+    filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 10px var(--mgc-glow, rgba(243, 201, 105, 0.45)));
+  }
+}
+
+.mgc:active:not(.is-disabled):not(:disabled) {
+  transform: scale(0.99);
+}
+
+.mgc:focus {
+  outline: none;
+}
+
+.mgc:focus-visible {
+  outline: 3px solid var(--mgc-focus, var(--accent, #4c9aff));
+  outline-offset: 3px;
+}
+
+.mgc.is-selected,
+.mgc[aria-pressed="true"],
+.mgc[aria-selected="true"] {
+  transform: translateY(-2px);
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 12px var(--mgc-glow, rgba(243, 201, 105, 0.7)));
+}
+
+.mgc.is-disabled,
+.mgc:disabled,
+.mgc[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+  filter: grayscale(0.55) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
+}
+
+/* Optional slow light sweep over the card (a decorative layer; the card stays readable without it). */
+.mgc-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--mgc-radius);
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 244, 200, 0.22) 50%, transparent 62%);
+  background-size: 250% 100%;
+  background-position: 130% 0;
+  animation: mgc-shine 5.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes mgc-shine {
+  0%,
+  55% {
+    background-position: 130% 0;
+  }
+  100% {
+    background-position: -30% 0;
+  }
+}
+
+.mgc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--mgc-min, 9rem), 1fr));
+  gap: var(--mgc-gap, 0.75rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mgc-grid--compact {
+  --mgc-min: 6.5rem;
+  --mgc-gap: 0.5rem;
+}
+
+@media (min-width: 1100px) {
+  .mgc-grid {
+    --mgc-gap: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mgc,
+  .mgc:hover,
+  .mgc:active {
+    transition: none;
+  }
+
+  button.mgc:hover:not(:disabled),
+  .mgc.is-selected,
+  .mgc[aria-pressed="true"],
+  .mgc[aria-selected="true"] {
+    transform: none;
+  }
+
+  .mgc-shine::after {
+    animation: none;
+    display: none;
+  }
+}

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Version 18.2: Fixed Missing addDragAndDropHandlers Function
+// Dashboard game settings, roster selection and the start/resume flow.
 
 import {
   validateLegs,
@@ -632,6 +632,13 @@ document.addEventListener("DOMContentLoaded", async function () {
   populateFormFields(gameSettings);
   await attachSettingsListeners(gameSettings, saveSettings);
   const startWhenSettingsAreSaved = async () => {
+    if (document.getElementById("game-type").value === "arcade") {
+      const { arcade, minigames } = readRoyaleConfig();
+      if (!window.Royale.arcadeGames(arcade, minigames, selectedPlayers.length).length) {
+        await window.DartScoratorMessages.notice("Select at least two players and a minigame that supports the selected group.");
+        return;
+      }
+    }
     // A click immediately after a change must wait for that change before navigating.
     let save = pendingSettingsSave;
     let saved = await save;

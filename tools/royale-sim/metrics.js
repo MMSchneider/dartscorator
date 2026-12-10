@@ -58,6 +58,7 @@ function histogramSummary(histogram) {
 const ENTRY_FIELDS = [
   "appearances", "wins", "winsSq", "turns", "busts", "banks", "continues", "freezes", "potBanked", "potLost", "darts", "normalThrows",
   "normalHits", "scoreSum", "scoreSq", "streakSum", "pointsStolen", "pointsStolenFrom", "prisons", "shieldsUsed",
+  "minigames", "minigamesWon", "minigamesDrawn", "minigameDarts", "minigamePoints",
 ];
 const newEntryAcc = () => {
   const acc = { streakMax: 0, potMax: 0, bankMax: 0 };
@@ -75,6 +76,7 @@ function mergeEntryAcc(into, from) {
 }
 
 const newCardAcc = () => ({ drawn: 0, n: 0, immediate: 0, final: 0, bustDirect: 0, bustAfter: 0 });
+const newMiniAcc = () => ({ played: 0, draws: 0, cancelled: 0, throws: 0, maxThrows: 0, pointsAwarded: 0, pointsTaken: 0, firstSeatWins: 0 });
 
 /**
  * The accumulators of a block of games with the same lineup.
@@ -91,6 +93,8 @@ function newBlockStats(players, entries) {
     bustPots: newHistogram(),
     cards: {},
     cardsDrawn: 0,
+    minigames: {},
+    minigamesSkipped: {},
   };
 }
 
@@ -117,6 +121,13 @@ function mergeBlockStats(into, from) {
     for (const field of Object.keys(acc)) target[field] += acc[field];
   }
   into.cardsDrawn += from.cardsDrawn;
+  for (const [key, acc] of Object.entries(from.minigames)) {
+    const target = into.minigames[key] ??= newMiniAcc();
+    for (const field of Object.keys(acc)) {
+      target[field] = field === "maxThrows" ? Math.max(target[field], acc[field]) : target[field] + acc[field];
+    }
+  }
+  for (const [key, count] of Object.entries(from.minigamesSkipped)) into.minigamesSkipped[key] = (into.minigamesSkipped[key] || 0) + count;
   return into;
 }
 
@@ -184,6 +195,23 @@ class GameRecorder {
         case "turnEnd":
           this.endTurn(e.reason === "bust");
           break;
+        case "miniSkipped":
+          stats.minigamesSkipped[e.reason] = (stats.minigamesSkipped[e.reason] || 0) + 1;
+          break;
+        case "miniResult": {
+          const acc = stats.minigames[e.game] ??= newMiniAcc();
+          acc.played++;
+          acc.draws += Number(e.draw);
+          acc.cancelled += Number(e.cancelled);
+          acc.throws += state.mini.m.throws;
+          acc.maxThrows = Math.max(acc.maxThrows, state.mini.m.throws);
+          if (e.winners.includes(state.mini.m.players[0])) acc.firstSeatWins += 1 / e.winners.length;
+          for (const change of e.changes.filter((change) => change.kind === "points")) {
+            acc.pointsAwarded += Math.max(0, change.amount);
+            acc.pointsTaken += Math.max(0, -change.amount);
+          }
+          break;
+        }
         default:
       }
     }
@@ -243,6 +271,11 @@ class GameRecorder {
       acc.pointsStolenFrom += report.pointsStolenFrom;
       acc.prisons += report.prisons;
       acc.shieldsUsed += report.shieldsUsed;
+      acc.minigames += report.minigames;
+      acc.minigamesWon += report.minigamesWon;
+      acc.minigamesDrawn += report.minigamesDrawn;
+      acc.minigameDarts += report.minigameDarts;
+      acc.minigamePoints += report.minigamePoints;
       acc.streakMax = Math.max(acc.streakMax, report.longestStreak);
       acc.potMax = Math.max(acc.potMax, report.highestPot);
       acc.bankMax = Math.max(acc.bankMax, report.highestBank);
@@ -298,6 +331,12 @@ function entryMetrics(acc) {
     avgStolenFrom: ratio(acc.pointsStolenFrom, acc.appearances),
     prisonsPerGame: ratio(acc.prisons, acc.appearances),
     shieldsUsedPerGame: ratio(acc.shieldsUsed, acc.appearances),
+    minigameWinRate: ratio(acc.minigamesWon, acc.minigames),
+    minigames: acc.minigames,
+    minigamesWon: acc.minigamesWon,
+    minigamesDrawn: acc.minigamesDrawn,
+    minigameDarts: acc.minigameDarts,
+    minigamePoints: acc.minigamePoints,
   };
 }
 
@@ -356,6 +395,16 @@ function summarizeBlock(stats, lineup) {
   const scoreN = stats.seats.reduce((sum, s) => sum + s.games, 0);
 
   const cards = Object.entries(stats.cards).map(([type, acc]) => ({ type, ...acc }));
+  const minigames = Royale.Minigames.list().map((def) => {
+    const acc = stats.minigames[def.key] || newMiniAcc();
+    return {
+      key: def.key, name: def.name, category: def.category, ...acc,
+      avgThrows: ratio(acc.throws, acc.played),
+      firstSeatWinRate: ratio(acc.firstSeatWins, acc.played - acc.draws),
+    };
+  });
+  const played = minigames.reduce((sum, entry) => sum + entry.played, 0);
+  const skipped = Object.values(stats.minigamesSkipped).reduce((sum, count) => sum + count, 0);
   const totals = cards.reduce((sum, c) => ({ n: sum.n + c.n, immediate: sum.immediate + c.immediate, final: sum.final + c.final, bustAfter: sum.bustAfter + c.bustAfter, bustDirect: sum.bustDirect + c.bustDirect }), { n: 0, immediate: 0, final: 0, bustAfter: 0, bustDirect: 0 });
   const baseline = {
     draws: totals.n,
@@ -402,6 +451,7 @@ function summarizeBlock(stats, lineup) {
     },
     cards,
     cardsDrawn: stats.cardsDrawn,
+    minigames: { played, skipped, skipsByReason: stats.minigamesSkipped, perGame: ratio(played, games), games: minigames },
     baseline,
     bankPots: histogramSummary(stats.bankPots),
     bustPots: histogramSummary(stats.bustPots),

@@ -73,7 +73,7 @@ export function scoredGamesReader(db: DatabaseSync) {
            COALESCE(unixepoch(g.game_start_datetime), 0) AS start_ts,
            COALESCE(unixepoch(g.game_end_datetime), 0) AS end_ts,
            g.game_duration AS duration, g.winner_id, g.tournament_id,
-           g.game_type NOT IN ('cricket', 'around', 'royale') AS is_x01,
+           g.game_type NOT IN ('cricket', 'around', 'royale', 'arcade') AS is_x01,
            s.player_id, p.name, s.game_average AS average, s.total_game_points AS points, s.game_throws AS darts,
            s.highest_total AS highest, s.num_180s AS n180, s.num_140s AS n140, s.num_100plus AS n100, s.num_60plus AS n60,
            s.checkout_opportunities AS co_opps, s.successful_checkouts AS co_hits,
