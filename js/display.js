@@ -207,6 +207,7 @@
       setField(card, "legs", player.legs);
       setField(card, "round", player.round_sum);
       card.nine.hidden = !player.nine_darter_on;
+      card.nine.textContent = player.perfect_leg_darts || 9; // 6, 9 or 12 darts for 301, 501 or 701
       setField(card, "avg", Number(player.game_average).toFixed(1));
       setField(card, "legavg", Number(player.leg_average).toFixed(1));
       setField(card, "darts", player.darts);

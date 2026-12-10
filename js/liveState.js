@@ -73,7 +73,8 @@ function buildLiveState(active = true) {
         busted: card ? !!card.throws[`throw${n}busted`] : false,
       })),
       finish: finishes && finishes.length > 0 ? finishes[0] : "",
-      nine_darter_on: gameData.nineDarterOn(player),
+      nine_darter_on: gameData.perfectLegOn(player), // kept for the displays: any perfect leg, not only the nine-darter
+      perfect_leg_darts: gameData.perfectLegOn(player) ? gameData.perfectLegDarts() : 0,
       sets: player.numberOfSetsWon || 0,
       legs: player.numberOfLegsWon || 0,
       leg_average: player.legAverage || 0,

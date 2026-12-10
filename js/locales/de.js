@@ -379,6 +379,8 @@ window.DartScoratorGerman = Object.freeze({
   "Started leg": "Hat das Leg begonnen",
   "Nine-darter possible": "9-Darter möglich",
   "9 DART": "9 DARTS",
+  "DART": "DARTS",
+  "Perfect leg possible": "Perfektes Leg möglich",
   "Leg Avg": "Leg-Ø",
   "Game Avg": "Spiel-Ø",
   "CO": "CO",

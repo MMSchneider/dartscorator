@@ -561,7 +561,7 @@ body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
   border-radius: 999px;
   background: var(--gold);
   color: #1a1300;
-  font-size: max(11px, calc(var(--u) * var(--f-name)));
+  font-size: max(10px, calc(var(--u) * var(--f-name) * 0.58));
   font-weight: 900;
   line-height: 1.1;
   white-space: nowrap;

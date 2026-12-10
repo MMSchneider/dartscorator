@@ -280,6 +280,41 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     true, true, false, true, false, false, false,
   ].join(","));
 
+  // 301 (6 darts) and 701 (12 darts) have a perfect leg as well; the badge is only for straight-in, double-out
+  const otherStarts = vm.runInContext(`
+    const results = {};
+    for (const [type, darts] of [["301", 6], ["701", 12], ["501", 9]]) {
+      gameData = new GameData();
+      gameData.gameType = type;
+      gameData.players = [{ id: 1, name: "First" }];
+      gameData.checkoutRule = "Double";
+      gameData.updateKeyserverDisplay = () => {};
+      gameData.updateMultiplierButtons = () => {};
+      gameData.gameInit();
+      const player = gameData.players[0];
+      const states = [gameData.perfectLegDarts(), gameData.perfectLegOn(player)];
+      gameData.currentMultiplier = 3;
+      gameData.handleThrow(20);
+      states.push(gameData.perfectLegOn(player)); // T20 keeps the minimum possible
+      gameData.handleThrow(1);
+      states.push(gameData.perfectLegOn(player)); // a single 1 does not
+      results[type] = states.join(",");
+    }
+    gameData = new GameData();
+    gameData.gameType = "301";
+    gameData.checkoutRule = "Straight";
+    gameData.players = [{ id: 1, name: "First" }];
+    gameData.updateKeyserverDisplay = () => {};
+    gameData.updateMultiplierButtons = () => {};
+    gameData.gameInit();
+    gameData.currentMultiplier = 3;
+    gameData.handleThrow(20);
+    results.straightOut = gameData.perfectLegOn(gameData.players[0]);
+    JSON.stringify(results);
+  `, context);
+  assert.deepEqual(JSON.parse(otherStarts), {
+    301: "6,false,true,false", 701: "12,false,true,false", 501: "9,false,true,false", straightOut: false,
+  });
   for (const script of ["cricket.js", "targetMatch.js", "cricketGame.js"]) {
     if (script === "cricketGame.js") vm.runInContext("const TargetMatch = window.TargetMatch", context);
     vm.runInContext(readFileSync(path.join(root, "js", script), "utf8"), context);

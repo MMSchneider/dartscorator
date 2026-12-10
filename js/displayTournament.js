@@ -159,7 +159,7 @@
             <div class="tt-sub">
               <span class="tt-boxes">${boxes(p)}</span>${p.finish && !st.finished ? `<span class="tt-fin">${esc(p.finish)}</span>` : ""}
               <span class="tt-avg">Ø ${Number(p.game_average).toFixed(1)}</span>
-              ${p.nine_darter_on && !st.finished ? '<span class="tt-nine" role="img" aria-label="Nine-darter possible" title="Nine-darter possible">9</span>' : ""}
+              ${p.nine_darter_on && !st.finished ? `<span class="tt-nine" role="img" aria-label="Perfect leg possible" title="Perfect leg possible">${Number(p.perfect_leg_darts) || 9}</span>` : ""}
             </div>
           </div>
           <div class="tt-pips">${showSets ? `<span>SETS<b>${p.sets}</b></span>` : ""}<span>LEGS<b>${p.legs}</b></span></div>

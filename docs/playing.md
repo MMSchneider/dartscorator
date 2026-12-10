@@ -51,7 +51,7 @@ These games work the same way; only the starting score changes. Subtract each vi
 
 ![501 scoreboard showing the active player, remaining scores, recent darts and averages](images/x01-scoring.png)
 
-In straight-in, double-out 501, a **9 DART** badge appears on a player's scorer card once they have thrown a dart and can still finish the leg in nine darts. The audience display and tournament board overview show a **9** for the same player. The badge clears as soon as the finish becomes impossible or the leg ends.
+In straight-in, double-out 301, 501 and 701, a badge appears on a player's scorer card once they have thrown a dart and can still win the leg in the fewest possible darts: **6 DART** in 301, **9 DART** in 501 and **12 DART** in 701. No dart scores more than 60, so 301 needs at least 6 darts, 501 at least 9 and 701 at least 12. The audience display and tournament board overview show the number (6, 9 or 12) for the same player. The badge clears as soon as the finish becomes impossible or the leg ends.
 
 ### Finishing a leg
 

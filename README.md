@@ -16,7 +16,7 @@ Play on a real dartboard. Enter each dart on a phone, tablet or Dartkeypad, and 
 - **Play your way:** 301, 501 and 701, three Cricket variants, Connect Four darts, and Around the World.
 - **Keep matches moving:** individual dart entry, automatic player changes, checkout suggestions, legs, sets, Undo and saved games you can resume.
 - **Use the screen you have:** on-screen scoring buttons, a phone or tablet keypad, or a compatible hardware Dartkeypad.
-- **Give the room a scoreboard:** large live scores, visit details, checkout routes, nine-darter indicators in straight-in, double-out 501, celebrations and optional sound on a TV or projector.
+- **Give the room a scoreboard:** large live scores, visit details, checkout routes, perfect-leg indicators (6, 9 or 12 darts) in straight-in, double-out 301, 501 and 701, celebrations and optional sound on a TV or projector.
 - **Run an event:** five tournament formats, guests, seeding, round-specific match lengths and up to four boards within one tournament.
 - **See your progress:** game history, player comparisons, averages, records, results and optional e-mail reports.
 - **Make it yours:** scoreboard themes, custom WAVs, recorded or locally generated score announcements, and configurable display slides.

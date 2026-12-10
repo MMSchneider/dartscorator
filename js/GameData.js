@@ -1494,11 +1494,25 @@ class GameData {
     return this.possibleFinishes(score || 0, dartsLeft);
   }
 
-  nineDarterOn(player) {
+  // The fewest darts in which a leg can be won: no dart scores more than 60 (T20), so 301 takes 6 darts (5 x 60 = 300 is one
+  // point short), 501 takes 9 and 701 takes 12. 0 for the games that are not a countdown from 301, 501 or 701.
+  perfectLegDarts() {
+    const start = Number(this.initialScore);
+    return [301, 501, 701].includes(start) ? Math.ceil(start / 60) : 0;
+  }
+
+  // The player can still win the leg in the fewest possible darts (straight in, double out): shown as a badge on the card
+  perfectLegOn(player) {
+    const minimum = this.perfectLegDarts();
     const darts = player.legThrows;
-    return this.initialScore === 501 && this.checkinRule === "Straight" && this.checkoutRule === "Double"
-      && !this.pendingWin && !this.gameFinished && !player.busted && darts > 0 && darts < 9
-      && window.DartFinishes.canFinish(player.score, 9 - darts, this.checkoutRule);
+    return minimum > 0 && this.checkinRule === "Straight" && this.checkoutRule === "Double"
+      && !this.pendingWin && !this.gameFinished && !player.busted && darts > 0 && darts < minimum
+      && window.DartFinishes.canFinish(player.score, minimum - darts, this.checkoutRule);
+  }
+
+  // Kept under its old name: the nine-darter is the perfect leg of 501
+  nineDarterOn(player) {
+    return this.perfectLegOn(player);
   }
 
   // A new game with the same players: the next player in the list throws first (the one after the starter of the finished game)
