@@ -118,6 +118,11 @@
 .vision-power-switch { display: flex; align-items: center; gap: .65rem; white-space: nowrap; cursor: pointer; font-weight: 600; }
 .vision-power-switch input { width: 1.25rem; height: 1.25rem; accent-color: #3484ff; }
 .vision-power .panel-head { align-items: center; flex-wrap: wrap; gap: 1.5rem; }
+.vision-power-switch small { display: block; font-weight: 400; color: #aab8cb; white-space: normal; }
+.vision-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem 1.5rem; margin-top: 1rem; }
+.vision-choice { display: flex; flex-direction: column; gap: .35rem; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.vision2-panel .panel-head { align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; }
+.vision2-panel[hidden] { display: none; }
 
 /* ---------- Shared building blocks (Vision workspace redesign) ---------- */
 .v31-page-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: .75rem 1.5rem; margin-bottom: 1rem; }

@@ -93,6 +93,18 @@
       this.pendingWin = null;
       this.gameFinished = false;
       this._ledSignature = "";
+      this.syncRetrieve();
+    }
+
+    /**
+     * The "take your darts out of the board" step (message, key and button) is only for games with a camera: it is on while
+     * Vision 1 or Vision 2 is switched on (js/visionMode.js) and skipped otherwise. Called whenever the engine state is
+     * created or replaced and before every dart, so a switch in Settings applies from the next dart.
+     */
+    syncRetrieve() {
+      if (!this.royale) return;
+      const mode = window.DartScoratorVisionMode;
+      R.setRetrieve(this.royale, Boolean(mode && mode.active()));
     }
 
     // the player on turn is the one of the engine
@@ -150,6 +162,7 @@
       this.undoActive = false;
       const r = this.royale;
       if (!r || this.pendingWin || this.gameFinished) return;
+      this.syncRetrieve();
       const n = Number(value);
       if (r.phase === R.PHASE.CHOOSE) {
         this.choosePlayer(n - 1);
@@ -344,6 +357,7 @@
 
     restoreState(snapshot) {
       this.royale = JSON.parse(snapshot).royale;
+      this.syncRetrieve();
       super.restoreState(snapshot);
       this.syncCurrent();
       this._ledSignature = "";

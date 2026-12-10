@@ -16,27 +16,52 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* Points the "Vision 2" button of the Vision settings tab at the Vision 2 service.
+/* The Vision 2 checkbox of the Vision settings tab and the Vision 2 panel with the link to its page.
+   The checkbox is the on-off switch of the Vision 2 service; Vision 1 and Vision 2 never run together, so switching
+   Vision 2 on switches Vision 1 off (js/visionMode.js does both). Only while Vision 2 is on the panel with the link
+   to its own page is shown, next to the Vision 1 workspace, not inside it.
    The app's server forwards /vision2/ to the service (see src/server/public-proxy.ts), so the same address works
-   from every device. Installations without the service answer the health check with an error; the button then
-   says so instead of leading to an error page. A "back" parameter lets Vision 2 offer a way home. */
+   from every device. Installations without the service leave the checkbox disabled. A "back" parameter lets
+   Vision 2 offer a way home. */
 (() => {
   "use strict";
+  const box = document.getElementById("v2-enabled");
+  const status = document.getElementById("v2-power-status");
+  const panel = document.getElementById("vision2-panel");
   const link = document.getElementById("vision2-link");
-  if (!link) return;
-  const back = location.origin + location.pathname;
-  link.href = "vision2/?back=" + encodeURIComponent(back);
-  link.addEventListener("click", (event) => {
-    if (link.getAttribute("aria-disabled") === "true") event.preventDefault();
+  const mode = window.DartScoratorVisionMode;
+  if (!box || !status || !panel || !link || !mode) return;
+  let busy = false;
+
+  link.href = "vision2/?back=" + encodeURIComponent(location.origin + location.pathname);
+
+  /** Show the state of Vision 2: null = the service does not answer (not installed or not running). */
+  function show(state) {
+    const on = state.vision2;
+    box.disabled = on === null;
+    box.checked = on === true;
+    panel.hidden = on !== true;
+    status.textContent = on === null ? "Vision 2 is not running on this installation."
+      : on ? "Vision 2 is on. Open its page to choose the camera."
+      : "Vision 2 is off.";
+  }
+
+  box.addEventListener("change", async () => {
+    const wanted = box.checked;
+    busy = true;
+    box.disabled = true;
+    status.textContent = wanted ? "Starting Vision 2 and switching Vision 1 off…" : "Stopping Vision 2 and releasing the camera…";
+    try {
+      show(await mode.set("vision2", wanted));
+    } catch (error) {
+      show(mode.current());
+      status.textContent = error.message;
+    } finally {
+      busy = false;
+      box.disabled = mode.current().vision2 === null;
+    }
   });
-  fetch("vision2/api/health", { cache: "no-store", signal: AbortSignal.timeout?.(4000) })
-    .then((response) => response.json())
-    .then((health) => {
-      if (health.service !== "dartscorator-vision2") throw new Error("unexpected service");
-    })
-    .catch(() => {
-      link.setAttribute("aria-disabled", "true");
-      link.classList.add("disabled");
-      link.title = "Vision 2 is not running on this installation";
-    });
+
+  window.addEventListener("dartscorator-vision-mode", (event) => { if (!busy) show(event.detail); });
+  mode.refresh().then(show);
 })();

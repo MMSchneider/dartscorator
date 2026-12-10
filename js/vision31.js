@@ -2082,7 +2082,9 @@
     power.disabled = true;
     powerStatus.textContent = desired ? "Starting Vision and connecting cameras…" : "Stopping detection and disconnecting cameras…";
     try {
-      const result = await api("vision", "PUT", { enabled: desired }, 15000);
+      // Vision 1 and Vision 2 never run together: the mode helper switches the other one off first
+      const mode = window.DartScoratorVisionMode;
+      const result = mode ? { enabled: (await mode.set("vision1", desired)).vision1 === true } : await api("vision", "PUT", { enabled: desired }, 15000);
       showPower(result.enabled);
       if (result.enabled) await refresh();
     } catch (error) {
@@ -2091,6 +2093,13 @@
     } finally {
       power.disabled = false;
     }
+  });
+  // Vision 2 was switched on (which switches Vision 1 off) or the other way round
+  window.addEventListener("dartscorator-vision-mode", (event) => {
+    const mode = event.detail.vision1;
+    if (power.disabled || mode === null || mode === visionEnabled) return;
+    showPower(mode);
+    if (mode) refresh().catch((error) => notice(error.message, "error"));
   });
   setInterval(() => {
     if (!visionEnabled || document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;

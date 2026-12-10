@@ -445,20 +445,39 @@
             <div class="panel-head">
               <div>
                 <h2 class="panel-title">Vision <span class="vision-experimental">Experimental</span></h2>
-                <p class="panel-hint mb-0">Turn on camera calibration and automatic dart detection. Turning Vision off disconnects cameras and stops AI and OpenCV detection.</p>
+                <p class="panel-hint mb-0">Turn on automatic dart detection with a camera. Choose one version: Vision 1 and Vision 2 cannot run at the same time. Turning a version off disconnects its cameras.</p>
               </div>
-              <label class="vision-power-switch" for="v31-enabled">
-                <input id="v31-enabled" type="checkbox" role="switch" disabled aria-describedby="v31-power-status">
-                <span>Vision enabled</span>
-              </label>
             </div>
-            <p id="v31-power-status" class="panel-hint mb-0" role="status" aria-live="polite">Checking Vision status…</p>
+            <div class="vision-choices">
+              <div class="vision-choice">
+                <label class="vision-power-switch" for="v31-enabled">
+                  <input id="v31-enabled" type="checkbox" role="switch" disabled aria-describedby="v31-power-status">
+                  <span>Vision 1 <small>Several cameras, calibration workspace</small></span>
+                </label>
+                <p id="v31-power-status" class="panel-hint mb-0" role="status" aria-live="polite">Checking Vision status…</p>
+              </div>
+              <div class="vision-choice">
+                <label class="vision-power-switch" for="v2-enabled">
+                  <input id="v2-enabled" type="checkbox" role="switch" disabled aria-describedby="v2-power-status">
+                  <span>Vision 2 <small>One camera, DeepDarts</small></span>
+                </label>
+                <p id="v2-power-status" class="panel-hint mb-0" role="status" aria-live="polite">Checking Vision 2 status…</p>
+              </div>
+            </div>
+          </section>
+          <section class="panel vision2-panel" id="vision2-panel" hidden>
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Vision 2 <span class="vision-experimental">Experimental</span></h2>
+                <p class="panel-hint mb-0">Select the camera, crop the board and watch the recognised darts on the Vision 2 page.</p>
+              </div>
+              <a class="btn btn-primary" id="vision2-link" href="vision2/" target="dartscorator-vision2" rel="noopener"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>Open Vision 2</a>
+            </div>
           </section>
           <section class="panel vision31" id="vision31">
             <header class="vision31-head">
               <div><p class="vision31-eyebrow">DartScorator Vision 3.1</p><h2>Vision workspace</h2><p>Set up cameras, calibrate the board, and check real throws in one place.</p></div>
               <div class="d-flex flex-wrap gap-2">
-                <a class="btn btn-outline-secondary" id="vision2-link" href="vision2/" target="dartscorator-vision2" rel="noopener" title="Open the single-camera DeepDarts recognition (experimental)">Vision 2</a>
                 <a class="btn btn-outline-secondary" href="help.html#vision-camera-setup-and-scoring-tests" target="dartscorator-help" rel="noopener">Vision help</a>
                 <button class="btn btn-outline-secondary" type="button" id="v31-refresh">Refresh status</button>
               </div>
@@ -556,6 +575,7 @@
     <script src="./js/slideSettings.js"></script>
     <script src="./js/keypadSettings.js"></script>
     <script src="./js/visionBoard.js"></script>
+    <script src="./js/visionMode.js"></script>
     <script src="./js/vision31Text.js"></script>
     <script src="./js/vision31Zoom.js"></script>
     <script src="./js/visionKeypad.js"></script>

@@ -128,6 +128,40 @@ class ApiTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             api.set_model(api.ModelRequest(name="missing"))
 
+    def test_switch_releases_the_camera_and_blocks_the_api_while_off(self):
+        import asyncio
+        from starlette.requests import Request
+        from starlette.responses import Response
+
+        async def next_request(_):
+            return Response()
+
+        def status_of(path):
+            request = Request({"type": "http", "method": "GET", "path": path, "headers": [], "query_string": b"",
+                               "scheme": "http", "server": ("localhost", 80)})
+            return asyncio.run(api.require_vision2_enabled(request, next_request)).status_code
+
+        self.assertFalse(api.vision_status()["enabled"])
+        self.assertEqual(status_of("/api/status"), 503)
+        self.assertEqual(status_of("/api/vision"), 200)
+        self.assertEqual(status_of("/api/health"), 200)
+        with patch.object(api, "discover_cameras", return_value=[{"id": "/dev/video0", "name": "Cam"}]):
+            api.select_camera(api.CameraRequest(id="/dev/video0"))
+        self.assertEqual(self.engine.camera.status, "stopped")  # selected while off: nothing is opened
+        self.assertTrue(api.update_vision(api.VisionSwitch(enabled=True))["enabled"])
+        self.assertEqual((self.engine.camera.status, status_of("/api/status")), ("running", 200))
+        self.assertFalse(api.update_vision(api.VisionSwitch(enabled=False))["enabled"])
+        self.assertEqual(self.engine.camera.status, "stopped")
+        self.assertEqual(self.engine.settings.camera, "/dev/video0")  # remembered for the next start
+        self.assertFalse(SettingsStore(self.engine.store.path).settings.enabled)
+
+    def test_installations_with_a_camera_stay_on_after_the_upgrade(self):
+        folder = Path(tempfile.mkdtemp(dir=TEMP.name))
+        (folder / "old.json").write_text('{"camera": "/dev/video0"}', encoding="utf-8")
+        (folder / "fresh.json").write_text("{}", encoding="utf-8")
+        self.assertTrue(SettingsStore(folder / "old.json").settings.enabled)
+        self.assertFalse(SettingsStore(folder / "fresh.json").settings.enabled)
+
     def test_roi_is_saved(self):
         api.set_roi(api.RoiRequest(cx=0.4, cy=0.6, size=0.8))
         self.assertEqual(SettingsStore(self.engine.store.path).settings.roi, Roi(0.4, 0.6, 0.8))

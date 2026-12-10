@@ -88,8 +88,11 @@
         return btn("gamble-yes", "is-continue", t("GAMBLE"), t("Double the pot or lose it")) + btn("gamble-no", "is-bank", t("NO THANKS"), t("Keep the pot"));
       case "CHOOSE_OPPONENT":
         return `<p class="ry-hint">${esc(t("Choose an opponent: tap a player or press the number"))}</p>`;
-      default:
-        return `<p class="ry-hint">${esc(t("Enter the dart on the keypad or let the camera do it"))}</p>`;
+      default: {
+        // the camera is only mentioned while Vision is on (the engine then also asks for the darts to be taken out)
+        const camera = window.DartScoratorVisionMode && window.DartScoratorVisionMode.active();
+        return `<p class="ry-hint">${esc(t(camera ? "Enter the dart on the keypad or let the camera do it" : "Enter the dart on the keypad"))}</p>`;
+      }
     }
   }
 

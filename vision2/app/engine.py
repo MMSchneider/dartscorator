@@ -105,12 +105,12 @@ class Engine:
     # -- lifecycle ---------------------------------------------------------------------------
 
     def start(self) -> None:
-        """Start the inference thread and re-open the camera used last time."""
+        """Start the inference thread and, when Vision 2 is switched on, re-open the camera used last time."""
         self._stop.clear()
         self._thread = threading.Thread(target=self._loop, name="vision2-inference", daemon=True)
         self._thread.start()
         settings = self.store.settings
-        if settings.camera:
+        if settings.enabled and settings.camera:
             self.camera.start(settings.camera, settings.width, settings.height)
 
     def shutdown(self) -> None:
@@ -127,13 +127,29 @@ class Engine:
         """The current settings (do not mutate directly; use the ``set_*`` methods)."""
         return self.store.settings
 
+    def set_enabled(self, enabled: bool) -> None:
+        """Switch Vision 2 on or off. Off releases the camera but keeps the selection for the next start."""
+        with self._lock:
+            if self.settings.enabled == enabled:
+                return
+            self.settings.enabled = enabled
+            self.store.save()
+            self._reset_scene()
+            settings = self.settings
+        if not enabled:
+            self.camera.stop()
+        elif settings.camera:
+            self.camera.start(settings.camera, settings.width, settings.height)
+
     def set_camera(self, camera_id: str, width: int, height: int) -> None:
         """Select the camera, remember it and (re)start capturing."""
         with self._lock:
             self.settings.camera, self.settings.width, self.settings.height = camera_id, width, height
             self.store.save()
             self._reset_scene()
-        self.camera.start(camera_id, width, height)
+            enabled = self.settings.enabled
+        if enabled:
+            self.camera.start(camera_id, width, height)
 
     def stop_camera(self) -> None:
         """Stop capturing and forget the selected camera."""
@@ -302,6 +318,7 @@ class Engine:
         """Camera, model and performance information for the UI."""
         camera, settings = self.camera, self.settings
         return {
+            "enabled": settings.enabled,
             "camera": {"id": camera.device or settings.camera, "status": camera.status, "message": camera.message,
                        "width": camera.actual[0], "height": camera.actual[1], "fps": round(camera.fps, 1),
                        "requested_width": settings.width, "requested_height": settings.height},

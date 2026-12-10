@@ -29,7 +29,8 @@
 //
 // Phases: THROW (a dart is expected), DECISION (bank or continue), CHOOSE (an opponent has to be chosen), GAMBLE (accept the gamble
 // or not), DUEL (the darts of a duel), OVER (the game is finished). state.retrieve is set after every third physical dart: no dart
-// is accepted until retrieved() confirms that the darts are out of the board.
+// is accepted until retrieved() confirms that the darts are out of the board. The step only matters while a camera watches the board
+// (it must see the board without darts): setRetrieve(state, false) turns it off for games without Vision.
 (function (root) {
   "use strict";
 
@@ -280,6 +281,7 @@
       discard: [],
       darts: 0,
       retrieve: false,
+      retrieveDarts: true, // false: no "take your darts out" step (no camera), see setRetrieve
       events: [],
       eventSeq: 0,
       tiebreak: null,
@@ -735,6 +737,19 @@
     });
   }
 
+  /**
+   * Turn the "take your darts out of the board" step on or off (it is only needed while a camera looks at the board).
+   * Turning it off also releases a step that is waiting. The flag is part of the state; the caller sets it again after
+   * restoring a snapshot.
+   */
+  function setRetrieve(state, on) {
+    state.retrieveDarts = on !== false;
+    if (!state.retrieveDarts && state.retrieve) {
+      state.retrieve = false;
+      state.darts = 0;
+    }
+  }
+
   const isHit = (ch, d) => {
     switch (ch.kind) {
       case "number": case "multi": case "gamble": return d.n === ch.target;
@@ -763,7 +778,7 @@
       emit(state, "dart", { player: thrower, dart: thrown });
       if (state.phase === PHASE.DUEL) duelDart(state, thrown);
       else throwDart(state, thrown);
-      if (state.darts % 3 === 0 && !state.over) {
+      if (state.darts % 3 === 0 && !state.over && state.retrieveDarts !== false) {
         state.retrieve = true;
         emit(state, "retrieve", { player: state.current });
       }
@@ -914,7 +929,7 @@
   const api = {
     PHASE, MULT, BULL, CARD_TYPES, TYPE_NAMES, CATEGORIES, PRESETS, DEFAULT_CONFIG, DECK_SIZE, JACKPOT,
     normalizeConfig, presetCards, deckOf, deckShares, parseCard, cardCode, allocate, clone,
-    newGame, dart, bank, next, choose, gamble, retrieved, actions, nextRewards, rewardAt, playerReport, achievements, random, randomInt,
+    newGame, dart, bank, next, choose, gamble, retrieved, setRetrieve, actions, nextRewards, rewardAt, playerReport, achievements, random, randomInt,
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;

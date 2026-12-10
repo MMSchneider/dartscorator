@@ -69,6 +69,7 @@ class Roi:
 class Settings:
     """All user-adjustable Vision 2 settings."""
 
+    enabled: bool = False  # Vision 2 is switched on in Settings; off = no camera and no recognition (Vision 1 and 2 never run together)
     camera: Optional[str] = None  # camera id from discover_cameras(); None = off
     width: int = 1280
     height: int = 720
@@ -95,6 +96,8 @@ class SettingsStore:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             roi = raw.pop("roi", {}) or {}
             known = {k: v for k, v in raw.items() if k in Settings.__dataclass_fields__ and k != "roi"}
+            # Installations from before the on/off switch keep running when they had a camera selected
+            known["enabled"] = bool(raw["enabled"]) if "enabled" in raw else bool(raw.get("camera"))
             return Settings(**known, roi=Roi(**{k: v for k, v in roi.items() if k in ("cx", "cy", "size")}))
         except (OSError, ValueError, TypeError):
             return Settings()

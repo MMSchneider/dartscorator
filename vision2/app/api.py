@@ -17,6 +17,7 @@
 """HTTP API and web page of the Vision 2 service.
 
 * ``GET /``                      the camera / detection page
+* ``GET|PUT /api/vision``        read / change the on-off switch (off: no camera, the other ``/api`` routes answer 503)
 * ``GET /api/throws``            throws of the current round plus events after ``?after=<seq>``
 * ``GET /api/events``            server-sent events: ``throw``, ``round_cleared`` and ``state``
 * ``POST /api/round/reset``      start a new round manually
@@ -37,7 +38,7 @@ from typing import Optional
 import cv2
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -66,6 +67,21 @@ app = FastAPI(title="Dart Scorator Vision 2", lifespan=lifespan)
 # Reading throws from another origin (a future module, a dev page) is harmless; changes stay same-origin.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+
+@app.middleware("http")
+async def require_vision2_enabled(request, call_next):
+    """While Vision 2 is switched off only the health check and the switch itself are served."""
+    path = request.url.path
+    if path.startswith("/api/") and path not in {"/api/health", "/api/vision"} and not engine.settings.enabled:
+        return JSONResponse({"detail": "Vision 2 is off. Turn it on in Settings > Vision."}, status_code=503)
+    return await call_next(request)
+
+
+class VisionSwitch(BaseModel):
+    """The on-off switch of Vision 2."""
+
+    enabled: bool
 
 
 class CameraRequest(BaseModel):
@@ -106,6 +122,19 @@ def index() -> FileResponse:
 def health() -> dict:
     """Liveness probe, also used to recognise the service."""
     return {"ok": True, "service": "dartscorator-vision2"}
+
+
+@app.get("/api/vision")
+def vision_status() -> dict:
+    """Whether Vision 2 is switched on (the app of the scorer asks this to know if a camera is in use)."""
+    return {"enabled": engine.settings.enabled, "experimental": True}
+
+
+@app.put("/api/vision")
+def update_vision(body: VisionSwitch) -> dict:
+    """Switch Vision 2 on (the saved camera starts again) or off (the camera is released)."""
+    engine.set_enabled(body.enabled)
+    return {"enabled": engine.settings.enabled, "experimental": True}
 
 
 @app.get("/api/cameras")

@@ -158,8 +158,10 @@
       if (!app.camerasLoaded) await loadCameras();
       applyStatus(status);
     } catch (error) {
-      $("chip-camera").textContent = "Service offline";
-      $("chip-camera").dataset.state = "bad";
+      const off = /^Vision 2 is off/.test(error.message);
+      $("chip-camera").textContent = off ? "Vision 2 is off" : "Service offline";
+      $("chip-camera").dataset.state = off ? "off" : "bad";
+      if (off) showNotice(error.message, "warn");
     }
   }
 

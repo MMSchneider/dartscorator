@@ -529,6 +529,26 @@ const at = (cards, setup) => {
   equal(g.players.map((p) => p.stats.turns), [1, 1, 1], "equal turns");
 }
 {
+  // without a camera the darts need not be taken out: no step after the third dart, a waiting step is released
+  const g = game({ mode: "target", target: 10 }, 3, ["number:1", "number:1", "number:1", "number:2", "number:3"]);
+  R.setRetrieve(g, false);
+  dart(g, 1, "T");
+  cont(g);
+  dart(g, 1, "T");
+  cont(g);
+  R.dart(g, { n: 1, m: "T" }); // the third dart
+  equal([g.retrieve, g.pot, R.actions(g).mustRetrieve], [false, 18, false], "no retrieve step without Vision");
+  const h = game({ rounds: 2 }, 2, ["number:1", "number:1", "number:1", "number:1"]);
+  R.dart(h, { n: 1 });
+  cont(h);
+  R.dart(h, { n: 1 });
+  cont(h);
+  R.dart(h, { n: 1 });
+  equal(h.retrieve, true, "the step is on by default");
+  R.setRetrieve(h, false);
+  equal([h.retrieve, h.retrieveDarts, R.actions(h).mustRetrieve], [false, false, false], "turning it off releases a waiting step");
+}
+{
   // a tie in the last round: sudden death between the tied players
   const g = game({ rounds: 1, rotation: "fixed" }, 3, ["number:1", "number:1", "number:1", "number:2", "number:2", "number:2", "number:3"]);
   dart(g, 1);

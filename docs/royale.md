@@ -41,7 +41,7 @@ Actions mutate the state in place and return `{ok, events}` or a refusal:
 | `actions(state)`, `nextRewards(state)` | What is allowed now (for the buttons and the keypad) and the next rewards. |
 | `playerReport`, `achievements` | Statistics and achievements of a player. |
 
-Phases: `THROW`, `DECISION`, `CHOOSE_OPPONENT`, `GAMBLE_OFFER`, `DUEL`, `GAME_OVER`. After every third physical dart `state.retrieve` is set; the engine accepts nothing but `retrieved` until then, whatever the phase. Every state change is also reported as an event (`state.events`), which the UI turns into messages, sounds and animations (`RoyaleBoard.eventText`).
+Phases: `THROW`, `DECISION`, `CHOOSE_OPPONENT`, `GAMBLE_OFFER`, `DUEL`, `GAME_OVER`. After every third physical dart `state.retrieve` is set; the engine accepts nothing but `retrieved` until then, whatever the phase. The step is only for games with a camera: `setRetrieve(state, false)` (`state.retrieveDarts`) skips it and releases a waiting step. `RoyaleGame.syncRetrieve` sets it from `window.DartScoratorVisionMode.active()` (Vision 1 or Vision 2 switched on, [js/visionMode.js](../js/visionMode.js)) when a game is created or restored and before every dart. Every state change is also reported as an event (`state.events`), which the UI turns into messages, sounds and animations (`RoyaleBoard.eventText`).
 
 ### Configuration
 

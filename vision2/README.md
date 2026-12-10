@@ -40,10 +40,19 @@ compare. Switch in the page under *Detection*.
    estimated. Darts are shown with their score label; a dart becomes a throw after it was seen in three consecutive
    analysed frames. Camera and board must not move after calibration.
 
-The settings page of Dart Scorator links to this page (*Vision* tab, button *Vision 2*). On a native Linux install the
+The settings page of Dart Scorator has a *Vision 2* checkbox in the *Vision* tab; while it is ticked, an *Open Vision 2* button
+leads to this page. On a native Linux install the
 Vision option also installs and starts Vision 2 on the Vision Python environment, and the app serves it under
-`/vision2/` on its normal port, so it works from every device. A camera can be used by only one program: switch
-Vision (the old one) off in *Settings → Vision* before starting a camera here.
+`/vision2/` on its normal port, so it works from every device.
+
+### On / off and Vision 1
+
+Vision 2 has an on-off switch (`GET|PUT /api/vision`, `{"enabled": true|false}`, stored as `enabled` in `settings.json`). While it is
+off, no camera is opened and every other `/api` route answers 503 (except `/api/health`). A settings file from before the switch
+that has a camera selected counts as on. Vision 1 (the old multi-camera service) has the same switch, and the two never run
+together: the *Vision* tab (`js/visionMode.js`) switches the other one off first when one is ticked, and the scoring page reads both
+switches to know whether a camera is in use (Dart Royale only asks for the darts to be taken out of the board then). A camera can
+be used by only one program.
 
 ## API
 
