@@ -127,7 +127,11 @@ function BONUS(deck) {
   const g = game({}, 2, ["number:7", "number:5", "number:3", "number:9"]);
   equal([g.phase, g.card.type, g.card.value, g.pot, g.current], ["THROW", "number", 7, 0, 0], "the first card is a number card");
   equal(R.nextRewards(g), { single: 1, double: 2, triple: 3 }, "first challenge 1 / 2 / 3");
+  equal(R.challengeRewards(g), [
+    { segment: "single", points: 1 }, { segment: "double", points: 2 }, { segment: "triple", points: 3 },
+  ], "a number card shows the pot gain for each ring");
   check(dart(g, 7).ok, "hit");
+  equal(R.challengeRewards(g), [], "there is no throwing reward while deciding to bank or continue");
   equal([g.phase, g.pot, g.level], ["DECISION", 1, 1], "a single of the first challenge pays 1");
   cont(g);
   equal(R.nextRewards(g), { single: 2, double: 4, triple: 6 }, "second challenge 2 / 4 / 6");
@@ -150,12 +154,19 @@ function BONUS(deck) {
   equal(g.pot, 3, "a triple of the first challenge pays 3");
   cont(g);
   equal(g.challenge.kind, "bull", "the bull card");
+  equal(R.challengeRewards(g), [{ segment: "outerBull", points: 2 }, { segment: "innerBull", points: 4 }], "a bull card only shows the two bull segments");
   check(dart(g, 25, "D").ok, "inner bull");
   equal(g.pot, 3 + 4, "inner bull counts x2 on the second level");
   cont(g);
   check(dart(g, 25, "T").reason === "invalid-dart", "there is no triple bull");
   dart(g, 25);
   equal(g.pot, 7 + 3, "outer bull counts x1");
+}
+{
+  const g = game({ potLimit: 4 }, 1, ["number:7", "doubleHit"]);
+  dart(g, 7, "T");
+  cont(g);
+  equal(R.challengeRewards(g), [{ segment: "complete", points: 1 }], "a multi-hit card shows its completion reward capped by the remaining pot room");
 }
 
 // ---------------------------------------------------------------- misses: bust, attempts, shield, second chance

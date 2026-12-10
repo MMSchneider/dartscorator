@@ -398,10 +398,15 @@ body.ry-mode #status-card {
 
 .rb-rewards {
   display: flex;
-  align-items: baseline;
-  gap: 0.7em;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25em 0.5em;
   color: var(--ry-muted);
   font-size: calc(var(--u) * 2.4);
+}
+
+.rb-rewards > span {
+  flex-basis: 100%;
 }
 
 .rb-rewards b {

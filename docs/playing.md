@@ -157,6 +157,8 @@ Choose **Dart Royale (cards and risk)** in **Game type**. Every turn is a series
 4. The optional **Gamble** card (not part of the ready-made decks, add it under **Cards and limits**) lets you hit a number to double the pot or lose it.
 5. While **Vision 1 or Vision 2 is on**, the game asks you after every third dart to take your darts out of the board, so the camera sees the empty board. Press **OK** (or the key **R**) when they are out. Without Vision this step is skipped.
 
+**Points added to pot** shows what a hit earns. With a target of 6, **Triple 6 +3** means a triple 6 adds three points to the pot.
+
 Enter the darts on the keypad as in the other games. **BANK** and **CONTINUE** are buttons on the game page, on the phone keypad (**Bank** and **Continue**) and the hardware keys **0** (the Miss key: bank) and **R** (continue). When a card needs an opponent, the numbers of the possible players blink on the keypad: press the number of the player.
 
 ### Settings

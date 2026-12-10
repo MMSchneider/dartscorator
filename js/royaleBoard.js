@@ -144,6 +144,22 @@
     }
   }
 
+  /** Label each reward with the segment to aim at and the points it adds to the pot. */
+  function rewardLines(r) {
+    const target = r.challenge?.seg?.n ?? r.challenge?.target;
+    const labels = {
+      single: target ? "Single {target}" : "Single",
+      double: target ? "Double {target}" : "Double",
+      triple: target ? "Triple {target}" : "Triple",
+      outerBull: "Outer bull",
+      innerBull: "Inner bull",
+      hit: "Hit the target",
+      complete: "Complete the card",
+    };
+    return (r.challengeRewards || []).map(({ segment, points }) =>
+      t("{hit} +{points}", { hit: t(labels[segment], { target }), points }));
+  }
+
   /** The text of one event of the game: {key, values} (English key with {placeholders}, see js/locales/de.js). */
   function eventText(ev, players) {
     const n = (i) => (players[i] ? players[i].name : "?");
@@ -256,7 +272,7 @@
   function html(r) {
     const card = describeCard(r.card, r.challenge);
     const text = prompt(r);
-    const rewards = r.rewards;
+    const rewards = rewardLines(r);
     const events = r.events.map((ev) => {
       const line = eventText(ev, r.players);
       return line ? `<li data-type="${esc(ev.type)}">${esc(t(line.key, line.values))}</li>` : "";
@@ -276,7 +292,7 @@
           <strong class="rb-target-main" data-mode="${esc(r.retrieve ? "retrieve" : r.phase)}">${esc(t(text.main))}</strong>
           <span>${esc(t(text.sub))}</span>
         </div>
-        <div class="rb-rewards"><span>${esc(t("Next reward"))}</span><b>S${rewards.single}</b><b>D${rewards.double}</b><b>T${rewards.triple}</b></div>
+        ${rewards.length ? `<div class="rb-rewards"><span>${esc(t("Points added to pot"))}</span>${rewards.map((line) => `<b>${esc(line)}</b>`).join("")}</div>` : ""}
       </div>
       <ul class="rb-events" aria-label="${esc(t("Recent events"))}">${events}</ul>`;
   }
@@ -331,5 +347,5 @@
     return r.cardId;
   }
 
-  window.RoyaleBoard = { render, html, describeCard, prompt, challengeLine, eventText, FX, modeText, gameName };
+  window.RoyaleBoard = { render, html, describeCard, prompt, challengeLine, rewardLines, eventText, FX, modeText, gameName };
 })();

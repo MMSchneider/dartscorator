@@ -401,10 +401,29 @@
   }
   const cur = (state) => state.players[state.current];
 
-  function addPot(state, amount) {
+  /** Points that can still fit under the configured pot limit. */
+  function potIncrease(state, amount) {
     const limit = state.config.potLimit;
     const room = limit > 0 ? Math.max(0, limit - state.pot) : Infinity;
-    const added = Math.max(0, Math.min(amount, room));
+    return Math.max(0, Math.min(amount, room));
+  }
+
+  /** Show the pot gain for each valid way to complete the current throwing card. */
+  function challengeRewards(state) {
+    const ch = state.challenge;
+    if (state.phase !== PHASE.THROW || state.retrieve || !ch) return [];
+    const base = rewardAt(state, state.level + 1);
+    const reward = (segment, amount) => ({ segment, points: potIncrease(state, amount) });
+    if (ch.kind === "gamble") return [reward("hit", state.pot)];
+    if (ch.fixedMult) return [reward("complete", base * ch.fixedMult)];
+    const n = ch.seg?.n ?? ch.target ?? 20;
+    const rings = n === BULL ? { S: "outerBull", D: "innerBull" } : { S: "single", D: "double", T: "triple" };
+    return Object.entries(rings).filter(([m]) => isHit(ch, { n, m })).map(([m, segment]) => reward(segment, base * MULT[m]));
+  }
+
+  /** Add points to the pot and record its new high-water mark. */
+  function addPot(state, amount) {
+    const added = potIncrease(state, amount);
     state.pot += added;
     const stats = cur(state).stats;
     stats.highestPot = Math.max(stats.highestPot, state.pot);
@@ -1374,7 +1393,7 @@
     PHASE, MULT, BULL, CARD_TYPES, TYPE_NAMES, CATEGORIES, PRESETS, DEFAULT_CONFIG, DECK_SIZE, JACKPOT,
     normalizeConfig, presetCards, deckOf, deckShares, rebalanceMinigameCards, parseCard, cardCode, allocate, clone,
     Minigames: Mini, restoreMinigames, arcadeGames, miniReady, miniAction, miniForfeit, miniCancel, miniContinue,
-    newGame, dart, bank, next, choose, gamble, retrieved, setRetrieve, actions, nextRewards, rewardAt, playerReport, achievements, random, randomInt,
+    newGame, dart, bank, next, choose, gamble, retrieved, setRetrieve, actions, nextRewards, challengeRewards, rewardAt, playerReport, achievements, random, randomInt,
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -555,6 +555,7 @@
         pendingGameName: r.phase === R.PHASE.CHOOSE && r.pending.game && R.Minigames.get(r.pending.game) ? R.Minigames.get(r.pending.game).name : null,
         mini: r.phase === R.PHASE.MINI ? this.liveMini() : null,
         rewards: R.nextRewards(r),
+        challengeRewards: R.challengeRewards(r),
         canBank: R.actions(r).canBank,
         canContinue: R.actions(r).canContinue,
         players: r.players.map((p) => ({ name: p.name, banked: p.banked, lives: p.lives, shield: p.shield, secondChance: p.secondChance, lock: p.lock })),
@@ -651,6 +652,9 @@
       const target = !ch ? "" : ch.kind === "bull" ? "BULL" : ch.kind === "wildcard" ? "ANY" : ch.kind === "anyDouble" ? "D?" : ch.kind === "anyTriple" ? "T?"
         : ch.kind === "exact" ? `${ch.seg.m}${ch.seg.n}` : ch.kind === "multi" ? `${ch.target}x${ch.need}` : String(ch.target);
       const phase = r.retrieve ? "DARTS" : r.phase === R.PHASE.DECISION ? "BANK?" : r.phase === R.PHASE.CHOOSE ? "PICK" : r.phase === R.PHASE.GAMBLE ? "GAMBLE" : r.phase === R.PHASE.MINI ? "GAME" : "";
+      const gains = R.challengeRewards(r).map(({ points }) => points);
+      const min = Math.min(...gains);
+      const max = Math.max(...gains);
       return {
         cmd: "displayPlayer",
         playerName: player.name,
@@ -658,7 +662,7 @@
         roundSums: String(player.banked),
         box1: target,
         color1: "black",
-        box2: `S${R.nextRewards(r).single}`,
+        box2: gains.length ? `POT +${min}${min === max ? "" : `-${max}`}` : "",
         color2: "black",
         box3: phase,
         color3: "black",

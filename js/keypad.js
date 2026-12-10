@@ -162,7 +162,12 @@
         els.score.textContent = royale.retrieve ? t("Take your darts") : mini.stage === "intro" ? t("Ready?") : mini.stage === "done" ? t("Minigame over") : text(mini.prompt);
         return;
       }
-      els.finish.innerHTML = `<span>${t("Pot {pot}", { pot: royale.pot })}</span><span>${t("Next reward")}: S${royale.rewards.single} D${royale.rewards.double} T${royale.rewards.triple}</span>${royale.mustContinue ? `<span>${t("Forced play")}</span>` : ""}`;
+      const rewards = window.RoyaleBoard.rewardLines(royale);
+      els.finish.innerHTML = [
+        t("Pot {pot}", { pot: royale.pot }),
+        ...(rewards.length ? [t("Points added to pot"), ...rewards] : []),
+        ...(royale.mustContinue ? [t("Forced play")] : []),
+      ].map((line) => `<span>${escapeHtml(line)}</span>`).join("");
       els.score.textContent = royale.retrieve ? t("Take your darts") : royale.phase === "THROW" || royale.phase === "DUEL" ? (royale.challenge ? window.RoyaleBoard.challengeLine(royale) : "") : t(window.RoyaleBoard.prompt(royale).main);
       return;
     }    if (bullOff) {

@@ -126,8 +126,21 @@ def verify_royale_interruption(browser, origin, api, players):
         }) == {"success": True}
         page.goto("/game.html?new=1", wait_until="domcontentloaded")
         page.wait_for_function("() => gameData?.royale?.phase === 'THROW'")
+        expect(page.locator(".rb-rewards")).to_contain_text("Points added to pot")
+        for label in ("Single 20 +1", "Double 20 +2", "Triple 20 +3"):
+            expect(page.locator(".rb-rewards")).to_contain_text(label)
+        display = scorer.new_page()
+        display.set_viewport_size({"width": 1920, "height": 1080})
+        display.goto("/display.html")
+        expect(display.locator("#ry-display .rb-rewards")).to_contain_text("Double 20 +2")
+        display.close()
+        with browser.new_context(base_url=origin, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True) as phone:
+            keypad = phone.new_page()
+            keypad.goto("/keypad.html")
+            expect(keypad.locator(".finish")).to_contain_text("Triple 20 +3")
         page.evaluate("processKeypadData('J')")
         page.wait_for_function("() => gameData.royale.phase === 'DECISION'")
+        expect(page.locator(".rb-rewards")).to_have_count(0)
         before = page.evaluate("() => { const r = gameData.royale; return [r.current, r.pot, r.level, r.streak]; }")
         page.evaluate("processKeypadData('R')")
         page.wait_for_function("() => gameData.royale.phase === 'CHOOSE_OPPONENT'")
