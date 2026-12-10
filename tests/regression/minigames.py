@@ -374,20 +374,26 @@ def verify_royale_feedback(browser, origin, api, players):
 
 
 def verify_royale_score_cards(browser, origin, api, players):
-    """Verify score cues and card footer containment at desktop and phone sizes."""
+    """Verify score cues, offline card icons and footer containment at desktop and phone sizes."""
     assert post(api, "/php/save_selected_players.php", [{"id": player} for player in players]) == {"success": True}
     assert post(api, "/php/save_settings.php", {
         "gameType": "royale", "royaleConfig": {"rounds": 3, "attempts": 1, "reward": {"base": 8}}, "bullOff": False,
     }) == {"success": True}
-    with browser.new_context(base_url=origin, viewport={"width": 1600, "height": 900}) as scorer:
+    with browser.new_context(base_url=origin, viewport={"width": 1600, "height": 900}, reduced_motion="reduce") as scorer:
+        scorer.route("**/font-awesome/**", lambda route: route.abort())
         page = scorer.new_page()
         page.goto("/game.html?new=1", wait_until="domcontentloaded")
         page.wait_for_function("() => gameData?.royale?.phase === 'THROW' && document.querySelector('.rb-pot-panel')")
+        card = page.locator(".ry .rb-card")
+        icon = card.locator("svg.rb-card-icon")
+        expect(icon).to_be_visible()
+        expect(card.locator(".rb-card-big")).to_have_text(str(page.evaluate("gameData.royale.challenge.target")))
+        target_width = icon.bounding_box()["width"]
+        assert target_width >= 45
         page.evaluate("""() => {
             gameData.royale.deck = ['shield', 'gift', 'tax', 'bonus:8'];
             gameData.handleThrow(gameData.royale.challenge.target);
         }""")
-        card = page.locator(".ry .rb-card")
         panel = page.locator(".rb-pot-panel")
         pot = page.locator('[data-ry-score="pot"]')
         pot_value = pot.locator(".rb-pot-value")
@@ -430,6 +436,14 @@ def verify_royale_score_cards(browser, origin, api, players):
             assert footer.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1")
         page.locator('[data-act="continue"]').click()
         expect(panel.locator(".rb-protection")).to_have_text("Shield")
+        expect(card).to_have_attribute("data-type", "shield")
+        expect(card.locator(".rb-card-big")).to_have_count(0)
+        expect(icon).to_be_visible()
+        mobile_icon = icon.bounding_box()
+        assert mobile_icon["width"] >= 65
+        assert mobile_icon["y"] + mobile_icon["height"] <= footer.bounding_box()["y"] + 1
+        page.set_viewport_size({"width": 1600, "height": 900})
+        assert icon.bounding_box()["width"] >= target_width * 1.8
         page.evaluate("gameData.undo()")
         expect(pot_value).to_have_text("3")
         expect(recipient.locator(".rb-score-delta")).to_be_hidden()

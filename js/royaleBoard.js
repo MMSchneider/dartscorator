@@ -26,39 +26,39 @@
   const esc = (text) => String(text == null ? "" : text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const t = (source, values) => window.DartScoratorLanguage?.text(source, values) ?? String(source).replace(/\{(\w+)\}/g, (match, key) => (values && values[key] !== undefined ? values[key] : match));
 
-  // The look of every card type: tone (colour), suit symbol in the corners, FontAwesome icon (or null: the big text is shown)
+  // Card colours, corner suits and local symbols from MinigameView.html.icon.
   const LOOK = {
-    number: { tone: "green", suit: "♠" },
-    bull: { tone: "green", suit: "♠", icon: "fa-bullseye" },
-    wildcard: { tone: "green", suit: "♠", icon: "fa-star" },
-    doubleChallenge: { tone: "slate", suit: "♣" },
-    tripleChallenge: { tone: "slate", suit: "♣" },
-    doubleHit: { tone: "slate", suit: "♣" },
-    tripleHit: { tone: "slate", suit: "♣" },
-    highRisk: { tone: "red", suit: "♠", icon: "fa-bolt" },
-    bonus: { tone: "gold", suit: "♦" },
-    jackpot: { tone: "gold", suit: "★", icon: "fa-star" },
-    x2: { tone: "purple", suit: "✦" },
-    x3: { tone: "purple", suit: "✦" },
-    shield: { tone: "teal", suit: "✚", icon: "fa-shield-halved" },
-    secondChance: { tone: "teal", suit: "✚", icon: "fa-rotate-left" },
-    insurance: { tone: "teal", suit: "✚", icon: "fa-coins" },
-    lock: { tone: "teal", suit: "✚", icon: "fa-lock" },
-    freeze: { tone: "blue", suit: "❄", icon: "fa-snowflake" },
-    prison: { tone: "red", suit: "♠", icon: "fa-gavel" },
-    tax: { tone: "red", suit: "♠", icon: "fa-receipt" },
-    halfIt: { tone: "red", suit: "♠", icon: "fa-receipt" },
-    thief: { tone: "red", suit: "♠", icon: "fa-user-secret" },
-    forcedPlay: { tone: "red", suit: "♠", icon: "fa-arrow-right" },
-    steal5: { tone: "orange", suit: "♦" },
-    steal10: { tone: "orange", suit: "♦" },
-    robinHood: { tone: "orange", suit: "♦", icon: "fa-hand-holding-dollar" },
-    duel: { tone: "orange", suit: "♦", icon: "fa-hand-fist" },
-    revenge: { tone: "orange", suit: "♦", icon: "fa-hand-fist" },
-    gift: { tone: "orange", suit: "♦", icon: "fa-gift" },
-    gamble: { tone: "pink", suit: "♥", icon: "fa-dice" },
-    miniDuel: { tone: "violet", suit: "⚔", icon: "fa-hand-fist" },
-    miniEvent: { tone: "violet", suit: "★", icon: "fa-users" },
+    number: { tone: "green", suit: "♠", icon: "target" },
+    bull: { tone: "green", suit: "♠", icon: "target" },
+    wildcard: { tone: "green", suit: "♠", icon: "star" },
+    doubleChallenge: { tone: "slate", suit: "♣", icon: "target" },
+    tripleChallenge: { tone: "slate", suit: "♣", icon: "target" },
+    doubleHit: { tone: "slate", suit: "♣", icon: "dart" },
+    tripleHit: { tone: "slate", suit: "♣", icon: "dart" },
+    highRisk: { tone: "red", suit: "♠", icon: "bolt" },
+    bonus: { tone: "gold", suit: "♦", icon: "coin" },
+    jackpot: { tone: "gold", suit: "★", icon: "star" },
+    x2: { tone: "purple", suit: "✦", icon: "bolt" },
+    x3: { tone: "purple", suit: "✦", icon: "bolt" },
+    shield: { tone: "teal", suit: "✚", icon: "shield" },
+    secondChance: { tone: "teal", suit: "✚", icon: "retry" },
+    insurance: { tone: "teal", suit: "✚", icon: "coin" },
+    lock: { tone: "teal", suit: "✚", icon: "lock" },
+    freeze: { tone: "blue", suit: "❄", icon: "snowflake" },
+    prison: { tone: "red", suit: "♠", icon: "bars" },
+    tax: { tone: "red", suit: "♠", icon: "receipt" },
+    halfIt: { tone: "red", suit: "♠", icon: "receipt" },
+    thief: { tone: "red", suit: "♠", icon: "mask" },
+    forcedPlay: { tone: "red", suit: "♠", icon: "arrow" },
+    steal5: { tone: "orange", suit: "♦", icon: "mask" },
+    steal10: { tone: "orange", suit: "♦", icon: "mask" },
+    robinHood: { tone: "orange", suit: "♦", icon: "dart" },
+    duel: { tone: "orange", suit: "♦", icon: "swords" },
+    revenge: { tone: "orange", suit: "♦", icon: "swords" },
+    gift: { tone: "orange", suit: "♦", icon: "gift" },
+    gamble: { tone: "pink", suit: "♥", icon: "dice" },
+    miniDuel: { tone: "violet", suit: "⚔", icon: "swords" },
+    miniEvent: { tone: "violet", suit: "★", icon: "group" },
   };
 
   const SEGMENT = (seg) => `${seg.m === "D" ? "D" : seg.m === "T" ? "T" : ""}${seg.n}`;
@@ -67,7 +67,7 @@
   function describeCard(card, challenge) {
     if (!card) return null;
     const look = LOOK[card.type] || { tone: "slate", suit: "♣" };
-    const out = { type: card.type, tone: look.tone, suit: look.suit, icon: look.icon || null, title: "", big: "", text: "" };
+    const out = { type: card.type, tone: look.tone, suit: look.suit, icon: look.icon || "question", title: "", big: "", text: "" };
     const target = challenge && challenge.target;
     switch (card.type) {
       case "number": return { ...out, title: "Target", big: String(card.value), text: t("Hit number {n}", { n: card.value }) };
@@ -280,15 +280,16 @@
       const kind = card.type === "miniDuel" ? "duel" : "event";
       return `<div class="rb-card rb-card-art tone-violet" data-type="${esc(card.type)}" role="img" aria-label="${esc(t(card.title))}">${window.MinigameCards.generic(kind, { title: t(card.title), text: t(card.text), idPrefix: "rbc" })}</div>`;
     }
-    const emblem = minigame && window.MinigameCards
-      ? `<div class="rb-card-emblem">${window.MinigameCards.icon(card.type === "miniDuel" ? "duel" : "multi")}</div>`
-      : `${card.icon ? `<i class="fa-solid ${card.icon} rb-card-icon" aria-hidden="true"></i>` : ""}
-        ${card.big ? `<b class="rb-card-big${card.big.length > 3 ? " is-long" : ""}">${esc(card.big)}</b>` : ""}`;
+    const emblem = window.MinigameView?.html.icon(card.icon, "rb-card-icon") ?? "";
+    const showValue = !minigame && Boolean(card.big);
     const accessibleName = [t(card.title), card.big, scorer && t(card.text)].filter(Boolean).join(" · ");
     return `<div class="rb-card tone-${card.tone}" data-type="${esc(card.type)}" role="img" aria-label="${esc(accessibleName)}">
       <span class="rb-suit rb-suit-top">${card.suit}</span>
       <span class="rb-card-title">${esc(t(card.title))}</span>
-      ${scorer ? `<div class="rb-card-face" aria-hidden="true">${emblem}</div>` : emblem}
+      <div class="rb-card-face${showValue ? " has-value" : ""}" aria-hidden="true">
+        ${emblem}
+        ${showValue ? `<b class="rb-card-big${card.big.length > 3 ? " is-long" : ""}">${esc(card.big)}</b>` : ""}
+      </div>
       <span class="rb-card-text">${esc(t(card.text))}</span>
       <span class="rb-suit rb-suit-bottom">${card.suit}</span>
     </div>`;

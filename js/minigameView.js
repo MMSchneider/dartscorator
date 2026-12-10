@@ -127,7 +127,7 @@
   /** A participant badge: the coloured circle with the initial. */
   const avatar = (view, slot, ctx) => `<span class="mg-avatar" style="${colorStyle(ctx, slot)}" aria-hidden="true">${esc(initial(nameOf(view, slot, ctx)))}</span>`;
 
-  // ------------------------------------------------------------------ icons (inline SVG, 24 x 24, currentColor: no icon font needed)
+  // ------------------------------------------------------------------ icons shared by the minigame views and Royale cards, 24 × 24
   const ICONS = {
     heart: '<path fill="currentColor" d="M12 21.4C5.800 17 2.800 13.300 2.800 9.600A4.700 4.700 0 0 1 7.500 4.800c1.900 0 3.600 1 4.500 2.600.9-1.600 2.600-2.600 4.500-2.600a4.700 4.700 0 0 1 4.700 4.800c0 3.700-3 7.400-9.200 11.800z"/>',
     crown: '<path fill="currentColor" d="M2.500 19.500 1.500 7l5.600 4.700L12 4l4.900 7.700L22.500 7l-1 12.500zM4 21h16v1.800H4z"/>',
@@ -152,6 +152,16 @@
     group: '<circle cx="12" cy="7.500" r="3.400" fill="currentColor"/><path fill="currentColor" d="M5.500 20.500c0-4.200 2.700-7 6.500-7s6.500 2.800 6.500 7z"/><circle cx="4.800" cy="9.500" r="2.400" fill="currentColor" fill-opacity=".7"/><circle cx="19.200" cy="9.500" r="2.400" fill="currentColor" fill-opacity=".7"/>',
     team: '<circle cx="7" cy="7.500" r="3" fill="currentColor"/><circle cx="17" cy="7.500" r="3" fill="currentColor"/><path fill="currentColor" d="M1.500 20c0-3.800 2.400-6 5.500-6s5.500 2.200 5.500 6zM11.500 20c0-3.800 2.400-6 5.500-6s5.500 2.200 5.500 6z"/>',
     handshake: '<path fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" d="M2 9.500l5-3 4 2.500 4-2.500 5 3M2 9.500l7 8 2 1.500 2-1 1.500-.5 1.500-1.500 6-6.500M10 14.500l2.500 2.200M12.500 11.500l3.500 3"/>',
+    target: '<g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/></g><circle cx="12" cy="12" r="2" fill="currentColor"/>',
+    shield: '<path fill="currentColor" fill-rule="evenodd" d="M12 2c2.8 2 5.2 2.8 8.5 3.2v6.2c0 4.7-3.1 8.1-8.5 10.6-5.4-2.5-8.5-5.9-8.5-10.6V5.2C6.8 4.8 9.2 4 12 2zm3.8 6.4-5.1 5.1-2.4-2.4L6.9 12.5l3.8 3.8 6.5-6.5z"/>',
+    retry: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M8 4H3v5m.5-1.5a8.6 8.6 0 1 1 .2 9.3"/>',
+    snowflake: '<path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 3.5l3 3 3-3m-6 17 3-3 3 3M3.5 10.4l4.1-1.1-1.1-4.1m11 13.6-1.1-4.1 4.1-1.1M6.5 18.8l1.1-4.1-4.1-1.1m17-3.2-4.1-1.1 1.1-4.1"/>',
+    bars: '<rect x="3" y="3" width="18" height="18" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.5 4v16m4.5-16v16m4.5-16v16M4 13h16" fill="none" stroke="currentColor" stroke-width="2"/>',
+    receipt: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 3l2 1.5L9.5 3 12 4.5 14.5 3 17 4.5 19 3v18l-2-1.5-2.5 1.5-2.5-1.5-2.5 1.5L7 19.5 5 21zM8 8h8m-8 4h8m-8 4h4"/>',
+    mask: '<path fill="currentColor" fill-rule="evenodd" d="M2 7.7c3.6.1 5.6-1.3 10-1.3s6.4 1.4 10 1.3v3.7c0 3-2.3 5.4-5.4 5.4-2.5 0-3.2-1.6-4.6-1.6s-2.1 1.6-4.6 1.6C4.3 16.8 2 14.4 2 11.4zM5 10.5c1.7-.5 3.6-.4 5.2 1.2-1.2 1.4-4.6 1.5-5.2-1.2zm14 0c-.6 2.7-4 2.6-5.2 1.2 1.6-1.6 3.5-1.7 5.2-1.2z"/>',
+    arrow: '<path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M3 12h17m-7-7 7 7-7 7"/>',
+    gift: '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 8h18v4H3zm2 4v9h14v-9M12 8v13m0-13C9.2 8 6 8 6 5.4A2.4 2.4 0 0 1 8.4 3C10.7 3 12 8 12 8zm0 0s1.3-5 3.6-5A2.4 2.4 0 0 1 18 5.4C18 8 14.8 8 12 8z"/>',
+    dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><g fill="currentColor"><circle cx="8" cy="8" r="1.3"/><circle cx="16" cy="8" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="8" cy="16" r="1.3"/><circle cx="16" cy="16" r="1.3"/></g>',
   };
   /** An inline SVG icon; unknown names give an empty string. */
   const icon = (name, cls = "") => (ICONS[name] ? `<svg class="mg-ic ${esc(cls)}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name]}</svg>` : "");
