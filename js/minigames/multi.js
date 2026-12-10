@@ -802,20 +802,27 @@
       m.active = s.alive[s.pos];
     },
 
+    /** Show the active lock and the last dart's feedback. Reveal the full code in the result. */
     view(m) {
       const s = m.data;
       const slot = m.active;
       const name = slot === null ? "" : m.names[slot];
       const digits = s.code.map((n, i) => (m.done || i < s.index ? n : null));
-      const widgets = [{ type: "vault", digits, index: Math.min(s.index, s.code.length - 1) }];
+      const widgets = [{ type: "vault", digits, index: Math.min(s.index, s.code.length - 1), opened: s.index }];
       const h = s.hint;
       if (h && h.level) {
         const who = { name: m.names[h.slot], n: h.n };
         widgets.push(h.level === "open" ? { type: "banner", text: T("{name} opened lock {lock}!", { name: m.names[h.slot], lock: h.lock }), tone: "good" }
-          : { type: "banner", text: h.level === "hot" ? T("{name}: {n} is hot!", who) : h.level === "warm" ? T("{name}: {n} is warm", who) : T("{name}: {n} is cold", who), tone: h.level === "hot" ? "good" : h.level === "warm" ? "warn" : "bad" });
+          : {
+            type: "banner",
+            text: h.level === "hot" ? T("{name}: {n} is hot. The target is 1 or 2 wedges away.", who)
+              : h.level === "warm" ? T("{name}: {n} is warm", who) : T("{name}: {n} is cold", who),
+            tone: h.level === "cold" ? "bad" : "warn",
+          });
       }
       return {
-        prompt: slot === null ? T("The vault is open") : T("{name}: open lock {lock} of {count}", { name, lock: Math.min(s.index + 1, s.code.length), count: s.code.length }),
+        prompt: slot === null ? T(s.index === s.code.length ? "The vault is open" : "The vault stays closed")
+          : T("{name}: open lock {lock} of {count}", { name, lock: s.index + 1, count: s.code.length }),
         hint: m.params.hints ? T("Hit the hidden number. Hot and cold tell you how close you are.") : T("Hit the hidden number to open the lock."),
         active: slot,
         slots: range(m.n).map((i) => ({ score: s.opened[i], out: !s.alive.includes(i) })),

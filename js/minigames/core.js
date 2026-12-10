@@ -66,7 +66,7 @@
 //   {type:"bricks", walls: [{slot, bricks, max}]}                                                  the wall
 //   {type:"sequence", items: [n|null], visible: bool, entered: [n], seconds?: 5}                   memory master (null = hidden)
 //   {type:"boss", hp, max, last?: {slot, damage}, name?: T}                                        boss battle
-//   {type:"vault", digits: [n|null], index: current digit}                                         the vault
+//   {type:"vault", digits: [n|null], index: current digit, opened: locks opened}                   the vault
 //   {type:"meter", value, goal, over?: bool, slot?: slot, label?: T}                               blackjack, beat my score, ...
 //   {type:"ladder", step, max, label?: T}                                                          the ladder
 //   {type:"darts", rows: [{slot, darts: [{n, m, text: T?, tone?: "good"|"bad"}]}]}                 darts of the current round

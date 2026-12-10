@@ -400,15 +400,17 @@
     </div>`;
   }
 
-  /** vault: the safe door with its dial and one lamp per digit; opened digits show their number, a complete code swings the door open. */
-  function wVault(w, ctx) {
+  /** vault: reveal digits as supplied by the game and use the number of opened locks to animate the lamps and door. */
+  function wVault(w, ctx, view) {
     const digits = Array.isArray(w.digits) ? w.digits : [];
-    const opened = digits.filter((d) => d !== null && d !== undefined).length;
+    // Older descriptors used visible digits to signal progress. The result can now reveal locked digits too.
+    const revealed = digits.filter((d) => d !== null && d !== undefined).length;
+    const opened = clamp(int(w.opened, revealed), 0, digits.length);
     const index = clamp(int(w.index, opened), 0, Math.max(digits.length, 1));
     const open = digits.length > 0 && opened === digits.length;
     const lamps = digits.map((digit, i) => {
-      const done = digit !== null && digit !== undefined;
-      return `<li class="mg-lamp${done ? " is-open" : i === index ? " is-current" : ""}" data-k="d${i}"><span class="mg-lamp-led"></span><b>${done ? esc(numberText(digit, ctx)) : icon("lock")}</b></li>`;
+      const current = i === index && view?.stage !== "done";
+      return `<li class="mg-lamp${i < opened ? " is-open" : current ? " is-current" : ""}" data-k="d${i}"><span class="mg-lamp-led"></span><b>${digit != null ? esc(numberText(digit, ctx)) : icon("lock")}</b></li>`;
     }).join("");
     let ticks = "";
     for (let i = 0; i < 20; i++) ticks += `<path d="M0 -45V${i % 5 === 0 ? -37 : -41}" transform="rotate(${i * 18})"/>`;
@@ -938,7 +940,7 @@
           break;
         case "vault":
           (w.digits || []).forEach((digit, d) => {
-            if (digit !== null && digit !== undefined && (was.digits || [])[d] == null) pulse(st, el.querySelector(`.mg-lamp[data-k="d${d}"]`), "mg-fx-pop", 800);
+            if (digit !== null && digit !== undefined && (was.digits || [])[d] == null) pulse(st, el.querySelector(`.mg-lamp.is-open[data-k="d${d}"]`), "mg-fx-pop", 800);
           });
           break;
         case "meter":

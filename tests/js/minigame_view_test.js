@@ -128,9 +128,13 @@ check("the boss bar follows the health", () => {
   assert.match(html.widget({ type: "boss", hp: 0, max: 20 }, {}, makeView()), /is-dead/);
 });
 
-check("the vault opens when every digit is known", () => {
+check("the vault opens when every lock is opened", () => {
   assert.doesNotMatch(html.widget(SAMPLES.vault, {}, makeView()), /mg-vault is-open/);
   assert.match(html.widget({ type: "vault", digits: [1, 2, 3], index: 3 }, {}, makeView()), /mg-vault is-open/);
+  const closed = html.widget({ type: "vault", digits: [1, 2, 3], index: 1, opened: 1 }, {}, makeView({ stage: "done" }));
+  assert.doesNotMatch(closed, /mg-vault is-open|mg-lamp is-current/);
+  assert.equal((closed.match(/mg-lamp is-open/g) || []).length, 1);
+  assert.match(closed, /<b>3<\/b>/);
 });
 
 check("the meter marks the bust", () => {

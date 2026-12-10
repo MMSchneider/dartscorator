@@ -124,9 +124,8 @@ at most 18 at a time. The last survivor wins.
 slot order). A dart at the number of the **current** lock opens it (any ring); then the next lock is current. Whoever opens the last lock
 wins (the jackpot is the host's reward).
 
-- *Hints* (`hints`, default on): after a missed dart the screen says hot (the thrown number is at most 2 places away from the lock on
-  the board), warm (3-5) or cold. A miss (0) or the bull gives no / a cold hint. The combination itself is never in the view before it is
-  opened (`vault` widget: `null` for closed locks); it is shown when the game is over.
+- *Hints* (`hints`, default on): amber means hot (1-2 wedges away) or warm (3-5), and red means cold. A miss (0) gives no hint, and a bull is cold.
+  Green confirms an opened lock. The result reveals the full combination, and only the locks players opened light up green.
 - *Limit*: `maxThrows` darts in total (10-300, default 90): the player with the most opened locks wins; a tie, or nothing opened, is a draw.
 - *Parameters*: `digits` (2-5, default 3), `maxThrows`, `hints`.
 - *Equal attempts*: not applicable, it is a race; the fixed order is the same for everybody.
