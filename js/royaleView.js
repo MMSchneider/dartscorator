@@ -112,8 +112,8 @@
 
   // The buttons below the board depend on what the game expects now
   function actionsHtml(r) {
-    const btn = (act, cls, title, sub, disabled = false) =>
-      `<button type="button" class="ry-btn ${cls}" data-act="${act}"${disabled ? " disabled" : ""}><b>${esc(title)}</b><small>${esc(sub)}</small></button>`;
+    const btn = (act, cls, title, sub) =>
+      `<button type="button" class="ry-btn ${cls}" data-act="${act}"><b>${esc(title)}</b><small>${esc(sub)}</small></button>`;
     if (r.over) return `<p class="ry-hint">${esc(t("Press OK on the result to start a new game"))}</p>`;
     if (r.retrieve) return btn("retrieved", "is-continue ry-wide", t("Darts are out"), t("Press OK or this button"));
     if (r.mini) {
@@ -129,7 +129,7 @@
     }
     switch (r.phase) {
       case "DECISION":
-        return btn("bank", "is-bank", t("BANK {pot}", { pot: r.pot }), t("0 · Next player"), !r.canBank) + btn("continue", "is-continue", t("CONTINUE"), t("OK · Draw next card"));
+        return (r.canBank ? btn("bank", "is-bank", t("BANK {pot}", { pot: r.pot }), t("0 · Next player")) : "") + btn("continue", "is-continue", t("CONTINUE"), t("OK · Draw next card"));
       case "GAMBLE_OFFER":
         return btn("gamble-yes", "is-continue", t("GAMBLE"), t("Double the pot or lose it")) + btn("gamble-no", "is-bank", t("NO THANKS"), t("Keep the pot"));
       case "CHOOSE_OPPONENT":

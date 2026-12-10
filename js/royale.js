@@ -48,8 +48,7 @@
   const JACKPOT = 15;
   const STEAL_LIMIT = { steal5: 5, steal10: 10, robinHood: 5, duel: 5, thief: 5 };
   const REVENGE_LIMIT = 10;
-  const GIFT_POT = 5;
-  const GIFT_GIVEN = 3;
+  const GIFT_LIMIT = 10;
   const TAX_PERCENT = 25;
   const SUDDEN_DEATH_LIMIT = 10;
 
@@ -81,7 +80,7 @@
     duel: { category: "interactive", count: 2, title: "Target Duel", text: "Challenge an opponent for 5 points", stealing: true },
     robinHood: { category: "interactive", count: 1, title: "Robin Hood", text: "Take up to 5 points from the leader", stealing: true },
     lock: { category: "interactive", count: 1, title: "Lock", text: "Protects your banked points from the next theft" },
-    gift: { category: "interactive", count: 1, title: "Gift", text: "+5 in the pot, give 3 points to the last" },
+    gift: { category: "interactive", count: 1, title: "Gift", text: "Give up to 10 pot points to the lowest-scoring opponent" },
     revenge: { category: "interactive", count: 1, title: "Revenge", text: "Challenge somebody who stole from you", stealing: true },
     gamble: { category: "gamble", count: 0, title: "Gamble", text: "Hit a number: double the pot or lose it" },
     miniDuel: { category: "minigame", count: 12, title: "Duel", text: "Challenge an opponent to a minigame", minigame: "duel" },
@@ -749,16 +748,18 @@
         player.lock = true;
         return decide();
       case "gift": {
-        gain(state, GIFT_POT);
-        const others = opponents(state);
-        if (others.length) {
-          const lowest = others.slice().sort((a, b) => state.players[a].banked - state.players[b].banked || afterCurrent(state, a) - afterCurrent(state, b))[0];
-          const given = Math.min(GIFT_GIVEN, player.banked);
-          player.banked -= given;
-          state.players[lowest].banked += given;
-          player.stats.pointsGiven += given;
-          emit(state, "gift", { player: state.current, to: lowest, amount: given });
+        const [lowest] = opponents(state).sort((a, b) => state.players[a].banked - state.players[b].banked || afterCurrent(state, a) - afterCurrent(state, b));
+        if (lowest === undefined) {
+          emit(state, "noTarget", { player: state.current, kind: "gift" });
+          return decide();
         }
+        // The transfer is banked for the recipient before the giver can decide what to do with the remaining pot.
+        const given = Math.min(GIFT_LIMIT, state.pot);
+        state.pot -= given;
+        state.players[lowest].banked += given;
+        player.stats.potLost += given;
+        player.stats.pointsGiven += given;
+        emit(state, "gift", { player: state.current, to: lowest, amount: given });
         return decide();
       }
       case "steal5": return askOpponent("steal", withBanked(), STEAL_LIMIT.steal5);
@@ -1137,12 +1138,13 @@
     return undefined;
   }
 
-  /** Bank the pot and pass the turn. No dart is consumed. */
+  /** Bank a positive pot and pass the turn without consuming a dart. Reject empty pots and blocked decisions. */
   function bank(state) {
     return act(state, () => {
       if (state.retrieve) return reject("retrieve-darts");
       if (state.phase !== PHASE.DECISION) return reject("no-decision");
       if (state.mustContinue) return reject("must-continue");
+      if (state.pot <= 0) return reject("empty-pot");
       const player = cur(state);
       player.stats.banks++;
       bankPot(state, state.pot, "bank");
@@ -1358,7 +1360,7 @@
       phase,
       mini: mini ? { stage: mini.stage, canReady: mini.stage === "intro", canContinue: mini.stage === "done", buttons: mini.input.buttons, choices: mini.input.choices } : null,
       canThrow: (phase === PHASE.THROW || phase === PHASE.DUEL || (mini && mini.input.dart)) && !blocked,
-      canBank: !blocked && phase === PHASE.DECISION && !state.mustContinue,
+      canBank: !blocked && phase === PHASE.DECISION && !state.mustContinue && state.pot > 0,
       canContinue: !blocked && phase === PHASE.DECISION,
       canChoose: !blocked && phase === PHASE.CHOOSE ? state.pending.options.slice() : [],
       canAnswerGamble: !blocked && phase === PHASE.GAMBLE,
@@ -1405,7 +1407,7 @@
   }
 
   const api = {
-    PHASE, MULT, BULL, CARD_TYPES, TYPE_NAMES, CATEGORIES, PRESETS, DEFAULT_CONFIG, DECK_SIZE, JACKPOT,
+    PHASE, MULT, BULL, CARD_TYPES, TYPE_NAMES, CATEGORIES, PRESETS, DEFAULT_CONFIG, DECK_SIZE, JACKPOT, GIFT_LIMIT,
     normalizeConfig, presetCards, deckOf, deckShares, rebalanceMinigameCards, parseCard, cardCode, allocate, clone,
     Minigames: Mini, restoreMinigames, arcadeGames, miniReady, miniAction, miniForfeit, miniCancel, miniContinue,
     newGame, dart, bank, next, choose, gamble, retrieved, setRetrieve, actions, nextRewards, challengeRewards, rewardAt, playerReport, achievements, random, randomInt,

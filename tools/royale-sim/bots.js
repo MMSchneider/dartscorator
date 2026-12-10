@@ -219,7 +219,7 @@ function richestOpponent(state) {
  *  - Bonus / Jackpot / Multipliers / Tax / Half It / Thief: their exact effect on the pot (the average of the bonus cards left).
  *  - Prison: 0. Freeze, Insurance, Shield, Second Chance, Lock: the pot stays (their protective value is not counted: conservative).
  *  - Steal / Robin Hood: + min(limit, points of the richest opponent); Duel / Revenge: the same times t * (1 - t) with t = the target
- *    accuracy (the opponent is assumed to be as good as the bot); Gift: +5 minus the 3 points that are given away.
+ *    accuracy (the opponent is assumed to be as good as the bot); Gift gives up to 10 pot points to an eligible opponent.
  *  - Gamble: the better of declining (pot) and accepting (double or lose).
  * Approximations: only one card ahead (the later decisions are not simulated), locks of the opponents are ignored and the number of
  * the target does not matter.
@@ -280,7 +280,11 @@ function expectedPotAfterDraw(state, profile) {
         case "steal10": value = cap(pot + Math.min(10, richest)); break;
         case "duel": value = cap(pot + Math.min(5, richest) * duelWin); break;
         case "revenge": value = cap(pot + revengeGain); break;
-        case "gift": value = cap(pot + 5 - Math.min(3, player.banked)); break;
+        case "gift": {
+          const hasOpponent = state.players.some((p, i) => i !== state.current && (state.config.mode !== "survival" || p.lives > 0));
+          value = hasOpponent ? Math.max(0, pot - Royale.GIFT_LIMIT) : pot;
+          break;
+        }
         case "gamble": value = Math.max(pot, gambleValue(state, profile)); break;
         default: value = pot; // freeze, insurance, shield, secondChance, lock
       }

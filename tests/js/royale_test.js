@@ -319,6 +319,7 @@ const at = (cards, setup) => {
   equal(g.pot, 4, "half it: 3 are lost (rounded down), 4 are left");
   cont(g);
   equal(g.pot, 0, "thief: up to 5, but not more than the pot");
+  equal([R.actions(g).canBank, bank(g).reason], [false, "empty-pot"], "thief: an empty pot cannot be banked");
   cont(g);
   equal(g.pot, 0, "a pot is never negative");
 }
@@ -485,22 +486,33 @@ const at = (cards, setup) => {
   equal(h.players[0].stats.lockHeld, 1, "counted");
 }
 {
-  const g = at(["number:7", "gift", "number:1"], (x) => {
-    x.players[0].banked = 10;
-    x.players[1].banked = 4;
-    x.players[2].banked = 1;
-  });
+  const g = game({ reward: { base: 5 } }, 3, ["number:7", "gift", "number:1"]);
+  g.players[0].banked = 20;
+  g.players[1].banked = 4;
+  g.players[2].banked = 1;
   dart(g, 7);
-  cont(g);
-  equal([g.pot, g.players[0].banked, g.players[2].banked, g.players[1].banked], [1 + 5, 7, 4, 4], "gift: +5 in the pot, 3 own points to the player with the least");
-  const poor = at(["number:7", "gift"], (x) => (x.players[0].banked = 2));
-  dart(poor, 7);
-  cont(poor);
-  equal([poor.players[0].banked, poor.players[1].banked + poor.players[2].banked], [0, 2], "gift: never more than the banked points, never negative");
+  const result = cont(g);
+  equal([g.phase, g.pot, ...g.players.map((p) => p.banked)], ["DECISION", 0, 20, 4, 6], "Gift immediately moves the full 5-point pot to the lowest-scoring opponent");
+  check(result.events.some((e) => e.type === "gift" && e.to === 2 && e.amount === 5), "Gift reports the actual transfer");
+  equal([g.players[0].stats.pointsGiven, g.players[0].stats.potLost], [5, 5], "Gift records the points given away from the pot");
+  equal([R.actions(g).canBank, R.actions(g).canContinue, bank(g).reason], [false, true, "empty-pot"], "Gift leaves only Continue when it empties the pot");
+  equal([g.current, g.darts, g.players[0].stats.banks], [0, 1, 0], "the refused bank changes neither the turn nor the statistics");
+  check(cont(g).ok && g.phase === "THROW" && g.challenge.target === 1, "Continue draws the next challenge");
+
+  const large = game({ mode: "survival", reward: { base: 5 } }, 4, ["number:7", "gift", "number:1"], 2);
+  large.players[0].lives = 0;
+  large.players[1].banked = large.players[3].banked = 4;
+  dart(large, 7, "T");
+  cont(large);
+  equal([large.pot, ...large.players.map((p) => p.banked)], [5, 0, 4, 0, 14], "Gift caps the transfer at 10 and breaks a tie in turn order among surviving opponents");
+  check(R.actions(large).canBank && bank(large).ok, "the remaining pot can be banked");
+  equal(large.players[2].banked, 5, "only the remaining five points are banked");
+
   const alone = game({}, 1, ["number:7", "gift"]);
   dart(alone, 7);
   cont(alone);
-  equal(alone.pot, 6, "gift without opponents: only the pot grows");
+  equal([alone.pot, R.actions(alone).canBank], [1, true], "Gift leaves the pot intact when there is no recipient");
+  check(alone.events.some((e) => e.type === "noTarget" && e.kind === "gift"), "the skipped Gift is reported");
 }
 {
   // duel: the challenger hits and the opponent misses

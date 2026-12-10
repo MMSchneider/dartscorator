@@ -17,7 +17,7 @@ First analyse the existing architecture, game implementations, database, UI comp
   - Third challenge: Single 3, Double 6, Triple 9.
   - Continue this progression.
 - After each successful challenge or non-terminal special card, the player decides:
-  - **BANK:** Secure the pot and move to the next player.
+  - **BANK:** Secure the remaining pot and move to the next player. An empty pot leaves **CONTINUE** as the only option.
   - **CONTINUE:** Draw another random card.
 - Missing a required target causes a BUST, losing the entire unbanked pot and ending the turn, unless protected.
 - Special cards do not increase the throwing reward level.
@@ -55,7 +55,7 @@ Implement a shuffled 200-card virtual deck with the following default distributi
 | Duel | 2 | Challenge an opponent; steal 5 points if challenger hits and opponent misses |
 | Robin Hood | 1 | Steal up to 5 points from leading opponent |
 | Lock | 1 | Protect banked points against the next stealing attack |
-| Gift | 1 | Add 5 pot points and give 3 banked points to lowest-scoring opponent |
+| Gift | 1 | Immediately transfer up to 10 pot points to the eligible opponent with the lowest banked score. Ties go to the nearest opponent in turn order. |
 | Revenge | 1 | Challenge an opponent who previously stole points |
 | **Total** | **200** | |
 

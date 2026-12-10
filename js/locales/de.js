@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// German translations keyed by the English text used in the Dart Scorator interface.
 window.DartScoratorGerman = Object.freeze({
   "Minigame Arcade": "Minispiel-Arcade",
   "MINIGAME ARCADE": "MINISPIEL-ARCADE",
@@ -1144,7 +1145,7 @@ window.DartScoratorGerman = Object.freeze({
   "Challenge an opponent for 5 points": "Fordere einen Gegner heraus, es geht um 5 Punkte",
   "Take up to 5 points from the leader": "Bis zu 5 Punkte vom Führenden nehmen",
   "Protects your banked points from the next theft": "Schützt deine gesicherten Punkte vor dem nächsten Diebstahl",
-  "+5 in the pot, give 3 points to the last": "+5 im Pot, 3 Punkte an den Letzten",
+  "Give up to 10 pot points to the lowest-scoring opponent": "Bis zu 10 Punkte aus dem Pot an den Gegner mit den wenigsten Punkten",
   "Challenge somebody who stole from you": "Fordere jemanden heraus, der von dir geklaut hat",
   "Hit number {n}": "Triff die {n}",
   "Hit {n} with two darts": "Triff die {n} mit zwei Darts",
@@ -1167,7 +1168,6 @@ window.DartScoratorGerman = Object.freeze({
   "Take from the leader": "Nimm vom Führenden",
   "Challenge an opponent": "Fordere einen Gegner heraus",
   "Challenge a thief": "Fordere einen Dieb heraus",
-  "Give 3 to the last": "3 an den Letzten",
   "Double the pot or lose it": "Pot verdoppeln oder verlieren",
   "GAME OVER": "SPIEL VORBEI",
   "TAKE YOUR DARTS": "DARTS ZIEHEN",
@@ -1178,6 +1178,7 @@ window.DartScoratorGerman = Object.freeze({
   "BANK OR CONTINUE?": "SICHERN ODER WEITER?",
   "CONTINUE": "WEITER",
   "You have to play on": "Du musst weiterspielen",
+  "No points to bank": "Keine Punkte zum Sichern",
   "CHOOSE AN OPPONENT": "GEGNER WÄHLEN",
   "Press the number of the player": "Drücke die Nummer des Spielers",
   "GAMBLE?": "GLÜCKSSPIEL?",
@@ -1219,6 +1220,7 @@ window.DartScoratorGerman = Object.freeze({
   "The lock protects {victim}": "Das Schloss schützt {victim}",
   "{name} steals {amount} from {victim}": "{name} klaut {amount} von {victim}",
   "{name}: nobody to attack": "{name}: niemand zum Angreifen",
+  "{name}: nobody to give points to": "{name}: niemand kann die Punkte erhalten",
   "{name} gives {amount} to {to}": "{name} gibt {amount} an {to}",
   "{name} challenges {opponent}: hit {target}": "{name} fordert {opponent} heraus: triff die {target}",
   "{name} wins the duel": "{name} gewinnt das Duell",

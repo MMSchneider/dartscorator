@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Verify Arcade setup, phone keypad input and checkpoint recovery against the native Node web app."""
+"""Verify Arcade and Royale gameplay, keypad input and checkpoint recovery against the native Node web app."""
 
 import argparse
 import json
@@ -199,6 +199,45 @@ def verify_royale_interruption(browser, origin, api, players):
         assert not errors, errors
 
 
+def verify_royale_gift(browser, origin, api, players):
+    """Draw Gift through the hardware decoder and verify that both keypads allow only Continue."""
+    config = {"rounds": 2, "reward": {"base": 5}, "minigames": {"frequency": "off"}}
+    assert post(api, "/php/save_selected_players.php", [{"id": player} for player in players]) == {"success": True}
+    assert post(api, "/php/save_settings.php", {
+        "gameType": "royale", "royaleConfig": config, "bullOff": False,
+    }) == {"success": True}
+    with browser.new_context(base_url=origin, viewport={"width": 1280, "height": 800}) as scorer:
+        page = scorer.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto("/game.html?new=1", wait_until="domcontentloaded")
+        page.wait_for_function("() => gameData?.royale?.phase === 'THROW'")
+        page.evaluate("""() => {
+            const r = gameData.royale;
+            r.deck = ['number:20', 'gift'];
+            r.players.forEach((p, i) => { p.banked = [20, 4, 1][i]; });
+            processKeypadData('1234567890ABCDEFGHIJ'[r.challenge.target - 1]);
+        }""")
+        expect(page.locator('[data-act="bank"]')).to_contain_text("BANK 5")
+        page.evaluate("processKeypadData('R')")
+        expect(page.locator('.rb-card[data-type="gift"]')).to_contain_text("Give up to 10 pot points")
+        expect(page.locator('.rb-events [data-type="gift"]')).to_contain_text("gives 5 to ZZ Arcade Three")
+        expect(page.locator(".rb-target")).to_contain_text("No points to bank")
+        expect(page.locator('[data-act="bank"]')).to_have_count(0)
+        assert page.evaluate("gameData.royale.players.map(p => p.banked)") == [20, 4, 6]
+        with browser.new_context(base_url=origin, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True) as phone:
+            keypad = phone.new_page()
+            keypad.goto("/keypad.html")
+            expect(keypad.locator("#ok-label")).to_have_text("Continue")
+            expect(keypad.locator('.pad [data-key="M"].off')).to_be_visible()
+        page.evaluate("processKeypadData('0')")
+        assert page.evaluate("() => { const r = gameData.royale; return [r.current, r.pot, r.darts, r.phase]; }") == [0, 0, 1, "DECISION"]
+        page.evaluate("processKeypadData('R')")
+        expect(page.locator(".rb-card")).to_have_attribute("data-type", "number")
+        assert page.evaluate("gameData.royale.players.map(p => p.banked)") == [20, 4, 6]
+        assert not errors, errors
+
+
 def main():
     """Start the compiled native app with isolated data and run both browser flows."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -249,6 +288,7 @@ def main():
                     records = eventually(journal, bool, "Arcade journal committed to SQLite")
                     assert ["dart", 0, 20, "S"] in records[0]["game"]["inputs"]
                     verify_royale_interruption(browser, origin, api, players)
+                    verify_royale_gift(browser, origin, api, players)
                 finally:
                     browser.close()
             except Exception:
@@ -258,7 +298,7 @@ def main():
             finally:
                 server.terminate()
                 server.wait(timeout=10)
-    print("Native Arcade, TV display, phone keypad, resume, archived result and Royale interruption passed.")
+    print("Native Arcade, TV display, phone keypad, resume, archived result, Royale interruption and Gift passed.")
 
 
 if __name__ == "__main__":

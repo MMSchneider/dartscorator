@@ -99,7 +99,7 @@
       case "miniDuel": return { ...out, title: "Duel", big: "VS", text: "Challenge an opponent to a minigame" };
       case "miniEvent": return { ...out, title: "Event", big: "?", text: "Everybody plays a minigame" };
       case "revenge": return { ...out, title: "Revenge", text: "Challenge a thief" };
-      case "gift": return { ...out, title: "Gift", big: "+5", text: "Give 3 to the last" };
+      case "gift": return { ...out, title: "Gift", text: "Give up to 10 pot points to the lowest-scoring opponent" };
       case "gamble": return { ...out, title: "Gamble", big: "×2?", text: "Double the pot or lose it" };
       default: return { ...out, title: card.type, big: "?", text: "" };
     }
@@ -119,7 +119,10 @@
     switch (r.phase) {
       case "THROW": return { main: "ENTER DART", sub: challengeLine(r) };
       case "DUEL": return { main: "DUEL", sub: t("{name} · hit {target}", { name: name(r.thrower), target: r.duel ? r.duel.target : "" }) };
-      case "DECISION": return r.mustContinue ? { main: "CONTINUE", sub: "You have to play on" } : { main: "BANK OR CONTINUE?", sub: `${name(r.current)}` };
+      case "DECISION":
+        if (r.mustContinue) return { main: "CONTINUE", sub: "You have to play on" };
+        if (r.pot === 0) return { main: "CONTINUE", sub: "No points to bank" };
+        return { main: "BANK OR CONTINUE?", sub: name(r.current) };
       case "CHOOSE_OPPONENT": return { main: "CHOOSE AN OPPONENT", sub: r.pendingGame ? (r.pendingGameName || gameName(r.pendingGame)) : "Press the number of the player" };
       case "MINIGAME": return { main: "MINIGAME", sub: r.mini ? r.mini.view.name : "" };
       case "GAMBLE_OFFER": return { main: "GAMBLE?", sub: "Hit the number: double the pot, or lose it" };
@@ -193,7 +196,7 @@
       case "lock": return { key: ev.already ? "{name} is already locked" : "{name}'s points are locked", values: { name: who } };
       case "lockHeld": return { key: "The lock protects {victim}", values: { victim: n(ev.victim) } };
       case "steal": return { key: "{name} steals {amount} from {victim}", values: { name: who, amount: ev.amount, victim: n(ev.victim) } };
-      case "noTarget": return { key: "{name}: nobody to attack", values: { name: who } };
+      case "noTarget": return { key: ev.kind === "gift" ? "{name}: nobody to give points to" : "{name}: nobody to attack", values: { name: who } };
       case "gift": return { key: "{name} gives {amount} to {to}", values: { name: who, amount: ev.amount, to: n(ev.to) } };
       case "duel": return { key: "{name} challenges {opponent}: hit {target}", values: { name: who, opponent: n(ev.opponent), target: ev.target } };
       case "duelResult": return ev.won

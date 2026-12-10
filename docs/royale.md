@@ -5,10 +5,11 @@ Dart Royale is a card-driven risk game for two or more players. The specificatio
 ## Rules in short
 
 - A turn draws cards. The first card of a turn is always a number card (a target). Each completed throwing challenge raises the **level** of the turn; the reward is `(base + (level - 1) × step) × segment multiplier` (single 1, double 2, triple 3). Cards that need several darts (*Double Hit*, *Triple Hit*) pay a fixed ×2 / ×3.
-- After a success the player chooses **bank** (add the pot to the banked points, turn over) or **continue** (draw the next card). *Forced Play* removes the bank option for one decision.
+- After a success the player chooses **bank** (add the pot to the banked points, turn over) or **continue** (draw the next card). Banking requires points in the pot and is unavailable while *Forced Play* is active.
 - A failed throwing challenge (all darts of the attempt used up) is a **bust**: the pot is lost. In *Survival* a bust or *Prison* also costs a life.
 - Specials: pot changes (*Bonus*, *Multiplier ×2/×3*, *Jackpot*), protections (*Shield* saves the pot from the next miss, *Second Chance* gives one more dart; Second Chance is used before Shield; both expire at turn end), *Insurance* (banks half the pot and goes on), *Freeze* (banks everything, turn over), penalties (*Prison*, *Tax* ¼, *Half It* ½, *Thief* up to 5; losses round down) and interactions (*Steal 5/10*, *Robin Hood*, *Duel*, *Revenge*, *Lock*, *Gift*). A *Lock* protects banked points until it stops one theft. With a single eligible opponent the opponent is chosen automatically.
 - The optional *Gamble* card (quantity 0 in every preset) offers a throw to double the pot or lose it.
+- *Gift* immediately transfers up to 10 points from the pot into the banked score of the eligible opponent with the lowest score. Ties go to the nearest opponent in turn order.
 - **Game end**: fixed rounds, first to a target score (the running round is finished) or survival (last player with lives). Tied leaders play sudden death rounds (at most ten, then the win is shared) or share the win directly.
 - **Decks**: Family, Classic, Casino, Expert (200 cards; throwing / positive / negative / interactive / freeze = 75/18/2/0/5, 68/17/7/5/3, 55/23/10/10/2, 80/10/7/2/1 percent) or a custom deck. Number cards are spread over 1-20.
 

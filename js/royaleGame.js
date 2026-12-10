@@ -33,6 +33,7 @@
   const REFUSALS = {
     "retrieve-darts": "Take your darts out of the board first - press OK",
     "must-continue": "Forced play: you have to continue",
+    "empty-pot": "No points to bank",
   };
 
   class RoyaleGame extends GameData {
@@ -359,7 +360,7 @@
       super.undo();
     }
 
-    /** Bank or decline in decision states, consuming the key even when play is forced or darts need retrieving. */
+    /** Bank or decline in decision states. Consume the key even if the pot is empty, play is forced, or darts need retrieving. */
     handleBankKey() {
       const r = this.royale;
       if (!r || this.gameFinished || this.pendingWin) return false;
@@ -471,7 +472,10 @@
       const keys = [];
       if (r.over || this.pendingWin) keys.push(28);
       else if (r.retrieve) keys.push(28);
-      else if (r.phase === R.PHASE.DECISION) keys.push(...(r.mustContinue ? [28] : [23, 28]));
+      else if (r.phase === R.PHASE.DECISION) {
+        if (R.actions(r).canBank) keys.push(23);
+        keys.push(28);
+      }
       else if (r.phase === R.PHASE.GAMBLE) keys.push(23, 28);
       else if (r.phase === R.PHASE.CHOOSE) keys.push(...r.pending.options.map((index) => index + 1));
       else if (r.phase === R.PHASE.MINI) {

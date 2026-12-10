@@ -106,7 +106,7 @@ cards left, value = the pot after the card (a lost pot counts as 0).
 * Forced Play: like the average throwing card. Freeze, Insurance, Shield, Second Chance, Lock: the pot stays (their protection is not
   counted).
 * Steal 5 / 10, Robin Hood: `+ min(limit, points of the richest opponent)`. Duel and Revenge: the same times `t * (1 - t)` with `t` = the target
-  accuracy (the opponent is assumed to be as good). Gift: +5 minus the 3 points that are given away.
+  accuracy (the opponent is assumed to be as good). Gift transfers up to 10 points out of the pot when an eligible opponent is present.
 
 Approximations: only one card ahead, locks are ignored, the number of the target does not matter, in survival mode a lost life is not valued.
 
