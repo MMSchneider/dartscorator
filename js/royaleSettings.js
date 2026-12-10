@@ -60,7 +60,6 @@ export function readRoyaleConfig() {
     mode,
     [LIMIT_CHOICES[mode].key]: limit || state[LIMIT_CHOICES[mode].key],
     attempts: Number(byId("royale-attempts").value) || 1,
-    rotation: byId("royale-rotation").value,
     tiebreak: byId("royale-tiebreak").value,
     humor: byId("royale-humor").value === "1",
     arcade: readArcade(),
@@ -98,7 +97,6 @@ export function showRoyaleConfig(config) {
   byId("royale-mode").value = state.mode;
   fillLimit(state.mode, state);
   byId("royale-attempts").value = String(Math.min(3, state.attempts));
-  byId("royale-rotation").value = state.rotation;
   byId("royale-tiebreak").value = state.tiebreak;
   byId("royale-humor").value = state.humor ? "1" : "0";
   showSummary();
@@ -195,7 +193,7 @@ export function setupRoyaleSettings(save) {
     fillLimit(mode.value, state);
     changed();
   });
-  ["royale-limit", "royale-attempts", "royale-rotation", "royale-tiebreak", "royale-humor"].forEach((id) => byId(id).addEventListener("change", changed));
+  ["royale-limit", "royale-attempts", "royale-tiebreak", "royale-humor"].forEach((id) => byId(id).addEventListener("change", changed));
 
   byId("royale-deck-open").addEventListener("click", () => {
     const config = R().normalizeConfig(readRoyaleConfig());

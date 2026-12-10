@@ -205,7 +205,7 @@ def verify_royale_interruption(browser, origin, api, players, drawer_wins=True):
         assert page.evaluate("gameData.royale.players[0].banked") == 5
         expect(page.locator('[data-act="bank"]')).to_contain_text("BANK 1")
         expect(page.locator('[data-act="continue"]')).to_be_visible()
-        page.evaluate("processKeypadData('0'); processKeypadData('M')")
+        page.evaluate("processKeypadData('0'); processKeypadData('0')")
         assert page.evaluate("gameData.royale.current === 1 && gameData.royale.darts === 3 && gameData.royale.players[1].stats.darts === 0")
         page.wait_for_function("() => performance.now() - gameData._lastKeypadDecision.at > 250")
         page.evaluate("processKeypadData('0'); processKeypadData('M')")
@@ -250,6 +250,58 @@ def verify_royale_gift(browser, origin, api, players):
         page.evaluate("processKeypadData('R')")
         expect(page.locator(".rb-card")).to_have_attribute("data-type", "number")
         assert page.evaluate("gameData.royale.players.map(p => p.banked)") == [20, 4, 6]
+        assert not errors, errors
+
+
+def verify_royale_draws_and_order(browser, origin, api, players):
+    """Use a real shuffled deck and verify DartPad draws and turn changes against the selected roster."""
+    ordered = [players[2], players[0], players[1]]
+    assert post(api, "/php/save_selected_players.php", [{"id": player} for player in ordered]) == {"success": True}
+    config = {
+        "preset": "custom", "rounds": 3, "attempts": 1, "rotation": "random",
+        "cards": {"number": 1, "shield": 1, "miniDuel": 1},
+    }
+    assert post(api, "/php/save_settings.php", {
+        "gameType": "royale", "royaleConfig": config, "bullOff": False,
+    }) == {"success": True}
+    with browser.new_context(base_url=origin, viewport={"width": 1280, "height": 800}) as scorer:
+        page = scorer.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto("/game.html?new=1", wait_until="domcontentloaded")
+        page.wait_for_function("() => gameData?.royale?.phase === 'THROW'")
+        assert page.evaluate("gameData.royale.players.map(p => p.id)") == ordered
+        page.evaluate("processKeypadData('M')")
+        assert page.evaluate("gameData.keyserverPayload().playerName") == "ZZ Arcade One"
+        page.evaluate("processKeypadData(gameData.royale.challenge.target === 1 ? '2' : '1')")
+        assert page.evaluate("gameData.keyserverPayload().playerName") == "ZZ Arcade Two"
+
+        hit = "processKeypadData('1234567890ABCDEFGHIJ'[gameData.royale.challenge.target - 1])"
+        page.evaluate(hit)
+        page.evaluate("processKeypadData('0')")
+        assert page.evaluate("gameData.royale.round") == 2
+        assert page.evaluate("gameData.keyserverPayload().playerName") == "ZZ Arcade Three"
+        page.evaluate("processKeypadData('M')")
+        assert page.evaluate("gameData.keyserverPayload().playerName") == "ZZ Arcade One"
+
+        page.evaluate(hit)
+        assert sorted(page.evaluate("gameData.royale.deck")) == ["miniDuel", "shield"]
+        page.evaluate("processKeypadData('R')")
+        seen = set()
+        for _ in range(2):
+            card = page.evaluate("gameData.royale.card.type")
+            seen.add(card)
+            expect(page.locator(f'.rb-card[data-type="{card}"]')).to_be_visible()
+            if card == "shield":
+                assert page.evaluate("gameData.keyserverPayload().box1") == "SHLD"
+            else:
+                page.evaluate("processKeypadData('3')")
+                expect(page.locator("#royaleMinigameDialog")).to_be_visible()
+                assert page.evaluate("gameData.keyserverPayload().box1") == "DUEL"
+                page.evaluate("gameData.miniCancel(); gameData.miniContinue()")
+            if len(seen) == 1:
+                page.locator('[data-act="continue"]').click()
+        assert seen == {"shield", "miniDuel"}
         assert not errors, errors
 
 
@@ -305,6 +357,7 @@ def main():
                     verify_royale_interruption(browser, origin, api, players)
                     verify_royale_interruption(browser, origin, api, players, drawer_wins=False)
                     verify_royale_gift(browser, origin, api, players)
+                    verify_royale_draws_and_order(browser, origin, api, players)
                 finally:
                     browser.close()
             except Exception:

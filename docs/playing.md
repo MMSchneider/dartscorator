@@ -161,7 +161,7 @@ Choose **Dart Royale (cards and risk)** in **Game type**. Every turn is a series
 
 **Gift** immediately moves up to 10 points from your pot to the banked score of the lowest-scoring opponent. With 5 in your pot, they get all 5. When the pot is empty, press **Continue** to draw another card.
 
-The opening target comes from a separate draw. **Continue** takes one card from the shuffled deck, so specials can still appear in a row.
+Each turn starts with a number target. **Continue** takes the next card from the shuffled deck. Banking or running out of attempts passes play to the next eligible player in the selected order, including at the end of a round.
 
 After you draw a minigame card, a win or draw returns you to the **Bank** or **Continue** decision. A loss forfeits your unbanked pot and passes the turn to the next eligible player in order when you confirm the result.
 
@@ -176,7 +176,6 @@ Enter the darts on the keypad as in the other games. **BANK** and **CONTINUE** a
 - **Deck**: *Family*, *Classic*, *Casino*, *Expert* or *Custom*. **Cards and limits** shows the quantity of each card type and the reward rules.
 - **Game ends**: a fixed number of rounds, the first to a target score, or *Survival* with a number of lives. A tie at the end is decided by sudden death or shared.
 - **Darts per target**: 1 to 3 darts per normal target. **Player handicaps** give individual players start points or their own number of darts. **Cards and limits** also sets the rewards and a pot limit.
-- **Who starts a round**: the next player every round, always the same order, or random.
 
 The result view shows the points, hit rate, busts and the highest pot of every player. Achievements (**Gambler**, **Banker**, **Thief**, **Jailbird**, **Ice Cold**, **The Lucky One**) are listed there. Change the sounds under **Settings → Sounds → Dart Royale**. A game can be paused and resumed like every other game. Dart Royale is not available in tournaments.
 

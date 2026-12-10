@@ -112,7 +112,7 @@
     cards: null, // quantities per card type, the deck of the preset when null
     reward: { base: 1, step: 1 }, // the reward of the n-th challenge of a turn is base + (n - 1) * step, times the multiplier
     potLimit: 0, // 0 = no limit
-    rotation: "rotate", // who starts a round: rotate (the next player every round), fixed, random
+    rotation: "fixed", // retained in exported settings for compatibility
     tiebreak: "suddenDeath", // suddenDeath | shared
     handicaps: {}, // player id -> {points: start points, attempts: own number of attempts}
   };
@@ -214,7 +214,7 @@
       disabled,
       reward: { base: clampInt(reward.base, 1, 20, 1), step: clampInt(reward.step, 0, 20, 1) },
       potLimit: clampInt(c.potLimit, 0, 10000, 0),
-      rotation: ["rotate", "fixed", "random"].includes(c.rotation) ? c.rotation : DEFAULT_CONFIG.rotation,
+      rotation: DEFAULT_CONFIG.rotation,
       tiebreak: c.tiebreak === "shared" ? "shared" : "suddenDeath",
       humor: c.humor === true || c.humor === "1" || c.humor === 1, // funny announcements (presentation only)
       minigames,
@@ -354,14 +354,8 @@
       startArcadeGame(state);
       return state;
     }
-    if (Array.isArray(deck)) {
-      state.deck = deck.slice();
-    } else {
-      state.deck = shuffle(state, deckOf(config));
-      // The guaranteed opening target is a separate draw. Taking it out of the shuffled deck would increase the special-card share.
-      state.openingTargets = state.deck.filter((code) => code.startsWith("number:"));
-    }
-    startRound(state, false);
+    state.deck = Array.isArray(deck) ? deck.slice() : shuffle(state, deckOf(config));
+    startRound(state);
     return state;
   }
 
@@ -450,14 +444,10 @@
     return order;
   }
 
-  function startRound(state, advanceStarter) {
-    const count = state.players.length;
+  /** Begin another pass through the same list, skipping players ineligible for this round. */
+  function startRound(state) {
     state.miniRound = 0;
     const eligible = state.players.map((_, index) => index).filter((index) => alive(state, index) && (!state.tiebreak || state.tiebreak.players.includes(index)));
-    if (advanceStarter) {
-      if (state.config.rotation === "rotate") state.starter = (state.starter + 1) % count;
-      else if (state.config.rotation === "random") state.starter = randomInt(state, count);
-    }
     state.aliveAtRoundStart = eligible.slice();
     state.order = roundOrder(state, eligible);
     state.pos = 0;
@@ -479,7 +469,9 @@
     state.turnCount++;
     cur(state).stats.turns++;
     emit(state, "turn", { player: state.current });
-    beginCard(state, drawNumberCard(state), true);
+    const target = drawNumberCard(state);
+    // A fallback target starts the turn without blocking the special cards still waiting in the deck.
+    beginCard(state, target || { type: "number", value: 1 + randomInt(state, 20) }, { opening: true, outsideDeck: !target });
   }
 
   function endTurn(state, reason) {
@@ -547,7 +539,7 @@
     }
     if (state.tiebreak) state.extraRounds++;
     state.round++;
-    startRound(state, true);
+    startRound(state);
   }
 
   // ---- drawing
@@ -555,8 +547,11 @@
     if (state.card && !state.openingCard) state.discard.push(state.card.value === null ? state.card.type : cardCode(state.card.type, state.card.value));
   };
 
+  /** Draw the top card, recycling the outgoing card with the discard pile if the deck is exhausted. */
   function draw(state) {
     if (state.deck.length === 0) {
+      discardCard(state);
+      state.card = null;
       state.deck = shuffle(state, state.discard.splice(0));
       emit(state, "reshuffle", { size: state.deck.length });
     }
@@ -564,26 +559,16 @@
     return parseCard(state.deck.pop());
   }
 
-  /** Draw the guaranteed opening target. Scripted and earlier saved decks keep their original sequence. */
+  /** Take an opening number from the shared deck without passing or reshuffling cards reserved for Continue. */
   function drawNumberCard(state) {
-    if (state.openingTargets) {
-      const pool = state.openingTargets;
-      return pool.length ? parseCard(pool[randomInt(state, pool.length)]) : { type: "number", value: 1 + randomInt(state, 20) };
-    }
-    let index = -1;
-    for (let i = state.deck.length - 1; i >= 0; i--) {
-      if (state.deck[i].startsWith("number:")) {
-        index = i;
-        break;
-      }
-    }
-    if (index < 0 && state.discard.length) {
-      state.deck = shuffle(state, state.deck.concat(state.discard.splice(0)));
+    if (state.deck.length === 0 && state.discard.length) {
+      state.deck = shuffle(state, state.discard.splice(0));
       emit(state, "reshuffle", { size: state.deck.length });
-      return drawNumberCard(state);
     }
-    if (index < 0) return { type: "number", value: 1 + randomInt(state, 20) };
-    return parseCard(state.deck.splice(index, 1)[0]);
+    for (let i = state.deck.length - 1; i >= 0; i--) {
+      if (state.deck[i].startsWith("number:")) return parseCard(state.deck.splice(i, 1)[0]);
+    }
+    return null;
   }
 
   // ---- cards
@@ -595,11 +580,11 @@
     state.phase = PHASE.THROW;
   }
 
-  /** A card was drawn: a throwing card becomes the challenge, a special card acts at once. Opening targets stay out of discard. */
-  function beginCard(state, card, opening = false) {
+  /** Start a challenge or apply a special card. Generated targets stay out of the physical deck and its discard pile. */
+  function beginCard(state, card, { opening = false, outsideDeck = false } = {}) {
     discardCard(state);
     state.card = card;
-    state.openingCard = opening && Boolean(state.openingTargets);
+    state.openingCard = outsideDeck;
     state.cardSeq++;
     const player = cur(state);
     player.stats.cards[card.type] = (player.stats.cards[card.type] || 0) + 1;

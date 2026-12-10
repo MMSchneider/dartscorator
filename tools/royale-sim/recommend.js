@@ -143,8 +143,8 @@ function ruleStartingPlayer(result) {
   const figures = `the starter wins ${pct(starterWinRate)} against ${pct(fair)} fair, +-${pct(2 * standardError)} at 95%; best seat ${bestSeat + 1} with ${pct(equal.seats[bestSeat].winRate)}, worst seat ${worstSeat + 1} with ${pct(equal.seats[worstSeat].winRate)}`;
   if (!significant) return [rec("seat-ok", "ok", "Fairness", `Starting-player advantage is ${signed(100 * difference)} percentage points (${figures}): no significant effect.`)];
   const advice = difference > 0
-    ? (result.config.mode === "target" ? "The target mode ends after a full round, so the starter's lead comes from the sudden death or the rotation: use the rotating start (rotation \"rotate\") and the shared tiebreak." : "Use the rotating start (rotation \"rotate\"), or more rounds so that every seat starts equally often.")
-    : "The starting player is at a disadvantage: check the rotation of the starter and the tiebreak (the last seat decides the sudden death).";
+    ? "Try a shared tiebreak and compare the starting-player advantage over several games."
+    : "The starting player is at a disadvantage. Compare how often the last seat wins during sudden death.";
   return [rec("seat-advantage", "warning", "Fairness", `Starting-player advantage is ${signed(100 * difference)} percentage points (${figures}). ${advice}`)];
 }
 

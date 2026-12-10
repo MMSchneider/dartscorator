@@ -123,7 +123,7 @@ function BONUS(deck) {
   return deck.filter((c) => c.startsWith("bonus:")).map((c) => Number(c.split(":")[1])).sort((a, b) => a - b);
 }
 
-// Opening targets come from the configured number distribution without changing the Continue deck.
+// Opening targets consume number cards while keeping the remaining deck in its shuffled order.
 {
   const g = R.newGame({ rounds: 10, tiebreak: "shared" }, people(3), 29);
   const deck = g.deck.slice();
@@ -132,12 +132,13 @@ function BONUS(deck) {
     if (g.retrieve) R.retrieved(g);
     check(R.bank(g).ok, "bank without drawing a card");
   }
-  equal(g.deck, deck, "banking 23 opening targets leaves the shuffled deck untouched");
-  equal(g.discard, [], "opening targets are not added to the discard pile");
+  equal(g.deck.length, deck.length - 23, "each new turn takes one number card");
+  equal(g.deck.filter((code) => !code.startsWith("number:")), deck.filter((code) => !code.startsWith("number:")), "opening targets leave every special card in its shuffled position relative to the others");
+  equal(g.discard.length, 23, "completed opening targets go into the discard pile");
   dart(g, g.challenge.target);
   if (g.retrieve) R.retrieved(g);
   const replay = R.clone(g);
-  const next = R.parseCard(deck.at(-1));
+  const next = R.parseCard(g.deck.at(-1));
   check(R.next(g).ok && R.next(replay).ok, "Continue draws one card");
   equal([g.card, replay.card], [next, next], "Continue draws the same shuffled card after restoration");
 }
@@ -662,14 +663,15 @@ const at = (cards, setup) => {
   equal([solo.over, solo.winners.length], [true, 2], "everybody is out in the same round: the most points win, a tie is shared");
 }
 {
-  // starting player and rotation
-  const rotating = game({ rounds: 3 }, 3, new Array(12).fill("number:1"), 1);
-  equal(rotating.order, [1, 2, 0], "the starter of the game opens the round");
-  for (let i = 0; i < 3; i++) dart(rotating, 20);
-  equal(rotating.order, [2, 0, 1], "the next player opens the next round");
-  const fixed = game({ rounds: 3, rotation: "fixed" }, 3, new Array(12).fill("number:1"), 1);
-  for (let i = 0; i < 3; i++) dart(fixed, 20);
-  equal(fixed.order, [1, 2, 0], "fixed order");
+  const fixed = game({ rounds: 3, rotation: "random" }, 3, new Array(12).fill("number:1"), 1);
+  equal(fixed.order, [1, 2, 0], "the game starts from the selected starter and follows the player list");
+  dart(fixed, 0);
+  equal(fixed.current, 2, "a miss passes play to the next player");
+  dart(fixed, 20);
+  equal(fixed.current, 0, "a wrong number passes play to the next player");
+  dart(fixed, 1);
+  check(bank(fixed).ok, "the last player banks");
+  equal([fixed.round, fixed.current, fixed.order], [2, 1, [1, 2, 0]], "banking at the round boundary also passes play to the next player");
   const handicap = R.newGame({ handicaps: { 2: { points: 7, attempts: 3 } } }, people(2), 1, 0, ["number:1", "number:2"]);
   equal([handicap.players[1].banked, handicap.players[1].attempts, handicap.players[0].attempts], [7, 3, 1], "player handicaps");
 }

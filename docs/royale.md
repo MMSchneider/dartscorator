@@ -50,7 +50,7 @@ The phases are `THROW`, `DECISION`, `CHOOSE_OPPONENT`, `GAMBLE_OFFER`, `DUEL`, `
 
 The saved `royale_config` (column of `game_settings`, normalised by `Royale.normalizeConfig` on the client and `cleanRoyale` on the server) has:
 
-`preset`, `cards` (per card type quantity, `null` = the preset), `mode` (`rounds`, `target`, `survival`), `rounds`, `target`, `lives`, `attempts` (darts per target), `rotation` (`rotate`, `fixed`, `random`), `tiebreak` (`suddenDeath`, `shared`), `reward` (`{base, step}`), `potLimit` (0 = none), `handicaps` (player id → `{points, attempts}`) and `humor`.
+`preset`, `cards` (per card type quantity, `null` = the preset), `mode` (`rounds`, `target`, `survival`), `rounds`, `target`, `lives`, `attempts` (darts per target), `tiebreak` (`suddenDeath`, `shared`), `reward` (`{base, step}`), `potLimit` (0 = none), `handicaps` (player id → `{points, attempts}`) and `humor`. The player order continues across rounds.
 
 The `minigames` and `arcade` settings control the expansion and standalone mode. See [Minigames and Arcade](minigames.md) for the controls, reward rules and recovery.
 

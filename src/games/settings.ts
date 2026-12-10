@@ -35,7 +35,7 @@ const royaleCardTypes = [
 const royalePresets = ["family", "classic", "casino", "expert", "custom"];
 const royaleDefault = {
   preset: "classic", mode: "rounds", rounds: 10, target: 100, lives: 3, maxRounds: 30, attempts: 1, cards: null, disabled: [] as string[],
-  reward: { base: 1, step: 1 }, potLimit: 0, rotation: "rotate", tiebreak: "suddenDeath", humor: false, handicaps: {} as Record<string, unknown>,
+  reward: { base: 1, step: 1 }, potLimit: 0, rotation: "fixed", tiebreak: "suddenDeath", humor: false, handicaps: {} as Record<string, unknown>,
   minigames: {} as Record<string, unknown>, arcade: { mode: "single", game: "", rounds: 5, games: [] as string[] },
 };
 const minigameFrequencies = ["off", "occasional", "balanced", "party", "madness"];
@@ -221,10 +221,8 @@ function cleanRoyale(input: unknown, strict: boolean) {
   result.potLimit = limited(config.potLimit, 0, 10000, 0, strict);
   const reward = jsonObject(config.reward);
   result.reward = { base: limited(reward.base, 1, 20, 1, strict), step: limited(reward.step, 0, 20, 1, strict) };
-  if (Object.hasOwn(config, "rotation")) {
-    if (["rotate", "fixed", "random"].includes(config.rotation as string)) result.rotation = config.rotation as string;
-    else refuse();
-  }
+  // Accept the old setting from previous clients while keeping the player list in order across rounds.
+  if (Object.hasOwn(config, "rotation") && !["rotate", "fixed", "random"].includes(config.rotation as string)) refuse();
   if (Object.hasOwn(config, "tiebreak")) {
     if (["suddenDeath", "shared"].includes(config.tiebreak as string)) result.tiebreak = config.tiebreak as string;
     else refuse();

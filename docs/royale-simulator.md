@@ -122,8 +122,7 @@ Approximations: only one card ahead, locks are ignored, the number of the target
 | strategies | `advanced` with each of the 5 strategies, seats rotating | 25% | win probability by strategy at equal skill |
 | head-to-head | `expert` vs `beginner`, `advanced` vs `casual`, `expert` vs `advanced` (all balanced, 2 players) | 5% each | skill versus luck |
 
-An extra block has at least 200 games (never more than the main block). Seat 1 starts the first round of every game; the engine rotates the starter
-of the following rounds (setting `rotation`).
+An extra block has at least 200 games (never more than the main block). Seat 1 starts each game and the turn order repeats across rounds.
 
 ## Metrics
 

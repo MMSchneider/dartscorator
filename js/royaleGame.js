@@ -27,6 +27,13 @@
   const R = window.Royale;
   const MULTIPLIER = { 1: "S", 2: "D", 3: "T" };
   const HARDWARE_ACTION_REPEAT_MS = 250;
+  // The DartPad has three narrow display cells. Use short labels for cards without a dart target.
+  const DARTPAD_CARDS = {
+    bonus: "PLUS", x2: "x2", x3: "x3", jackpot: "JACK", shield: "SHLD", secondChance: "2ND",
+    insurance: "INS", tax: "TAX", halfIt: "HALF", thief: "THIEF", forcedPlay: "FORCE", lock: "LOCK",
+    gift: "GIFT", steal5: "STL5", steal10: "STL10", robinHood: "ROBIN", duel: "DUEL", revenge: "REV",
+    gamble: "RISK", miniDuel: "DUEL", miniEvent: "EVENT",
+  };
   // the phases in which a dart is expected
   const THROWING = ["THROW", "DUEL"];
   // what a refused action says (the engine reason)
@@ -315,7 +322,7 @@
 
     /**
      * Interpret control keys before the bridge can turn them into darts. Wire "0" means 10 during throwing.
-     * A repeated hardware decision press must not operate on the next card or become a miss for the next player.
+     * Suppress a repeat of the same wire key after a decision. A different key can belong to the next player.
      */
     handleKeypadDecision(key, hardware) {
       if (!this.royale || this.startOrder) return false;
@@ -323,7 +330,7 @@
       const action = key === "R" ? "ok" : bank ? "bank" : null;
       const now = performance.now();
       const last = this._lastKeypadDecision;
-      if (hardware && action && last?.action === action && now - last.at < HARDWARE_ACTION_REPEAT_MS) return true;
+      if (hardware && action && last?.key === key && now - last.at < HARDWARE_ACTION_REPEAT_MS) return true;
       this._lastKeypadDecision = null;
       if (key === "L" && hardware) {
         if (this.canRedoMinigameAction()) this.redo();
@@ -342,7 +349,7 @@
           accepted = this.handleMiniInput(0);
         }
       }
-      if (hardware && accepted) this._lastKeypadDecision = { action, at: now };
+      if (hardware && accepted) this._lastKeypadDecision = { key, at: now };
       return accepted || key === "P";
     }
 
@@ -685,7 +692,7 @@
           cmd: "displayPlayer", playerName: player.name,
           remainingScore: String(progress?.lives ?? progress?.score ?? 0),
           roundSums: String(player.banked),
-          box1: destination, color1: "black",
+          box1: (mini.stage === "play" && destination) || (r.mini.kind === "duel" ? "DUEL" : "EVENT"), color1: "black",
           box2: `#${mini.id}`, color2: "black",
           box3: r.retrieve ? "DARTS" : mini.stage === "intro" ? "READY"
             : mini.stage === "done" ? "NEXT" : this.okControl()?.action === "redo" ? "REDO"
@@ -694,7 +701,7 @@
         };
       }
       const ch = r.challenge;
-      const target = !ch ? "" : ch.kind === "bull" ? "BULL" : ch.kind === "wildcard" ? "ANY" : ch.kind === "anyDouble" ? "D?" : ch.kind === "anyTriple" ? "T?"
+      const target = !ch ? DARTPAD_CARDS[r.card?.type] || "" : ch.kind === "bull" ? "BULL" : ch.kind === "wildcard" ? "ANY" : ch.kind === "anyDouble" ? "D?" : ch.kind === "anyTriple" ? "T?"
         : ch.kind === "exact" ? `${ch.seg.m}${ch.seg.n}` : ch.kind === "multi" ? `${ch.target}x${ch.need}` : String(ch.target);
       const phase = r.retrieve ? "DARTS" : r.over ? "OK" : r.phase === R.PHASE.DECISION ? "DRAW" : r.phase === R.PHASE.CHOOSE ? "PICK"
         : r.phase === R.PHASE.GAMBLE ? "RISK" : this.okControl()?.action === "redo" ? "REDO"
