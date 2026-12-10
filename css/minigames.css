@@ -1942,10 +1942,20 @@ button.mg-btn:active:not(:disabled) {
 /* ---------------------------------------------------------------- result */
 .mg-done {
   display: grid;
-  grid-template-rows: auto auto auto;
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+/* Long result content scrolls independently of Continue. */
+.mg-done-content {
+  display: grid;
   align-content: start;
   gap: 1em;
+  min-height: 0;
+  overflow: auto;
   padding: 1em;
+  overscroll-behavior: contain;
 }
 
 .mg-done-main {
@@ -2077,11 +2087,11 @@ button.mg-btn:active:not(:disabled) {
 }
 
 .mg-done-foot {
-  position: sticky;
-  bottom: 0;
   display: flex;
   justify-content: center;
-  padding: 0.6em 0 0.2em;
+  padding: 0.45em 0.75em;
+  border-top: 1px solid var(--mg-line);
+  background: var(--mg-bg);
 }
 
 /* ---------------------------------------------------------------- effects layer */
@@ -2225,7 +2235,7 @@ button.mg-btn:active:not(:disabled) {
   .mg-rope-side { width: 4.6em; }
   .mg-dartrow { grid-template-columns: auto minmax(0, 1fr); }
   .mg-dartrow .mg-darts { grid-column: 1 / -1; }
-  .mg-intro, .mg-play, .mg-done { padding: 0.7em; }
+  .mg-intro, .mg-play, .mg-done-content { padding: 0.7em; }
 }
 
 /* ---------------------------------------------------------------- compact (live display, phone keypad status) */
@@ -2238,7 +2248,7 @@ button.mg-btn:active:not(:disabled) {
 .mg.is-compact .mg-verdict-game { display: none; }
 .mg.is-compact .mg-intro,
 .mg.is-compact .mg-play,
-.mg.is-compact .mg-done { gap: 0.5em; padding: 0.5em; }
+.mg.is-compact .mg-done-content { gap: 0.5em; padding: 0.5em; }
 .mg.is-compact .mg-intro { grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .mg.is-compact .mg-title { font-size: 1.6em; }
 .mg.is-compact .mg-prompt { font-size: 1.5em; }

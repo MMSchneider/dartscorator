@@ -44,6 +44,8 @@ using worker threads.
 
 The minigame report shows actual plays per Royale game, skipped cards by reason, draws, average and maximum throws, first-participant win rates, and points awarded or transferred. Win rates by bot skill are included alongside the overall risk-strategy comparisons. The bots choose segments from visible rule prompts, use the displayed sequence in Memory Master, and guess when the game hides its target. These are modeled throwing opportunities, so the duration column counts darts instead of elapsed time.
 
+Guaranteed opening targets are drawn separately from the Continue deck. The simulator still includes them in overall card counts; its card-effect calculations follow only draws made after Continue.
+
 Load the simulator's JSON into **Minigame settings → Simulation results** to view the per-game table in the dashboard.
 
 ## Simulated players

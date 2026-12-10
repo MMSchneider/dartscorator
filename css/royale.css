@@ -47,7 +47,7 @@
   flex: 1 1 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   gap: clamp(8px, 1.4vh, 14px);
   color: var(--ry-text);
 }
@@ -56,7 +56,7 @@ body.ry-mode .container {
   min-height: 0;
 }
 
-/* the messages of the game are shown as a note over the board */
+/* Royale renders its own status row. */
 body.ry-mode #status-card {
   display: none;
 }
@@ -189,9 +189,17 @@ body.ry-mode #status-card {
 .rb-marks {
   min-height: 1.2em;
   display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 0.5em;
   color: var(--ry-gold-2);
   font-size: 0.8em;
+}
+
+.rb-protection {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
 }
 
 .rb-lives {
@@ -587,23 +595,72 @@ body.ry-mode #status-card {
 }
 
 .ry-toast {
-  position: absolute;
-  left: 50%;
-  bottom: calc(clamp(3.4rem, 9vh, 5.5rem) + 1.2rem);
-  z-index: 5;
-  max-width: 92%;
+  justify-self: center;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin-inline: auto;
   padding: 0.5em 1em;
-  transform: translateX(-50%);
   color: #fff;
   background: rgba(8, 20, 14, 0.92);
   border: 1px solid var(--ry-gold);
   border-radius: 999px;
   font-size: clamp(0.85rem, 2.1vh, 1.15rem);
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .ry-toast[hidden] {
   display: none;
+}
+
+/* The scorer's fullscreen dialog keeps tools, scrollable play and keypad in separate rows. */
+.ry-minigame-dialog {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  border: 0;
+  color: #eef4ee;
+  background: #09140f;
+  overflow: hidden;
+}
+
+.ry-minigame-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+
+.ry-mini-tools,
+.ry-mini-options > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.ry-mini-options summary {
+  cursor: pointer;
+  padding: 0.35rem 0.5rem;
+}
+
+#ryMiniStage.mg,
+#ry-display .rb[data-mode="mini"] .mg {
+  min-height: 0;
+}
+
+#ryMiniKeypad {
+  max-height: 54dvh;
+  overflow: auto;
+}
+
+#ryMiniKeypad .rk-key {
+  min-height: clamp(2rem, 4.7vh, 3.2rem);
 }
 
 /* ---------------------------------------------------------------- keypad (the keyboard button of the title bar shows / hides it) */
@@ -700,6 +757,12 @@ body.ry-mode #status-card {
 
 #ry-display .rb {
   height: 100%;
+}
+
+#ry-display .rb[data-mode="mini"] {
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

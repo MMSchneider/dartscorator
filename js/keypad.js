@@ -163,9 +163,11 @@
         return;
       }
       const rewards = window.RoyaleBoard.rewardLines(royale);
+      const protections = window.RoyaleBoard.protections(royale.players[royale.current]);
       els.finish.innerHTML = [
         t("Pot {pot}", { pot: royale.pot }),
         ...(rewards.length ? [t("Points added to pot"), ...rewards] : []),
+        ...protections.map(({ label }) => label),
         ...(royale.mustContinue ? [t("Forced play")] : []),
       ].map((line) => `<span>${escapeHtml(line)}</span>`).join("");
       els.score.textContent = royale.retrieve ? t("Take your darts") : royale.phase === "THROW" || royale.phase === "DUEL" ? (royale.challenge ? window.RoyaleBoard.challengeLine(royale) : "") : t(window.RoyaleBoard.prompt(royale).main);

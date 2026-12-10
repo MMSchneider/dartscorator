@@ -159,6 +159,12 @@ Choose **Dart Royale (cards and risk)** in **Game type**. Every turn is a series
 
 **Points added to pot** shows what a hit earns. With a target of 6, **Triple 6 +3** means a triple 6 adds three points to the pot.
 
+The opening target comes from a separate draw. **Continue** takes one card from the shuffled deck, so specials can still appear in a row.
+
+- **Shield** automatically saves your pot if you fail a challenge after all attempts are used. A Shield card lasts until used or until the end of the turn. A shield earned in a minigame carries over until used.
+- **Second Chance** automatically gives you one extra dart when the normal attempts run out, before a shield would be used. It expires at the end of the turn.
+- **Lock** automatically blocks the next attempt to steal your banked points. It carries over between turns.
+
 Enter the darts on the keypad as in the other games. **BANK** and **CONTINUE** are buttons on the game page, on the phone keypad (**Bank** and **Continue**) and the hardware keys **0** (the Miss key: bank) and **R** (continue). When a card needs an opponent, the numbers of the possible players blink on the keypad: press the number of the player.
 
 ### Settings

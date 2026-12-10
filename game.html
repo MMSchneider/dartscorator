@@ -269,6 +269,17 @@
       </div>
     </div>
 
+    <!-- A Royale minigame occupies the viewport and hosts the same on-screen keypad (js/royaleView.js). -->
+    <dialog id="royaleMinigameDialog" class="ry-minigame-dialog" aria-label="Minigame">
+      <div class="ry-mini-tools">
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="ryMiniKeypadToggle" data-act="mini-keypad" aria-controls="buttonContainer">Show Keypad</button>
+        <div id="ryMiniActions"></div>
+      </div>
+      <div id="ryMiniStage"></div>
+      <div id="ryMiniStatus"></div>
+      <div id="ryMiniKeypad"></div>
+    </dialog>
+
     <!-- Result of a won leg / set / game: replaces the winner pop-ups (js/resultView.js) -->
     <section id="resultView" class="rv" role="dialog" aria-modal="true" aria-label="Result" hidden></section>
 

@@ -355,7 +355,13 @@
       startArcadeGame(state);
       return state;
     }
-    state.deck = Array.isArray(deck) ? deck.slice() : shuffle(state, deckOf(config));
+    if (Array.isArray(deck)) {
+      state.deck = deck.slice();
+    } else {
+      state.deck = shuffle(state, deckOf(config));
+      // The guaranteed opening target is a separate draw. Taking it out of the shuffled deck would increase the special-card share.
+      state.openingTargets = state.deck.filter((code) => code.startsWith("number:"));
+    }
     startRound(state, false);
     return state;
   }
@@ -470,7 +476,7 @@
     state.turnCount++;
     cur(state).stats.turns++;
     emit(state, "turn", { player: state.current });
-    beginCard(state, drawNumberCard(state));
+    beginCard(state, drawNumberCard(state), true);
   }
 
   function endTurn(state, reason) {
@@ -543,7 +549,7 @@
 
   // ---- drawing
   const discardCard = (state) => {
-    if (state.card) state.discard.push(state.card.value === null ? state.card.type : cardCode(state.card.type, state.card.value));
+    if (state.card && !state.openingCard) state.discard.push(state.card.value === null ? state.card.type : cardCode(state.card.type, state.card.value));
   };
 
   function draw(state) {
@@ -555,8 +561,12 @@
     return parseCard(state.deck.pop());
   }
 
-  /** The first card of a turn: the first number card of the (shuffled) deck. */
+  /** Draw the guaranteed opening target. Scripted and earlier saved decks keep their original sequence. */
   function drawNumberCard(state) {
+    if (state.openingTargets) {
+      const pool = state.openingTargets;
+      return pool.length ? parseCard(pool[randomInt(state, pool.length)]) : { type: "number", value: 1 + randomInt(state, 20) };
+    }
     let index = -1;
     for (let i = state.deck.length - 1; i >= 0; i--) {
       if (state.deck[i].startsWith("number:")) {
@@ -582,14 +592,15 @@
     state.phase = PHASE.THROW;
   }
 
-  /** A card was drawn: a throwing card becomes the challenge, a special card acts at once. */
-  function beginCard(state, card) {
+  /** A card was drawn: a throwing card becomes the challenge, a special card acts at once. Opening targets stay out of discard. */
+  function beginCard(state, card, opening = false) {
     discardCard(state);
     state.card = card;
+    state.openingCard = opening && Boolean(state.openingTargets);
     state.cardSeq++;
     const player = cur(state);
     player.stats.cards[card.type] = (player.stats.cards[card.type] || 0) + 1;
-    emit(state, "card", { player: state.current, card });
+    emit(state, "card", { player: state.current, card, opening });
     const randomNumber = () => 1 + randomInt(state, 20);
     switch (card.type) {
       case "number": return setChallenge(state, "number", { target: card.value });
@@ -845,6 +856,7 @@
     else if (type === "coop") lines.push({ key: "Win together: {points} points, shared by contribution", values: { points: P } });
     else if (type === "bounty") lines.push({ key: "Successful hunters share up to {points} points from {name}", values: { points: game.data.bounty, name: game.names[game.data.leader] } });
     else lines.push({ key: kind === "duel" ? "The winner gets {points} points" : "Each winner gets {points} points", values: { points: P } });
+    if (type === "doubleOrNothing" && cur(state).shield) lines.push({ key: "Your shield will save the pot on a loss", values: {} });
     if (def.key === "goldRush") lines.push({ key: "Collected treasure is banked immediately and kept even on a draw", values: {} });
     else lines.push({ key: "A draw changes nothing", values: {} });
     return { type, points: P, lines };
@@ -1125,9 +1137,10 @@
     return undefined;
   }
 
-  /** The decision: bank the pot and pass on the dice. */
+  /** Bank the pot and pass the turn. No dart is consumed. */
   function bank(state) {
     return act(state, () => {
+      if (state.retrieve) return reject("retrieve-darts");
       if (state.phase !== PHASE.DECISION) return reject("no-decision");
       if (state.mustContinue) return reject("must-continue");
       const player = cur(state);
@@ -1140,6 +1153,7 @@
   /** The decision: draw the next card. */
   function next(state) {
     return act(state, () => {
+      if (state.retrieve) return reject("retrieve-darts");
       if (state.phase !== PHASE.DECISION) return reject("no-decision");
       const player = cur(state);
       player.stats.continues++;
@@ -1152,6 +1166,7 @@
   /** The gamble card: accept the throw (double the pot or lose it) or decline. */
   function gamble(state, accept) {
     return act(state, () => {
+      if (state.retrieve) return reject("retrieve-darts");
       if (state.phase !== PHASE.GAMBLE) return reject("no-gamble");
       if (!accept) {
         state.phase = PHASE.DECISION;
@@ -1343,10 +1358,10 @@
       phase,
       mini: mini ? { stage: mini.stage, canReady: mini.stage === "intro", canContinue: mini.stage === "done", buttons: mini.input.buttons, choices: mini.input.choices } : null,
       canThrow: (phase === PHASE.THROW || phase === PHASE.DUEL || (mini && mini.input.dart)) && !blocked,
-      canBank: phase === PHASE.DECISION && !state.mustContinue,
-      canContinue: phase === PHASE.DECISION,
-      canChoose: phase === PHASE.CHOOSE ? state.pending.options.slice() : [],
-      canAnswerGamble: phase === PHASE.GAMBLE,
+      canBank: !blocked && phase === PHASE.DECISION && !state.mustContinue,
+      canContinue: !blocked && phase === PHASE.DECISION,
+      canChoose: !blocked && phase === PHASE.CHOOSE ? state.pending.options.slice() : [],
+      canAnswerGamble: !blocked && phase === PHASE.GAMBLE,
       mustRetrieve: state.retrieve && !state.over,
       thrower: mini ? (mini.active === null ? state.current : hostOf(state, mini.active))
         : phase === PHASE.DUEL ? (state.duel.step === 0 ? state.duel.challenger : state.duel.opponent) : state.current,

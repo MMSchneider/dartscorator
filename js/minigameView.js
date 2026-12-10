@@ -641,13 +641,15 @@
     const outcome = ctx.outcome && Array.isArray(ctx.outcome.lines) && ctx.outcome.lines.length ? `<section class="mg-box mg-outcome"><h3>${icon("coin")}${esc(U(ctx, "Outcome"))}</h3><ul>${ctx.outcome.lines.map((l, i) => `<li data-k="o${i}">${esc(text(l, ctx))}</li>`).join("")}</ul></section>` : "";
     const final = !ctx.compact && (view.widgets || []).length ? `<div class="mg-final mg-widgets">${view.widgets.map((w, i) => widget(w, ctx, view, i)).join("")}</div>` : "";
     return `<div class="mg-done${result.draw ? " is-draw" : ""}${result.cancelled ? " is-cancelled" : ""}">
-      <div class="mg-done-main">
-        <div class="mg-verdict"><span class="mg-verdict-ic">${icon(result.draw ? "handshake" : "crown")}</span><h2 class="mg-verdict-text" aria-live="polite">${esc(head)}</h2><p class="mg-verdict-game">${esc(text(view.name, ctx))}</p></div>
-        <ul class="mg-results">${result.draw ? draws.join("") : winners.map((s) => card(s, true)).join("") + losers.map((s) => card(s, false)).join("")}</ul>
-        ${result.note ? `<p class="mg-note">${esc(text(result.note, ctx))}</p>` : ""}
-        ${outcome}
+      <div class="mg-done-content">
+        <div class="mg-done-main">
+          <div class="mg-verdict"><span class="mg-verdict-ic">${icon(result.draw ? "handshake" : "crown")}</span><h2 class="mg-verdict-text" aria-live="polite">${esc(head)}</h2><p class="mg-verdict-game">${esc(text(view.name, ctx))}</p></div>
+          <ul class="mg-results">${result.draw ? draws.join("") : winners.map((s) => card(s, true)).join("") + losers.map((s) => card(s, false)).join("")}</ul>
+          ${result.note ? `<p class="mg-note">${esc(text(result.note, ctx))}</p>` : ""}
+          ${outcome}
+        </div>
+        ${final}
       </div>
-      ${final}
       <div class="mg-done-foot">${button(ctx, { act: "continue", label: U(ctx, "Continue"), key: "R", cls: "is-primary is-big" })}</div>
     </div>`;
   }

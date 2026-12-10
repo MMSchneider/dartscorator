@@ -82,10 +82,10 @@
       case "x2": return { ...out, title: "Multiplier", big: "×2", text: "Double your pot" };
       case "x3": return { ...out, title: "Multiplier", big: "×3", text: "Triple your pot" };
       case "jackpot": return { ...out, title: "Jackpot", big: "+15", text: "Win a special bonus" };
-      case "shield": return { ...out, title: "Shield", text: "Protects against a miss" };
-      case "secondChance": return { ...out, title: "Second Chance", text: "One more dart after a miss" };
+      case "shield": return { ...out, title: "Shield", text: "Automatically saves your pot if you fail a challenge this turn" };
+      case "secondChance": return { ...out, title: "Second Chance", text: "Automatically gives one extra dart when you run out of attempts this turn" };
       case "insurance": return { ...out, title: "Insurance", text: "Half of the pot is banked" };
-      case "lock": return { ...out, title: "Lock", text: "Protects your banked points" };
+      case "lock": return { ...out, title: "Lock", text: "Automatically blocks the next steal from your banked points" };
       case "freeze": return { ...out, title: "Freeze", text: "Secure your pot" };
       case "prison": return { ...out, title: "Prison", text: "Lose your pot" };
       case "tax": return { ...out, title: "Tax", big: "−25%", text: "A quarter of the pot is lost" };
@@ -216,14 +216,23 @@
 
   const FX = { bank: "fa-coins", bust: "fa-bomb", multiplier: "fa-xmark", jackpot: "fa-star", freeze: "fa-snowflake", prison: "fa-gavel", steal: "fa-hand-holding-dollar", shield: "fa-shield-halved", duel: "fa-hand-fist" };
 
+  /** Active protections, with descriptions that distinguish turn-only cards from saved protections. */
+  function protections(player = {}) {
+    return [
+      player.shield && {
+        label: t("Shield"), icon: "fa-shield-halved",
+        detail: t(player.miniShield ? "Saves the pot once and stays until used" : "Saves the pot once this turn"),
+      },
+      player.secondChance && { label: t("Second Chance"), icon: "fa-rotate-left", detail: t("One extra dart this turn") },
+      player.lock && { label: t("Lock"), icon: "fa-lock", detail: t("Blocks the next steal") },
+    ].filter(Boolean);
+  }
+
   function playerHtml(r, p, index) {
     const active = !r.over && r.current === index;
     const winner = r.over && r.winners.includes(index);
-    const marks = [
-      p.shield ? `<i class="fa-solid fa-shield-halved rb-mark" title="${esc(t("Shield"))}" aria-label="${esc(t("Shield"))}"></i>` : "",
-      p.secondChance ? `<i class="fa-solid fa-rotate-left rb-mark" title="${esc(t("Second Chance"))}" aria-label="${esc(t("Second Chance"))}"></i>` : "",
-      p.lock ? `<i class="fa-solid fa-lock rb-mark" title="${esc(t("Lock"))}" aria-label="${esc(t("Lock"))}"></i>` : "",
-    ].join("");
+    const marks = protections(p).map(({ label, detail, icon }) =>
+      `<span class="rb-protection" title="${esc(detail)}" aria-label="${esc(`${label}: ${detail}`)}"><i class="fa-solid ${icon} rb-mark" aria-hidden="true"></i>${esc(label)}</span>`).join("");
     const lives = r.mode === "survival" ? `<span class="rb-lives" aria-label="${esc(t("Lives"))}">${"♥".repeat(Math.max(0, p.lives))}${"♡".repeat(Math.max(0, r.limit - p.lives))}</span>` : "";
     const option = r.options && r.options.includes(index);
     return `<div class="rb-player${active ? " is-active" : ""}${winner ? " is-winner" : ""}${p.lives === 0 && r.mode === "survival" ? " is-out" : ""}${option ? " is-option" : ""}" data-p="${index}"${active ? ' aria-current="true"' : ""}>
@@ -297,30 +306,9 @@
       <ul class="rb-events" aria-label="${esc(t("Recent events"))}">${events}</ul>`;
   }
 
-  /**
-   * A minigame is running: the players and the recent events stay, the stage is the minigame (js/minigameView.js). The minigame
-   * container is kept between renders so that its animations (rope, hearts, bricks ...) can run from state to state.
-   * options.onAction(id, payload) is called by the buttons of the minigame (the screens that only show it pass none).
-   */
-  function renderMini(element, r, options) {
-    if (element.dataset.mode !== "mini") {
-      element.innerHTML = `<div class="rb-top"></div><div class="rb-players"></div><div class="rb-minibox"></div><ul class="rb-events"></ul>`;
-      element.dataset.mode = "mini";
-    }
-    element.querySelector(".rb-top").innerHTML = topHtml(r);
-    const players = element.querySelector(".rb-players");
-    players.style.setProperty("--n", r.players.length);
+  /** Draw the minigame in the scorer dialog or the full live display, keeping its animation nodes mounted. */
+  function renderMinigame(box, r, options) {
     const mini = r.mini;
-    players.innerHTML = r.players.map((p, i) => playerHtml({ ...r, options: null }, p, i)).join("");
-    players.querySelectorAll(".rb-player").forEach((card, i) => {
-      card.classList.toggle("is-active", mini.view.active !== null && mini.hosts[mini.view.active] === i);
-      card.classList.toggle("is-in-mini", mini.hosts.includes(i));
-    });
-    element.querySelector(".rb-events").innerHTML = r.events.map((ev) => {
-      const line = eventText(ev, r.players);
-      return line ? `<li data-type="${esc(ev.type)}">${esc(t(line.key, line.values))}</li>` : "";
-    }).filter(Boolean).slice(-4).reverse().join("");
-    const box = element.querySelector(".rb-minibox");
     if (window.MinigameView) {
       window.MinigameView.render(box, mini.view, {
         t, color: (slot) => `var(--player-${mini.hosts[slot] % 6}, #d6b04c)`,
@@ -337,7 +325,11 @@
   /** Draw the field into the element. Returns the id of the card that is shown (the view flips the card when it changes). */
   function render(element, r, options) {
     if (r.mini) {
-      renderMini(element, r, options);
+      if (element.dataset.mode !== "mini") {
+        element.innerHTML = '<div class="rb-minibox"></div>';
+        element.dataset.mode = "mini";
+      }
+      renderMinigame(element.querySelector(".rb-minibox"), r, options);
       return r.cardId;
     }
     const minigame = element.querySelector(".rb-minibox");
@@ -347,5 +339,5 @@
     return r.cardId;
   }
 
-  window.RoyaleBoard = { render, html, describeCard, prompt, challengeLine, rewardLines, eventText, FX, modeText, gameName };
+  window.RoyaleBoard = { render, renderMinigame, html, describeCard, prompt, challengeLine, rewardLines, protections, eventText, FX, modeText, gameName };
 })();

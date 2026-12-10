@@ -327,12 +327,16 @@ body.rv-open {
 /* Undo / OK ------------------------------------------------------------------- */
 .rv-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: clamp(8px, 1.4vw, 16px);
 }
 
 .rv-save {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin-right: auto;
   font-size: clamp(0.78rem, 1.9vh, 1rem);
   color: var(--rv-muted);

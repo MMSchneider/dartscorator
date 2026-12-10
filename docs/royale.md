@@ -29,6 +29,8 @@ Dart Royale is a card-driven risk game for two or more players. The specificatio
 
 `Royale.newGame(config, players, seed, starter, deck?)` returns a plain JSON state. The state contains the deck, the discard pile and the random generator (`state.rng`, a seeded mulberry32), so the same seed and the same inputs always give the same game. Snapshots for undo and redo, the saved active game and a resumed game are copies of this state and therefore continue with exactly the same cards.
 
+For new games, the guaranteed number target at the start of each turn is drawn separately using the configured distribution of number cards. **Continue** draws from the full shuffled deck. Earlier checkpoints keep their saved draw sequence.
+
 Actions mutate the state in place and return `{ok, events}` or a refusal:
 
 | Function | Meaning |
@@ -57,8 +59,9 @@ The camera, the phone keypad and the Dartkeypad use the same key path as every o
 
 | Key | Dart Royale |
 | --- | --- |
-| `0` / Miss (`M`, LED 23) | Bank (or "No thanks" at a gamble offer). No dart is accepted while a decision is open, so the Miss key is free; on the phone keypad it is relabelled **Bank**. |
-| `R` (LED 28) | Ready, darts out, continue, or the current confirmation. After Undo it redoes the pending action. |
+| `0` / Miss (`M`, LED 23) | Bank or decline a gamble during a decision. A DartPad sending a literal `0` also banks in this phase. During throwing `M` scores a miss and the literal `0` remains the wire code for 10. |
+| `R` (LED 28) | Ready, darts out, continue, or the current confirmation. When there is no such action, this key can redo the next action. |
+| `L` | Redo directly on the DartPad. The phone and on-screen keypad have a separate **Redo** button. |
 | `Q` (LED 27) | Undo. |
 | `1`..`n` | The number of the player while an opponent is chosen. The LEDs of the possible players blink. |
 

@@ -58,8 +58,9 @@ const dart = (g, n, m = "S") => {
   if (g.retrieve) R.retrieved(g);
   return R.dart(g, { n, m });
 };
-const bank = R.bank;
-const cont = R.next;
+// Tests that exercise scoring alone acknowledge retrieval before a turn decision.
+const bank = (g) => { if (g.retrieve) R.retrieved(g); return R.bank(g); };
+const cont = (g) => { if (g.retrieve) R.retrieved(g); return R.next(g); };
 const player = (g, i = 0) => g.players[i];
 
 // ---------------------------------------------------------------- deck and presets
@@ -120,6 +121,25 @@ const player = (g, i = 0) => g.players[i];
 }
 function BONUS(deck) {
   return deck.filter((c) => c.startsWith("bonus:")).map((c) => Number(c.split(":")[1])).sort((a, b) => a - b);
+}
+
+// Opening targets come from the configured number distribution without changing the Continue deck.
+{
+  const g = R.newGame({ rounds: 10, tiebreak: "shared" }, people(3), 29);
+  const deck = g.deck.slice();
+  for (let turn = 0; turn < 23; turn++) {
+    dart(g, g.challenge.target);
+    if (g.retrieve) R.retrieved(g);
+    check(R.bank(g).ok, "bank without drawing a card");
+  }
+  equal(g.deck, deck, "banking 23 opening targets leaves the shuffled deck untouched");
+  equal(g.discard, [], "opening targets are not added to the discard pile");
+  dart(g, g.challenge.target);
+  if (g.retrieve) R.retrieved(g);
+  const replay = R.clone(g);
+  const next = R.parseCard(deck.at(-1));
+  check(R.next(g).ok && R.next(replay).ok, "Continue draws one card");
+  equal([g.card, replay.card], [next, next], "Continue draws the same shuffled card after restoration");
 }
 
 // ---------------------------------------------------------------- challenges and rewards
@@ -562,6 +582,7 @@ const at = (cards, setup) => {
   R.dart(g, { n: 1, m: "T" }); // third dart: the player has to retrieve the darts
   equal(g.retrieve, true, "darts have to be retrieved after three darts");
   check(R.dart(g, { n: 1 }).reason === "retrieve-darts", "no dart before the darts are retrieved");
+  check(R.bank(g).reason === "retrieve-darts" && R.next(g).reason === "retrieve-darts", "bank and Continue wait for dart retrieval");
   R.retrieved(g);
   equal(g.pot, 9 + 9, "pot 18 after three hits (3 + 6 + 9)");
   bank(g);
@@ -727,7 +748,7 @@ const at = (cards, setup) => {
       check(g.players.every((p) => p.stats.turns === g.config.rounds), `game ${seed}: equal turns`);
     }
     if (mode === "target") check(g.players.some((p) => p.banked >= 40) || g.round > 1, "target reached");
-    const total = g.deck.length + g.discard.length + (g.card ? 1 : 0);
+    const total = g.deck.length + g.discard.length + (g.card && !g.openingCard ? 1 : 0);
     check(total <= R.deckOf(g.config).length, `game ${seed}: no card appears twice`);
     games++;
   }

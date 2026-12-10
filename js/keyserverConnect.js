@@ -114,7 +114,8 @@ const KEYPAD_NUMBERS = {
   M: "0",
 };
 
-function processKeypadData(value) {
+/** Decode one DartPad wire character. Phone presses use the same dart map with a separate Bank/Miss key. */
+function processKeypadData(value, hardware = true) {
   if (!gameData) return;
   const dataString = String(value)
     .trim()
@@ -123,11 +124,11 @@ function processKeypadData(value) {
   // a match that another device took over is not scored here any more, a finished match is final (js/matchMode.js)
   const matchMode = window.DartScoratorMatchMode;
   if (matchMode && (matchMode.blocked || (matchMode.finished && dataString !== "R"))) return;
+  if (gameData.isRoyale && gameData.handleKeypadDecision(dataString, hardware)) return;
   const canMultiply = !gameData.isRoyale || !gameData.royale || window.Royale.actions(gameData.royale).canThrow;
 
   if (dataString.length === 1 && KEYPAD_NUMBERS[dataString]) {
-    blinkingOff();
-    // M is the 0 key: a miss, or the Bank key of Dart Royale and the minigames while a decision is open (js/royaleGame.js)
+    if (!gameData.isRoyale) blinkingOff(); // Royale keeps its decision LEDs on until an action is accepted.
     gameData.handleThrow(parseInt(KEYPAD_NUMBERS[dataString]));
   }
 
@@ -141,8 +142,6 @@ function processKeypadData(value) {
     console.log(
       `3x button clicked, multiplier set to ${gameData.currentMultiplier}`
     );
-  } else if (dataString === "P" && gameData.isRoyale) {
-    gameData.handleBankKey(); // retain the dedicated Bank key used by earlier DartPad layouts
   } else if (dataString === "Z" && gameData.isRoyale) {
     gameData.redo();
   } else if (dataString === "Q") {
@@ -152,9 +151,6 @@ function processKeypadData(value) {
     console.log("Received R, OK");
     // OK of the result of a leg / set / game, otherwise redo
     if (gameData.pendingWin) DartScoratorResult.ok();
-    // Dart Royale: the darts are out of the board / continue; otherwise redo
-    else if (gameData.isRoyale && gameData.canRedoMinigameAction()) gameData.redo();
-    else if (gameData.isRoyale && gameData.handleOkKey()) return;
     else gameData.redo();
   }
 }
@@ -171,7 +167,7 @@ async function listenToRemoteKeys() {
     try {
       const result = await window.DartScoratorApi.pollKeys(remoteKeysLast, DartScoratorChannel.param("&"));
       remoteKeysLast = result.last;
-      result.keys.forEach((entry) => processKeypadData(entry.key));
+      result.keys.forEach((entry) => processKeypadData(entry.key, false));
     } catch (error) {
       await window.DartScoratorApi.waitForReconnect(2000);
     }
@@ -384,4 +380,8 @@ function welcomeKeyserver() {
   sendToKeyserver(jsonObject);
   blinkingOff();
   if (gameData?.isAroundWorld && gameData.keyserverConnected) gameData.updateKeyserverDisplay();
+  if (gameData?.isRoyale && gameData.keyserverConnected) {
+    gameData.updateKeyserverDisplay();
+    gameData.blinkKeypad();
+  }
 }

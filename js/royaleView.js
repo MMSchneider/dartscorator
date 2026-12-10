@@ -30,9 +30,12 @@
   let toastTimer = null;
   let fxTimer = null;
   let shakeTimer = null;
+  let keypadAnchor = null;
+  let miniActionsMarkup = "";
 
   const game = () => (typeof gameData !== "undefined" ? gameData : null);
   const view = () => document.getElementById("royaleView");
+  const miniDialog = () => document.getElementById("royaleMinigameDialog");
 
   // Shows the view instead of the player cards and builds the parts once
   function mount() {
@@ -46,10 +49,13 @@
       if (cards) cards.style.setProperty("display", "none", "important");
       el.innerHTML = `
         <div class="rb" id="rbBoard" role="group" aria-label="${esc(t("Dart Royale"))}"></div>
+        <div class="ry-toast" id="ryToast" role="status" aria-live="polite" hidden></div>
         <div class="ry-actions" id="ryActions"></div>
-        <div class="ry-fx" id="ryFx" aria-hidden="true"></div>
-        <div class="ry-toast" id="ryToast" role="status" aria-live="polite" hidden></div>`;
+        <div class="ry-fx" id="ryFx" aria-hidden="true"></div>`;
       el.addEventListener("click", onClick);
+      miniDialog().addEventListener("click", onClick);
+      // Leaving the dialog is a game action through Continue or Cancel, with the result captured in Undo.
+      miniDialog().addEventListener("cancel", (event) => event.preventDefault());
     }
     if (!keypadBuilt) buildKeypad();
     return el;
@@ -67,6 +73,12 @@
         case "retrieved": g.dartsRetrieved(); break;
         case "gamble-yes": g.answerGamble(true); break;
         case "gamble-no": g.answerGamble(false); break;
+        case "mini-keypad": {
+          const keypad = document.getElementById("buttonContainer");
+          window.DartScoratorInputToggle.setVisible(keypad.classList.contains("hidden"));
+          syncMiniKeypadToggle(keypad);
+          break;
+        }
         case "mini-cancel": {
           const current = g.royale.mini;
           if (await window.DartScoratorMessages.confirm("Cancel this minigame?", "Cancel minigame") && g.royale.mini === current) g.miniCancel();
@@ -92,7 +104,7 @@
   /** A button of the minigame stage (Ready, Continue, Bank, Pass, a bid ...) is pressed. */
   function miniAction(id, payload) {
     const g = game();
-    if (!g || !g.royale) return;
+    if (!g || !g.royale || g.royale.retrieve) return;
     if (id === "ready") g.miniReady();
     else if (id === "continue") g.miniContinue();
     else g.miniAction(id, payload);
@@ -109,14 +121,15 @@
       const { view } = r.mini;
       const options = view.names.map((name, slot) => view.forfeits.includes(slot) || view.slots[slot]?.out ? "" :
         `<option value="${slot}">${esc(name)}</option>`).join("");
-      return `<select class="form-select form-select-sm ry-leaver" id="mini-leaving-player" aria-label="${esc(t("Player who left"))}">
+      return `<details class="ry-mini-options"><summary>${esc(t("Minigame options"))}</summary><div>
+        <select class="form-select form-select-sm ry-leaver" id="mini-leaving-player" aria-label="${esc(t("Player who left"))}">
         <option value="">${esc(t("Player who left"))}</option>${options}</select>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-act="mini-leave">${esc(t("Mark as left"))}</button>
-        <button type="button" class="btn btn-sm btn-outline-secondary" data-act="mini-cancel">${esc(t("Cancel minigame"))}</button>`;
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-act="mini-cancel">${esc(t("Cancel minigame"))}</button></div></details>`;
     }
     switch (r.phase) {
       case "DECISION":
-        return btn("bank", "is-bank", t("BANK {pot}", { pot: r.pot }), t("Next player"), !r.canBank) + btn("continue", "is-continue", t("CONTINUE"), t("Draw next card"));
+        return btn("bank", "is-bank", t("BANK {pot}", { pot: r.pot }), t("0 · Next player"), !r.canBank) + btn("continue", "is-continue", t("CONTINUE"), t("OK · Draw next card"));
       case "GAMBLE_OFFER":
         return btn("gamble-yes", "is-continue", t("GAMBLE"), t("Double the pot or lose it")) + btn("gamble-no", "is-bank", t("NO THANKS"), t("Keep the pot"));
       case "CHOOSE_OPPONENT":
@@ -162,9 +175,7 @@
       else if (key.dataset.act === "triple") handleMultiplier(3);
       else if (key.dataset.act === "undo") g.undo();
       else if (key.dataset.act === "redo") g.redo();
-      else if (key.dataset.act === "ok") {
-        if (!g.handleOkKey()) g.redo();
-      }
+      else if (key.dataset.act === "ok") g.handleOkKey();
     });
   }
 
@@ -172,20 +183,75 @@
   function updateKeypad(g, r) {
     const box = document.getElementById("buttonContainer");
     if (!box) return;
-    const choose = r.phase === "CHOOSE_OPPONENT";
+    const choose = r.phase === "CHOOSE_OPPONENT" && !r.retrieve;
     const mini = r.mini ? r.mini.view : null;
     const throwing = ((r.phase === "THROW" || r.phase === "DUEL") || (mini && mini.input.dart)) && !r.retrieve && !r.over;
     const choices = mini ? mini.input.choices.map((c) => Number(c.key)) : [];
-    const zeroButton = Boolean(mini && mini.input.buttons.some((b) => b.key === "M" && b.enabled !== false));
+    const zeroButton = mini?.input.buttons.find((b) => b.key === "M" && b.enabled !== false);
+    const zeroLabel = r.retrieve ? "" : r.canBank ? t("Bank") : r.phase === "GAMBLE_OFFER" ? t("No thanks")
+      : zeroButton ? t(zeroButton.label?.key || "0", zeroButton.label?.values) : "";
     box.querySelectorAll(".rk-num, .rk-miss, .rk-mult").forEach((key) => {
       const n = Number(key.dataset.n);
-      if (choose && key.dataset.n !== undefined) key.disabled = !(r.options || []).includes(n - 1);
-      else if (mini && !throwing) key.disabled = !(choices.includes(n) || (n === 0 && zeroButton));
+      if (r.retrieve || r.over) key.disabled = true;
+      else if (choose) key.disabled = !(r.options || []).includes(n - 1);
+      else if (!throwing && n === 0 && zeroLabel) key.disabled = false;
+      else if (mini && !throwing) key.disabled = !choices.includes(n);
       else key.disabled = !throwing;
       key.classList.toggle("is-choice", (choose || (mini && !throwing)) && !key.disabled);
     });
-    box.querySelector(".rk-ok").disabled = Boolean(g.gameFinished);
+    box.querySelector(".rk-miss b").textContent = zeroLabel || t("MISS");
+    const ok = g.okControl();
+    box.querySelector(".rk-ok").disabled = !ok;
+    box.querySelector(".rk-ok b").textContent = t(ok?.label || "OK");
     box.querySelector(".rk-undo").disabled = g.gameFinished;
+    box.querySelector(".rk-redo").disabled = !g.canRedoMinigameAction();
+  }
+
+  /** Mirror the scorer's keypad toggle in the modal toolbar. */
+  function syncMiniKeypadToggle(keypad) {
+    const toggle = document.getElementById("ryMiniKeypadToggle");
+    const visible = !keypad.classList.contains("hidden");
+    toggle.textContent = t(visible ? "Hide Keypad" : "Show Keypad");
+    toggle.setAttribute("aria-expanded", String(visible));
+  }
+
+  /** Give a minigame the whole viewport while preserving the player's on-screen keypad preference. */
+  function renderMinigameDialog(g, r) {
+    const dialog = miniDialog();
+    const stage = document.getElementById("ryMiniStage");
+    const toast = document.getElementById("ryToast");
+    if (!r.mini) {
+      if (!keypadAnchor) return;
+      const keypad = document.getElementById("buttonContainer");
+      window.MinigameView.clear(stage);
+      keypadAnchor.replaceWith(keypad);
+      keypadAnchor = null;
+      view().insertBefore(toast, document.getElementById("ryActions"));
+      dialog.close();
+      if (g.pendingWin) document.getElementById("rv-ok")?.focus({ preventScroll: true });
+      return;
+    }
+    const keypad = document.getElementById("buttonContainer");
+    if (!keypadAnchor) {
+      keypadAnchor = document.createComment("On-screen keypad");
+      keypad.before(keypadAnchor);
+      document.getElementById("ryMiniKeypad").append(keypad);
+      document.getElementById("ryMiniStatus").append(toast);
+    }
+    syncMiniKeypadToggle(keypad);
+    const markup = actionsHtml(r);
+    if (markup !== miniActionsMarkup) {
+      document.getElementById("ryMiniActions").innerHTML = markup;
+      miniActionsMarkup = markup;
+    }
+    const stageChanged = stage.dataset.stage !== r.mini.view.stage;
+    dialog.setAttribute("aria-label", t(r.mini.view.name));
+    window.RoyaleBoard.renderMinigame(stage, r, { onAction: miniAction, autoTimers: !r.retrieve && !g.canRedoMinigameAction() });
+    if (!dialog.open) dialog.showModal();
+    if (stageChanged && r.mini.view.stage !== "play") {
+      stage.querySelector(".mg-btn.is-primary")?.focus({ preventScroll: true });
+    }
+    if (r.mini.view.stage === "done") note("");
   }
 
   // ---------------------------------------------------------------- drawing
@@ -194,8 +260,8 @@
     if (!el || !g.royale) return;
     const r = g.liveRoyale();
     const board = document.getElementById("rbBoard");
-    const cardId = window.RoyaleBoard.render(board, r, { onAction: miniAction, autoTimers: !g.canRedoMinigameAction() });
-    document.getElementById("ryActions").innerHTML = actionsHtml(r);
+    const cardId = window.RoyaleBoard.render(board, r.mini ? { ...r, mini: null } : r);
+    document.getElementById("ryActions").innerHTML = r.mini ? "" : actionsHtml(r);
     document.body.dataset.ryPhase = r.retrieve ? "RETRIEVE" : r.phase;
     // a new card is turned over (not after an undo to a card that was shown already)
     const card = board.querySelector(".rb-card");
@@ -203,6 +269,7 @@
     lastCard = cardId;
     lastGame = g.gameId;
     updateKeypad(g, r);
+    renderMinigameDialog(g, r);
   }
 
   // The game is gone (another game type): the next render starts without a flip
@@ -236,10 +303,12 @@
     shakeTimer = setTimeout(() => box.classList.remove("ry-shake"), 500);
   }
 
-  // The messages of the game (js/game.js showStatus) as a short note over the board (the status card is hidden in this view)
+  /** Reserve a separate row for transient messages. Result views show their own outcome and save status. */
   function note(text) {
     const toast = document.getElementById("ryToast");
     if (!toast) return;
+    const r = game()?.royale;
+    if (r?.over || r?.mini?.m.done) text = "";
     toast.textContent = String(text || "");
     toast.hidden = !text;
     clearTimeout(toastTimer);
