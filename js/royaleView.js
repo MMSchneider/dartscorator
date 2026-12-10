@@ -278,12 +278,15 @@
     lastGame = null;
   }
 
-  // A short effect over the board: the icon of the event and its words (bank, bust, multiplier, steal, prison, freeze, jackpot ...)
+  /** Show brief event feedback. Bank and Bust always animate, while other effects follow the browser's motion preference. */
   function effect(type, line) {
     const layer = document.getElementById("ryFx");
-    if (!layer || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const icon = window.RoyaleBoard.FX[type];
-    if (!icon) return;
+    if (!layer || !icon) return;
+    if (type !== "bank" && type !== "bust" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Consecutive events of the same type need to restart the animation.
+    layer.classList.remove("is-on");
+    void layer.offsetWidth;
     layer.className = `ry-fx is-on fx-${type}`;
     layer.innerHTML = `<i class="fa-solid ${icon}"></i><span>${esc(line ? t(line.key, line.values) : "")}</span>`;
     clearTimeout(fxTimer);

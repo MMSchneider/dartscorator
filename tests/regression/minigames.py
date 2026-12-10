@@ -308,6 +308,34 @@ def verify_royale_draws_and_order(browser, origin, api, players):
         assert not errors, errors
 
 
+def verify_royale_feedback(browser, origin, api, players):
+    """Animate Bank and Bust with either motion preference on the scoring page."""
+    assert post(api, "/php/save_selected_players.php", [{"id": player} for player in players]) == {"success": True}
+    assert post(api, "/php/save_settings.php", {
+        "gameType": "royale", "royaleConfig": {"rounds": 3, "attempts": 1}, "bullOff": False,
+    }) == {"success": True}
+    for motion in ("no-preference", "reduce"):
+        with browser.new_context(base_url=origin, reduced_motion=motion) as scorer:
+            page = scorer.new_page()
+            page.goto("/game.html?new=1", wait_until="domcontentloaded")
+            page.wait_for_function("() => gameData?.royale?.phase === 'THROW' && document.getElementById('ryFx')")
+            assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches") == (motion == "reduce")
+            effect = page.locator("#ryFx")
+            page.evaluate("""() => {
+                processKeypadData('1234567890ABCDEFGHIJ'[gameData.royale.challenge.target - 1]);
+                processKeypadData('0');
+            }""")
+            expect(effect).to_be_visible()
+            expect(effect).to_contain_text("banks 1")
+            expect(effect).to_have_css("animation-name", "ry-fx")
+
+            page.evaluate("processKeypadData('M')")
+            expect(effect).to_contain_text("busts")
+            expect(effect).to_be_visible()
+            expect(effect).to_have_css("animation-name", "ry-fx")
+            expect(effect).to_be_hidden()
+
+
 def main():
     """Start the compiled native app with isolated data and run both browser flows."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -361,6 +389,7 @@ def main():
                     verify_royale_interruption(browser, origin, api, players, drawer_wins=False)
                     verify_royale_gift(browser, origin, api, players)
                     verify_royale_draws_and_order(browser, origin, api, players)
+                    verify_royale_feedback(browser, origin, api, players)
                 finally:
                     browser.close()
             except Exception:
@@ -370,7 +399,7 @@ def main():
             finally:
                 server.terminate()
                 server.wait(timeout=10)
-    print("Native Arcade, TV display, phone keypad, resume, archived result, Royale interruption and Gift passed.")
+    print("Native Arcade, TV display, phone keypad, resume, archived result, and Royale gameplay and feedback passed.")
 
 
 if __name__ == "__main__":
