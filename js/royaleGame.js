@@ -27,6 +27,8 @@
   const R = window.Royale;
   const MULTIPLIER = { 1: "S", 2: "D", 3: "T" };
   const HARDWARE_ACTION_REPEAT_MS = 250;
+  // These card effects cue the score animation. The view measures the actual changes after caps and rounding.
+  const POINT_CARD_EVENTS = new Set(["bonus", "jackpot", "multiplier", "insurance", "freeze", "prison", "gift", "steal", "gambleWon"]);
   // The DartPad has three narrow display cells. Use short labels for cards without a dart target.
   const DARTPAD_CARDS = {
     bonus: "PLUS", x2: "x2", x3: "x3", jackpot: "JACK", shield: "SHLD", secondChance: "2ND",
@@ -394,6 +396,8 @@
         return;
       }
       this.syncCurrent();
+      this._animatePoints = result.events.some((event) => POINT_CARD_EVENTS.has(event.type)
+        || (event.type === "loss" && ["tax", "halfIt", "thief"].includes(event.cause)));
       this.handleEvents(result.events);
       if (r.over) {
         this.finishGame();
@@ -560,6 +564,8 @@
     }
 
     restoreState(snapshot) {
+      this._animatePoints = false;
+      window.RoyaleView?.resetPointChanges();
       this.royale = R.restoreMinigames(JSON.parse(snapshot).royale);
       this.syncRetrieve();
       super.restoreState(snapshot);
@@ -580,7 +586,9 @@
 
     // ------------------------------------------------------------ views
     renderRoyale() {
-      if (window.RoyaleView && this.royale) window.RoyaleView.render(this);
+      const animatePoints = this._animatePoints;
+      this._animatePoints = false;
+      if (window.RoyaleView && this.royale) window.RoyaleView.render(this, animatePoints);
       this.blinkKeypad();
     }
 

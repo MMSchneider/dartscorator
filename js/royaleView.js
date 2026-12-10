@@ -32,6 +32,11 @@
   let shakeTimer = null;
   let keypadAnchor = null;
   let miniActionsMarkup = "";
+  let lastScores = new Map();
+  const pointChanges = new Map();
+  let pointsFrame = 0;
+  const SCORE_COUNT_MS = 700;
+  const SCORE_HIGHLIGHT_MS = 1350;
 
   const game = () => (typeof gameData !== "undefined" ? gameData : null);
   const view = () => document.getElementById("royaleView");
@@ -254,18 +259,84 @@
     if (r.mini.view.stage === "done") note("");
   }
 
-  // ---------------------------------------------------------------- drawing
-  function render(g) {
+  /** Clear score effects when leaving a game or restoring its timeline. */
+  function resetPointChanges() {
+    cancelAnimationFrame(pointsFrame);
+    pointsFrame = 0;
+    pointChanges.clear();
+    lastScores.clear();
+  }
+
+  /** Paint the active point changes on the mounted board, including after a redraw. */
+  function paintPointChanges(now) {
+    const board = document.getElementById("rbBoard");
+    for (const [key, change] of pointChanges) {
+      const score = board?.querySelector(`[data-ry-score="${key}"]`);
+      if (!score) {
+        pointChanges.delete(key);
+        continue;
+      }
+      const [number, label] = score.children;
+      const age = Math.max(0, now - change.started);
+      if (age >= SCORE_HIGHLIGHT_MS) {
+        number.textContent = change.to;
+        label.textContent = "";
+        delete score.dataset.change;
+        pointChanges.delete(key);
+        continue;
+      }
+      const delta = change.to - change.from;
+      if (!score.dataset.change) {
+        score.dataset.change = delta > 0 ? "gain" : "loss";
+        label.textContent = delta > 0 ? `+${delta}` : `−${-delta}`;
+      }
+      const progress = Math.min(1, age / SCORE_COUNT_MS);
+      const displayed = String(Math.round(change.from + delta * (1 - (1 - progress) ** 2)));
+      if (number.textContent !== displayed) number.textContent = displayed;
+    }
+    pointsFrame = pointChanges.size ? requestAnimationFrame(paintPointChanges) : 0;
+  }
+
+  /** Compare authoritative score snapshots. Only a card effect starts a count and queued redraws preserve its progress. */
+  function updatePointChanges(r, animate) {
+    const scores = new Map([["pot", r.pot], ...r.players.map((p, index) => [index, p.banked])]);
+    const now = performance.now();
+    let started = false;
+    for (const [key, to] of scores) {
+      const from = lastScores.get(key);
+      if (animate && from !== undefined && from !== to) {
+        pointChanges.set(key, { from, to, started: now });
+        started = true;
+      } else if (pointChanges.get(key)?.to !== to) pointChanges.delete(key);
+    }
+    if (started) {
+      // The score itself carries the feedback for point cards. Keep the existing Bank and Bust cues.
+      const layer = document.getElementById("ryFx");
+      if (layer?.classList.contains("is-on") && !layer.matches(".fx-bank, .fx-bust")) {
+        clearTimeout(fxTimer);
+        layer.className = "ry-fx";
+        layer.textContent = "";
+      }
+    }
+    lastScores = scores;
+    cancelAnimationFrame(pointsFrame);
+    paintPointChanges(now);
+  }
+
+  /** Draw the scorer and start point feedback when an action resolved a scoring card effect. */
+  function render(g, animatePoints = false) {
     const el = mount();
     if (!el || !g.royale) return;
     const r = g.liveRoyale();
     const board = document.getElementById("rbBoard");
-    const cardId = window.RoyaleBoard.render(board, r.mini ? { ...r, mini: null } : r);
+    const cardId = window.RoyaleBoard.render(board, r.mini ? { ...r, mini: null } : r, { scorer: true });
     document.getElementById("ryActions").innerHTML = r.mini ? "" : actionsHtml(r);
     document.body.dataset.ryPhase = r.retrieve ? "RETRIEVE" : r.phase;
     // a new card is turned over (not after an undo to a card that was shown already)
     const card = board.querySelector(".rb-card");
     if (card && lastGame === g.gameId && lastCard !== null && cardId > lastCard) card.classList.add("is-flip");
+    if (lastGame !== g.gameId || r.mini) resetPointChanges();
+    if (!r.mini) updatePointChanges(r, animatePoints);
     lastCard = cardId;
     lastGame = g.gameId;
     updateKeypad(g, r);
@@ -276,6 +347,7 @@
   function reset() {
     lastCard = null;
     lastGame = null;
+    resetPointChanges();
   }
 
   /** Show brief event feedback. Bank and Bust always animate, while other effects follow the browser's motion preference. */
@@ -318,5 +390,5 @@
     if (text) toastTimer = setTimeout(() => (toast.hidden = true), 3800);
   }
 
-  window.RoyaleView = { render, reset, shake, effect, note };
+  window.RoyaleView = { render, reset, resetPointChanges, shake, effect, note };
 })();

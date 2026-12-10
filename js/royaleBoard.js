@@ -231,34 +231,50 @@
     ].filter(Boolean);
   }
 
-  function playerHtml(r, p, index) {
+  /** Draw the banked score for a player. The scoring page groups the active player's protections beside the pot. */
+  function playerHtml(r, p, index, scorer) {
     const active = !r.over && r.current === index;
     const winner = r.over && r.winners.includes(index);
-    const marks = protections(p).map(({ label, detail, icon }) =>
-      `<span class="rb-protection" title="${esc(detail)}" aria-label="${esc(`${label}: ${detail}`)}"><i class="fa-solid ${icon} rb-mark" aria-hidden="true"></i>${esc(label)}</span>`).join("");
+    const marks = scorer && active ? "" : protectionHtml(p);
     const lives = r.mode === "survival" ? `<span class="rb-lives" aria-label="${esc(t("Lives"))}">${"♥".repeat(Math.max(0, p.lives))}${"♡".repeat(Math.max(0, r.limit - p.lives))}</span>` : "";
     const option = r.options && r.options.includes(index);
     return `<div class="rb-player${active ? " is-active" : ""}${winner ? " is-winner" : ""}${p.lives === 0 && r.mode === "survival" ? " is-out" : ""}${option ? " is-option" : ""}" data-p="${index}"${active ? ' aria-current="true"' : ""}>
       <span class="rb-pname"><i class="rb-chip"></i>${esc(p.name)}</span>
-      <b class="rb-banked">${p.banked}</b>
+      ${scorer ? scoreHtml(index, "rb-banked", p.banked) : `<b class="rb-banked">${p.banked}</b>`}
       <small>${esc(winner ? t("WINNER") : active ? t("NOW PLAYING") : t("BANKED"))}</small>
-      <span class="rb-marks">${marks}${lives}</span>
+      ${!scorer || marks || lives ? `<span class="rb-marks">${marks}${lives}</span>` : ""}
       ${r.options ? `<em class="rb-pnum">${index + 1}</em>` : ""}
     </div>`;
   }
 
-  function cardHtml(r, card) {
+  /** Render the readable labels for active, persistent or turn-limited protections. */
+  function protectionHtml(player) {
+    return protections(player).map(({ label, detail, icon }) =>
+      `<span class="rb-protection" title="${esc(detail)}" aria-label="${esc(`${label}: ${detail}`)}"><i class="fa-solid ${icon} rb-mark" aria-hidden="true"></i>${esc(label)}</span>`).join("");
+  }
+
+  /** A score with space for its signed change while the number counts to its new value. */
+  function scoreHtml(key, valueClass, points) {
+    return `<span class="rb-score" data-ry-score="${key}"><b class="${valueClass}">${points}</b><span class="rb-score-delta"></span></span>`;
+  }
+
+  /** Show the card face. The scoring layout gives every card a text footer, including Duel and Event. */
+  function cardHtml(card, scorer) {
     if (!card) return '<div class="rb-card rb-card-empty"></div>';
-    // the cards that start a minigame have their own artwork (js/minigameCards.js)
-    if ((card.type === "miniDuel" || card.type === "miniEvent") && window.MinigameCards) {
+    const minigame = card.type === "miniDuel" || card.type === "miniEvent";
+    if (minigame && !scorer && window.MinigameCards) {
       const kind = card.type === "miniDuel" ? "duel" : "event";
       return `<div class="rb-card rb-card-art tone-violet" data-type="${esc(card.type)}" role="img" aria-label="${esc(t(card.title))}">${window.MinigameCards.generic(kind, { title: t(card.title), text: t(card.text), idPrefix: "rbc" })}</div>`;
     }
-    return `<div class="rb-card tone-${card.tone}" data-type="${esc(card.type)}" role="img" aria-label="${esc(t(card.title))} ${esc(card.big)}">
+    const emblem = minigame && window.MinigameCards
+      ? `<div class="rb-card-emblem">${window.MinigameCards.icon(card.type === "miniDuel" ? "duel" : "multi")}</div>`
+      : `${card.icon ? `<i class="fa-solid ${card.icon} rb-card-icon" aria-hidden="true"></i>` : ""}
+        ${card.big ? `<b class="rb-card-big${card.big.length > 3 ? " is-long" : ""}">${esc(card.big)}</b>` : ""}`;
+    const accessibleName = [t(card.title), card.big, scorer && t(card.text)].filter(Boolean).join(" · ");
+    return `<div class="rb-card tone-${card.tone}" data-type="${esc(card.type)}" role="img" aria-label="${esc(accessibleName)}">
       <span class="rb-suit rb-suit-top">${card.suit}</span>
       <span class="rb-card-title">${esc(t(card.title))}</span>
-      ${card.icon ? `<i class="fa-solid ${card.icon} rb-card-icon" aria-hidden="true"></i>` : ""}
-      ${card.big ? `<b class="rb-card-big${card.big.length > 3 ? " is-long" : ""}">${esc(card.big)}</b>` : ""}
+      ${scorer ? `<div class="rb-card-face" aria-hidden="true">${emblem}</div>` : emblem}
       <span class="rb-card-text">${esc(t(card.text))}</span>
       <span class="rb-suit rb-suit-bottom">${card.suit}</span>
     </div>`;
@@ -280,8 +296,8 @@
         <div class="rb-meta"><span>${esc(modeText(r))}</span><span>${esc(t("Deck {n}", { n: r.deckLeft }))}</span></div>`;
   }
 
-  /** The HTML of the whole field for the live state r (state.royale). */
-  function html(r) {
+  /** Draw the supplied live state. The scoring page groups the pot, protections and controls beside the larger card. */
+  function html(r, scorer = false) {
     const card = describeCard(r.card, r.challenge);
     const text = prompt(r);
     const rewards = rewardLines(r);
@@ -293,18 +309,21 @@
       r.sudden ? `<span class="rb-badge is-hot">${esc(t("SUDDEN DEATH"))}</span>` : "",
       r.streak > 1 ? `<span class="rb-badge">${esc(t("Streak {n}", { n: r.streak }))}</span>` : "",
       r.mustContinue ? `<span class="rb-badge is-hot">${esc(t("Forced play"))}</span>` : "",
+      scorer && !r.over ? protectionHtml(r.players[r.current]) : "",
     ].join("");
+    const score = scorer ? scoreHtml("pot", "rb-pot-value", r.pot) : `<b class="rb-pot-value">${r.pot}</b>`;
+    const pot = `<div class="rb-pot"><small>${esc(t("POINTS AT RISK"))}</small>${score}<div class="rb-status">${status}</div></div>`;
+    const cardBox = `<div class="rb-cardbox" data-card="${r.cardId}">${cardHtml(card, scorer)}</div>`;
+    const target = `<div class="rb-target">
+      <strong class="rb-target-main" data-mode="${esc(r.retrieve ? "retrieve" : r.phase)}">${esc(t(text.main))}</strong>
+      <span>${esc(t(text.sub))}</span>
+    </div>`;
+    const reward = rewards.length ? `<div class="rb-rewards"><span>${esc(t("Points added to pot"))}</span>${rewards.map((line) => `<b>${esc(line)}</b>`).join("")}</div>` : "";
     return `
       <div class="rb-top">${topHtml(r)}</div>
-      <div class="rb-players" style="--n:${r.players.length}">${r.players.map((p, i) => playerHtml(r, p, i)).join("")}</div>
+      <div class="rb-players" style="--n:${r.players.length}">${r.players.map((p, i) => playerHtml(r, p, i, scorer)).join("")}</div>
       <div class="rb-stage">
-        <div class="rb-pot"><small>${esc(t("POINTS AT RISK"))}</small><b class="rb-pot-value">${r.pot}</b><div class="rb-status">${status}</div></div>
-        <div class="rb-cardbox" data-card="${r.cardId}">${cardHtml(r, card)}</div>
-        <div class="rb-target">
-          <strong class="rb-target-main" data-mode="${esc(r.retrieve ? "retrieve" : r.phase)}">${esc(t(text.main))}</strong>
-          <span>${esc(t(text.sub))}</span>
-        </div>
-        ${rewards.length ? `<div class="rb-rewards"><span>${esc(t("Points added to pot"))}</span>${rewards.map((line) => `<b>${esc(line)}</b>`).join("")}</div>` : ""}
+        ${scorer ? `<div class="rb-pot-panel">${pot}<div class="rb-instructions">${target}${reward}</div></div>${cardBox}` : `${pot}${cardBox}${target}${reward}`}
       </div>
       <ul class="rb-events" aria-label="${esc(t("Recent events"))}">${events}</ul>`;
   }
@@ -338,7 +357,7 @@
     const minigame = element.querySelector(".rb-minibox");
     if (minigame) window.MinigameView?.clear(minigame);
     delete element.dataset.mode;
-    element.innerHTML = html(r);
+    element.innerHTML = html(r, options?.scorer);
     return r.cardId;
   }
 

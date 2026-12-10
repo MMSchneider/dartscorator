@@ -173,7 +173,7 @@ def verify_royale_interruption(browser, origin, api, players, drawer_wins=True):
         expect(page.locator(".rb-rewards")).to_have_count(0)
         page.evaluate("processKeypadData('R'); processKeypadData('R')")
         expect(page.locator(".rb-card")).to_have_attribute("data-type", "shield")
-        expect(page.locator(".rb-player.is-active .rb-protection")).to_have_text("Shield")
+        expect(page.locator(".rb-pot .rb-protection")).to_have_text("Shield")
         assert page.evaluate("gameData.royale.players[0].stats.continues === 1 && gameData.royale.darts === 1")
         page.wait_for_function("() => performance.now() - gameData._lastKeypadDecision.at > 250")
         page.evaluate("processKeypadData('R'); processKeypadData('1')")
@@ -336,6 +336,67 @@ def verify_royale_feedback(browser, origin, api, players):
             expect(effect).to_be_hidden()
 
 
+def verify_royale_score_cards(browser, origin, api, players):
+    """Verify score cues and card footer containment at desktop and phone sizes."""
+    assert post(api, "/php/save_selected_players.php", [{"id": player} for player in players]) == {"success": True}
+    assert post(api, "/php/save_settings.php", {
+        "gameType": "royale", "royaleConfig": {"rounds": 3, "attempts": 1, "reward": {"base": 8}}, "bullOff": False,
+    }) == {"success": True}
+    with browser.new_context(base_url=origin, viewport={"width": 1600, "height": 900}) as scorer:
+        page = scorer.new_page()
+        page.goto("/game.html?new=1", wait_until="domcontentloaded")
+        page.wait_for_function("() => gameData?.royale?.phase === 'THROW' && document.querySelector('.rb-pot-panel')")
+        page.evaluate("""() => {
+            gameData.royale.deck = ['shield', 'gift', 'tax', 'bonus:8'];
+            gameData.handleThrow(gameData.royale.challenge.target);
+        }""")
+        card = page.locator(".ry .rb-card")
+        panel = page.locator(".rb-pot-panel")
+        pot = page.locator('[data-ry-score="pot"]')
+        pot_value = pot.locator(".rb-pot-value")
+        recipient = page.locator('[data-ry-score="1"]')
+        wide_card = card.bounding_box()
+        wide_panel = panel.bounding_box()
+        assert wide_panel["x"] < wide_card["x"]
+        assert 0.9 < wide_card["width"] / wide_panel["width"] < 1.1
+        assert page.evaluate("""() => {
+            gameData.continueTurn();
+            return document.querySelector('.rb-pot-value').textContent;
+        }""") == "8"
+        expect(pot).to_have_attribute("data-change", "gain")
+        expect(pot.locator(".rb-score-delta")).to_have_text("+8")
+        expect(pot_value).to_have_text("16")
+        page.locator('[data-act="continue"]').click()
+        expect(pot).to_have_attribute("data-change", "loss")
+        expect(pot.locator(".rb-score-delta")).to_have_text("−4")
+        expect(pot_value).to_have_text("12")
+        page.locator('[data-act="continue"]').click()
+        expect(pot.locator(".rb-score-delta")).to_have_text("−10")
+        expect(recipient.locator(".rb-score-delta")).to_have_text("+10")
+        pot_delta = pot.locator(".rb-score-delta").bounding_box()
+        pot_digits = pot_value.bounding_box()
+        assert pot_delta["x"] >= pot_digits["x"] + pot_digits["width"]
+        recipient_delta = recipient.locator(".rb-score-delta").bounding_box()
+        recipient_digits = recipient.locator(".rb-banked").bounding_box()
+        assert recipient_delta["x"] + recipient_delta["width"] <= recipient_digits["x"]
+        expect(recipient.locator(".rb-banked")).to_have_text("10")
+        expect(pot_value).to_have_text("2")
+
+        footer = card.locator(".rb-card-text")
+        expect(footer).to_have_text("Give up to 10 pot points to the lowest-scoring opponent")
+        for width, height in ((1600, 900), (1024, 600), (390, 844)):
+            page.set_viewport_size({"width": width, "height": height})
+            face, text = card.bounding_box(), footer.bounding_box()
+            assert face["x"] <= text["x"] < text["x"] + text["width"] <= face["x"] + face["width"] + 1
+            assert face["y"] <= text["y"] < text["y"] + text["height"] <= face["y"] + face["height"] + 1
+            assert footer.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1")
+        page.locator('[data-act="continue"]').click()
+        expect(panel.locator(".rb-protection")).to_have_text("Shield")
+        page.evaluate("gameData.undo()")
+        expect(pot_value).to_have_text("2")
+        expect(recipient.locator(".rb-score-delta")).to_be_hidden()
+
+
 def main():
     """Start the compiled native app with isolated data and run both browser flows."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -390,6 +451,7 @@ def main():
                     verify_royale_gift(browser, origin, api, players)
                     verify_royale_draws_and_order(browser, origin, api, players)
                     verify_royale_feedback(browser, origin, api, players)
+                    verify_royale_score_cards(browser, origin, api, players)
                 finally:
                     browser.close()
             except Exception:

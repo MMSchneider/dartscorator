@@ -466,6 +466,288 @@ body.ry-mode #status-card {
   .rb-events li:nth-child(n + 3) { display: none; }
 }
 
+/* Scoring page: the card and the current turn take the main stage. */
+.ry .rb {
+  gap: clamp(6px, 1.4cqh, 13px);
+  padding: clamp(8px, 1.8cqh, 18px);
+}
+
+.ry .rb-brand small {
+  display: none;
+}
+
+.ry .rb-top,
+.ry .rb-players {
+  font-size: clamp(12px, 2.45cqh, 22px);
+}
+
+.ry .rb-player {
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-items: start;
+  align-items: center;
+  column-gap: 0.6em;
+}
+
+.ry .rb-player small,
+.ry .rb-player .rb-marks {
+  grid-column: 1;
+}
+
+.ry .rb-player .rb-score {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.ry .rb-player.is-option .rb-score {
+  margin-right: 1.15em;
+}
+
+.ry .rb-stage {
+  --panel-gap: clamp(8px, 2cqh, 22px);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1.25fr) auto;
+  grid-template-areas: "card" "turn";
+  align-items: stretch;
+  justify-items: stretch;
+  gap: var(--panel-gap);
+}
+
+.ry .rb-pot-panel {
+  grid-area: turn;
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  gap: clamp(6px, 1.4cqh, 18px);
+  padding: clamp(8px, 2.4cqh, 26px);
+  border: 1px solid var(--ry-line);
+  border-radius: var(--ry-radius);
+  background: rgba(3, 17, 12, 0.48);
+}
+
+.ry .rb-pot,
+.ry .rb-target,
+.ry .rb-rewards {
+  grid-area: auto;
+}
+
+.ry .rb-pot small {
+  font-size: clamp(12px, 2.5cqh, 24px);
+  letter-spacing: 0.1em;
+}
+
+.ry .rb-pot-value {
+  font-size: clamp(44px, 13cqh, 130px);
+}
+
+.ry .rb-status {
+  min-height: 0;
+  margin-top: 0.35em;
+}
+
+.ry .rb-status:empty {
+  display: none;
+}
+
+.ry .rb-status .rb-badge,
+.ry .rb-status .rb-protection {
+  padding: 0.24em 0.7em;
+  font-size: clamp(11px, 2.1cqh, 20px);
+  letter-spacing: normal;
+  border-radius: 999px;
+}
+
+.ry .rb-status .rb-protection {
+  color: #ffe8ac;
+  border: 1px solid #927137;
+  background: #312719;
+  font-weight: 700;
+}
+
+.ry .rb-instructions {
+  display: grid;
+  gap: 0.45em;
+}
+
+.ry .rb-target {
+  font-size: clamp(12px, 2.5cqh, 24px);
+}
+
+.ry .rb-target-main {
+  font-size: 1.1em;
+  letter-spacing: 0.035em;
+}
+
+.ry .rb-rewards {
+  font-size: clamp(11px, 2.15cqh, 20px);
+}
+
+.ry .rb-cardbox {
+  grid-area: card;
+  min-width: 0;
+  width: 100%;
+}
+
+.ry .rb-card {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  max-height: none;
+  min-width: 0;
+  aspect-ratio: auto;
+  padding: clamp(6px, 1.9cqh, 22px) clamp(10px, 3cqw, 42px);
+  overflow: hidden;
+  font-size: clamp(12px, 2.5cqh, 24px);
+}
+
+.ry .rb-suit-bottom {
+  display: none;
+}
+
+.ry .rb-card-title {
+  max-width: 90%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.rb-card-face {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-height: 0;
+  max-width: 100%;
+  gap: 0.2em;
+}
+
+.ry .rb-card-big {
+  font-size: clamp(38px, 16cqh, 156px);
+}
+
+.ry .rb-card-big.is-long {
+  font-size: clamp(28px, 11cqh, 111px);
+}
+
+.ry .rb-card-face .rb-card-icon {
+  font-size: clamp(26px, 9cqh, 90px);
+}
+
+.ry .rb-card-face .rb-card-icon + .rb-card-big {
+  margin: 0;
+  font-size: clamp(24px, 6.5cqh, 67px);
+}
+
+.rb-card-emblem svg {
+  display: block;
+  width: clamp(52px, 17cqh, 180px);
+  height: auto;
+}
+
+.ry .rb-card-text {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0.32em 0.65em;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 0.45em;
+  background: rgba(8, 15, 17, 0.76);
+  color: #fff;
+  font-size: clamp(14px, 3.25cqh, 32px);
+  font-weight: 700;
+  line-height: 1.2;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  opacity: 1;
+}
+
+.ry .rb-events {
+  font-size: clamp(11px, 1.95cqh, 17px);
+}
+
+.ry .rb-events li:nth-child(n + 3) {
+  display: none;
+}
+
+.rb-score {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  border-radius: 0.45em;
+  padding: 0.12em 0.26em;
+}
+
+.rb-score-delta {
+  display: none;
+}
+
+.rb-score[data-change] {
+  background: var(--score-background);
+  box-shadow: 0 0 0 2px var(--score-accent);
+}
+
+.rb-score[data-change] > b {
+  color: var(--score-accent);
+  text-shadow: none;
+}
+
+.rb-score[data-change="gain"] {
+  --score-accent: #a3f4af;
+  --score-background: #143922;
+}
+
+.rb-score[data-change="loss"] {
+  --score-accent: #ffc1bb;
+  --score-background: #502523;
+}
+
+.rb-score[data-change] .rb-score-delta {
+  position: absolute;
+  z-index: 1;
+  top: -0.75em;
+  right: -0.45em;
+  display: block;
+  padding: 0.14em 0.45em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--score-background);
+  color: var(--score-accent);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ry .rb-player .rb-score-delta {
+  position: static;
+  margin-right: 0.35em;
+  align-self: center;
+  order: -1;
+  font-size: 0.8em;
+}
+
+.rb-pot .rb-score[data-change] .rb-score-delta {
+  top: 50%;
+  right: auto;
+  left: calc(100% + 0.36em);
+  transform: translateY(-50%);
+}
+
+.rb-pot .rb-score {
+  font-size: clamp(16px, 3.2cqh, 32px);
+  padding-inline: 0.42em;
+}
+
+@media (min-width: 680px) and (min-aspect-ratio: 6/5) {
+  .ry .rb-stage {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "turn card";
+  }
+}
+
+@media (max-width: 520px) {
+  .ry .rb-events li:nth-child(n + 2) { display: none; }
+  .ry .rb-card-big { font-size: clamp(34px, 10cqh, 80px); }
+  .ry .rb-card-face .rb-card-icon { font-size: clamp(22px, 6cqh, 54px); }
+  .ry .rb-pot-value { font-size: clamp(38px, 9cqh, 82px); }
+}
+
 @keyframes rb-flip {
   0% { transform: rotateY(90deg) scale(0.88); opacity: 0.2; }
   100% { transform: none; opacity: 1; }
