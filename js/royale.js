@@ -563,16 +563,32 @@
     if (state.card && !state.openingCard) state.discard.push(state.card.value === null ? state.card.type : cardCode(state.card.type, state.card.value));
   };
 
-  /** Draw the top card, recycling the outgoing card with the discard pile if the deck is exhausted. */
+  /** Take the first playable card from the top, leaving any cards blocked by cooldown in their original order. */
+  function drawAvailableCard(state, coolingDown) {
+    for (let i = state.deck.length - 1; i >= 0; i--) {
+      const card = parseCard(state.deck[i]);
+      if (coolingDown && CARD_TYPES[card.type]?.minigame) continue;
+      state.deck.splice(i, 1);
+      return card;
+    }
+    return null;
+  }
+
+  /** Recycle the outgoing card and discards when no card can be drawn. Return null if cooldown blocks the entire deck. */
   function draw(state) {
-    if (state.deck.length === 0) {
-      discardCard(state);
-      state.card = null;
-      state.deck = shuffle(state, state.discard.splice(0));
+    const { cooldown } = miniConfig(state);
+    const coolingDown = cooldown > 0 && state.miniTurn != null && state.turnCount - state.miniTurn <= cooldown;
+    const card = drawAvailableCard(state, coolingDown);
+    if (card) return card;
+    discardCard(state);
+    state.card = null;
+    if (state.discard.length || state.deck.length === 0) {
+      // Recycled cards go behind any deferred minigames so those retain their place when cooldown ends.
+      state.deck.unshift(...shuffle(state, state.discard.splice(0)));
       emit(state, "reshuffle", { size: state.deck.length });
     }
     if (state.deck.length === 0) state.deck = shuffle(state, deckOf(state.config)); // every card is in play: a fresh deck
-    return parseCard(state.deck.pop());
+    return drawAvailableCard(state, coolingDown);
   }
 
   /** Sample from the opening target pool without consuming a Continue card. Scripted decks supply their own opening targets. */
@@ -800,8 +816,8 @@
 
   /**
    * A Duel or Event card was drawn: draw the minigame (by weight, within the limits of the configuration), then ask for the
-   * opponent (duel, mode "manual") or start at once. When nothing can be played (no opponent, cooldown, no eligible game) the card
-   * does nothing and the turn goes on with the decision.
+   * opponent (duel, mode "manual") or start at once. If there's no opponent or eligible game, or the round limit is reached, the
+   * card does nothing and the turn goes on with the decision.
    */
   function startMinigame(state, kind) {
     const cfg = miniConfig(state);
@@ -812,7 +828,6 @@
     const others = opponents(state);
     const participants = kind === "duel" ? 2 : 1 + others.length;
     if (others.length === 0) return skip("noTarget");
-    if (cfg.cooldown > 0 && state.miniTurn !== null && state.turnCount - state.miniTurn <= cfg.cooldown) return skip("cooldown");
     if (cfg.maxPerRound > 0 && state.miniRound >= cfg.maxPerRound) return skip("limit");
     const env = { category: kind, players: participants, history: state.miniHistory, camera: state.retrieveDarts !== false };
     const def = Mini.pickGame(cfg, env, () => random(state));
@@ -1162,7 +1177,7 @@
     });
   }
 
-  /** The decision: draw the next card. */
+  /** Draw the next playable card. Use a generated number target if the deck and discards only have minigames on cooldown. */
   function next(state) {
     return act(state, () => {
       if (state.retrieve) return reject("retrieve-darts");
@@ -1171,7 +1186,8 @@
       player.stats.continues++;
       if (state.pot >= 15) player.stats.bigContinues++;
       emit(state, "continue", { player: state.current, pot: state.pot });
-      return beginCard(state, draw(state));
+      const card = draw(state);
+      return beginCard(state, card || { type: "number", value: 1 + randomInt(state, 20) }, { outsideDeck: !card });
     });
   }
 

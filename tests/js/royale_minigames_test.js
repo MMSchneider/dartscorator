@@ -161,13 +161,45 @@ for (const [mode, expect] of [["leader", 2], ["nearest", 1], ["leastRecent", 1]]
   check(g.events.some((e) => e.type === "miniSkipped" && e.reason === "noTarget"), "the skip is reported");
 }
 {
-  const g = game(tug({ cooldown: 2 }), 2, ["number:5", "miniDuel", "miniDuel", "number:7"]);
+  const g = game(tug({ cooldown: 2, enabled: only("tugOfWar", "theVault") }), 2,
+    ["number:5", "miniDuel", "miniEvent", "miniDuel", "number:7", "number:8", "number:9"]);
+  // Keep the remaining scripted number cards in the Continue deck when a new turn starts.
+  g.openingTargets = ["number:5"];
+  R.setRetrieve(g, false);
   toMinigame(g);
   winTug(g, 0);
   R.miniContinue(g);
-  R.next(g);
-  equal([g.phase, g.mini], ["DECISION", null], "cooldown: no second minigame in the same turn");
-  check(g.events.some((e) => e.type === "miniSkipped" && e.reason === "cooldown"), "the cooldown skip is reported");
+  const result = R.next(g);
+  equal([g.phase, g.card.value, g.mini], ["THROW", 7, null], "cooldown: Continue draws a playable card in the same turn");
+  equal(result.events.filter((e) => e.type === "card").map((e) => e.card.type), ["number"], "only the playable card is revealed");
+  check(!result.events.some((e) => e.type === "miniSkipped"), "cooldown does not report a skipped minigame");
+  equal(g.players[0].stats.cards.miniDuel, 1, "only the played minigame counts as a draw");
+  equal(g.deck.slice(-2), ["miniDuel", "miniEvent"], "both deferred cards keep their order in the deck");
+  for (const target of [8, 9]) {
+    dart(g, g.challenge.target);
+    R.bank(g);
+    toMinigame(g);
+    equal([g.phase, g.card.value], ["THROW", target], "the full cooldown also applies across turns");
+  }
+  dart(g, g.challenge.target);
+  R.bank(g);
+  toMinigame(g);
+  equal([g.card.type, g.mini?.key], ["miniEvent", "theVault"], "the first deferred minigame can be drawn after cooldown expires");
+}
+{
+  for (const [cards, recycle] of [
+    [["number:5", "miniDuel", "miniEvent"], true],
+    [["miniDuel", "miniEvent"], false],
+  ]) {
+    const g = game(tug({ cooldown: 2 }), 2, cards);
+    toMinigame(g);
+    winTug(g, 0);
+    R.miniContinue(g);
+    const result = R.next(g);
+    equal([g.phase, g.card.type, g.openingCard], ["THROW", "number", !recycle], "a blocked deck uses a discarded number or generates a target");
+    equal(g.deck, ["miniDuel", "miniEvent"], "an exhausted deck keeps both deferred minigame cards");
+    check(!result.events.some((e) => e.type === "miniSkipped"), "the fallback also avoids a minigame skip");
+  }
 }
 {
   const g = game(tug({ maxPerRound: 1 }), 2, ["number:5", "miniDuel", "miniDuel", "number:7"]);
