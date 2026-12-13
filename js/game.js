@@ -99,8 +99,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     updatePlayerCards();
     // a game that was left while the popup of a won leg / set was open shows the popup again
     if (resumed) gameData.syncWinnerModal();
-    // Board 1 shares the hardware Dartkeypad with the main game, subject to the Board 1 browser preference.
-    if (window.DartScoratorChannel.hardwareKeypad) listenToKeyserver();
+    listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
     // with a bull-off the game is announced and the Dartkeypad shows the start only when the order is chosen
@@ -117,14 +116,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     };
     window.DartScoratorSaveBeforeExit = saveBeforeLeaving;
     window.addEventListener("pagehide", () => {
+      stopListeningToKeyserver();
       clearGameAudio(false);
       saveBeforeLeaving();
+    });
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) listenToKeyserver();
     });
 
     // The running game was deleted (or finished) on another device: close it here and go back to the start page
     const leaveEndedGame = () => {
       if (window.DartScoratorGameEnded) return;
       window.DartScoratorGameEnded = true;
+      stopListeningToKeyserver();
       window.DartScoratorActiveGame?.dropLocal();
       showStatus("This game was deleted - going back to the start page");
       setTimeout(() => (window.location.href = "index.html"), 1500);

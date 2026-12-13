@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Score a game or tournament match and manage its input devices. -->
 <html lang="en">
   <head>
     <script src="./js/appApi.js"></script>
@@ -96,6 +97,10 @@
               title="Connect a phone or tablet for score entry"
             >
               <i class="fas fa-mobile-screen-button" aria-hidden="true"></i> Connect Phone
+            </button>
+            <button id="hardwareKeypadButton" class="btn btn-secondary back-button" type="button" aria-pressed="false" disabled>
+              <i class="fas fa-plug" aria-hidden="true"></i>
+              <span aria-live="polite">Hardware keypad offline</span>
             </button>
             <button
               id="gameSoundButton"

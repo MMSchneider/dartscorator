@@ -16,8 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Dartkeypad USB serial to WebSocket bridge.
-// It also exposes a small control protocol used by Settings > Keypad.
+// Connect the USB Dartkeypad to WebSocket clients and route it to one scoring screen.
+// Settings > Keypad uses the same service for serial discovery and configuration.
 
 const { SerialPort } = require("serialport");
 const { ReadlineParser } = require("@serialport/parser-readline");
@@ -34,6 +34,13 @@ const SETTINGS_FILE = process.env.KEYPAD_SETTINGS_FILE || "/app/data/keypad.json
 const STOP_REQUEST = process.env.KEYSERVER_STOP_REQUEST;
 const CONTROL_TYPE = "keypad-control";
 const STATUS_TYPE = "keypad-status";
+const ASSIGNMENT_TYPE = "keypad-assignment";
+
+// Keep the selected board when its scoring page closes between matches. A single
+// socket on that board receives throws and controls the physical display.
+const scoringClients = new Map();
+let scoringChannel = "main";
+let scoringSocket = null;
 
 let serialPort = null;
 let serialParser = null;
@@ -148,6 +155,7 @@ function statusPayload() {
   return {
     type: STATUS_TYPE,
     bridge: true,
+    scoringAssignment: true,
     connected: Boolean(serialPort && serialPort.isOpen),
     selectedPort,
     activePort: serialPort && serialPort.isOpen ? serialPort.path : "",
@@ -167,6 +175,21 @@ function broadcast(value) {
 
 function broadcastStatus() {
   broadcast(statusPayload());
+}
+
+/** Tell each scoring page where the shared keypad is routed and whether it owns the connection. */
+function broadcastAssignment() {
+  for (const client of scoringClients.keys()) {
+    sendJson(client, { type: ASSIGNMENT_TYPE, channel: scoringSocket ? scoringChannel : null, here: client === scoringSocket });
+  }
+}
+
+/** Route a firmware key to the selected scorer, or to legacy tools when no scorer owns the device. */
+function routeKeypress(data) {
+  const message = { type: "keypress", data };
+  if (scoringSocket) {
+    sendJson(scoringSocket, message);
+  } else if (!scoringClients.size) broadcast(message);
 }
 
 function closeSerialPort() {
@@ -205,7 +228,7 @@ async function connectToPort(portPath) {
         const key = String(data).trim();
         if (!key) return;
         console.log(`SERIAL: ${key}`);
-        broadcast({ type: "keypress", data: key });
+        routeKeypress(key);
       });
 
       candidate.on("error", (serialError) => {
@@ -283,7 +306,31 @@ function sendDataToSerial(data) {
   });
 }
 
+/** Handle serial configuration and atomic scorer handoffs on the bridge's event loop. */
 async function handleControlMessage(ws, message) {
+  if (message.action === "scorer-join" && typeof message.channel === "string" &&
+      /^[A-Za-z0-9_-]{1,40}$/.test(message.channel) && !scoringClients.has(ws)) {
+    scoringClients.set(ws, message.channel);
+    // The next scoring page for the selected board inherits the assignment.
+    if (message.channel === scoringChannel) scoringSocket = ws;
+    broadcastAssignment();
+    return;
+  }
+  if (message.action === "scorer-use" && scoringClients.has(ws)) {
+    scoringChannel = scoringClients.get(ws);
+    scoringSocket = ws;
+    broadcastAssignment();
+    return;
+  }
+  if (message.action === "scorer-release" && scoringClients.has(ws)) {
+    // A delayed release from the previous screen must never clear the new owner.
+    if (scoringSocket === ws) {
+      scoringChannel = null;
+      scoringSocket = null;
+    }
+    broadcastAssignment();
+    return;
+  }
   if (message.action === "status" || message.action === "refresh") {
     await scanPorts();
     sendJson(ws, statusPayload());
@@ -304,6 +351,19 @@ wss.on("connection", (ws) => {
   console.log("WebSocket client connected");
   sendJson(ws, statusPayload());
 
+  ws.on("error", error => {
+    console.error(`Keypad WebSocket error: ${error.message}`);
+    ws.terminate();
+  });
+
+  ws.on("close", () => {
+    scoringClients.delete(ws);
+    if (scoringSocket === ws) {
+      scoringSocket = null;
+      broadcastAssignment();
+    }
+  });
+
   ws.on("message", async (rawMessage) => {
     const messageString = rawMessage.toString();
     try {
@@ -315,7 +375,7 @@ wss.on("connection", (ws) => {
     } catch (_) {
       // The keypad firmware accepts both JSON display commands and plain text.
     }
-    sendDataToSerial(messageString);
+    if (scoringSocket === ws || !scoringClients.size) sendDataToSerial(messageString);
   });
 });
 

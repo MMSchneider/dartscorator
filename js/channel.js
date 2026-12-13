@@ -24,7 +24,6 @@
 //   keypad.html?channel=t1-b2    keypad of that board
 //   display.html?channel=t1-b2   display of that board
 //   display.html?t=1             display of all boards of tournament 1 (rotates with bracket / table, js/displayTournament.js)
-//   &hw=0 or &hw=1               override the browser's hardware Dartkeypad setting for a Board 1 scoring link
 //   keypad.html?t=1&board=2      the same board, linked with tournament and board (so it can be paired)
 //   game.html?t=1&m=3&board=2    match 3 of tournament 1 on board 2: channel t1-b2, the running game is saved per match (t1-m3)
 (function () {
@@ -43,18 +42,6 @@
   const match = boardChannel && matchId ? { tournament, match: matchId, board, key: `t${tournament}-m${matchId}`, channel: boardChannel } : null;
   const requested = boardChannel || params.get("channel") || "main";
   const channel = /^[A-Za-z0-9_-]{1,40}$/.test(requested) ? requested : "main";
-  const hardwareKeypadKey = "dartscorator.hardwareKeypad";
-
-  /** Enable the shared keypad for the main game and Board 1, including scorers using the host's LAN address. */
-  function usesHardwareKeypad() {
-    if (channel === "main") return true;
-    const override = params.get("hw");
-    if (!boardChannel) return override === "1"; // Keep explicit opt-in for older channel links.
-    if (board !== 1) return false;
-    if (override === "0" || override === "1") return override === "1";
-    return window.localStorage.getItem(hardwareKeypadKey) !== "0";
-  }
-
   window.DartScoratorMatch = match;
   window.DartScoratorChannel = {
     channel,
@@ -63,11 +50,6 @@
     board: boardChannel ? board : null,
     // display.html?t=1 (no board): the display of all boards of a tournament
     allBoards: !boardChannel && tournament ? tournament : null,
-    hardwareKeypad: usesHardwareKeypad(),
-    /** Save the Board 1 preference for the next scoring page opened in this browser. */
-    setHardwareKeypad(enabled) {
-      window.localStorage.setItem(hardwareKeypadKey, enabled ? "1" : "0");
-    },
     // "?channel=..." / "&channel=..." for the URLs of the PHP endpoints, empty for the main channel
     param(prefix = "?") {
       return channel === "main" ? "" : `${prefix}channel=${encodeURIComponent(channel)}`;

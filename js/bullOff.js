@@ -77,7 +77,7 @@
     });
   }
 
-  // The keys 1..n of the hardware keypad that are not chosen yet blink; blinkingOff also ends the blinking of a double / triple
+  /** Restore the hardware key hints for players still waiting to be picked, including after a keypad handoff. */
   function blinkKeys(game) {
     if (typeof blinkingOff !== "function" || typeof blinkButton !== "function") return;
     blinkingOff();
@@ -180,5 +180,5 @@
     return open(game) ? { players: game.players.map((player) => player.name), picked: [...game.startOrder.picks] } : null;
   }
 
-  window.DartScoratorBullOff = { begin, resume, pick, undo, open, liveState };
+  window.DartScoratorBullOff = { begin, resume, pick, undo, open, liveState, blinkKeys };
 })();

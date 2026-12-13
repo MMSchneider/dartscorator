@@ -205,7 +205,7 @@ More than one phone can be connected, but agree who is entering the darts. If tw
 
 A compatible Dartkeypad provides physical buttons for the same scoring actions. Connect the keypad to the host and enable its bridge. A normal USB number pad is not automatically the same device. [Linux keypad setup](install.md#add-a-hardware-keypad) · [Windows keypad setup](windows-install.md#set-up-a-usb-dartkeypad)
 
-In a tournament, the shared hardware keypad is intended for **Board 1**, on the scoring device marked **Use the hardware keypad on this scoring screen**. Use board-paired phone or tablet keypads for the other boards. Do not enable the hardware keypad on several scoring screens.
+In a tournament, select **Use hardware keypad here** in the game menu of the board you want. Its button turns green and says **Hardware keypad here**. The other scoring screens show the selected board in red. To move the keypad during a match, press the keypad button on the destination board. Press the green button to release it. The bridge remembers your board between matches until you move or release the keypad, or restart the bridge.
 
 ### Pair with a tournament board
 

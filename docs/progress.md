@@ -24,7 +24,7 @@ Left for the people with the devices (cannot be checked on the dev stack):
 
 1. `docker compose exec -T web php tests/php/run.php` -> 0 failures (run it once more on the final commit).
 2. Pi: play a normal game (audio, hardware keypad, display, game history, player statistics) - nothing of the normal game was changed on purpose, but phase 0 touched its core (finish, saving, channels).
-3. Pi: a tournament with 2 boards: board 1 with the hardware keypad (`&hw=1`, switch on the board page), board 2 with an iPad as scorer and an iPhone as keypad (QR code), one display per board and the all-boards display (Fire TV start URL: `display.html?t=<id>`).
+3. Pi: a tournament with 2 boards. Assign the hardware keypad from one scoring page, then move it to the other board during play. Pair a phone keypad by QR code and check that its throws stay on its board. Open a display for each board and the all-boards display (Fire TV start URL `display.html?t=<id>`).
 4. iPad / iPhone: scoring page (the screen stays on, `js/wakeLock.js`), keypad pairing by QR and by board chooser, "wrong board" refused, take over a match on a second device (PIN), pull the power of the scorer and resume.
 5. Finish a match while the network is down: the game must appear once in the history after the network is back.
 6. Fire TV: `display.html?t=<id>&board=<n>` in the WebView (layout, no frame around the logo).

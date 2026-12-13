@@ -216,10 +216,6 @@ def verify_tournament(browser, origin, api, stack, *, query=None):
         page = context.new_page()
         if sqlite:
             page.goto(f"/board.html?t={tid}&board={board}")
-            if board == 1:
-                expect(page.locator("#b-hw")).to_be_checked()
-            else:
-                expect(page.locator("#b-hw")).to_have_count(0)
             page.locator(f'#b-matches a[href*="&m={match["id"]}&"]').click()
         else:
             page.goto(f"/game.html?t={tid}&m={match['id']}&board={board}")

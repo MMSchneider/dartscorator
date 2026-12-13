@@ -368,6 +368,13 @@ body.is-idle.g-slide #topbar {
   color: var(--muted);
 }
 
+.tt-matchup {
+  max-width: 100%;
+  font-size: calc(var(--u) * 7);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- bracket ---------- */
 #tv-bracket {
   padding: 2vh 2vw;

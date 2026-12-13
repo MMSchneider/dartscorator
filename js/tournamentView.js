@@ -22,7 +22,7 @@
   "use strict";
 
   const NS = "http://www.w3.org/2000/svg";
-  const BOX_W = 232;
+  const BOX_W = 248;
   const ROW_H = 34;
   const BOX_H = ROW_H * 2;
   const COL_GAP = 48;
@@ -99,6 +99,53 @@
     const legs = m[`p${side}_legs`];
     return legs === null || legs === undefined ? "" : String(legs);
   };
+
+  /** Select the current match per board, using its live game ID when older running matches still occupy that board in the draw. */
+  function liveBoardMatches(data, boards) {
+    if (data.tournament.status !== "running") return [];
+    const active = [];
+    for (let board = 1; board <= data.tournament.boards; board++) {
+      const candidates = data.matches.filter((match) => match.status === "running" && match.board === board);
+      const state = boards[board];
+      const snapshotMatch = candidates.find((match) => state?.game_id === `T${data.tournament.id}M${match.id}`);
+      // Released matches can stay running and keep their last snapshot. A new
+      // scorer's claim takes priority until it has published a matching score.
+      const match = snapshotMatch?.claim_active ? snapshotMatch
+        : candidates.reverse().find((candidate) => candidate.claim_active) ?? snapshotMatch;
+      if (!match) continue;
+      const score = match === snapshotMatch ? state : null;
+      if (score?.active === false || score?.finished) continue;
+      const liveScore = score?.active && score.players?.length ? score : null;
+      if (liveScore || match.claim_active) active.push({ board, match, state: liveScore });
+    }
+    return active;
+  }
+
+  /** Update only live bracket counters, keeping the draw stable as each board publishes its score. */
+  function updateBracketScores(container, data, boards) {
+    const scoreboards = new Map(liveBoardMatches(data, boards).map(({ match, state }) => [match.id, state]));
+    const names = new Map(data.players.map((player) => [player.id, player.name]));
+    const text = window.DartScoratorLanguage?.text ?? ((label) => label);
+    for (const match of data.matches) {
+      if (match.status !== "running") continue;
+      const box = container.querySelector(`.tb-match[data-match="${match.id}"]`);
+      if (!box) continue;
+      box.classList.toggle("is-live", scoreboards.has(match.id));
+      const scoreboard = scoreboards.get(match.id);
+      const players = scoreboard?.players ?? [];
+      const distinctNames = names.get(match.p1_id) !== names.get(match.p2_id);
+      for (const side of [1, 2]) {
+        const id = match[`p${side}_id`];
+        // Bull-off can reorder the scorer's players. Previous snapshots only
+        // published names, which work as a fallback when the two names differ.
+        const player = players.find((p) => p.id != null && String(p.id) === String(id)) ??
+          (distinctNames ? players.find((p) => p.id == null && p.name === names.get(id)) : null);
+        const counts = box.querySelector(`[data-live-score="${side}"]`);
+        const label = player ? `${text("Sets")} ${player.sets ?? 0} · ${text("Legs")} ${player.legs ?? 0}` : "—";
+        if (counts && counts.textContent !== label) counts.textContent = label;
+      }
+    }
+  }
 
   /**
    * Bracket as SVG: knock-out (with third place match), double elimination (winners bracket, losers bracket and grand final below / at
@@ -228,11 +275,17 @@
         const won = m.winner_id !== null && m.winner_id === m[`p${side}_id`];
         const lost = m.winner_id !== null && m.status !== "bye" && !won && label.known;
         const row = svg("g", { class: "tb-row" + (won ? " win" : "") + (lost ? " lose" : "") + (label.known ? "" : " unknown") + (label.bye ? " bye" : "") });
+        const running = m.status === "running";
+        if (running) row.appendChild(svg("title", {}, label.text));
         if (won) row.appendChild(svg("rect", { x: p.x + 1, y: rowTop + 5, width: 4, height: ROW_H - 10, rx: 2, class: "tb-bar" }));
         if (label.seed !== "") row.appendChild(svg("text", { x: p.x + 14, y: rowTop + ROW_H / 2 + 4, class: "tb-seed", "text-anchor": "middle" }, String(label.seed)));
-        row.appendChild(svg("text", { x: p.x + 28, y: rowTop + ROW_H / 2 + 5, class: "tb-name" }, truncate(label.text, 21)));
+        row.appendChild(svg("text", { x: p.x + 28, y: rowTop + ROW_H / 2 + 5, class: "tb-name" }, truncate(label.text, running ? 13 : 21)));
         const score = scoreOf(m, side);
-        if (score !== "") row.appendChild(svg("text", { x: p.x + BOX_W - 12, y: rowTop + ROW_H / 2 + 5, class: "tb-score", "text-anchor": "end" }, score));
+        if (running) {
+          row.appendChild(svg("text", { x: p.x + BOX_W - 10, y: rowTop + ROW_H / 2 + 5, class: "tb-progress", "text-anchor": "end", "data-live-score": side }, "—"));
+        } else if (score !== "") {
+          row.appendChild(svg("text", { x: p.x + BOX_W - 12, y: rowTop + ROW_H / 2 + 5, class: "tb-score", "text-anchor": "end" }, score));
+        }
         g.appendChild(row);
       });
       root.appendChild(g);
@@ -352,5 +405,5 @@
       .join("")}</div>`;
   }
 
-  window.TournamentView = { renderBracket, renderStandings, renderGroups, renderMatchList, renderPodium, esc, STATUS, FORMAT, skipped };
+  window.TournamentView = { renderBracket, updateBracketScores, liveBoardMatches, renderStandings, renderGroups, renderMatchList, renderPodium, esc, STATUS, FORMAT, skipped };
 })();

@@ -19,6 +19,7 @@
 /** Verify hardware keypad channel selection, WebSocket routing and wire key handling. */
 const fs = require("fs");
 const vm = require("vm");
+const { EventEmitter } = require("node:events");
 
 let checks = 0;
 let failures = 0;
@@ -31,29 +32,6 @@ function equal(actual, expected, label) {
     console.error(`FAIL: ${label}\n  expected: ${expected}\n  actual:   ${actual}`);
   }
 }
-
-const channelSource = fs.readFileSync("js/channel.js", "utf8");
-const preferences = new Map();
-/** Resolve a page's channel while retaining the same browser preference across page loads. */
-function channelFrom(search) {
-  const window = {
-    location: { hostname: "dartscorator.local", search },
-    localStorage: { getItem: key => preferences.get(key), setItem: (key, value) => preferences.set(key, value) },
-  };
-  vm.runInNewContext(channelSource, { window, URLSearchParams });
-  return window.DartScoratorChannel;
-}
-
-const board1 = channelFrom("?t=1&board=1");
-equal(board1.hardwareKeypad, true, "Board 1 enables the keypad by default on a LAN address");
-equal(channelFrom("?t=1&m=3&board=1").hardwareKeypad, true, "a direct Board 1 scoring link also enables it");
-equal(channelFrom("?t=1&m=4&board=2&hw=1").hardwareKeypad, false, "Board 2 never subscribes to hardware keys");
-board1.setHardwareKeypad(false);
-equal(channelFrom("?t=1&m=3&board=1").hardwareKeypad, false, "Board 1 scoring respects the saved opt-out");
-equal(channelFrom("?t=1&m=3&board=1&hw=1").hardwareKeypad, true, "previously issued opt-in links still work");
-equal(channelFrom("").hardwareKeypad, true, "the main scoring page still uses the hardware keypad");
-board1.setHardwareKeypad(true);
-equal(channelFrom("?t=1&m=3&board=1").hardwareKeypad, true, "Board 1 hardware input can be enabled again");
 
 global.window = { location: { hostname: "dartscorator.local" } };
 const GameData = require("../../js/GameData.js");
@@ -75,6 +53,7 @@ delete global.window;
 class FakeWebSocket {
   static CONNECTING = 0;
   static OPEN = 1;
+  static CLOSING = 2;
   static CLOSED = 3;
   static instances = [];
 
@@ -82,6 +61,7 @@ class FakeWebSocket {
     this.url = url;
     this.readyState = FakeWebSocket.CONNECTING;
     this.listeners = {};
+    this.sent = [];
     FakeWebSocket.instances.push(this);
   }
 
@@ -93,7 +73,14 @@ class FakeWebSocket {
     (this.listeners[type] || []).forEach((listener) => listener(event));
   }
 
-  send() {}
+  /** Deliver a bridge JSON message to the scorer. */
+  receive(message) {
+    this.emit("message", { data: JSON.stringify(message) });
+  }
+
+  send(message) {
+    this.sent.push(JSON.parse(message));
+  }
 }
 
 let reconnect = null;
@@ -102,13 +89,15 @@ const context = {
   console: { log() {}, error() {} },
   window: {
     location: { hostname: "dartscorator.local" },
-    DartScoratorChannel: channelFrom("?t=1&m=3&board=1"),
+    DartScoratorChannel: { channel: "t1-b2", board: 2, isMain: false },
     DartScoratorMatchMode: { active: true },
   },
+  document: { getElementById: () => null },
   gameData: {
     websocketServer: "ws://dartscorator.local:8080",
     websocketServerFallback: "ws://localhost:8080",
     keyserverConnected: false,
+    updateKeyserverDisplay() {},
     handleThrow(value) {
       throws.push(value);
     },
@@ -139,10 +128,94 @@ equal(typeof reconnect, "function", "a closed keypad connection schedules a retr
 reconnect();
 equal(FakeWebSocket.instances[1].url, "ws://localhost:8080", "the retry uses the Pi kiosk fallback");
 
-FakeWebSocket.instances[1].readyState = FakeWebSocket.OPEN;
-FakeWebSocket.instances[1].emit("open");
-FakeWebSocket.instances[1].emit("message", { data: JSON.stringify({ type: "keypress", data: "J\r\n" }) });
+const peer = FakeWebSocket.instances[1];
+peer.readyState = FakeWebSocket.OPEN;
+peer.receive({ type: "keypad-status", scoringAssignment: true, connected: true });
+equal(peer.sent[0].action, "scorer-join", "the scoring page subscribes to assignment updates");
+equal(peer.sent[0].channel, "t1-b2", "the subscription identifies its own board");
+peer.receive({ type: "keypad-assignment", channel: "t1-b1", here: false });
+peer.receive({ type: "keypress", data: "J" });
+equal(throws.length, 0, "Board 2 ignores input while Board 1 owns the keypad");
+context.toggleHardwareKeypad();
+equal(peer.sent.at(-1).action, "scorer-use", "the toggle asks the bridge to move the keypad here");
+peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
+peer.receive({ type: "keypress", data: "J\r\n" });
 equal(throws[0], 20, "the tournament scorer applies a USB keypad character received from the bridge");
+peer.receive({ type: "keypad-assignment", channel: "t1-b1", here: false });
+peer.receive({ type: "keypress", data: "J" });
+equal(throws.length, 1, "Board 2 stops scoring when the keypad moves away");
+
+/** Run the real bridge handlers with in-memory WebSocket clients and no serial hardware. */
+function verifyBridgeAssignment() {
+  const bridge = new EventEmitter();
+  bridge.clients = new Set();
+  const serialWrites = [];
+  const modules = {
+    serialport: {},
+    "@serialport/parser-readline": {},
+    ws: { OPEN: 1, Server: function () { return bridge; } },
+    fs, path: require("node:path"), os: require("node:os"),
+  };
+  const bridgeContext = vm.createContext({
+    require: name => modules[name],
+    process: { env: {}, on() {} },
+    console: { log() {} },
+    serialWrites,
+    setInterval() {},
+  });
+  vm.runInContext(fs.readFileSync("RP5/server/keyserver.js", "utf8"), bridgeContext);
+  vm.runInContext("sendDataToSerial = data => serialWrites.push(data)", bridgeContext);
+
+  /** Connect a scorer and collect only the bridge's messages to that socket. */
+  function connect(channel) {
+    const client = new EventEmitter();
+    const received = [];
+    client.readyState = 1;
+    client.send = message => received.push(JSON.parse(message));
+    bridge.clients.add(client);
+    bridge.emit("connection", client);
+    const control = action => client.emit("message", JSON.stringify({ type: "keypad-control", action, channel }));
+    control("scorer-join");
+    return {
+      control,
+      command: cmd => client.emit("message", JSON.stringify({ cmd })),
+      assigned: () => received.filter(message => message.type === "keypad-assignment").at(-1).here,
+      keys: () => received.filter(message => message.type === "keypress").map(message => message.data).join(""),
+      close() {
+        bridge.clients.delete(client);
+        client.emit("close");
+      },
+    };
+  }
+
+  const main = connect("main");
+  const first = connect("t1-b1");
+  const second = connect("t1-b2");
+  equal(main.assigned(), true, "the main scorer can use the keypad before a board claims it");
+  equal(first.assigned(), false, "Board 1 has no special ownership");
+  first.control("scorer-use");
+  vm.runInContext('routeKeypress("J")', bridgeContext);
+  first.command("first-screen");
+  second.control("scorer-use");
+  first.control("scorer-release");
+  first.command("previous-screen");
+  second.command("second-screen");
+  vm.runInContext('routeKeypress("A")', bridgeContext);
+  equal(main.keys(), "", "the main scorer receives no hardware darts after a tournament board takes over");
+  equal(first.keys(), "J", "Board 1 receives only the dart before the handoff");
+  equal(second.keys(), "A", "Board 2 owns the keypad despite the previous owner's late release");
+  equal(serialWrites.map(value => JSON.parse(value).cmd).join(","), "first-screen,second-screen",
+    "only the current scorer can update the physical keypad's display or LEDs");
+  second.close();
+  const next = connect("t1-b2");
+  vm.runInContext('routeKeypress("K")', bridgeContext);
+  equal(next.keys(), "K", "the next match on the selected board inherits the assignment");
+  next.control("scorer-release");
+  vm.runInContext('routeKeypress("J")', bridgeContext);
+  equal(next.keys(), "K", "releasing the keypad leaves no active scorer");
+}
+
+verifyBridgeAssignment();
 
 console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
 process.exitCode = failures ? 1 : 0;

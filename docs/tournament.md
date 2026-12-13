@@ -10,7 +10,7 @@ so the work can be split into small, safe steps.
 | Formats of the first release | **Single elimination and round robin.** Double elimination, groups + knockout and Swiss follow later (engine is built so they can be added without changing the API). |
 | Tournament games and the all-time player statistics | **They count.** No per-tournament switch (the column `counts_for_all_time` of the first draft is dropped; it can be added later if ever needed). |
 | Scoring device | **Both modes, per board** (section 4.5): *combined* (one iPad runs the scoring page and shows the on-screen keypad) or *split* (one client shows the scoring page, a second device is the keypad of that board). |
-| Boards | **Maximum 4 boards** per tournament, each with its own independent scoring page and its own independent keypad. The **hardware keypad on the Pi belongs to board 1 only**; keypads of the other boards are phones/tablets that are paired with a specific board (section 4.5). |
+| Boards | **Maximum 4 boards** per tournament, each with its own scoring page and phone keypad pairing. The shared hardware keypad can be assigned to any one scoring board (section 4.5). |
 | Displays | **One display for all boards and additionally one display per board** (`display.html?board=<n>`). The display to open is selectable on the start page (menu next to *Live Display*: all boards / board 1-4). A keypad paired with a board works **only on that board** (enforced by the server, section 4.5). |
 | Match settings per round | **Required in the first release** (e.g. best of 3 early, best of 5 semi final, best of 7 final; for round robin one setting for all rounds). |
 | Player limits, guests | 2-32 players for single elimination, 3-12 for round robin. **Guests can be created on the fly** during tournament setup (section 8). |
@@ -172,7 +172,7 @@ more *keypads*. The scoring page and the keypad are independent roles that may s
 |---|---|---|
 | **Combined** | one iPad | `game.html?match=<id>` is the scoring page and shows its on-screen input (the existing "Show or hide the on-screen input" button), no relay needed |
 | **Split** | scoring page on device A (PC, TV, second iPad, the Pi screen), keypad on device B (phone/iPad) | `keypad.html` sends keys for **board N**; the scoring page that holds board N's match polls the relay for board N |
-| **Pi board (board 1)** | scoring page on the Pi (or any client on board 1) + the hardware Dartkeypad | keys arrive through the WebSocket keyserver; phone keypads can additionally be paired with board 1 |
+| **Hardware keypad** | scoring page on any board + the shared Dartkeypad | keys arrive through the WebSocket bridge after the board is selected in the scoring menu |
 
 Rules:
 
@@ -180,10 +180,10 @@ Rules:
    queue per key (`data/remote_keys.json` becomes one file/table row per key; the default key `main` keeps the current
    single-game behaviour). A keypad stays valid while matches on the board change; whoever currently runs the board's match
    consumes the keys.
-2. **The hardware keypad belongs to board 1 only.** Board 1 scoring pages open the keyserver WebSocket by default, including on
-   devices using the app over the local network. The **Use the hardware keypad on this scoring screen** setting on Board 1
-   controls whether this browser opens that connection for future matches. Each scoring page polls only its board's phone
-   keypad channel. Boards 2-4 use paired phone or tablet keypads or the on-screen input.
+2. **The hardware keypad is assigned to one board at a time.** Use the hardware keypad button on the destination scoring
+   page to move the assignment while matches are running. The bridge sends hardware keys and accepts firmware display
+   commands exclusively on the selected scoring connection. It remembers the board between matches while the service is running.
+   Each scoring page polls its own board's phone keypad channel.
 3. **Pairing a keypad with a board.** Which methods are offered is a tournament setup option `keypad_pairing` =
    `qr` | `chooser` | `both` (default `both`):
    - **QR/link:** the tournament page shows a card per board with a **QR code and link** `keypad.html?t=<id>&board=<n>`
@@ -194,8 +194,8 @@ Rules:
      opened without a board shows "Scan the QR code of a board" instead of the chooser;
    - the keypad shows the live state of **its** board (current player, remaining score, "next match: A vs B"), because
      `js/keypad.js` already reads the live state (`live_state.php`), only with the board key;
-   - the keypad sends a presence heartbeat; the admin page shows per board: scoring page (who, last seen), keypad(s) (last seen),
-     hardware keypad (board 1). A keypad without a scoring page shows "No scoring page on this board - open the board link
+   - the phone keypad sends a presence heartbeat. The admin page shows each board's scorer and paired phone keypads. Scoring pages
+     show the hardware keypad assignment. A phone keypad without a scoring page shows "No scoring page on this board - open the board link
      on a device that should score" (a keypad can never score by itself, the game logic runs in the scoring page).
    - **A keypad works only on its own board - enforced by the server, not just by the page.** `board_join` (role `keypad`)
      returns a signed **keypad token** bound to `(tournament, board)`. `remote_keys.php` accepts a `press` for the key
@@ -438,7 +438,7 @@ server-side finish as every other game.
      current thrower, legs/sets, board number. The live slide shows an empty state while no match is active,
   3. **One board** (`?board=<n>`): the familiar full-screen scoreboard of that board's running match (same renderer as today),
      fed by the live state of that board; between matches it shows the next match of the board,
-  4. **Tournament**: bracket / standings.
+  4. **Tournament**: bracket / standings. The bracket highlights running matches and updates each player's sets and legs won from the live scores.
 - **Auto rotation** between *All boards* and *Bracket*/*Standings* (for example 40 s boards, 12 s bracket, 8 s standings;
   configurable). A *single-board* display can optionally show the bracket from time to time as well (setting in the URL,
   `&bracket=1`, default off). A finished match or a started match can interrupt the rotation for a few seconds (banner +
@@ -477,7 +477,7 @@ parts are phase 0 (touches the game core) and phase 4 (`display.js` refactor).
 | Wrong result entered | Admin `reopen_match`/`set_result` with automatic revert of downstream matches (only while they are not started) |
 | No authentication in the app | Tournament admin PIN set at setup (section 4.6): hashed, signed short-lived admin token, rate limited, reset by CLI; scorer actions only need the claim, keypad actions the board-bound keypad token; the app itself stays a trusted-LAN application |
 | `display.js` refactor breaks the current display | Keep `mode=single` as the default and add a regression checklist (idle, running, bust, 180, finished) |
-| The Pi's hardware keypad drives a scoring page on another board | Only Board 1 tournament scorers open the hardware WebSocket. Phone keypad input is addressed by board key. |
+| The shared hardware keypad drives a scoring page on another board | The bridge sends keys to the current assignment. Scoring screens show which board owns the keypad. |
 | A keypad is paired with the wrong board | Board badge always visible on the keypad, live state of the paired board shown (player names), admin overview lists keypads per board with last-seen |
 | Keypad without a scoring page | Clear message on the keypad; the admin overview flags the board; any device can open the board's scoring link |
 | Schema migration on existing installations | `ensure...()` functions like `game_settings_schema.php`, plus `sql/schema.sql` for new installs; tested on a copy of `sql/backup/darts_data.sql` |
