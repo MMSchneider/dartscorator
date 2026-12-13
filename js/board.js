@@ -28,12 +28,12 @@
   /** Translate a board label and escape it for the HTML templates. */
   const localizedText = (source) => esc(window.DartScoratorLanguage?.text(source) ?? source);
   const host = window.DartScoratorHost;
+  const channel = window.DartScoratorChannel;
   const device = window.DartScoratorDevice;
   const root = document.getElementById("b-root");
   const params = new URLSearchParams(location.search);
   const tid = Number(params.get("t"));
   let board = Number(params.get("board")) || null;
-  const HW_KEY = "dartscorator.hardwareKeypad";
   const POLL_MS = 4000;
   const PING_MS = 15000;
 
@@ -56,11 +56,6 @@
     }
     return json;
   }
-
-  const hardwareKeypad = () => {
-    const saved = localStorage.getItem(HW_KEY);
-    return saved === null ? host.isLocalHost : saved === "1";
-  };
 
   // Replaces the content of a part of the page only when it changed (no flicker, QR codes and inputs stay)
   function setHtml(id, html) {
@@ -90,13 +85,11 @@
   }
 
   // ---------- matches ----------
+  /** Offer the scoring link if this board can start, resume or take over the match. */
   function matchAction(m) {
     const t = data.tournament;
     const boardBusy = data.matches.some((o) => o.id !== m.id && o.status === "running" && o.board === board && o.claim_active);
-    const link = (label, cls, icon) => {
-      const hw = board === 1 && hardwareKeypad() ? "&hw=1" : "";
-      return `<a class="btn btn-sm ${cls}" href="game.html?t=${tid}&m=${m.id}&board=${board}${hw}"><i class="fas ${icon} me-1"></i>${label}</a>`;
-    };
+    const link = (label, cls, icon) => `<a class="btn btn-sm ${cls}" href="game.html?t=${tid}&m=${m.id}&board=${board}"><i class="fas ${icon} me-1"></i>${label}</a>`;
     const off = (label, icon = "fa-ban") => `<span class="btn btn-sm btn-outline-secondary disabled"><i class="fas ${icon} me-1"></i>${esc(label)}</span>`;
     if (t.status !== "running") return "";
     if (m.board && m.board !== board) return off(`Board ${m.board}`, "fa-bullseye");
@@ -203,20 +196,14 @@
         <section class="panel"><div class="panel-head"><h2 class="panel-title">${localizedText("Display and hardware keypad")}</h2></div>
           <div class="b-options">
             <a class="btn btn-outline-primary" target="_blank" rel="noopener" href="display.html?t=${tid}&board=${board}"><i class="fas fa-tower-broadcast me-2"></i>Open the display of board ${board}</a>
-            ${board === 1 ? `<label class="b-switch"><input type="checkbox" id="b-hw" ${hardwareKeypad() ? "checked" : ""} /><span>${localizedText("Use the hardware keypad on this scoring screen")}</span></label>` : ""}
+            ${board === 1 ? `<label class="b-switch"><input type="checkbox" id="b-hw" ${channel.hardwareKeypad ? "checked" : ""} /><span>${localizedText("Use the hardware keypad on this scoring screen")}</span></label>` : ""}
           </div></section>`;
       document.getElementById("b-label").addEventListener("change", (event) => {
         device.setLabel(event.target.value);
         join();
       });
       const hw = document.getElementById("b-hw");
-      if (hw) {
-        hw.addEventListener("change", () => {
-          localStorage.setItem(HW_KEY, hw.checked ? "1" : "0");
-          lastHtml["b-matches"] = null; // the links of the matches contain hw=1
-          renderMatches();
-        });
-      }
+      if (hw) hw.addEventListener("change", () => channel.setHardwareKeypad(hw.checked));
       lastHtml = {};
       keypadKey = "";
     }

@@ -16,12 +16,14 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Verify hardware keypad channel selection, WebSocket routing and wire key handling. */
 const fs = require("fs");
 const vm = require("vm");
 
 let checks = 0;
 let failures = 0;
 
+/** Record an assertion while allowing the other connection checks to run. */
 function equal(actual, expected, label) {
   checks++;
   if (actual !== expected) {
@@ -29,6 +31,29 @@ function equal(actual, expected, label) {
     console.error(`FAIL: ${label}\n  expected: ${expected}\n  actual:   ${actual}`);
   }
 }
+
+const channelSource = fs.readFileSync("js/channel.js", "utf8");
+const preferences = new Map();
+/** Resolve a page's channel while retaining the same browser preference across page loads. */
+function channelFrom(search) {
+  const window = {
+    location: { hostname: "dartscorator.local", search },
+    localStorage: { getItem: key => preferences.get(key), setItem: (key, value) => preferences.set(key, value) },
+  };
+  vm.runInNewContext(channelSource, { window, URLSearchParams });
+  return window.DartScoratorChannel;
+}
+
+const board1 = channelFrom("?t=1&board=1");
+equal(board1.hardwareKeypad, true, "Board 1 enables the keypad by default on a LAN address");
+equal(channelFrom("?t=1&m=3&board=1").hardwareKeypad, true, "a direct Board 1 scoring link also enables it");
+equal(channelFrom("?t=1&m=4&board=2&hw=1").hardwareKeypad, false, "Board 2 never subscribes to hardware keys");
+board1.setHardwareKeypad(false);
+equal(channelFrom("?t=1&m=3&board=1").hardwareKeypad, false, "Board 1 scoring respects the saved opt-out");
+equal(channelFrom("?t=1&m=3&board=1&hw=1").hardwareKeypad, true, "previously issued opt-in links still work");
+equal(channelFrom("").hardwareKeypad, true, "the main scoring page still uses the hardware keypad");
+board1.setHardwareKeypad(true);
+equal(channelFrom("?t=1&m=3&board=1").hardwareKeypad, true, "Board 1 hardware input can be enabled again");
 
 global.window = { location: { hostname: "dartscorator.local" } };
 const GameData = require("../../js/GameData.js");
@@ -46,6 +71,7 @@ equal(proxiedConnection.websocketServer, "wss://dartscorator.local:8443/keyserve
 equal(proxiedConnection.websocketServerFallback, proxiedConnection.websocketServer, "proxy reconnects stay on the page origin");
 delete global.window;
 
+/** Track socket creation and let the test deliver bridge events without a serial device. */
 class FakeWebSocket {
   static CONNECTING = 0;
   static OPEN = 1;
@@ -76,8 +102,8 @@ const context = {
   console: { log() {}, error() {} },
   window: {
     location: { hostname: "dartscorator.local" },
-    DartScoratorChannel: { hardwareKeypad: true },
-    DartScoratorMatchMode: null,
+    DartScoratorChannel: channelFrom("?t=1&m=3&board=1"),
+    DartScoratorMatchMode: { active: true },
   },
   gameData: {
     websocketServer: "ws://dartscorator.local:8080",
@@ -113,8 +139,10 @@ equal(typeof reconnect, "function", "a closed keypad connection schedules a retr
 reconnect();
 equal(FakeWebSocket.instances[1].url, "ws://localhost:8080", "the retry uses the Pi kiosk fallback");
 
-context.processKeypadData("J\r\n");
-equal(throws[0], 20, "a USB keypad character is still mapped to its dart value");
+FakeWebSocket.instances[1].readyState = FakeWebSocket.OPEN;
+FakeWebSocket.instances[1].emit("open");
+FakeWebSocket.instances[1].emit("message", { data: JSON.stringify({ type: "keypress", data: "J\r\n" }) });
+equal(throws[0], 20, "the tournament scorer applies a USB keypad character received from the bridge");
 
 console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
 process.exitCode = failures ? 1 : 0;

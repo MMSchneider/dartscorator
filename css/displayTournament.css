@@ -181,12 +181,7 @@ body.is-idle.g-slide #topbar {
   background: linear-gradient(160deg, var(--panel-2), var(--panel));
   border: calc(var(--u) * 0.5) solid var(--line);
   border-radius: calc(var(--u) * 3);
-  opacity: 0.86;
-  transition: opacity 0.4s ease, border-color 0.4s ease;
-}
-
-.tt.live {
-  opacity: 1;
+  transition: border-color 0.4s ease;
 }
 
 .tt.has-active {
@@ -245,11 +240,6 @@ body.is-idle.g-slide #topbar {
   box-shadow: 0 0 calc(var(--u) * 4) rgba(53, 196, 106, 0.35);
 }
 
-.tt-row.win {
-  background: rgba(255, 210, 74, 0.1);
-  border-color: var(--gold);
-}
-
 .tt-name {
   display: flex;
   align-items: center;
@@ -271,7 +261,6 @@ body.is-idle.g-slide #topbar {
   box-shadow: 0 0 calc(var(--u) * 2) var(--green);
 }
 
-.tt-winner,
 .tt-nine {
   flex: none;
   padding: 0 calc(var(--u) * 1.6);
@@ -377,26 +366,6 @@ body.is-idle.g-slide #topbar {
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--muted);
-}
-
-.tt-vs {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  font-size: calc(var(--u) * 10);
-  font-weight: 700;
-  line-height: 1.15;
-}
-
-.tt-vs i {
-  font-size: calc(var(--u) * 4.6);
-  font-style: normal;
-  color: var(--muted);
-}
-
-.tt-idle-body .tt-round {
-  font-size: calc(var(--u) * 4.4);
-  color: var(--blue);
 }
 
 /* ---------- bracket ---------- */

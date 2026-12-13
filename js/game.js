@@ -99,7 +99,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     updatePlayerCards();
     // a game that was left while the popup of a won leg / set was open shows the popup again
     if (resumed) gameData.syncWinnerModal();
-    // The hardware Dartkeypad of the Pi belongs to the main game (or the board marked with &hw=1), not to every scoring page
+    // Board 1 shares the hardware Dartkeypad with the main game, subject to the Board 1 browser preference.
     if (window.DartScoratorChannel.hardwareKeypad) listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");

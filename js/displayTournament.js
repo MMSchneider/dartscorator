@@ -18,7 +18,7 @@
 
 // Display of a tournament (display.html?t=<id>[&board=<n>]):
 //
-//   ?t=1            all boards: slides in turn - the live scores of every board (a tile per board), bracket, standings (round robin, groups,
+//   ?t=1            all boards: slides in turn - a live score tile per active match, bracket, standings (round robin, groups,
 //                   Swiss), highlights and statistics; when the tournament is over first the podium.
 //   ?t=1&board=2    one board: js/display.js draws the live game of this board. While the board has nothing to do, the same slides
 //                   (without the boards) take over the screen between the games.
@@ -75,7 +75,6 @@
   };
   const rule = (g) =>
     g && g.type ? `${g.type} · ${g.format === "Best of" ? "Best of" : "First to"} ${g.legs} leg${g.legs > 1 ? "s" : ""}${g.sets > 1 ? `, ${g.sets} sets` : ""}` : "";
-  const settingsRule = (s) => (s && s.gameType ? rule({ type: s.gameType, format: s.gameFormat, legs: s.numLegs, sets: s.numSets }) : "");
 
   // The next match of every board that has nothing to do: matches that were assigned to the board first, then the free ones in draw order
   function nextMatches() {
@@ -147,72 +146,67 @@
       .join("");
   }
 
+  /** Render the score, leg or set counters and current thrower for an active match. */
   function liveTile(n, match, st) {
     const g = st.game || {};
     const showSets = Number(g.sets) > 1;
     const rows = st.players
-      .map((p) => {
-        const win = st.finished && st.winner === p.name;
-        return `<div class="tt-row${p.active && !st.finished ? " active" : ""}${win ? " win" : ""}">
+      .map((p) => `<div class="tt-row${p.active ? " active" : ""}">
           <div class="tt-who">
-            <div class="tt-name">${esc(p.name)}${p.started_leg ? '<i class="tt-dot"></i>' : ""}${win ? '<span class="tt-winner">WINNER</span>' : ""}</div>
+            <div class="tt-name">${esc(p.name)}${p.started_leg ? '<i class="tt-dot"></i>' : ""}</div>
             <div class="tt-sub">
-              <span class="tt-boxes">${boxes(p)}</span>${p.finish && !st.finished ? `<span class="tt-fin">${esc(p.finish)}</span>` : ""}
+              <span class="tt-boxes">${boxes(p)}</span>${p.finish ? `<span class="tt-fin">${esc(p.finish)}</span>` : ""}
               <span class="tt-avg">Ø ${Number(p.game_average).toFixed(1)}</span>
-              ${p.nine_darter_on && !st.finished ? `<span class="tt-nine" role="img" aria-label="Perfect leg possible" title="Perfect leg possible">${Number(p.perfect_leg_darts) || 9}</span>` : ""}
+              ${p.nine_darter_on ? `<span class="tt-nine" role="img" aria-label="Perfect leg possible" title="Perfect leg possible">${Number(p.perfect_leg_darts) || 9}</span>` : ""}
             </div>
           </div>
           <div class="tt-pips">${showSets ? `<span>SETS<b>${p.sets}</b></span>` : ""}<span>LEGS<b>${p.legs}</b></span></div>
           <div class="tt-score">${esc(p.score)}</div>
-        </div>`;
-      })
+        </div>`)
       .join("");
     return `<div class="tt-top"><span class="tt-board">BOARD ${n}</span><span class="tt-round">${esc(roundName(match))}</span><span class="tt-rule">${esc(rule(g))} · Leg ${esc(g.leg)}</span></div>${rows}`;
   }
 
-  function idleTile(n, match, label) {
-    const body = match
-      ? `<div class="tt-label">${esc(label)}</div>
-         <div class="tt-vs"><span>${esc(nameOf(match.p1_id))}</span><i>vs</i><span>${esc(nameOf(match.p2_id))}</span></div>
-         <div class="tt-round">${esc(roundName(match))}${settingsRule(match.settings) ? ` · ${esc(settingsRule(match.settings))}` : ""}</div>`
-      : `<div class="tt-label">${esc(label)}</div>`;
-    return `<div class="tt-top"><span class="tt-board">BOARD ${n}</span></div><div class="tt-idle-body">${body}</div>`;
-  }
-
-  function tileHtml(n, upcoming) {
-    const t = data.tournament;
-    const running = data.matches.find((m) => m.status === "running" && m.board === n);
-    if (running) {
-      const st = live.boards[n];
-      // the state of an older match stays in the file: it only counts for this match
-      if (st && st.active && st.game_id === `T${tid}M${running.id}` && st.players && st.players.length) return liveTile(n, running, st);
-      return idleTile(n, running, "Starting");
-    }
-    if (t.status === "setup") return idleTile(n, null, "Not started");
-    if (t.status !== "running") return idleTile(n, null, "Finished");
-    return idleTile(n, upcoming[n], upcoming[n] ? "Next match" : "Free");
-  }
-
-  const tileCache = {};
+  const tileCache = new Map();
+  /** Show the active scoreboards in board order. A retained snapshot can belong to a previous match on that board. */
   function renderBoards() {
     const grid = $("tv-boards");
-    const count = data.tournament.boards;
-    const upcoming = nextMatches();
-    if (grid.children.length !== count) {
-      grid.innerHTML = Array.from({ length: count }, (_, i) => `<article class="tt" data-board="${i + 1}"></article>`).join("");
-      Object.keys(tileCache).forEach((k) => delete tileCache[k]);
-    }
-    for (let n = 1; n <= count; n++) {
-      const html = tileHtml(n, upcoming);
-      const tile = grid.children[n - 1];
-      if (tileCache[n] !== html) {
-        tileCache[n] = html;
-        tile.innerHTML = html;
+    const active = [];
+    if (data.tournament.status === "running") {
+      for (let board = 1; board <= data.tournament.boards; board++) {
+        const match = data.matches.find((m) => m.status === "running" && m.board === board);
+        const state = live.boards[board];
+        if (match && state?.active && !state.finished && state.game_id === `T${tid}M${match.id}` && state.players?.length) {
+          active.push({ board, match, state });
+        }
       }
-      const row = tile.querySelector(".tt-row.active");
-      tile.classList.toggle("live", Boolean(tile.querySelector(".tt-row")));
-      tile.classList.toggle("has-active", Boolean(row));
     }
+
+    if (!active.length) {
+      if (!grid.querySelector(".tt-idle-body")) {
+        const message = window.DartScoratorLanguage?.text("No game running") ?? "No game running";
+        grid.innerHTML = `<div class="tt-idle-body"><div class="tt-label">${esc(message)}</div></div>`;
+        tileCache.clear();
+      }
+      layoutBoards();
+      return;
+    }
+
+    const sameBoards = grid.children.length === active.length &&
+      active.every(({ board }, index) => grid.children[index].dataset.board === String(board));
+    if (!sameBoards) {
+      grid.innerHTML = active.map(({ board }) => `<article class="tt" data-board="${board}"></article>`).join("");
+      tileCache.clear();
+    }
+    active.forEach(({ board, match, state }, index) => {
+      const tile = grid.children[index];
+      const html = liveTile(board, match, state);
+      if (tileCache.get(board) !== html) {
+        tileCache.set(board, html);
+        tile.innerHTML = html;
+        tile.classList.toggle("has-active", Boolean(tile.querySelector(".tt-row.active")));
+      }
+    });
     layoutBoards();
   }
 

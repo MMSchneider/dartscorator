@@ -180,11 +180,10 @@ Rules:
    queue per key (`data/remote_keys.json` becomes one file/table row per key; the default key `main` keeps the current
    single-game behaviour). A keypad stays valid while matches on the board change; whoever currently runs the board's match
    consumes the keys.
-2. **The hardware keypad belongs to board 1 only.** Today *every* game page opens the keyserver WebSocket
-   (`listenToKeyserver()` in `js/keyserverConnect.js`, called from `js/game.js`), so an iPad playing board 3 would also react to
-   keys of the Pi keypad. In tournament mode the WebSocket is only opened by a scoring page that is on board 1 **and** runs on
-   the Pi host (flag `hardware_keypad` of the board, set only for board 1), and `listenToRemoteKeys()` polls only the key of its
-   own board. Boards 2-4 can only be fed by paired phone/tablet keypads or the combined on-screen input.
+2. **The hardware keypad belongs to board 1 only.** Board 1 scoring pages open the keyserver WebSocket by default, including on
+   devices using the app over the local network. The **Use the hardware keypad on this scoring screen** setting on Board 1
+   controls whether this browser opens that connection for future matches. Each scoring page polls only its board's phone
+   keypad channel. Boards 2-4 use paired phone or tablet keypads or the on-screen input.
 3. **Pairing a keypad with a board.** Which methods are offered is a tournament setup option `keypad_pairing` =
    `qr` | `chooser` | `both` (default `both`):
    - **QR/link:** the tournament page shows a card per board with a **QR code and link** `keypad.html?t=<id>&board=<n>`
@@ -436,7 +435,7 @@ server-side finish as every other game.
   Display* tab only handles the Pi monitor resolution/rotation via `php/display.php` and is unrelated.)
   1. **Single game** (today),
   2. **All boards**: a grid of cards, one per running match, **up to 4 boards (2x2 grid)**: player names, remaining scores,
-     current thrower, legs/sets, board number; idle boards show "next match: A vs B",
+     current thrower, legs/sets, board number. The live slide shows an empty state while no match is active,
   3. **One board** (`?board=<n>`): the familiar full-screen scoreboard of that board's running match (same renderer as today),
      fed by the live state of that board; between matches it shows the next match of the board,
   4. **Tournament**: bracket / standings.
@@ -478,7 +477,7 @@ parts are phase 0 (touches the game core) and phase 4 (`display.js` refactor).
 | Wrong result entered | Admin `reopen_match`/`set_result` with automatic revert of downstream matches (only while they are not started) |
 | No authentication in the app | Tournament admin PIN set at setup (section 4.6): hashed, signed short-lived admin token, rate limited, reset by CLI; scorer actions only need the claim, keypad actions the board-bound keypad token; the app itself stays a trusted-LAN application |
 | `display.js` refactor breaks the current display | Keep `mode=single` as the default and add a regression checklist (idle, running, bust, 180, finished) |
-| The Pi's hardware keypad drives a scoring page on another board | Only a scoring page of board 1 on the Pi host opens the keyserver WebSocket (today every game page does); remote keys are always addressed by board key |
+| The Pi's hardware keypad drives a scoring page on another board | Only Board 1 tournament scorers open the hardware WebSocket. Phone keypad input is addressed by board key. |
 | A keypad is paired with the wrong board | Board badge always visible on the keypad, live state of the paired board shown (player names), admin overview lists keypads per board with last-seen |
 | Keypad without a scoring page | Clear message on the keypad; the admin overview flags the board; any device can open the board's scoring link |
 | Schema migration on existing installations | `ensure...()` functions like `game_settings_schema.php`, plus `sql/schema.sql` for new installs; tested on a copy of `sql/backup/darts_data.sql` |
