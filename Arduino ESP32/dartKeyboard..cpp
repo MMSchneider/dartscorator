@@ -24,6 +24,24 @@
 
 #include <Arduino.h>
 
+// S3 uses BLE, not BluetoothSerial. Set both radio options to 0 for USB only.
+// OTA requires local secrets and an OTA partition.
+#ifndef DARTKEYBOARD_BLE
+#define DARTKEYBOARD_BLE CONFIG_IDF_TARGET_ESP32S3
+#endif
+#ifndef DARTKEYBOARD_OTA
+#define DARTKEYBOARD_OTA 0
+#endif
+#if DARTKEYBOARD_OTA
+#include <WiFi.h>
+#include <ArduinoOTA.h>
+#include "keypad-secrets.h"
+static_assert(sizeof(OTA_PASSWORD) >= 17, "Use at least 16 characters for OTA");
+#endif
+#if DARTKEYBOARD_BLE
+#include <NimBLEDevice.h>
+#endif
+
 void handleJSONCommand(const String &jsonString);
 void ledKey(int ledNumber, int r, int g, int b);
 void ledKeyNoBlanking(int ledNumber, int r, int g, int b);
@@ -35,7 +53,6 @@ void booting();
 
 #include "Adafruit_Keypad.h"
 #include <FastLED.h>
-// #include "BluetoothSerial.h"
 #include <ArduinoJson.h>
 #if DARTKEYBOARD_DISPLAY
 #include <Adafruit_GFX.h>
@@ -44,9 +61,7 @@ void booting();
 #include <SPI.h>
 #endif
 
-// BluetoothSerial SerialBT;
 
-FASTLED_USING_NAMESPACE
 
 #if DARTKEYBOARD_DISPLAY
 // TFT display setup
@@ -71,11 +86,19 @@ char keys[ROWS][COLS] = {
     {'8', '9', '0', 'A', 'B', 'C', 'D'},
     {'E', 'F', 'G', 'H', 'I', 'J', 'K'},
     {'L', 'M', 'N', 'O', 'P', 'Q', 'R'}};
+#if CONFIG_IDF_TARGET_ESP32S3
+// DevKitC-1 example. Reserve USB 19/20 and default SPI 11/12/13.
+byte rowPins[ROWS] = {16, 18, 21, 17};
+byte colPins[COLS] = {5, 6, 7, 8, 9, 10, 14};
+#define DATA_PIN 1
+#else
 byte rowPins[ROWS] = {16, 22, 21, 17};             // Row pin connections
 byte colPins[COLS] = {12, 14, 32, 33, 25, 26, 27}; // Column pin connections
 
-// LED setup
 #define DATA_PIN 13
+#endif
+
+// LED setup
 #define LED_TYPE WS2811
 #define COLOR_ORDER GRB
 #define NUM_LEDS 26
@@ -132,13 +155,85 @@ int rDefault = 100;
 int gDefault = 160;
 int bDefault = 160;
 
+#if DARTKEYBOARD_BLE
+// Nordic UART service. Transfer complete lines to the Arduino loop so the BLE
+// task never touches the display, FastLED or shared command state.
+static NimBLECharacteristic *keyNotifications;
+/** One null-terminated feedback frame with a 512-byte payload limit. */
+struct CommandLine { char bytes[513]; };
+static QueueHandle_t commands;
+
+/** Assemble fragmented writes, dropping oversized lines through their newline. */
+class FeedbackReceiver : public NimBLECharacteristicCallbacks {
+    CommandLine line{};
+    size_t used = 0;
+public:
+    /** A new connection must never finish a previous client's command. */
+    void reset() { used = 0; }
+    /** Consume one GATT write on the BLE task without blocking it. */
+    void onWrite(NimBLECharacteristic *input, NimBLEConnInfo &) override {
+        auto value = input->getValue();
+        for (size_t i = 0; i < value.size(); ++i) {
+            char c = value.data()[i];
+            if (c == '\n') {
+                if (used && used < sizeof(line.bytes)) {
+                    line.bytes[used] = 0;
+                    xQueueSend(commands, &line, 0);
+                }
+                reset();
+            } else if (used < sizeof(line.bytes)) {
+                line.bytes[used++] = c;
+            }
+        }
+    }
+};
+static FeedbackReceiver feedback;
+
+/** Permit the scorer to reconnect after sleep or loss of radio range. */
+class KeypadServer : public NimBLEServerCallbacks {
+    /** Drop pending feedback from the previous game before advertising. */
+    void onDisconnect(NimBLEServer *, NimBLEConnInfo &, int) override {
+        feedback.reset();
+        xQueueReset(commands);
+        NimBLEDevice::startAdvertising();
+    }
+};
+static KeypadServer keypadServer;
+
+/** Advertise one bidirectional keypad, retaining USB if allocation fails. */
+static void startKeypadBle() {
+    commands = xQueueCreate(8, sizeof(CommandLine));
+    if (!commands) return;
+    NimBLEDevice::init("DartKeyboard");
+    auto server = NimBLEDevice::createServer();
+    server->setCallbacks(&keypadServer, false);
+    auto service = server->createService("6e400001-b5a3-f393-e0a9-e50e24dcca9e");
+    auto input = service->createCharacteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", NIMBLE_PROPERTY::WRITE);
+    input->setCallbacks(&feedback);
+    keyNotifications = service->createCharacteristic("6e400003-b5a3-f393-e0a9-e50e24dcca9e", NIMBLE_PROPERTY::NOTIFY);
+    service->start();
+    auto advertising = NimBLEDevice::getAdvertising();
+    advertising->addServiceUUID(service->getUUID());
+    advertising->enableScanResponse(true);
+    advertising->setName("DartKeyboard");
+    advertising->start();
+}
+#endif
+
 /** Initialize serial, the key matrix, LEDs and any attached TFT. */
 void setup()
 {
-    // Initialize Serial and Bluetooth Serial
     Serial.begin(115200);
-    // SerialBT.begin("DartKeyboard");
-    // Serial.println("Bluetooth is ready to pair.");
+#if DARTKEYBOARD_BLE
+    startKeypadBle();
+#endif
+#if DARTKEYBOARD_OTA
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(KEYPAD_SSID, KEYPAD_WIFI_PASSWORD);
+    ArduinoOTA.setHostname("dartkeyboard");
+    ArduinoOTA.setPassword(OTA_PASSWORD);
+#endif
 
     // Initialize the keypad
     customKeypad.begin();
@@ -165,12 +260,23 @@ void setup()
 }
 const size_t JSON_BUFFER_SIZE = 500;
 
+/** Service radio and serial feedback between keypad scans and LED refreshes. */
 void loop()
 {
 
     customKeypad.tick();
     static String serialBuffer = "";
-    static String btBuffer = "";
+#if DARTKEYBOARD_OTA
+    // Keep scanning keys even when there is no Wi-Fi at the venue.
+    static bool otaStarted = false;
+    if (WiFi.isConnected()) {
+        if (!otaStarted) {
+            ArduinoOTA.begin();
+            otaStarted = true;
+        }
+        ArduinoOTA.handle();
+    }
+#endif
 
     // Handle Serial commands
     while (Serial.available())
@@ -187,16 +293,11 @@ void loop()
         }
     }
 
-    // Handle Bluetooth commands
-    // while (SerialBT.available()) {
-    //   char inChar = SerialBT.read();
-    //   if (inChar == '\n') {
-    //     handleJSONCommand(btBuffer);
-    //     btBuffer = "";
-    //   } else {
-    //     btBuffer += inChar;
-    //   }
-    // }
+#if DARTKEYBOARD_BLE
+    CommandLine command;
+    if (commands && xQueueReceive(commands, &command, 0))
+        handleJSONCommand(String(command.bytes));
+#endif
 
     // Handle keypad events
     while (customKeypad.available())
@@ -206,7 +307,10 @@ void loop()
         {
             char key = (char)e.bit.KEY;
             Serial.println(key);
-            // SerialBT.println(key);
+#if DARTKEYBOARD_BLE
+            if (keyNotifications)
+                keyNotifications->notify(reinterpret_cast<const uint8_t *>(&key), 1);
+#endif
 
             for (int row = 0; row < ROWS; row++)
             {
@@ -311,8 +415,7 @@ void updateBlinkingLeds()
     }
 }
 
-// JSON command handler
-/** Apply a serial JSON command. Display commands are ignored without a TFT. */
+/** Apply a USB or BLE JSON command. Display commands are ignored without a TFT. */
 void handleJSONCommand(const String &jsonString)
 {
 
@@ -329,6 +432,7 @@ void handleJSONCommand(const String &jsonString)
     }
 
     const char *cmd = doc["cmd"];
+    if (!cmd) return;
     int value = doc["value"] | 0;
 
     if (strcmp(cmd, "b") == 0)
@@ -362,6 +466,7 @@ void handleJSONCommand(const String &jsonString)
     else if (strcmp(cmd, "l") == 0)
     {
         int ledNumber = doc["ledNumber"];
+        if (ledNumber < 1 || ledNumber > ROWS * COLS) return;
         int r = doc["r"];
         int g = doc["g"];
         int b = doc["b"];
@@ -371,6 +476,7 @@ void handleJSONCommand(const String &jsonString)
     {
         int row = doc["row"];
         int col = doc["col"];
+        if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
         int r = doc["r"];
         int g = doc["g"];
         int b = doc["b"];
@@ -389,6 +495,8 @@ void handleJSONCommand(const String &jsonString)
         const char *box3 = doc["box3"];
         const char *color3 = doc["color3"];
 
+        if (!playerName || !remainingScore || !roundScore || !box1 || !box2 || !box3 ||
+            !color1 || !color2 || !color3) return;
         uint16_t color3converted = black;
         uint16_t color2converted = black;
         uint16_t color1converted = black;
@@ -430,6 +538,7 @@ void handleJSONCommand(const String &jsonString)
     else if (strcmp(cmd, "blink") == 0)
     {
         int ledNumber = doc["ledNumber"];
+        if (ledNumber < 1 || ledNumber > ROWS * COLS) return;
         int speed = doc["speed"];
         int r = doc["r"];
         int g = doc["g"];

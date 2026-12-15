@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Exercise the scorer’s hardware transports without a browser or physical radio. */
 const fs = require("fs");
 const vm = require("vm");
 
@@ -116,5 +117,52 @@ equal(FakeWebSocket.instances[1].url, "ws://localhost:8080", "the retry uses the
 context.processKeypadData("J\r\n");
 equal(throws[0], 20, "a USB keypad character is still mapped to its dart value");
 
-console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
-process.exitCode = failures ? 1 : 0;
+/** Simulate Nordic UART notifications, feedback fragmentation and link loss. */
+async function checkBluetooth() {
+  const button = {};
+  const input = { async startNotifications() {} };
+  const writes = [];
+  const output = { async writeValueWithResponse(bytes) { writes.push(bytes); } };
+  let dropped;
+  const device = {
+    addEventListener(type, handler) { dropped = handler; },
+    removeEventListener() { dropped = null; },
+    gatt: {
+      async connect() { return this; },
+      async getPrimaryService() { return this; },
+      async getCharacteristic(id) { return id.startsWith("6e400002") ? output : input; },
+      disconnect() {},
+    },
+  };
+  context.TextEncoder = TextEncoder;
+  context.window.navigator = { bluetooth: { async requestDevice() { return device; } } };
+  context.enableBleKeypad(button);
+  await button.onclick();
+  await new Promise(setImmediate);
+  const event = { target: { value: new DataView(Uint8Array.of(74).buffer) } };
+  input.oncharacteristicvaluechanged(event);
+  const usb = FakeWebSocket.instances[1];
+  usb.emit("message", { data: '{"data":"J"}' });
+  equal(throws.length, 2, "a USB copy of a BLE press is ignored");
+  equal(throws[1], 20, "BLE forwards keypad characters");
+  const payload = { cmd: "displayPlayer", playerName: "Jürgen" };
+  context.sendToKeyserver(payload);
+  await new Promise(setImmediate);
+  equal(writes.every(bytes => bytes.length <= 20), true, "writes fit the minimum ATT payload");
+  equal(Buffer.concat(writes).toString().endsWith(JSON.stringify(payload) + "\n"), true, "feedback retains UTF-8 and framing");
+  dropped();
+  input.oncharacteristicvaluechanged(event);
+  usb.emit("message", { data: '{"data":"1"}' });
+  equal(throws.length, 3, "stale notifications are ignored");
+  equal(throws[2], 1, "USB resumes on loss");
+  await reconnect();
+  input.oncharacteristicvaluechanged(event);
+  equal(throws[3], 20, "reconnect restores notifications");
+  await button.onclick();
+  equal(reconnect, null, "manual disconnect cancels retries");
+}
+
+checkBluetooth().then(() => {
+  console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
+  process.exitCode = failures ? 1 : 0;
+});
