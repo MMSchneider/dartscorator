@@ -23,6 +23,98 @@ let keyserverReconnectTimer = null;
 let lastDisplayedCard = null;
 let lastDisplayedCards = {};
 
+// Direct BLE is scoped to the owning game tab. Keep the USB socket alive for
+// fallback, but accept only one hardware source while notifications are active.
+let bleOutput = null;
+const bleButton = window.document?.getElementById("bleKeypad");
+if (bleButton && window.navigator?.bluetooth) {
+  window.addEventListener("load", () => {
+    if (!window.DartScoratorChannel || window.DartScoratorChannel.hardwareKeypad)
+      enableBleKeypad(bleButton);
+  });
+}
+
+/** Pair on a user gesture and retry the selected Nordic UART device until cancelled. */
+function enableBleKeypad(button) {
+  const serviceId = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+  let device = null;
+  let retry = null;
+  let generation = 0;
+  button.hidden = false;
+
+  /** Invalidate pending GATT operations and immediately restore USB status. */
+  function disconnected() {
+    generation++;
+    bleOutput = null;
+    gameData.keyserverConnected = socket?.readyState === WebSocket.OPEN;
+    clearTimeout(retry);
+    button.textContent = device ? "Retrying BLE · Cancel" : "Connect BLE keypad";
+    if (device) retry = setTimeout(connect, 3000);
+  }
+
+  /** Subscribe before routing feedback, discarding stale connection attempts. */
+  async function connect() {
+    const current = ++generation;
+    const target = device;
+    try {
+      const server = await target.gatt.connect();
+      if (current !== generation) return;
+      const service = await server.getPrimaryService(serviceId);
+      const output = await service.getCharacteristic(serviceId.replace("0001-", "0002-"));
+      const input = await service.getCharacteristic(serviceId.replace("0001-", "0003-"));
+      await input.startNotifications();
+      if (current !== generation) return;
+      input.oncharacteristicvaluechanged = (event) => {
+        if (current !== generation) return;
+        const value = event.target.value;
+        if (value.byteLength === 1) processKeypadData(String.fromCharCode(value.getUint8(0)));
+      };
+      // Serialize writes at the minimum ATT payload size. A failed fragment
+      // requires a fresh connection so the next JSON line cannot be appended.
+      let writes = Promise.resolve();
+      bleOutput = (message) => {
+        const bytes = new TextEncoder().encode(JSON.stringify(message) + "\n");
+        writes = writes.then(async () => {
+          for (let i = 0; i < bytes.length && current === generation; i += 20)
+            await output.writeValueWithResponse(bytes.slice(i, i + 20));
+        }).catch(() => {
+          if (current === generation) target.gatt.disconnect();
+        });
+      };
+      button.textContent = "Disconnect BLE keypad";
+      gameData.keyserverConnected = true;
+      welcomeKeyserver();
+    } catch (error) {
+      if (current !== generation) return;
+      console.error("BLE keypad connection failed", error);
+      if (target.gatt.connected) target.gatt.disconnect();
+      else disconnected();
+    }
+  }
+
+  button.onclick = async () => {
+    if (device) {
+      const previous = device;
+      device = null;
+      previous.removeEventListener("gattserverdisconnected", disconnected);
+      previous.gatt.disconnect();
+      disconnected();
+      return;
+    }
+    button.disabled = true;
+    try {
+      device = await window.navigator.bluetooth.requestDevice({ filters: [{ services: [serviceId] }] });
+      device.addEventListener("gattserverdisconnected", disconnected);
+      button.textContent = "Connecting BLE · Cancel";
+      connect();
+    } catch (error) {
+      if (error.name !== "NotFoundError") console.error("BLE keypad unavailable", error);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
 function getWebSocketUrl() {
   // Use gameData's WebSocket URLs
   const url = usingFallbackServer
@@ -56,6 +148,7 @@ function reconnectToKeyserver(connect) {
 function sendToKeyserver(message) {
   // only the scoring page that owns the hardware keypad talks to it
   if (window.DartScoratorChannel && !window.DartScoratorChannel.hardwareKeypad) return;
+  if (bleOutput) return bleOutput(message);
   if (!socket || socket.readyState === WebSocket.CLOSED) {
     const serverUrl = getWebSocketUrl();
     console.log(`Attempting to connect to ${serverUrl}`);
@@ -186,7 +279,7 @@ function listenToKeyserver() {
     socket.addEventListener("message", (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data !== undefined) processKeypadData(data.data);
+        if (!bleOutput && data !== undefined) processKeypadData(data.data);
       } catch (error) {
         console.error("Invalid message from keypad server:", error);
       }
@@ -197,7 +290,7 @@ function listenToKeyserver() {
         `Connected to ${usingFallbackServer ? "fallback" : "main"} server`
       );
       gameData.keyserverConnected = true;
-      welcomeKeyserver();
+      if (!bleOutput) welcomeKeyserver();
     });
 
     socket.addEventListener("error", (error) => {
@@ -206,7 +299,7 @@ function listenToKeyserver() {
 
     socket.addEventListener("close", () => {
       console.log("WebSocket connection closed.");
-      gameData.keyserverConnected = false;
+      gameData.keyserverConnected = Boolean(bleOutput);
       reconnectToKeyserver(connectToServer);
     });
   };

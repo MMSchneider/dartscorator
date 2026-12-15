@@ -1,5 +1,7 @@
 # DartScorator repository guidance
 
+DartScorator supports Windows, Linux, macOS and Raspberry Pi OS. Keep host changes portable across all four. Prefer ESP32-S3 development boards for new hardware keypads and preserve USB support for existing boards.
+
 ## Architecture: Node.js, TypeScript and SQLite (no PHP, Apache, MariaDB or required Docker)
 
 Dart Scorator 2.0 runs as one Node.js process that serves the web app and stores its data in SQLite. Progress and open acceptance work are tracked in [`docs/migration/MIGRATION_STATUS.md`](docs/migration/MIGRATION_STATUS.md); the requirements are in [`docs/migration.md`](docs/migration.md).

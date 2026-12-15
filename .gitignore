@@ -53,3 +53,6 @@ vision/**/__pycache__/
 vision/**/*.py[cod]
 
 tests/regression/__pycache__/
+
+# Local ESP32 Wi-Fi and firmware upload credentials
+/Arduino ESP32/keypad-secrets.h
