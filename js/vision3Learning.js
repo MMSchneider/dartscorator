@@ -35,12 +35,124 @@
   let cameraMode = "";
   let initialized = false;
 
+  const framing = document.getElementById("v3-framing");
+  const canvas = document.getElementById("v3-board-view");
+  const zoom = document.getElementById("v3-zoom");
+  const crop = document.getElementById("v3-crop");
+  const manual = document.getElementById("v3-manual");
+  const feedback = document.getElementById("v3-frame-result");
+  const saveFrame = document.getElementById("v3-save-frame");
+  let frameKey, cameraId, drag;
+  let center = [0.5, 0.5];
+
+  /** Keep edits across preview refreshes, but follow changes saved in Live throw. */
+  function syncFrame(data) {
+    const key = JSON.stringify([data.cameraId, data.region, data.zoom]);
+    if (frameKey === key) return;
+    if (cameraId !== data.cameraId) feedback.textContent = "";
+    frameKey = key;
+    cameraId = data.cameraId;
+    drag = null;
+    center = data.region?.slice(0, 2) ?? [0.5, 0.5];
+    manual.checked = Boolean(data.region);
+    crop.value = data.region ? 1 / data.region[2] : 1;
+    zoom.value = data.zoom ?? 1;
+  }
+
+  /** Render the centered viewport and bound the square in full-frame coordinates. */
+  function paintFrame() {
+    const w = view.naturalWidth, h = view.naturalHeight;
+    if (!w || !h) return;
+    const z = Number(zoom.value);
+    const side = Math.min(w, h) / Number(crop.value);
+    center = center.map((v, i) => {
+      const margin = side / (2 * (i ? h : w));
+      return Math.max(margin, Math.min(1 - margin, v));
+    });
+    document.getElementById("v3-zoom-value").value = zoom.value + "×";
+    document.getElementById("v3-crop-value").value = crop.value + "×";
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(z, z);
+    ctx.translate(-w / 2, -h / 2);
+    ctx.drawImage(view, 0, 0);
+    if (!manual.checked) return;
+    const x = center[0] * w - side / 2, y = center[1] * h - side / 2;
+    ctx.fillStyle = "rgba(0,0,0,.55)";
+    ctx.rect(0, 0, w, h);
+    ctx.rect(x, y, side, side);
+    ctx.fill("evenodd");
+    ctx.lineWidth = 3 / z;
+    ctx.strokeStyle = "#56f3c6";
+    ctx.strokeRect(x, y, side, side);
+  }
+
+  /** Mark a draft without sending intermediate positions to the worker. */
+  function editFrame() {
+    feedback.textContent = "Unsaved changes";
+    paintFrame();
+  }
+
+  view.addEventListener("load", paintFrame);
+  manual.addEventListener("change", editFrame);
+  zoom.addEventListener("input", editFrame);
+  crop.addEventListener("input", () => { manual.checked = true; editFrame(); });
+  canvas.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || drag) return;
+    manual.checked = true;
+    canvas.setPointerCapture(event.pointerId);
+    drag = {id: event.pointerId, x: event.clientX, y: event.clientY, center};
+    editFrame();
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (drag?.id !== event.pointerId) return;
+    center = [drag.center[0] + (event.clientX - drag.x) / canvas.clientWidth / zoom.value,
+              drag.center[1] + (event.clientY - drag.y) / canvas.clientHeight / zoom.value];
+    editFrame();
+  });
+  canvas.addEventListener("lostpointercapture", () => { drag = null; });
+  canvas.addEventListener("keydown", event => {
+    const step = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    manual.checked = true;
+    center = center.map((v, i) => v + step[i] * 0.01 / zoom.value);
+    editFrame();
+  });
+  document.getElementById("v3-reset-frame").addEventListener("click", () => {
+    zoom.value = crop.value = 1;
+    manual.checked = false;
+    center = [0.5, 0.5];
+    editFrame();
+  });
+  saveFrame.addEventListener("click", async () => {
+    saveFrame.disabled = true;
+    const region = manual.checked ? [...center, 1 / crop.value] : null;
+    try {
+      const response = await fetch(api + "framing", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({cameraId, region, zoom: Number(zoom.value)}),
+        signal: AbortSignal.timeout(6000),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      feedback.textContent = result.referenceReady ? "Framing saved." :
+        "Saved. Capture an empty board in Live throw.";
+    } catch (error) {
+      feedback.textContent = error.message || "Could not save framing.";
+    } finally {
+      saveFrame.disabled = false;
+    }
+  });
+
   /** Refresh only while visible. Use the worker's preview so remote HTTP clients need no camera permission. */
   async function cameraRefresh(action = "") {
     if (cameraBusy && action) pendingAction = action;
     if (cameraBusy || document.hidden || !panel.open || !panel.getClientRects().length) return;
     if (!window.DartScoratorVisionMode?.current().vision3) {
-      host.disabled = view.hidden = true;
+      host.disabled = framing.hidden = true;
       cameraMode = "";
       message.textContent = "Enable Vision 3 to select a camera.";
       return;
@@ -49,7 +161,7 @@
     try {
       if (action) host.disabled = true;
       if (action && action !== "scan") {
-        view.hidden = true;
+        framing.hidden = true;
         message.textContent = "Switching camera…";
         const response = await fetch(api + "cameras", {
           method: "POST", headers: {"Content-Type": "application/json"},
@@ -77,15 +189,18 @@
       const response = await fetch(api + "preview", {cache: "no-store", signal: AbortSignal.timeout(4000)});
       if (!response.ok) throw new Error("Camera preview unavailable.");
       const data = await response.json();
-      view.hidden = !data.cameraReady || !data.images.frame;
-      if (!view.hidden) view.src = "data:image/jpeg;base64," + data.images.frame;
+      framing.hidden = !data.cameraReady || !data.images.frame;
+      if (!framing.hidden) {
+        syncFrame(data);
+        view.src = "data:image/jpeg;base64," + data.images.frame;
+      }
       message.textContent = data.cameraReady ?
         "Camera " + data.cameraId + " · " + (data.referenceReady ? "Reference ready" :
           "Open Vision 3 to capture an empty board.") :
         data.cameraConfigured ? "Waiting for frames. Check the camera index, permissions and other apps using it." :
         cameraMode === "off" ? "Stopped. Automatic start is off." : "Waiting for X01 gameplay.";
     } catch (error) {
-      view.hidden = true;
+      framing.hidden = true;
       message.textContent = error.message || "Camera unavailable.";
     } finally {
       host.disabled = !window.DartScoratorVisionMode?.current().vision3;

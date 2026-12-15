@@ -13,6 +13,14 @@ With Vision 3 enabled, expand **Local learning** and choose a camera attached to
 
 **Stop camera** releases the host device and suspends automatic start. **Auto during games** releases manual control and uses the selected index during X01 activity. The worker remembers the index across restarts. On restart it returns to automatic mode unless a startup device was configured. **Use startup camera** restores that device. Device numbering may change after reconnecting hardware. Verify the preview and recapture the reference after changes.
 
+## Share framing with Live throw
+
+Start the host camera in **Local learning**. For an angled or distant board, start with **Digital zoom** at 1× so you can see the full image. Adjust **Crop zoom** to fit the board and drag the square into place, or focus the preview and use the arrow keys. Leave space around the entire double ring. For a centered board you can also turn off **Manual crop** and use digital zoom alone.
+
+Choose **Save zoom and crop** on either page. The worker stores both controls by host camera ID and shares them with Live throw and gameplay learning across restarts. A manual square determines the detector input even when digital zoom magnifies the preview. Without a manual square, the detector uses the centered zoomed rectangle. The archive keeps original images and records the effective crop. Browser-only webcam sessions have separate controls.
+
+After changing the detection area, clear the board and capture a fresh empty reference in Vision 3. Use **Reset framing** followed by **Save zoom and crop** to restore the full frame.
+
 ## What becomes a sample
 
 The game sends asynchronous visit events keyed by game, set, leg, round and seat. A heartbeat lets Vision 3 borrow the host camera when no other stream is active. The worker releases an automatically opened camera after about 35 seconds without a heartbeat. Disconnected clients can lose events, including corrections. Scoring never waits for the worker.

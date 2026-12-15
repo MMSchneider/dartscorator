@@ -830,14 +830,34 @@ async function updateVision(endpoint, payload) {
   return result;
 }
 
+// Shared host framing is polled alongside each frame. Ignore unchanged records during edits.
+let framingCamera = null;
+let framingKey = "";
+
+/** Restore controls when the camera or its saved framing changes on either page. */
+function syncFraming(frame) {
+  const key = JSON.stringify([frame.cameraId, frame.region, frame.zoom]);
+  if (key === framingKey) return;
+  framingKey = key;
+  framingCamera = frame.cameraId;
+  cropToggle.checked = Boolean(frame.region);
+  byId("crop-controls").hidden = !cropToggle.checked;
+  cropCenter = frame.region?.slice(0, 2) ?? [0.5, 0.5];
+  cropZoom.value = frame.region ? 1 / frame.region[2] : 1;
+  digitalZoom.value = frame.zoom ?? 1;
+  setText(byId("zoom-value"), cropZoom.value + "×");
+  setText(byId("digital-zoom-value"), digitalZoom.value + "×");
+}
+
 applyCrop.addEventListener("click", async () => {
-  const {x, y, size} = cropRect();
-  const region = [(x + size / 2) / cameraWidth(), (y + size / 2) / cameraHeight(),
-                  size / Math.min(cameraWidth(), cameraHeight())];
+  // Keep the normalized center precise across different preview and camera resolutions.
+  const region = [...cropCenter, 1 / Number(cropZoom.value)];
   applyCrop.disabled = true;
   try {
-    await updateVision("framing", {region});
-    showNotice("Crop applied. Clear the board, then capture a new empty reference.");
+    const saved = await updateVision("framing", {region: cropToggle.checked ? region : null,
+      zoom: Number(digitalZoom.value), cameraId: framingCamera});
+    showNotice(saved.referenceReady ? "Framing saved." :
+      "Framing saved. Clear the board, then capture a new empty reference.");
   } catch (error) {
     showNotice(error.message);
   } finally {
@@ -885,7 +905,7 @@ async function watchServerCamera() {
   camera.disabled = cameraButton.disabled = modelSelect.disabled = true;
   setText(byId("camera-action"), "Server camera");
   applyCrop.hidden = manualCalibration.hidden = false;
-  let frameId, initialized = false, capturePending = false;
+  let frameId, capturePending = false;
   while (true) {
     try {
       response = await fetch(`./api/v1/preview?after=${frameId ?? ""}`, {signal: AbortSignal.timeout(5000)});
@@ -896,18 +916,11 @@ async function watchServerCamera() {
         await serverPreview.decode();
         frameId = frame.frameId;
       }
-      if (!initialized && serverPreview.naturalWidth) {
-        initialized = true;
-        if (frame.region) {
-          cropCenter = frame.region.slice(0, 2);
-          cropZoom.value = 1 / frame.region[2];
-          setText(byId("zoom-value"), `${Number(cropZoom.value).toFixed(2)}?`);
-        }
-      }
+      syncFraming(frame);
       const live = frame.cameraReady && Boolean(frameId);
       serverPreview.hidden = viewport.hidden = !live;
       byId("placeholder").hidden = live;
-      cropToggle.disabled = digitalZoom.disabled = manualCalibration.disabled = !live;
+      applyCrop.disabled = cropToggle.disabled = digitalZoom.disabled = manualCalibration.disabled = !live;
       const feedStatus = byId("feed-status");
       feedStatus.dataset.live = live;
       feedStatus.lastChild.nodeValue = live ? "Live" : "Camera off";

@@ -274,7 +274,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
                 self.send_json(404, {"error": "Unknown endpoint."})
                 return
             if path == "/api/v1/preview":
-                data["region"] = self.vision.region
+                data["region"] = self.vision.manual_region
+                data["zoom"] = self.vision.zoom
         self.send_json(200, data)
 
     def vision_post(self, path):
@@ -316,7 +317,12 @@ class WebcamHandler(BaseHTTPRequestHandler):
                         or region[2] <= 0):
                     raise ValueError("Invalid camera crop.")
                 with self.vision.frame_lock, self.vision.lock:
-                    self.vision.set_region(region)
+                    zoom = payload.get("zoom", 1)
+                    if type(zoom) not in (int, float) or not 1 <= zoom <= 4:
+                        raise ValueError("Invalid digital zoom.")
+                    if payload.get("cameraId", str(self.vision.camera)) != str(self.vision.camera):
+                        return self.send_json(409, {"error": "Camera changed. Reload the preview."})
+                    self.vision.set_region(region, zoom)
                     data = self.vision.status()
                 self.send_json(200, data)
                 return

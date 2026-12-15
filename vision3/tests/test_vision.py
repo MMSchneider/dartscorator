@@ -85,6 +85,28 @@ class VisionTest(unittest.TestCase):
             camera.return_value.release.assert_called_once()
             self.assertFalse(self.vision.stop.is_set())
 
+    def test_shared_framing(self):
+        """Remember zoom and square independently, isolating cameras and preserving tip geometry."""
+        frame = np.zeros((240, 320, 3), np.uint8)
+        self.vision.set_region([0.75, 0.5, 0.5], 1.5)
+        restored = Vision(self.path, 0, None, "test-model")
+        self.addCleanup(restored.db.close)
+        self.assertEqual(restored.zoom, 1.5)
+        self.assertEqual(restored.manual_region, [0.75, 0.5, 0.5])
+        with patch.object(restored, "detector") as detector:
+            detector.detect.return_value = {"board": None, "darts": [{"x": 0.5, "y": 0.5}]}
+            self.assertEqual(restored.detect(frame)["darts"][0], {"x": 0.75, "y": 0.5})
+            self.assertEqual(detector.detect.call_args.args[0].shape, (120, 120, 3))
+        other = Vision(self.path, 1, None, "test-model")
+        self.addCleanup(other.db.close)
+        self.assertIsNone(other.region)
+        self.assertEqual(other.zoom, 1)
+        restored.set_region(None, 2)
+        view, x, y = restored.framed(frame, restored.region)
+        self.assertEqual((view.shape, x, y), ((120, 160, 3), 80, 60))
+        restored.set_region(None)
+        self.assertIsNone(restored.region)
+
     def test_linux_discovery(self):
         """Skip metadata and codecs and prefer an accessible board camera even at a high index."""
         root = Path(self.temp.name)

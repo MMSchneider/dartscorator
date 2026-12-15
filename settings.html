@@ -505,7 +505,22 @@
                   <button type="button" class="btn btn-outline-secondary" data-camera="configured" hidden>Use startup camera</button>
                 </div>
                 <p class="panel-hint" id="v3-camera-status" role="status">Enable Vision 3 to select a camera.</p>
-                <img id="v3-camera-view" width="360" class="img-fluid rounded" alt="Board preview" hidden>
+                <div id="v3-framing" hidden>
+                  <img id="v3-camera-view" alt="" hidden>
+                  <canvas id="v3-board-view" class="img-fluid rounded" style="width: 640px; touch-action: none; cursor: crosshair"
+                    tabindex="0" aria-label="Board framing. Drag or use arrow keys to position the crop."></canvas>
+                  <div class="d-flex flex-wrap gap-3 align-items-center my-2">
+                    <label>Digital zoom <input id="v3-zoom" type="range" min="1" max="4" step="0.05" value="1">
+                      <output for="v3-zoom" id="v3-zoom-value">1×</output></label>
+                    <label><input id="v3-manual" type="checkbox"> Manual crop</label>
+                    <label>Crop zoom <input id="v3-crop" type="range" min="1" max="4" step="0.05" value="1">
+                      <output for="v3-crop" id="v3-crop-value">1×</output></label>
+                  </div>
+                  <p class="panel-hint">Drag the square around the entire double ring. Manual crop sets the detection area. Digital zoom magnifies the preview and sets a centered crop when manual crop is off.</p>
+                  <button type="button" class="btn btn-primary" id="v3-save-frame">Save zoom and crop</button>
+                  <button type="button" class="btn btn-outline-secondary" id="v3-reset-frame">Reset framing</button>
+                  <span id="v3-frame-result" role="status"></span>
+                </div>
               </fieldset>
               <div id="v3-summary" class="vision-choices"></div>
               <p id="v3-warning" class="text-warning" role="status"></p>

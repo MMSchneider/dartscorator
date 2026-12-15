@@ -31,6 +31,7 @@ import numpy as np
 import psutil
 
 from src import score_head as head
+from src.vision import Vision
 from src.visits import Archive, audit, initialize, log, validate_event
 
 DEFAULTS = dict(
@@ -335,8 +336,9 @@ class Learning:
                 mid, matrix = self.active
                 self.prediction = None
                 if mid and result.get("board"):
-                    gray = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_GRAYSCALE)
-                    vector = head.features(result, cv2.resize(gray, (256, 256)))
+                    raw = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
+                    view, _, _ = Vision.framed(raw, context.get("crop"))
+                    vector = head.features(result, Vision.gray(view))
                     if vector:
                         self.prediction = dict(
                             head.decode(head.probabilities(*vector, matrix)), version=mid, at=at

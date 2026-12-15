@@ -76,8 +76,7 @@ class Vision:
         self.resolution = resolution
         self.detector = detector
         self.model = model
-        stored_region = self.db.execute("SELECT value FROM settings WHERE key=?", (f"crop:{camera}",)).fetchone()
-        self.region = json.loads(stored_region[0]) if stored_region else region
+        self.load_framing()
         self.capture_board = None
         self.session = uuid.uuid4().hex
         self.reference = None
@@ -216,8 +215,7 @@ class Vision:
             self.ready = False
             self.previous = self.capture_board = None
             self.reset_tracking()
-            row = self.db.execute("SELECT value FROM settings WHERE key=?", (f"crop:{target}",)).fetchone()
-            self.region = json.loads(row[0]) if row else self.default_region
+            self.load_framing()
             if self.learning:
                 self.learning.disconnect()
         if target is not None:
@@ -284,19 +282,38 @@ class Vision:
         self.preview = None
         self.state = "Waiting for board to settle" if self.reference else "Reference needed"
 
-    def detect(self, frame):
-        if self.region is None:
-            return self.detector.detect(frame, manual=True)
-        from src.live import square_crop
+    @staticmethod
+    def framed(frame, region):
+        """Return the detector view and pixel origin, retaining the original JPEG for the archive.
 
+        Legacy triples scale a square by the short side. Four values scale width and height
+        independently for a centered, aspect-preserving digital zoom.
+        """
+        if region is None:
+            return frame, 0, 0
         height, width = frame.shape[:2]
-        x, y, scale = self.region
-        left, top, side, _ = square_crop(width, height, x * width, y * height,
-                                          scale * min(width, height))
-        result = self.detector.detect(frame[top:top + side, left:left + side], manual=True)
+        if len(region) == 3:
+            from src.live import square_crop
+
+            x, y, scale = region
+            left, top, w, h = square_crop(width, height, x * width, y * height, scale * min(width, height))
+        else:
+            w, h = max(1, round(width * region[2])), max(1, round(height * region[3]))
+            left, top = (width - w) // 2, (height - h) // 2
+        return frame[top:top + h, left:left + w], left, top
+
+    def detect(self, frame):
+        """Detect within the saved view, then project landmarks and tips into full-frame coordinates."""
+        view, left, top = self.framed(frame, self.region)
+        result = self.detector.detect(view, manual=True)
+        if self.region is None:
+            return result
+        height, width = frame.shape[:2]
+        h, w = view.shape[:2]
 
         def project(point):
-            return [(left + point[0] * side) / width, (top + point[1] * side) / height]
+            """Map a normalized detector point back onto the full camera image."""
+            return [(left + point[0] * w) / width, (top + point[1] * h) / height]
 
         if result["board"]:
             for name in ("anchors", "ring"):
@@ -321,15 +338,30 @@ class Vision:
         mask = (cv2.absdiff(a, b) > 18).astype(np.uint8)
         return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
 
-    def set_region(self, region):
-        if region == self.region:
-            return
+    def load_framing(self):
+        """Restore legacy square crops and the independent viewport zoom for this host camera."""
+        row = self.db.execute("SELECT value FROM settings WHERE key=?", (f"crop:{self.camera}",)).fetchone()
+        self.manual_region = json.loads(row[0]) if row else self.default_region
+        zoom = self.db.execute("SELECT value FROM settings WHERE key=?", (f"zoom:{self.camera}",)).fetchone()
+        self.zoom = float(zoom[0]) if zoom else 1
+        # An explicit square takes precedence over the centered digital zoom, as in cameraView().
+        self.region = self.manual_region or ([0.5, 0.5, 1 / self.zoom, 1 / self.zoom] if self.zoom > 1 else None)
+
+    def set_region(self, region, zoom=1):
+        """Save normalized center/side and preview magnification together under the frame lock."""
+        previous = self.region
         with self.db:
-            self.db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)",
-                            (f"crop:{self.camera}", json.dumps(region)))
+            self.db.executemany("INSERT OR REPLACE INTO settings VALUES (?, ?)", [
+                (f"crop:{self.camera}", json.dumps(region)), (f"zoom:{self.camera}", str(zoom))
+            ])
+            self.load_framing()
+            if previous == self.region:
+                return
             self.db.execute("INSERT OR REPLACE INTO settings VALUES ('reference_invalid', 'true')")
-        self.region = region
+        if self.learning:
+            self.learning.disconnect()
         self.reference_invalid = True
+        self.previous = self.capture_board = None
         self.reset_tracking()
 
     def capture(self, anchors=None):

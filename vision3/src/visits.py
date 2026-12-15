@@ -196,7 +196,9 @@ class Archive:
         if image is None:
             self.reset()
             return
-        gray = Vision.gray(image)
+        # Compare only the detector area. Tip coordinates arrive in full-frame space.
+        view, left, top = Vision.framed(image, context.get("crop"))
+        gray = Vision.gray(view)
         anchors = np.asarray(result["board"]["anchors"])
         if self.anchor is not None and np.max(np.linalg.norm(anchors - self.anchor, axis=1)) > 0.04:
             self.reset()
@@ -206,6 +208,8 @@ class Archive:
         self.previous = gray
         darts = result["darts"]
         tips = np.asarray(sorted((d["x"], d["y"]) for d in darts))
+        if tips.size:
+            tips = (tips * image.shape[1::-1] - (left, top)) / view.shape[1::-1]
         consistent = (
             self.previous_tips is not None
             and tips.shape == self.previous_tips.shape
@@ -231,7 +235,7 @@ class Archive:
             return
         quality = ""
         if (
-            cv2.Laplacian(cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (512, 512)), cv2.CV_32F).var()
+            cv2.Laplacian(cv2.resize(cv2.cvtColor(view, cv2.COLOR_BGR2GRAY), (512, 512)), cv2.CV_32F).var()
             < 12
         ):
             quality = "blur"
