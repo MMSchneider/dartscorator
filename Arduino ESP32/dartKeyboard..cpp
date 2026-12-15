@@ -16,33 +16,52 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Function prototypes
+// ESP32 dart keypad with serial feedback, addressable LEDs and an optional TFT.
+// Set to 0 for an LED-only keypad. The host can keep sending display commands.
+#ifndef DARTKEYBOARD_DISPLAY
+#define DARTKEYBOARD_DISPLAY 1
+#endif
+
+#include <Arduino.h>
+
 void handleJSONCommand(const String &jsonString);
 void ledKey(int ledNumber, int r, int g, int b);
 void ledKeyNoBlanking(int ledNumber, int r, int g, int b);
 void ledKeyByPosition(int row, int col, int r, int g, int b);
-void displayHeader(const char *name);
-void displayColumns(int num1, int num2, int num3);
+void ledBlink(int ledNumber, int speed, int r, int g, int b, bool on);
+void stopAllBlinking();
+void updateBlinkingLeds();
 void booting();
 
 #include "Adafruit_Keypad.h"
 #include <FastLED.h>
 // #include "BluetoothSerial.h"
 #include <ArduinoJson.h>
+#if DARTKEYBOARD_DISPLAY
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
 #include <Fonts/FreeSans9pt7b.h> // Include a sans-serif font
 #include <SPI.h>
+#endif
 
 // BluetoothSerial SerialBT;
 
 FASTLED_USING_NAMESPACE
 
+#if DARTKEYBOARD_DISPLAY
 // TFT display setup
 #define TFT_CS 15
 #define TFT_RST 4
 #define TFT_DC 2
 Adafruit_ST7735 tft = Adafruit_ST7735(TFT_CS, TFT_DC, TFT_RST);
+
+void welcomeScreen();
+void displayPlayerInfo(const char *playerName, const char *remainingScore, const char *roundScore,
+                       const char *box1, uint16_t color1,
+                       const char *box2, uint16_t color2,
+                       const char *box3, uint16_t color3);
+void drawBoxWithBorder(int x, int y, int width, int height, uint16_t borderColor, uint16_t fillColor, const char *value);
+#endif
 
 // Keypad setup
 const byte ROWS = 4; // rows
@@ -98,6 +117,7 @@ int ledState = NONE;
 uint8_t gHue = 0;
 Adafruit_Keypad customKeypad = Adafruit_Keypad(makeKeymap(keys), rowPins, colPins, ROWS, COLS);
 
+#if DARTKEYBOARD_DISPLAY
 // Define screen dimensions
 const int SCREEN_WIDTH = 160;
 const int SCREEN_HEIGHT = 128;
@@ -106,11 +126,13 @@ uint16_t black = ST77XX_BLACK;
 uint16_t green = 0x03E0;
 uint16_t red = ST77XX_RED;
 uint16_t yellow = ST77XX_YELLOW;
+#endif
 
 int rDefault = 100;
 int gDefault = 160;
 int bDefault = 160;
 
+/** Initialize serial, the key matrix, LEDs and any attached TFT. */
 void setup()
 {
     // Initialize Serial and Bluetooth Serial
@@ -127,6 +149,7 @@ void setup()
     fill_solid(leds, NUM_LEDS, CRGB(0, 0, 0));
     FastLED.show();
 
+#if DARTKEYBOARD_DISPLAY
     // Initialize the TFT display
     tft.initR(INITR_BLACKTAB);
     tft.setRotation(1);
@@ -134,6 +157,7 @@ void setup()
 
     // Show the welcome screen
     welcomeScreen();
+#endif
     fill_solid(leds, NUM_LEDS, CRGB(rDefault, gDefault, bDefault));
     FastLED.show();
 
@@ -191,9 +215,7 @@ void loop()
                     if (keys[row][col] == key)
                     {
                         int ledNumber = row * COLS + col + 1;
-                        String tmp = String(ledNumber);
 
-                        // displayPlayerInfo("Player 1", tmp.c_str(), "T18", green, "D20", black, "S10", green);
                         if (ledNumber != DOUBLE_LED && ledNumber != TRIPLE_LED)
                             ledKeyNoBlanking(ledNumber, 255, 255, 255); // Highlight the key with white color
                     }
@@ -290,6 +312,7 @@ void updateBlinkingLeds()
 }
 
 // JSON command handler
+/** Apply a serial JSON command. Display commands are ignored without a TFT. */
 void handleJSONCommand(const String &jsonString)
 {
 
@@ -353,6 +376,7 @@ void handleJSONCommand(const String &jsonString)
         int b = doc["b"];
         ledKeyByPosition(row, col, r, g, b);
     }
+#if DARTKEYBOARD_DISPLAY
     else if (strcmp(cmd, "displayPlayer") == 0)
     {
         const char *playerName = doc["playerName"];
@@ -397,12 +421,12 @@ void handleJSONCommand(const String &jsonString)
             color1converted = yellow;
 
         displayPlayerInfo(playerName, remainingScore, roundScore, box1, color1converted, box2, color2converted, box3, color3converted);
-        // displayPlayerInfo(playerName, remainingScore, box1, color1, box2, color2, box3, color3);
     }
     else if (strcmp(cmd, "home") == 0)
     {
         welcomeScreen();
     }
+#endif
     else if (strcmp(cmd, "blink") == 0)
     {
         int ledNumber = doc["ledNumber"];
@@ -429,6 +453,8 @@ void handleJSONCommand(const String &jsonString)
 
 // Data sent to serial port: {"cmd":"l","ledNumber":"24","r":"0","b":"0","g":"0"}
 
+#if DARTKEYBOARD_DISPLAY
+/** Draw the startup screen, also used by the home command. */
 void welcomeScreen()
 {
     // Clear the screen
@@ -454,6 +480,7 @@ void welcomeScreen()
     tft.print(subtitle);
 }
 
+/** Render the player, scores and three throws using RGB565 box colors. */
 void displayPlayerInfo(const char *playerName, const char *remainingScore, const char *roundScore,
                        const char *box1, uint16_t color1,
                        const char *box2, uint16_t color2,
@@ -502,6 +529,7 @@ void displayPlayerInfo(const char *playerName, const char *remainingScore, const
     tft.print(remainingScore);
 }
 
+/** Draw a bordered rectangle in pixels with a centered throw label. */
 void drawBoxWithBorder(int x, int y, int width, int height, uint16_t borderColor, uint16_t fillColor, const char *value)
 {
     // Draw border
@@ -534,6 +562,7 @@ void drawBoxWithBorder(int x, int y, int width, int height, uint16_t borderColor
     tft.setCursor(centerX, centerY);
     tft.print(value);
 }
+#endif
 
 void booting()
 {
