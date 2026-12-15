@@ -72,6 +72,7 @@ async function prepare(t, { build, github = fakeGitHub(), launchError } = {}) {
   const updater = new NativeUpdater({
     installRoot: join(root, "install"), appRoot, updateDirectory, platform: "linux",
     source: new GitHubSource("owner/repo", github.fetcher),
+    retryDelayMs: 0,
     extract: async (_archive, destination) => {
       await mkdir(join(destination, "scripts", "linux"), { recursive: true });
       await writeFile(join(destination, "scripts", "linux", "native.sh"), "");
@@ -165,6 +166,25 @@ test("a finished installer turns into a fresh check or an error", async t => {
   await writeFile(join(updateDirectory, "update.exit"), "1\n");
   await updater.finalize();
   assert.equal((await status()).state, "error");
+});
+
+test("an installed update is reported as done even if GitHub is unreachable afterwards", async t => {
+  let attempts = 0;
+  const offline = { requests: [], fetcher: async () => {
+    attempts++;
+    throw new TypeError("fetch failed", { cause: { code: "ENETUNREACH" } });
+  } };
+  const { updater, status, updateDirectory } = await prepare(t, { build: { commit: installed, branch: "main" }, github: offline });
+  await mkdir(updateDirectory, { recursive: true });
+  await writeFile(join(updateDirectory, "update.exit"), "0\n");
+  await updater.finalize();
+  await updater.idle();
+  const result = await status();
+  assert.equal(attempts, 4);
+  assert.equal(result.state, "idle");
+  assert.equal(result.branch, "main");
+  assert.equal(result.current, "1111111");
+  assert.match(result.message, /Update installed.*fetch failed \(ENETUNREACH\)/);
 });
 
 test("install refuses an up-to-date branch and a source without a native installer", async t => {

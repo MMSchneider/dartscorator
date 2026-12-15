@@ -107,7 +107,10 @@ export class GitHubSource {
         signal: AbortSignal.timeout(timeout),
       });
     } catch (error) {
-      throw new Error(`Cannot reach GitHub: ${error instanceof Error ? error.message : "network error"}`);
+      // Node reports every network failure as "fetch failed". The code in its cause (ENETUNREACH, ETIMEDOUT...) says why.
+      const code = (error as { cause?: { code?: unknown } })?.cause?.code;
+      const reason = error instanceof Error ? error.message : "network error";
+      throw new Error(`Cannot reach GitHub: ${reason}${typeof code === "string" ? ` (${code})` : ""}`);
     }
     if (response.ok) return response;
     if ((response.status === 403 || response.status === 429) && response.headers.get("x-ratelimit-remaining") === "0") {
