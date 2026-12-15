@@ -19,7 +19,57 @@
 /** Send main-board X01 observations in score order. No image or model work runs in the scorer. */
 (() => {
   let pending = Promise.resolve();
-  let interval;
+  let interval, feedbackInterval, reading = false;
+
+  /** Report capture separately from background training. Only a committed label gets a checkmark. */
+  async function feedback(game) {
+    const badge = document.getElementById("v3-visit-status");
+    if (!badge) return;
+    badge.hidden = !window.DartScoratorChannel?.isMain || !game.gameId || game.gameFinished ||
+      window.DartScoratorVisionMode?.current().vision3 !== true;
+    if (badge.hidden || reading || document.hidden) return;
+    const state = document.getElementById("v3-visit-state");
+    const result = document.getElementById("v3-visit-result");
+    reading = true;
+    try {
+      const response = await fetch("/vision3/api/learning/feedback?game=" + encodeURIComponent(game.gameId),
+        {cache: "no-store", signal: AbortSignal.timeout(3000)});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      const issue = !data.collection ? "Collection off" : data.limit ? "Storage full" :
+        data.error ? "Worker error" : data.mode === "off" ? "Camera off" :
+        !data.camera ? "Waiting for camera" : !data.active ? "Waiting for X01" : "";
+      const training = !data.training ? "Training off" : data.worker === "training" ? "Training now" :
+        data.worker === "paused" ? "Training paused" : "Auto training on";
+      badge.dataset.live = String(!issue);
+      const heading = (issue || "Collecting") + " · " + training;
+      if (state.textContent !== heading) state.textContent = heading;
+      const last = data.outcome;
+      const recent = last && last.age < 9;
+      const count = data.count + " saved";
+      let text = count + (!issue && data.stage ? " · " + data.stage : "");
+      let tone = "";
+      if (data.pending) {
+        text = "Checking frame · " + data.stage;
+      } else if (recent && last.saved) {
+        text = "✓ Labeled frame saved · " + data.count;
+        tone = "saved";
+      } else if (recent) {
+        text = last.reason === "cancelled" ? "Label removed · " + count : "Skipped · " + last.reason;
+        tone = "warning";
+      }
+      badge.title = "Accepted labeled frames in this game: " + data.count +
+        (last && !last.saved ? ". Last visit: " + last.reason : "");
+      result.dataset.tone = tone;
+      if (result.textContent !== text) result.textContent = text;
+    } catch {
+      badge.dataset.live = "false";
+      state.textContent = "Learning unavailable";
+      result.textContent = "";
+    } finally {
+      reading = false;
+    }
+  }
 
   /** Use stable scoring coordinates because saved snapshot indexes can be truncated on resume. */
   function identity(game) {
@@ -51,6 +101,9 @@
   function watch(game) {
     if (game.constructor !== GameData) return;
     clearInterval(interval);
+    clearInterval(feedbackInterval);
+    feedbackInterval = setInterval(() => feedback(game), 1500);
+    void feedback(game);
     const heartbeat = () => {
       if (!game.gameFinished && game.gameId) send({ ...identity(game), action: "open" });
     };

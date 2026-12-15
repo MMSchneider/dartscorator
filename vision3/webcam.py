@@ -154,6 +154,13 @@ class WebcamHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         """Expose power status even when disabled and serve the workspace only while enabled."""
         path = urlsplit(self.path).path
+        if path == "/api/learning/feedback":
+            game = parse_qs(urlsplit(self.path).query).get("game", [""])[0]
+            if not 0 < len(game) <= 128:
+                return self.send_error(400)
+            if not self.vision.learning or not self.vision.enabled:
+                return self.send_error(503)
+            return self.send_json(200, self.vision.learning.feedback(game))
         if path == "/api/learning/estimate":
             return self.send_json(200, self.vision.learning.current_estimate() if self.vision.learning else None)
         if path == "/api/learning":

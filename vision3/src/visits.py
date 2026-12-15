@@ -72,6 +72,7 @@ def initialize(db):
             PRIMARY KEY(model,sample));
         CREATE TABLE IF NOT EXISTS progress(base TEXT PRIMARY KEY, state TEXT, weights BLOB);
         CREATE INDEX IF NOT EXISTS visit_state ON visits(reason,split,updated);
+        CREATE INDEX IF NOT EXISTS audit_game ON audit(json_extract(details,'$.game'), seq);
         PRAGMA user_version=1;
     """)
 
@@ -102,6 +103,15 @@ class Archive:
         self.cleared_frame = None
         self.source = None
         self.blocked = False
+        self.stage = "Waiting for board"
+
+    def expire(self, now):
+        """Report a missed confirmation even when the camera stops returning frames."""
+        if self.pending and now - self.pending[0] > 2:
+            event = self.pending[1]
+            audit(self.db, "quarantined", game=event["game"], turn=event["turn"],
+                  reason="unsettled", detail=self.stage)
+            self.pending = None
 
     def event(self, event, now):
         """Correct existing metadata in place. Never bind a correction to a later board."""
@@ -130,7 +140,7 @@ class Archive:
                         "UPDATE visits SET reason='cancelled', revision=revision+1, updated=? WHERE id=?",
                         (now, sid),
                     )
-                    audit(self.db, "cancelled", sample=sid, previous=original)
+                    audit(self.db, "cancelled", game=game, turn=turn, sample=sid, previous=original)
             elif reason == "cancelled":
                 labels = [normalize(v) for v in event["scores"]]
                 self.db.execute(
@@ -138,12 +148,12 @@ class Archive:
                     revision=revision+1,updated=? WHERE id=?""",
                     (json.dumps(event["scores"]), json.dumps(labels), now, sid),
                 )
-                audit(self.db, "corrected", sample=sid, previous=original, labels=labels)
+                audit(self.db, "corrected", game=game, turn=turn, sample=sid, previous=original, labels=labels)
             elif json.loads(original) != event["scores"]:
                 self.db.execute(
                     "UPDATE visits SET reason='conflict',revision=revision+1,updated=? WHERE id=?", (now, sid)
                 )
-                audit(self.db, "quarantined", sample=sid, reason="conflict")
+                audit(self.db, "quarantined", game=game, turn=turn, sample=sid, reason="conflict")
             return
         if action == "cancel":
             self.full = None
@@ -181,13 +191,12 @@ class Archive:
             self.reset()
             self.source = source
         self.last = at
-        if self.pending and at - self.pending[0] > 2:
-            audit(self.db, "quarantined", turn=self.pending[1]["turn"], reason="unsettled")
-            self.pending = None
+        self.expire(at)
         if not encoded:
             self.reset()
             return
         if not result.get("board"):
+            self.stage = "Board not detected"
             self.stable = 0
             if self.full and at - self.full["at"] > 2:
                 self.full = None
@@ -217,15 +226,18 @@ class Archive:
         )
         self.previous_tips = tips
         if self.stable < 2 or not consistent:
+            self.stage = "Waiting for stable image" if self.stable < 2 else "Dart positions changing"
             return
         if self.anchor is None:
             self.anchor = anchors
         # A provisional reference is never itself a training label. Confirm removal
         # only after a complete manual visit and a return to the same board.
         if self.baseline is None:
+            self.stage = "Waiting for empty board"
             if not darts or context["verifiedEmpty"]:
                 self.baseline = gray
             return
+        self.stage = f"{len(darts)}/3 darts detected"
         mask = Vision.difference(gray, self.baseline)
         change = float(mask.mean())
         # Preserve positive evidence of a removal even when the previous board
@@ -258,6 +270,7 @@ class Archive:
             ),
         )
         if not mask.any() and (not darts or context["verifiedEmpty"]):
+            self.stage = "Board clear"
             self.cleared = at
             self.cleared_frame = frame
             if self.removal:
@@ -267,6 +280,7 @@ class Archive:
             self.blocked = False
             return
         if self.blocked:
+            self.stage = "Remove darts"
             return
         if self.full and self.cleared > self.full["at"]:
             # Another throw after removal makes delayed attribution ambiguous.
@@ -279,6 +293,7 @@ class Archive:
             near[int(np.clip(y * 255, 0, 255)), int(np.clip(x * 255, 0, 255))] for x, y in tips
         ):
             frame["quality"] = "unverified change"
+        self.stage = frame["quality"] or "Ready for scores"
         self.full = frame
         if self.pending and at >= self.pending[0]:
             self.confirm(self.pending[1], frame)
@@ -294,12 +309,12 @@ class Archive:
         ).fetchone():
             return
         if self.db.execute("SELECT 1 FROM images WHERE hash=?", (digest,)).fetchone():
-            audit(self.db, "quarantined", game=game, turn=turn, reason="duplicate")
+            audit(self.db, "quarantined", game=game, turn=turn, kind=kind, reason="duplicate")
             return
         used = self.db.execute("SELECT coalesce(sum(length(jpeg)),0) FROM images").fetchone()[0]
         if used + len(raw) > self.options["storageMB"] * 1048576:
             self.limit = True
-            audit(self.db, "storage limit", game=game, turn=turn)
+            audit(self.db, "storage limit", game=game, turn=turn, kind=kind)
             return
         self.limit = False
         original = event["scores"] if kind == "manual" else ["EMPTY_BOARD"]
@@ -316,7 +331,7 @@ class Archive:
                 reason = "near duplicate"
                 break
         if reason and self.options["retention"] == "accepted":
-            audit(self.db, "quarantined", game=game, turn=turn, reason=reason)
+            audit(self.db, "quarantined", game=game, turn=turn, kind=kind, reason=reason)
             return
         sid = uuid.uuid4().hex
         # Split by game to keep adjacent views of the same game together.
@@ -356,6 +371,7 @@ class Archive:
             self.db,
             "quarantined" if reason else "accepted",
             sample=sid,
+            kind=kind,
             game=game,
             turn=turn,
             labels=labels,

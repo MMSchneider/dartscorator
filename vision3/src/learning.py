@@ -327,6 +327,8 @@ class Learning:
                 try:
                     image, result, at, context = self.frames.get(timeout=0.1)
                 except queue.Empty:
+                    with db:
+                        archive.expire(time.time())
                     continue
                 if context["epoch"] != self.camera_epoch:
                     continue
@@ -360,6 +362,38 @@ class Learning:
         ):
             return estimate
         return None
+
+    def feedback(self, game):
+        """Read committed manual visits only. Empty images, queue receipts and rejects never earn a check."""
+        db = self.connect()
+        try:
+            db.execute("BEGIN")
+            count = db.execute(
+                "SELECT count(*) FROM visits WHERE game=? AND kind='manual' AND reason=''", (game,)
+            ).fetchone()[0]
+            row = db.execute("""
+                SELECT a.seq, a.event, a.details, v.reason, a.at FROM audit a
+                LEFT JOIN visits v ON v.id=json_extract(a.details,'$.sample')
+                WHERE json_extract(a.details,'$.game')=?
+                  AND coalesce(v.kind,json_extract(a.details,'$.kind'),'manual')='manual'
+                ORDER BY a.seq DESC LIMIT 1""", (game,)).fetchone()
+        finally:
+            db.close()
+        outcome = None
+        if row:
+            seq, event, details, reason, at = row
+            info = json.loads(details)
+            saved = event in ("accepted", "corrected") and reason == ""
+            outcome = dict(seq=seq, saved=saved, age=max(0, time.time()-at),
+                           reason=reason or info.get("detail") or info.get("reason") or event)
+        archive = self.archive
+        active = bool(archive and archive.game == game and self.vision.enabled
+                      and self.options["collection"] and time.monotonic() - self.last_game < 35)
+        return dict(count=count, outcome=outcome, active=active,
+                    pending=bool(active and archive.pending), stage=archive.stage if active else "",
+                    camera=self.vision.ready, mode=self.vision.mode, collection=self.options["collection"],
+                    training=self.options["training"], worker=self.status_text,
+                    limit=bool(archive and archive.limit), error=bool(self.error))
 
     def status(self):
         """Return counts and measurements only. Images and individual labels remain private."""

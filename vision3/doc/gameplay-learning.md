@@ -11,7 +11,13 @@
 
 With Vision 3 enabled, expand **Local learning** and choose a camera attached to the scorer host. **Refresh cameras** repeats device discovery. If no names appear, try the manual indices starting at 0. **Start camera** opens the selected device and keeps it running while Vision 3 is enabled. You can also select and start the same device from Live throw. Both pages follow changes to the shared stream. Check the actual capture dimensions beside the preview. The host requests Full HD, and preview zoom uses the original camera JPEG. Verify the framing and press **Capture empty board** in Live throw with all darts removed. On Linux Mint, look for the board camera’s /dev/video number. The first automatic start prefers the lowest accessible primary camera node. If the list shows permission denied, check the worker account’s access to that device. Close other camera applications before retrying. On macOS, check Camera access under Privacy & Security for the process launching Vision 3.
 
-**Stop camera** releases the host device and suspends automatic start. **Auto during games** releases manual control and uses the selected index during X01 activity. The worker remembers the index across restarts. On restart it returns to automatic mode unless a startup device was configured. **Use startup camera** restores that device. Device numbering may change after reconnecting hardware. Verify the preview and recapture the reference after changes.
+**Stop camera** releases the host device and suspends automatic start. **Auto during games** releases manual control and uses the selected index during X01 activity. The worker remembers the index across restarts. Auto and Stop stay selected across reloads and worker restarts. A manual preview returns to the startup default after a worker restart. **Use startup camera** restores that device. Device numbering may change after reconnecting hardware. Verify the preview and recapture the reference after changes.
+
+## Read the X01 capture indicator
+
+In the main X01 header a pulsing green dot means the worker is receiving the game and has a live camera for collection. **Auto training on** means the scheduler is enabled. It can wait for data or pause during play. The camera policy, **Save visit images** and **Train automatically** are independent. Select **Stop camera** to stop automatic capture or disable **Train automatically** to pause learning from existing images.
+
+Leave the darts in place until the header shows **Ready for scores** or a save confirmation. A checkmark confirms a committed labeled frame. The count covers accepted manual visits in this game, including validation examples. It excludes empty images, quarantined samples and cancelled visits. Undo removes a saved label from the count. A skipped visit shows a reason, such as a moving board or only two detected tips. Keep scoring normally if a frame is skipped.
 
 ## Share framing with Live throw
 

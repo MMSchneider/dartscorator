@@ -166,6 +166,9 @@ class VisionTest(unittest.TestCase):
             self.assertEqual(vision.camera, 2)
             vision.preview = b"stale"
             vision.change_camera("off")
+            stopped = Vision(self.path, None, None, "test-model")
+            self.addCleanup(stopped.db.close)
+            self.assertEqual(stopped.mode, "off")
             vision.game_camera(True)
             self.assertIsNone(vision.camera)
             self.assertIsNone(vision.preview)
@@ -178,6 +181,7 @@ class VisionTest(unittest.TestCase):
         reopened = Vision(self.path, None, None, "test-model")
         self.addCleanup(reopened.db.close)
         self.assertEqual(reopened.preferred, 3)
+        self.assertEqual(reopened.mode, "auto")
 
     def test_exact_negative_and_reopen(self):
         self.vision.set_collection(True)

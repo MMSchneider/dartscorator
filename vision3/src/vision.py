@@ -71,8 +71,10 @@ class Vision:
         saved = self.db.execute("SELECT value FROM settings WHERE key='game_camera'").fetchone()
         self.discover_default = saved is None and camera is None and sys.platform == "linux"
         self.preferred = int(saved[0]) if saved else (camera if isinstance(camera, int) else 0)
-        self.mode = "configured" if camera is not None else "auto"
-        self.camera = camera
+        # Remember explicit Stop and Auto across restarts without powering up a manual preview.
+        policy = self.db.execute("SELECT value FROM settings WHERE key='camera_policy'").fetchone()
+        self.mode = policy[0] if policy else ("configured" if camera is not None else "auto")
+        self.camera = camera if self.mode == "configured" else None
         # Request Full HD for physical devices. Leave file inputs at their native size.
         self.resolution = resolution
         self.detector = detector
@@ -201,8 +203,12 @@ class Vision:
             if target != self.camera or (target is not None and not (self.thread and self.thread.is_alive())):
                 self._switch(target)
             self.mode = mode
-            if mode in ("manual", "auto"):
-                with self.lock, self.db:
+            with self.lock, self.db:
+                if mode in ("off", "auto"):
+                    self.db.execute("INSERT OR REPLACE INTO settings VALUES ('camera_policy', ?)", (mode,))
+                else:
+                    self.db.execute("DELETE FROM settings WHERE key='camera_policy'")
+                if mode in ("manual", "auto"):
                     self.db.execute("INSERT OR REPLACE INTO settings VALUES ('game_camera', ?)", (str(index),))
                     self.discover_default = False
                     self.preferred = index

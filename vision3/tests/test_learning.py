@@ -39,7 +39,7 @@ class LearningTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "gameplay.sqlite3"
         self.vision = SimpleNamespace(
-            model="base", enabled=True, camera=1, ready=True, region=None, reference=None, state=""
+            model="base", enabled=True, camera=1, mode="auto", ready=True, region=None, reference=None, state=""
         )
         self.worker = Learning(self.path, self.vision)
         self.db = self.worker.connect()
@@ -80,6 +80,39 @@ class LearningTest(unittest.TestCase):
         if values is not None:
             event["scores"] = values
         self.archive.event(validate_event(event), self.now)
+
+    def test_feedback_commits_and_timeout(self):
+        """Show accepted manual images only after commit, scoped to this game, including undo."""
+        self.worker.archive = self.archive
+        self.worker.last_game = time.monotonic()
+        self.send("open")
+        self.camera(0)
+        self.camera(2)
+        self.send("confirm", [1, 2, 3])
+        self.assertTrue(self.worker.feedback("g")["pending"])
+        self.archive.expire(self.now + 3)
+        self.db.commit()
+        skipped = self.worker.feedback("g")
+        self.assertFalse(skipped["outcome"]["saved"])
+        self.assertEqual(skipped["outcome"]["reason"], "2/3 darts detected")
+        self.event["turn"] = "2"
+        self.send("open")
+        self.camera(3)
+        self.send("confirm", [1, 2, 3])
+        self.assertEqual(self.worker.feedback("g")["count"], 0)
+        self.camera(0)
+        self.db.commit()
+        saved = self.worker.feedback("g")
+        self.assertTrue(saved["outcome"]["saved"])
+        self.assertEqual(saved["count"], 1)
+        self.assertIsNone(self.worker.feedback("other")["outcome"])
+        self.send("cancel")
+        self.db.commit()
+        self.assertEqual(self.worker.feedback("g")["count"], 0)
+        self.assertFalse(self.worker.feedback("g")["outcome"]["saved"])
+        self.send("confirm", [3, 4, 5])
+        self.db.commit()
+        self.assertTrue(self.worker.feedback("g")["outcome"]["saved"])
 
     def test_visit_and_correction(self):
         self.send("open")

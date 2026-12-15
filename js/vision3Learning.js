@@ -29,6 +29,20 @@
   const device = document.getElementById("v3-device");
   const message = document.getElementById("v3-camera-status");
   const view = document.getElementById("v3-camera-view");
+  const policy = document.getElementById("v3-policy");
+  let collectionEnabled = true;
+
+  /** An automatic camera stays selected while waiting, streaming and between games. */
+  function showPolicy() {
+    for (const control of host.querySelectorAll("[data-camera]")) {
+      control.setAttribute("aria-pressed", String(control.dataset.camera === cameraMode));
+    }
+    policy.textContent = cameraMode === "auto" ? (collectionEnabled ?
+      "Auto during games is on. The camera starts with X01 and stops after the game." :
+      "Auto during games is on. Enable Save visit images to collect X01 frames.") :
+      cameraMode === "off" ? "Camera stopped. Automatic start is off." :
+      cameraMode ? "Camera stays on until you stop it or switch to Auto during games." : "";
+  }
   const api = "/vision3/api/v1/";
   let cameraBusy = false;
   let pendingAction = "";
@@ -155,6 +169,7 @@
     if (!window.DartScoratorVisionMode?.current().vision3) {
       host.disabled = framing.hidden = true;
       cameraMode = "";
+      showPolicy();
       message.textContent = "Enable Vision 3 to select a camera.";
       return;
     }
@@ -200,6 +215,7 @@
         previousCamera = data.preferredCamera;
       }
       cameraMode = data.cameraMode ?? cameraMode;
+      showPolicy();
       framing.hidden = !data.cameraReady || !data.images.frame;
       if (!framing.hidden) {
         syncFrame(data);
@@ -239,6 +255,8 @@
       " · training " + (data.settings.training ? "on" : "off");
     rollback.disabled = !data.active;
     const values = data.settings;
+    collectionEnabled = values.collection;
+    showPolicy();
     if (!initialized) {
       for (const [key, value] of Object.entries(values)) {
         const input = form.elements.namedItem(key);
