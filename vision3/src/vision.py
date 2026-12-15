@@ -18,7 +18,10 @@
 
 import json
 import logging
+import os
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -63,6 +66,12 @@ class Vision:
         self.game = self.turn = None
         for (payload,) in self.db.execute("SELECT payload FROM context ORDER BY rowid"):
             self.apply_context(json.loads(payload))
+        self.configured_camera = camera
+        self.default_region = region
+        saved = self.db.execute("SELECT value FROM settings WHERE key='game_camera'").fetchone()
+        self.discover_default = saved is None and camera is None and sys.platform == "linux"
+        self.preferred = int(saved[0]) if saved else (camera if isinstance(camera, int) else 0)
+        self.mode = "configured" if camera is not None else "auto"
         self.camera = camera
         self.resolution = resolution
         self.detector = detector
@@ -115,24 +124,114 @@ class Vision:
                 if self.thread.is_alive():
                     raise RuntimeError("Vision 3 is still releasing the camera. Retry shortly.")
                 self.thread = None
+                if self.mode == "auto":
+                    self.camera = None
             self.enabled = enabled
             return enabled
 
-    def game_camera(self, start):
-        """Borrow camera zero for gameplay only when no explicit server camera was supplied."""
+    @staticmethod
+    def linux_devices(root=Path("/sys/class/video4linux"), dev=Path("/dev")):
+        """Follow Vision 2's sysfs convention and flag nodes inaccessible to the worker user."""
+        devices = {}
+        blocked = []
+        for node in root.glob("video*"):
+            if not node.name[5:].isdecimal():
+                continue
+            index = int(node.name[5:])
+            path = dev / node.name
+            try:
+                if not path.exists() or (node / "index").read_text().strip() != "0":
+                    continue
+                name = (node / "name").read_text(errors="replace").strip()
+            except OSError:
+                continue  # Hot unplug during enumeration.
+            if name.casefold().endswith("isp") or any(
+                word in name.casefold() for word in ("codec", "decoder", "encoder", "hevc", "metadata")
+            ):
+                continue
+            devices[index] = f"{name} · {path}"
+            if not os.access(path, os.R_OK | os.W_OK):
+                blocked.append(index)
+                devices[index] += " · permission denied"
+        return devices, blocked
+
+    def devices(self):
+        """List local capture devices without opening streams. Keep manual indices available."""
+        devices = {}
+        preferred = self.preferred
+        try:
+            if sys.platform == "linux":
+                devices, blocked = self.linux_devices()
+                if self.discover_default:
+                    preferred = min(devices.keys() - set(blocked), default=preferred)
+            elif sys.platform == "darwin":
+                # AVFoundation orders capture indices by unique ID. Avoid a dependency on PyObjC.
+                raw = subprocess.check_output(
+                    ["/usr/sbin/system_profiler", "SPCameraDataType", "-json"], timeout=6
+                )
+                cameras = json.loads(raw)["SPCameraDataType"]
+                cameras.sort(key=lambda item: item.get("spcamera_unique-id", ""))
+                devices = {i: item["_name"] for i, item in enumerate(cameras)}
+            else:
+                from cv2_enumerate_cameras import enumerate_cameras
+
+                # Windows CAP_ANY indices encode the backend.
+                for device in enumerate_cameras():
+                    devices[device.index] = device.name
+        except Exception:
+            logging.warning("Camera enumeration unavailable", exc_info=True)
+        return {"devices": devices, "preferred": preferred, "mode": self.mode,
+                "configured": self.configured_camera is not None}
+
+    def change_camera(self, mode, index=None):
+        """Switch host sources under the power lock. Only numeric device IDs are accepted over HTTP."""
+        if mode not in ("manual", "auto", "off", "configured"):
+            raise ValueError("Invalid camera mode.")
+        if mode == "configured" and self.configured_camera is None:
+            raise ValueError("No startup camera configured.")
+        if mode in ("manual", "auto") and (type(index) is not int or not 0 <= index <= 9999):
+            raise ValueError("Invalid camera index.")
         with self.power_lock:
-            if start and self.enabled and self.camera is None:
-                self.camera = 0
-                self.camera_stop.clear()
-                self.thread = threading.Thread(target=self.run, daemon=True)
-                self.thread.start()
-            elif not start:
-                self.camera_stop.set()
-                if self.thread:
-                    self.thread.join(timeout=8)
-                    if self.thread.is_alive():
-                        raise RuntimeError("Still releasing gameplay camera")
-                self.thread = self.camera = None
+            if not self.enabled:
+                raise RuntimeError("Enable Vision 3 first.")
+            target = self.configured_camera if mode == "configured" else index if mode == "manual" else None
+            self._switch(target)
+            self.mode = mode
+            if mode in ("manual", "auto"):
+                with self.lock, self.db:
+                    self.db.execute("INSERT OR REPLACE INTO settings VALUES ('game_camera', ?)", (str(index),))
+                    self.discover_default = False
+                    self.preferred = index
+
+    def _switch(self, target):
+        """Release before reopening and discard stale geometry, previews and learning frames."""
+        self.camera_stop.set()
+        if self.thread:
+            self.thread.join(timeout=8)
+            if self.thread.is_alive():
+                raise RuntimeError("Camera is still releasing. Retry shortly.")
+        with self.frame_lock, self.lock:
+            self.thread = None
+            self.camera = target
+            self.ready = False
+            self.previous = self.capture_board = None
+            self.reset_tracking()
+            row = self.db.execute("SELECT value FROM settings WHERE key=?", (f"crop:{target}",)).fetchone()
+            self.region = json.loads(row[0]) if row else self.default_region
+            if self.learning:
+                self.learning.disconnect()
+        if target is not None:
+            self.camera_stop.clear()
+            self.thread = threading.Thread(target=self.run, daemon=True)
+            self.thread.start()
+
+    def game_camera(self, start):
+        """Gameplay may only acquire and release a camera in automatic mode."""
+        with self.power_lock:
+            if self.enabled and self.mode == "auto" and start != (self.camera is not None):
+                if start and self.discover_default:
+                    self.preferred = self.devices()["preferred"]
+                self._switch(self.preferred if start else None)
 
     def run(self):
         """Read server camera frames until switched off, retrying disconnected devices."""

@@ -494,6 +494,19 @@
             <details id="v3-learning">
               <summary>Local learning · <span id="v3-worker">Checking worker…</span></summary>
               <p class="panel-hint mt-2">While Vision 3 is on, main-board X01 visits can use the host webcam and save full board photos locally. Predictions never enter the match score.</p>
+              <fieldset id="v3-host" class="my-3" disabled>
+                <legend class="h6">Camera on the DartScorator host</legend>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                  <select class="form-select w-auto" aria-label="Host camera" id="v3-device"></select>
+                  <button type="button" class="btn btn-outline-secondary" id="v3-rescan">Refresh cameras</button>
+                  <button type="button" class="btn btn-primary" data-camera="manual">Start camera</button>
+                  <button type="button" class="btn btn-outline-secondary" data-camera="off">Stop camera</button>
+                  <button type="button" class="btn btn-outline-secondary" data-camera="auto">Auto during games</button>
+                  <button type="button" class="btn btn-outline-secondary" data-camera="configured" hidden>Use startup camera</button>
+                </div>
+                <p class="panel-hint" id="v3-camera-status" role="status">Enable Vision 3 to select a camera.</p>
+                <img id="v3-camera-view" width="360" class="img-fluid rounded" alt="Board preview" hidden>
+              </fieldset>
               <div id="v3-summary" class="vision-choices"></div>
               <p id="v3-warning" class="text-warning" role="status"></p>
               <form id="v3-options" hidden>

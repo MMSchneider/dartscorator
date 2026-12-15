@@ -164,6 +164,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
             return self.send_json(200, {"enabled": self.vision.enabled})
         if not self.vision.enabled:
             return self.send_json(409, {"detail": "Enable Vision 3 in Vision settings first."})
+        if path == "/api/v1/cameras":
+            return self.send_json(200, self.vision.devices())
         if path == "/api/model":
             self.send_json(200, {"default": self.checkpoints.default, "models": self.checkpoints.options()})
             return
@@ -283,6 +285,12 @@ class WebcamHandler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 raise ValueError("Expected a JSON object.")
+            if path == "/api/v1/cameras":
+                try:
+                    self.vision.change_camera(payload.get("mode"), payload.get("index"))
+                except RuntimeError as error:
+                    return self.send_json(409, {"error": str(error)})
+                return self.send_json(200, {"mode": self.vision.mode})
             if path == "/api/v1/game-events":
                 with self.vision.lock:
                     result = self.vision.submit_context(payload)

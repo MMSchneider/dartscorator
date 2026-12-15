@@ -25,7 +25,86 @@
   const button = form.querySelector("button");
   const rollback = document.getElementById("v3-rollback");
   const endpoint = "/vision3/api/learning";
+  const host = document.getElementById("v3-host");
+  const device = document.getElementById("v3-device");
+  const message = document.getElementById("v3-camera-status");
+  const view = document.getElementById("v3-camera-view");
+  const api = "/vision3/api/v1/";
+  let cameraBusy = false;
+  let pendingAction = "";
+  let cameraMode = "";
   let initialized = false;
+
+  /** Refresh only while visible. Use the worker's preview so remote HTTP clients need no camera permission. */
+  async function cameraRefresh(action = "") {
+    if (cameraBusy && action) pendingAction = action;
+    if (cameraBusy || document.hidden || !panel.open || !panel.getClientRects().length) return;
+    if (!window.DartScoratorVisionMode?.current().vision3) {
+      host.disabled = view.hidden = true;
+      cameraMode = "";
+      message.textContent = "Enable Vision 3 to select a camera.";
+      return;
+    }
+    cameraBusy = true;
+    try {
+      if (action) host.disabled = true;
+      if (action && action !== "scan") {
+        view.hidden = true;
+        message.textContent = "Switching camera…";
+        const response = await fetch(api + "cameras", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({mode: action, index: Number(device.value)}),
+          signal: AbortSignal.timeout(12000),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        cameraMode = result.mode;
+      }
+      if (!cameraMode || action === "scan") {
+        const response = await fetch(api + "cameras", {cache: "no-store", signal: AbortSignal.timeout(8000)});
+        if (!response.ok) throw new Error("Camera list unavailable. Update and restart the Vision 3 worker.");
+        const {devices, preferred, mode, configured} = await response.json();
+        cameraMode = mode;
+        device.replaceChildren();
+        const indices = new Set([...Object.keys(devices).map(Number), preferred, 0, 1, 2, 3]);
+        for (const index of indices) {
+          device.add(new Option(devices[index] ? devices[index] + " (" + index + ")" :
+            "Camera " + index + " (manual index)", String(index)));
+        }
+        device.value = String(preferred);
+        host.querySelector('[data-camera="configured"]').hidden = !configured;
+      }
+      const response = await fetch(api + "preview", {cache: "no-store", signal: AbortSignal.timeout(4000)});
+      if (!response.ok) throw new Error("Camera preview unavailable.");
+      const data = await response.json();
+      view.hidden = !data.cameraReady || !data.images.frame;
+      if (!view.hidden) view.src = "data:image/jpeg;base64," + data.images.frame;
+      message.textContent = data.cameraReady ?
+        "Camera " + data.cameraId + " · " + (data.referenceReady ? "Reference ready" :
+          "Open Vision 3 to capture an empty board.") :
+        data.cameraConfigured ? "Waiting for frames. Check the camera index, permissions and other apps using it." :
+        cameraMode === "off" ? "Stopped. Automatic start is off." : "Waiting for X01 gameplay.";
+    } catch (error) {
+      view.hidden = true;
+      message.textContent = error.message || "Camera unavailable.";
+    } finally {
+      host.disabled = !window.DartScoratorVisionMode?.current().vision3;
+      cameraBusy = false;
+      if (pendingAction) {
+        const next = pendingAction;
+        pendingAction = "";
+        cameraRefresh(next);
+      }
+    }
+  }
+
+  host.querySelectorAll("[data-camera]").forEach(control => {
+    control.addEventListener("click", () => cameraRefresh(control.dataset.camera));
+  });
+  document.getElementById("v3-rescan").addEventListener("click", () => cameraRefresh("scan"));
+  panel.addEventListener("toggle", () => cameraRefresh());
+  window.addEventListener("dartscorator-vision-mode", () => cameraRefresh());
+  setInterval(() => cameraRefresh(), 1500);
   let reading = false;
 
   /** Refresh telemetry without overwriting edits to the configuration form. */

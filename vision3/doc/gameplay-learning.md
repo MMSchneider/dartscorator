@@ -7,6 +7,12 @@
 3. Enable Vision 3, open its tester, calibrate the board and capture an empty reference with the camera fixed in position. Keep the same view during games. Full JPEG frames can include people and surroundings. Limit access to the data directory and backups.
 4. Play a main-board X01 game and enter individual scores normally. The tester can stay closed when using the host webcam. A browser camera needs its stream kept open. Check the learning panel for accepted visits, quarantines and model status.
 
+## Select the host camera
+
+With Vision 3 enabled, expand **Local learning** and choose a camera attached to the scorer host. **Refresh cameras** repeats device discovery. If no names appear, try the manual indices starting at 0. **Start camera** opens the selected device and keeps it running while Vision 3 is enabled. Verify the preview before opening the tester to capture the empty board. If you already opened the tester, reload it. On Linux Mint, look for the board camera’s /dev/video number. The first automatic start prefers the lowest accessible primary camera node. If the list shows permission denied, check the worker account’s access to that device. Close other camera applications before retrying. On macOS, check Camera access under Privacy & Security for the process launching Vision 3.
+
+**Stop camera** releases the host device and suspends automatic start. **Auto during games** releases manual control and uses the selected index during X01 activity. The worker remembers the index across restarts. On restart it returns to automatic mode unless a startup device was configured. **Use startup camera** restores that device. Device numbering may change after reconnecting hardware. Verify the preview and recapture the reference after changes.
+
 ## What becomes a sample
 
 The game sends asynchronous visit events keyed by game, set, leg, round and seat. A heartbeat lets Vision 3 borrow the host camera when no other stream is active. The worker releases an automatically opened camera after about 35 seconds without a heartbeat. Disconnected clients can lose events, including corrections. Scoring never waits for the worker.

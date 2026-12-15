@@ -85,6 +85,62 @@ class VisionTest(unittest.TestCase):
             camera.return_value.release.assert_called_once()
             self.assertFalse(self.vision.stop.is_set())
 
+    def test_linux_discovery(self):
+        """Skip metadata and codecs and prefer an accessible board camera even at a high index."""
+        root = Path(self.temp.name)
+        dev = root / "dev"
+        dev.mkdir()
+        for number, name, index in [(0, "Busy", 0), (1, "USB", 1), (2, "codec", 0), (6, "Board", 0)]:
+            node = root / f"video{number}"
+            node.mkdir()
+            (node / "index").write_text(str(index))
+            (node / "name").write_text(name)
+            (dev / node.name).touch()
+        with patch("src.vision.os.access", side_effect=lambda path, flags: path.name != "video0"):
+            devices, blocked = Vision.linux_devices(root, dev)
+        self.assertEqual(set(devices), {0, 6})
+        self.assertEqual(blocked, [0])
+        with patch("src.vision.sys.platform", "linux"), patch.object(
+            Vision, "linux_devices", return_value=(devices, blocked)
+        ):
+            vision = Vision(self.path, None, None, "test-model")
+            self.addCleanup(vision.db.close)
+            self.assertEqual(vision.devices()["preferred"], 6)
+            with patch.object(vision, "run"):
+                vision.start()
+                vision.game_camera(True)
+                self.assertEqual(vision.camera, 6)
+                vision.set_enabled(False)
+
+    def test_game_camera_selection(self):
+        """A heartbeat cannot release a manually selected device or defeat Stop."""
+        vision = Vision(self.path, None, None, "test-model")
+        self.addCleanup(vision.db.close)
+        with patch.object(vision, "run"):
+            with self.assertRaises(RuntimeError):
+                vision.change_camera("manual", 2)
+            vision.start()
+            for invalid in (True, -1, 10000, "/tmp/input", None):
+                with self.assertRaises(ValueError):
+                    vision.change_camera("manual", invalid)
+            vision.change_camera("manual", 2)
+            vision.game_camera(False)
+            self.assertEqual(vision.camera, 2)
+            vision.preview = b"stale"
+            vision.change_camera("off")
+            vision.game_camera(True)
+            self.assertIsNone(vision.camera)
+            self.assertIsNone(vision.preview)
+            vision.change_camera("auto", 3)
+            vision.game_camera(True)
+            self.assertEqual(vision.camera, 3)
+            vision.game_camera(False)
+            self.assertIsNone(vision.camera)
+            vision.set_enabled(False)
+        reopened = Vision(self.path, None, None, "test-model")
+        self.addCleanup(reopened.db.close)
+        self.assertEqual(reopened.preferred, 3)
+
     def test_exact_negative_and_reopen(self):
         self.vision.set_collection(True)
         encoded = self.capture()
