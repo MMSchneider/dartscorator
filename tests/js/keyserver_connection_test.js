@@ -217,5 +217,61 @@ function verifyBridgeAssignment() {
 
 verifyBridgeAssignment();
 
-console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
-process.exitCode = failures ? 1 : 0;
+/** Simulate Nordic UART notifications, feedback fragmentation and link loss. */
+async function checkBluetooth() {
+  throws.length = 0;
+  peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
+  peer.receive({ type: "keypress", data: "J" });
+  const button = {};
+  const input = { async startNotifications() {} };
+  const writes = [];
+  const output = { async writeValueWithResponse(bytes) { writes.push(bytes); } };
+  let dropped;
+  const device = {
+    addEventListener(type, handler) { dropped = handler; },
+    removeEventListener() { dropped = null; },
+    gatt: {
+      async connect() { return this; },
+      async getPrimaryService() { return this; },
+      async getCharacteristic(id) { return id.startsWith("6e400002") ? output : input; },
+      disconnect() {},
+    },
+  };
+  context.TextEncoder = TextEncoder;
+  context.window.navigator = { bluetooth: { async requestDevice() { return device; } } };
+  context.enableBleKeypad(button);
+  await button.onclick();
+  await new Promise(setImmediate);
+  const event = { target: { value: new DataView(Uint8Array.of(74).buffer) } };
+  input.oncharacteristicvaluechanged(event);
+  const usb = FakeWebSocket.instances[1];
+  usb.emit("message", { data: '{"type":"keypress","data":"J"}' });
+  equal(throws.length, 2, "a USB copy of a BLE press is ignored");
+  equal(throws[1], 20, "BLE forwards keypad characters");
+  const payload = { cmd: "displayPlayer", playerName: "Jürgen" };
+  context.sendToKeyserver(payload);
+  await new Promise(setImmediate);
+  equal(writes.every(bytes => bytes.length <= 20), true, "writes fit the minimum ATT payload");
+  equal(Buffer.concat(writes).toString().endsWith(JSON.stringify(payload) + "\n"), true, "feedback retains UTF-8 and framing");
+  dropped();
+  input.oncharacteristicvaluechanged(event);
+  usb.emit("message", { data: '{"type":"keypress","data":"1"}' });
+  equal(throws.length, 3, "stale notifications are ignored");
+  equal(throws[2], 1, "USB resumes on loss");
+  await reconnect();
+  input.oncharacteristicvaluechanged(event);
+  equal(throws[3], 20, "reconnect restores notifications");
+  await button.onclick();
+  equal(reconnect, null, "manual disconnect cancels retries");
+  await button.onclick();
+  await new Promise(setImmediate);
+  peer.receive({ type: "keypad-assignment", channel: "t1-b1", here: false });
+  input.oncharacteristicvaluechanged(event);
+  equal(throws.length, 4, "moving the keypad to another board stops BLE scoring");
+  equal(context.gameData.keyserverConnected, false, "the previous board loses feedback access");
+}
+
+checkBluetooth().then(() => {
+  console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
+  process.exitCode = failures ? 1 : 0;
+});

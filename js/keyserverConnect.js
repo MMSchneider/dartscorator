@@ -26,6 +26,106 @@ let keypadDeviceConnected = false;
 let keypadSelectionPending = false;
 let lastDisplayedCards = {};
 
+// Direct BLE is scoped to the owning game tab. Keep the USB socket alive for
+// fallback, but accept only one hardware source while notifications are active.
+let bleOutput = null;
+let cancelBle = null;
+const bleButton = window.document?.getElementById("bleKeypad");
+if (bleButton && window.navigator?.bluetooth) {
+  window.addEventListener("load", () => {
+    if (!window.DartScoratorChannel || window.DartScoratorChannel.isMain)
+      enableBleKeypad(bleButton);
+  });
+}
+
+/** Pair on a user gesture and retry the selected Nordic UART device until cancelled. */
+function enableBleKeypad(button) {
+  const serviceId = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+  let device = null;
+  let retry = null;
+  let generation = 0;
+  button.hidden = false;
+
+  /** Invalidate pending GATT operations and immediately restore USB status. */
+  function disconnected() {
+    generation++;
+    bleOutput = null;
+    syncHardwareKeypad(true);
+    clearTimeout(retry);
+    button.textContent = device ? "Retrying BLE · Cancel" : "Connect BLE keypad";
+    if (device) retry = setTimeout(connect, 3000);
+  }
+
+  /** Subscribe before routing feedback, discarding stale connection attempts. */
+  async function connect() {
+    const current = ++generation;
+    const target = device;
+    try {
+      const server = await target.gatt.connect();
+      if (current !== generation) return;
+      const service = await server.getPrimaryService(serviceId);
+      const output = await service.getCharacteristic(serviceId.replace("0001-", "0002-"));
+      const input = await service.getCharacteristic(serviceId.replace("0001-", "0003-"));
+      await input.startNotifications();
+      if (current !== generation) return;
+      input.oncharacteristicvaluechanged = (event) => {
+        if (current !== generation) return;
+        const value = event.target.value;
+        if (value.byteLength === 1) processKeypadData(String.fromCharCode(value.getUint8(0)));
+      };
+      // Serialize writes at the minimum ATT payload size. A failed fragment
+      // requires a fresh connection so the next JSON line cannot be appended.
+      let writes = Promise.resolve();
+      bleOutput = (message) => {
+        const bytes = new TextEncoder().encode(JSON.stringify(message) + "\n");
+        writes = writes.then(async () => {
+          for (let i = 0; i < bytes.length && current === generation; i += 20)
+            await output.writeValueWithResponse(bytes.slice(i, i + 20));
+        }).catch(() => {
+          if (current === generation) target.gatt.disconnect();
+        });
+      };
+      button.textContent = "Disconnect BLE keypad";
+      syncHardwareKeypad(true);
+    } catch (error) {
+      if (current !== generation) return;
+      console.error("BLE keypad connection failed", error);
+      if (target.gatt.connected) target.gatt.disconnect();
+      else disconnected();
+    }
+  }
+
+  // Cancel pending device selection as well as active or retrying connections.
+  cancelBle = () => {
+    generation++;
+    if (!device) return;
+    const previous = device;
+    device = null;
+    previous.removeEventListener("gattserverdisconnected", disconnected);
+    previous.gatt.disconnect();
+    disconnected();
+  };
+
+  button.onclick = async () => {
+    if (device) return cancelBle();
+    if (window.DartScoratorMatchMode?.blocked || window.DartScoratorGameEnded) return;
+    const selection = ++generation;
+    button.disabled = true;
+    try {
+      const selected = await window.navigator.bluetooth.requestDevice({ filters: [{ services: [serviceId] }] });
+      if (selection !== generation) return;
+      device = selected;
+      device.addEventListener("gattserverdisconnected", disconnected);
+      button.textContent = "Connecting BLE · Cancel";
+      connect();
+    } catch (error) {
+      if (error.name !== "NotFoundError") console.error("BLE keypad unavailable", error);
+    } finally {
+      button.disabled = Boolean(keypadAssignment?.channel && !keypadAssignment.here);
+    }
+  };
+}
+
 /** Use the configured bridge address, alternating with the kiosk fallback after a disconnect. */
 function getWebSocketUrl() {
   // Use gameData's WebSocket URLs
@@ -56,6 +156,7 @@ function reconnectToKeyserver() {
 
 /** Send firmware display and LED commands only while this game owns the keypad. */
 function sendToKeyserver(message) {
+  if (bleOutput) return bleOutput(message);
   if (gameData?.keyserverConnected && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
 
@@ -97,12 +198,12 @@ function renderHardwareKeypad() {
 }
 
 /** Start or stop the scoring input and restore the device output when the assignment becomes usable. */
-function syncHardwareKeypad() {
+function syncHardwareKeypad(transportChanged = false) {
   const wasConnected = gameData.keyserverConnected;
   const legacyMain = supportsKeypadAssignment === false && window.DartScoratorChannel.isMain;
-  gameData.keyserverConnected = keypadDeviceConnected && Boolean(keypadAssignment?.here || legacyMain);
+  gameData.keyserverConnected = Boolean(bleOutput || (keypadDeviceConnected && (keypadAssignment?.here || legacyMain)));
   renderHardwareKeypad();
-  if (!wasConnected && gameData.keyserverConnected) {
+  if ((transportChanged || !wasConnected) && gameData.keyserverConnected) {
     welcomeKeyserver();
     const bullOff = window.DartScoratorBullOff;
     if (bullOff?.open(gameData)) bullOff.blinkKeys(gameData);
@@ -229,9 +330,12 @@ function listenToKeyserver() {
         syncHardwareKeypad();
       } else if (data.type === "keypad-assignment") {
         keypadAssignment = data;
+        // A USB-connected BLE keypad can otherwise score on two boards.
+        if (bleButton) bleButton.disabled = Boolean(data.channel && !data.here);
+        if (data.channel && !data.here) cancelBle?.();
         keypadSelectionPending = false;
         syncHardwareKeypad();
-      } else if (data.type === "keypress" && gameData.keyserverConnected) {
+      } else if (data.type === "keypress" && !bleOutput && gameData.keyserverConnected) {
         processKeypadData(data.data);
       }
     } catch (error) {
@@ -241,13 +345,13 @@ function listenToKeyserver() {
 
   peer.addEventListener("close", () => {
     if (socket !== peer) return;
-    stopListeningToKeyserver();
+    stopListeningToKeyserver(true);
     reconnectToKeyserver();
   });
 }
 
 /** Drop this scoring subscription and cancel its retry when the page leaves or loses its match. */
-function stopListeningToKeyserver() {
+function stopListeningToKeyserver(bridgeLost = false) {
   clearTimeout(keyserverReconnectTimer);
   const peer = socket;
   socket = null;
@@ -255,6 +359,9 @@ function stopListeningToKeyserver() {
   supportsKeypadAssignment = null;
   keypadAssignment = null;
   keypadDeviceConnected = false;
+  // A transient USB bridge outage must leave independent BLE scoring active.
+  if (!bridgeLost) cancelBle?.();
+  if (bleButton) bleButton.disabled = false;
   keypadSelectionPending = false;
   if (gameData) syncHardwareKeypad();
 }
