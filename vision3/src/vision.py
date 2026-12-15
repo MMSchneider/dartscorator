@@ -73,6 +73,7 @@ class Vision:
         self.preferred = int(saved[0]) if saved else (camera if isinstance(camera, int) else 0)
         self.mode = "configured" if camera is not None else "auto"
         self.camera = camera
+        # Request Full HD for physical devices. Leave file inputs at their native size.
         self.resolution = resolution
         self.detector = detector
         self.model = model
@@ -92,7 +93,9 @@ class Vision:
         self.ready = False
         self.latest = {}
         self.images = {}
+        self.debug_frame = None
         self.preview = None
+        self.frame_size = None
         self.state = "Reference needed"
         self.armed = False
         invalid = self.db.execute("SELECT value FROM settings WHERE key='reference_invalid'").fetchone()
@@ -194,7 +197,9 @@ class Vision:
             if not self.enabled:
                 raise RuntimeError("Enable Vision 3 first.")
             target = self.configured_camera if mode == "configured" else index if mode == "manual" else None
-            self._switch(target)
+            # Reuse an existing stream when another client selects the same host device.
+            if target != self.camera or (target is not None and not (self.thread and self.thread.is_alive())):
+                self._switch(target)
             self.mode = mode
             if mode in ("manual", "auto"):
                 with self.lock, self.db:
@@ -236,17 +241,19 @@ class Vision:
         while not self.camera_stop.is_set():
             camera = cv2.VideoCapture(self.camera)
             try:
-                if self.resolution:
+                size = self.resolution
+                if not size and (isinstance(self.camera, int) or str(self.camera).startswith("/dev/video")):
+                    size = (1920, 1080)
+                if size:
                     camera.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-                    camera.set(cv2.CAP_PROP_FRAME_WIDTH, self.resolution[0])
-                    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, self.resolution[1])
+                    camera.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
+                    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
                 while not self.camera_stop.is_set():
                     ok, frame = camera.read()
                     if not ok:
                         break
                     timestamp = time.time()
                     encoded = jpeg(frame)
-                    frame = cv2.imdecode(np.frombuffer(encoded, np.uint8), cv2.IMREAD_COLOR)
                     with self.frame_lock:
                         result = self.detect(frame)
                         with self.lock:
@@ -279,7 +286,9 @@ class Vision:
         self.darts.clear()
         self.latest = {}
         self.images = {}
+        self.debug_frame = None
         self.preview = None
+        self.frame_size = None
         self.state = "Waiting for board to settle" if self.reference else "Reference needed"
 
     @staticmethod
@@ -565,7 +574,9 @@ class Vision:
                             (uuid.uuid4().hex, json.dumps(record), encoded))
 
     def status(self):
-        return {"cameraReady": self.ready, "cameraId": str(self.camera) if self.camera is not None else None,
+        return {"resolution": self.frame_size if self.ready else None,
+                "cameraMode": self.mode, "preferredCamera": self.preferred,
+                "cameraReady": self.ready, "cameraId": str(self.camera) if self.camera is not None else None,
                 "referenceReady": self.empty is not None, "calibrationReady": self.empty is not None,
                 "cameraConfigured": self.camera is not None, "visionAvailable": self.ready and self.empty is not None, "state": self.state,
                 "capturePending": self.pending is not None, "modelVersion": self.model,
@@ -728,6 +739,24 @@ class Vision:
             self.last_image = encoded
             self.last_timestamp = timestamp
         frame_id = uuid.uuid4().hex
+        # Hold one snapshot. Only debug clients need two additional full-resolution JPEGs.
+        self.debug_frame = (frame, mask, darts)
+        self.images = {"frame": encoded}
+        # Share the original JPEG with every preview. Downscaling here loses detail before zoom.
+        self.preview = encoded
+        self.frame_size = list(frame.shape[1::-1])
+        if comparison_image is not None:
+            self.images["comparison"] = comparison_image
+        calibration = self.reference[0]["board"] if self.reference and not self.reference_invalid else None
+        self.latest = {"board": calibration or result["board"], "frameId": frame_id, "captureTimestamp": timestamp, "comparison": comparison,
+                       "candidates": darts, "acceptedDarts": self.darts.copy(), "message": message}
+
+
+    def debug_images(self):
+        """Under the vision lock, render overlays once per requested frame for all debug clients."""
+        if self.debug_frame is None or "ai" in self.images:
+            return dict(self.images)
+        frame, mask, darts = self.debug_frame
         overlay = frame.copy()
         changed_pixels = cv2.resize(mask, frame.shape[1::-1], interpolation=cv2.INTER_NEAREST) != 0
         overlay[changed_pixels] = (0, 180, 255)
@@ -739,14 +768,5 @@ class Vision:
             cv2.circle(ai, point, 6, color, 2)
             cv2.putText(ai, f'{dart.get("label", "?")} {dart["confidence"]:.0%}', point,
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
-        self.images = {"frame": encoded, "mask": jpeg(overlay), "ai": jpeg(ai)}
-        preview = frame
-        height, width = frame.shape[:2]
-        if width > 800:
-            preview = cv2.resize(frame, (800, round(800 * height / width)), interpolation=cv2.INTER_AREA)
-        self.preview = jpeg(preview, quality=70)
-        if comparison_image is not None:
-            self.images["comparison"] = comparison_image
-        calibration = self.reference[0]["board"] if self.reference and not self.reference_invalid else None
-        self.latest = {"board": calibration or result["board"], "frameId": frame_id, "captureTimestamp": timestamp, "comparison": comparison,
-                       "candidates": darts, "acceptedDarts": self.darts.copy(), "message": message}
+        self.images.update(mask=jpeg(overlay), ai=jpeg(ai))
+        return dict(self.images)

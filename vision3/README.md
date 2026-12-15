@@ -1,6 +1,8 @@
 # Vision 3 webcam tester
 
-Vision 3 runs separately from Vision 1 and Vision 2. Use **Settings → Vision → Vision 3 → Open Vision 3**. The worker starts disabled in managed mode. Switching on another version disables it. Visit the scorer over localhost or HTTPS to grant browser camera access. The tester sends frames to the scorer host and keeps its scores separate from live matches.
+Vision 3 runs separately from Vision 1 and Vision 2. Use **Settings → Vision → Vision 3 → Open Vision 3**. The worker starts disabled in managed mode. Switching on another version disables it. In the scorer, Live throw, Camera debug and Local learning use a single host camera. Start it once from Live throw or Local learning. Switching or stopping the device affects all views. The host requests 1920 × 1080 MJPEG by default and displays the actual frame size. Set `DEEPDARTS_CAMERA_RESOLUTION=1280x720` before starting the worker to request a smaller image on slower hardware. Higher resolutions increase preview bandwidth and archive storage.
+
+After saving your framing, remove all darts and use **Capture empty board** in Live throw. Wait for confirmation before throwing. The worker stores this reference and uses it across views and restarts while the camera geometry matches. Remove the darts to reset the test round. Use **Camera debug** to inspect the reference and change mask. Test throws do not change match scores or supply manual X01 labels. **Model training** manages optional detector retraining. **Vision settings → Local learning** manages score-combination learning from actual games.
 
 The native Linux installer with Vision enabled also stages this worker on Raspberry Pi OS and Linux. It uses a private loopback port and stores the database and saved captures under the installation’s `data/vision3`. Reinstall with Vision enabled to add the worker to an older runtime. A disabled checkbox indicates that the worker is unavailable.
 
@@ -37,7 +39,7 @@ $env:DARTS_VISION3_ENDPOINT = "127.0.0.1:18088"
 npm start
 ```
 
-Keep any existing Vision 1 and 2 endpoint settings. The public route is `/vision3/`. Keep the worker bound to loopback and use a trusted network. The optional `--camera 0` selects a server camera for the debug and training tools instead of using the browser webcam. The managed worker honours `VISION3_DATA_DIR` and `VISION3_STOP_REQUEST`. Without a data directory override, state lives in `vision3/.webcam-run/`.
+Keep any existing Vision 1 and 2 endpoint settings. The public route is `/vision3/`. Keep the worker bound to loopback and use a trusted network. The optional `--camera 0` configures a host device at startup. The managed worker honours `VISION3_DATA_DIR` and `VISION3_STOP_REQUEST`. Without a data directory override, state lives in `vision3/.webcam-run/`.
 
 ### Model and limitations
 
@@ -55,11 +57,11 @@ python -m pip install -r requirements-live-opencv.txt
 python webcam.py
 ```
 
-Open [the local webcam tester](http://localhost:8000), click **Start camera**, and allow camera access. The camera names become available after you grant permission. Pick the webcam from the **Camera** menu. Keep the entire outer double ring in view for automatic calibration. The app searches again if the camera moves, and uses the latest calibration to score dart tips on a perspective-corrected board. The preview stays at the camera's original angle.
+For standalone browser capture without a configured server camera, use localhost or HTTPS. Open [the local webcam tester](http://localhost:8000), click **Start camera**, and allow camera access. The camera names become available after you grant permission. Pick the webcam from the **Camera** menu. Keep the entire outer double ring in view for automatic calibration. The app searches again if the camera moves, and uses the latest calibration to score dart tips on a perspective-corrected board. The preview stays at the camera's original angle.
 
 The tester requests 1920 × 1080 and uses the resolution the camera returns. **Digital zoom** magnifies the live preview and sends the centered zoomed area to the detector. For an off-center board, turn on **Manual crop** and drag the square into place, or focus it and use the arrow keys. Use **Crop zoom** to resize it. Leave a little space around the whole double ring. **Reset crop** centers it again.
 
-Press **Empty board** with the darts removed to clear the scores and save the current empty view. Use **New darts** to reset the three throw slots at any time. Both buttons ignore detections in areas that look unchanged from the moment you pressed the button. The reference is held for the camera session and is discarded if a substantial board movement is detected.
+In standalone browser mode, press **Empty board** with the darts removed to clear the scores and save the current empty view. Use **New darts** to reset the three throw slots at any time. Both buttons ignore detections in areas that look unchanged from the moment you pressed the button. The reference is held for the camera session and is discarded if a substantial board movement is detected.
 
 Use **Capture photo** to freeze the current framing for labeling. Click a visible dart tip, choose Single, Double, or Triple, then choose its segment on the keypad. The keypad also has 25, 50, and Miss. Mark only darts visible in the photo. Check the four **Board points**, or place them manually if the model could not find them, and confirm them before saving. For a photo with no darts, select **This photo shows an empty board**. Each save creates an `image.jpg` and `labels.json` pair under `.webcam-run/captures/` by default. The `xy` field has the four normalized calibration points followed by the normalized dart tips.
 

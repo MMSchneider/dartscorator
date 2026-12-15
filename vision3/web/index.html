@@ -11,20 +11,24 @@
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <nav class="vision-nav topbar-inner"><a href="./debug">Camera Testing &amp; Debug</a> · <a href="./training">Training &amp; Model Performance</a></nav>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>DeepDarts</div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Vision 3</div>
       <button id="sound" class="button secondary sound" type="button" aria-pressed="true" aria-label="Sound cues">
         <span class="sound-icon" aria-hidden="true"></span><span id="sound-label">Sound on</span>
       </button>
     </div>
   </header>
+  <nav class="vision-nav topbar-inner" aria-label="Vision 3">
+    <a href="./" aria-current="page">Live throw</a>
+    <a href="./debug">Camera debug</a>
+    <a href="./training">Model training</a>
+  </nav>
   <main>
     <div class="page-heading">
       <div>
-        <h1>Live detection</h1>
-        <p>Test your DeepDarts model with a live camera.</p>
+        <h1>Live throw</h1>
+        <p id="camera-guide">Test throws here without changing match scores.</p>
         <p id="learned-combination" hidden></p>
       </div>
       <div class="model">
@@ -48,11 +52,11 @@
         <div class="camera-controls">
           <label for="camera">Camera</label>
           <div class="select-wrap">
-            <select id="camera" aria-label="Webcam">
+            <select id="camera" disabled aria-label="Webcam">
               <option value="">Default camera</option>
             </select>
           </div>
-          <button id="camera-toggle" class="button primary" type="button">
+          <button id="camera-toggle" disabled class="button primary" type="button">
             <span class="play-icon" aria-hidden="true"></span><span id="camera-action">Start camera</span>
           </button>
         </div>
@@ -111,6 +115,12 @@
             <span class="state-dot" aria-hidden="true"></span>
             <div><strong id="board-label">Waiting for camera</strong><p id="board-detail">The board calibrates as soon as it’s in view.</p></div>
           </div>
+        </section>
+        <section id="reference-panel" class="panel reference-panel" hidden>
+          <h2>Empty board</h2>
+          <p>Remove all darts and wait for the board to settle. Capture again after moving the camera or changing the crop.</p>
+          <div id="reference-action"></div>
+          <p id="reference-status" role="status"></p>
         </section>
         <section class="panel round-panel" aria-labelledby="round-heading">
           <header class="round-header">

@@ -10,9 +10,14 @@
   <script type="module" src="./vision.js"></script>
 </head>
 <body data-view="training">
+  <nav class="vision-nav topbar-inner" aria-label="Vision 3">
+    <a href="./">Live throw</a>
+    <a href="./debug">Camera debug</a>
+    <a href="./training" aria-current="page">Model training</a>
+  </nav>
   <main class="vision-page">
-    <nav><a href="./">Scoring</a> · <a href="./debug">Camera Testing &amp; Debug</a></nav>
     <h1>Training &amp; Model Performance</h1>
+    <p>This page manages detector retraining. Local learning in Vision settings learns score combinations from manual X01 visits. Live throw tests the shared camera without creating match labels.</p>
     <h2>Collection and readiness</h2>
     <p id="status" role="status"></p>
     <label><input id="collection" type="checkbox" disabled> Collect training samples</label>

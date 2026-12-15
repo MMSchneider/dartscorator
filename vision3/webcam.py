@@ -261,7 +261,7 @@ class WebcamHandler(BaseHTTPRequestHandler):
             elif path in ("/api/v1/debug", "/api/v1/preview"):
                 from base64 import b64encode
 
-                frames = dict(self.vision.images)
+                frames = self.vision.debug_images() if path == "/api/v1/debug" else {}
                 if path == "/api/v1/preview":
                     after = parse_qs(urlsplit(self.path).query).get("after", [None])[0]
                     frames = ({"frame": self.vision.preview} if self.vision.preview
@@ -328,6 +328,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
                 return
             with self.vision.lock:
                 if path == "/api/v1/reference":
+                    if payload.get("cameraId", str(self.vision.camera)) != str(self.vision.camera):
+                        return self.send_json(409, {"error": "Camera changed. Check the preview and retry."})
                     self.vision.capture(payload.get("anchors"))
                 elif path in ("/api/v1/retraining", "/api/v1/boundary-activation"):
                     if type(payload.get("enabled")) is not bool:
@@ -422,6 +424,9 @@ def main():
     from src.config import load_config
     from src.live import LiveDetector
 
+    # Leave CPU time for scoring and the desktop on small hosts during continuous inference.
+    import cv2
+    cv2.setNumThreads(max(1, min(2, (os.cpu_count() or 2) - 1)))
     if args.backend == "tensorflow":
         import tensorflow as tf
 

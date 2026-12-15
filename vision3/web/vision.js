@@ -18,6 +18,12 @@
 
 /** Render server camera diagnostics, reference controls and training status. */
 const get = id => document.getElementById(id);
+if (location.pathname.startsWith("/vision3/")) {
+  const back = document.createElement("a");
+  back.href = "/settings.html#vision";
+  back.textContent = "Vision settings";
+  document.querySelector(".vision-nav").append(back);
+}
 const debug = document.body.dataset.view === "debug";
 let snapshot;
 let updating = false;
@@ -47,8 +53,8 @@ async function poll() {
     if (!response.ok) throw new Error("Camera status unavailable.");
     snapshot = await response.json();
     get("status").textContent = snapshot.cameraReady
-      ? [snapshot.state, snapshot.message].filter(Boolean).join(" · ")
-      : "Configured camera unavailable.";
+      ? [snapshot.resolution?.join(" × "), snapshot.state, snapshot.capturePending ? "Waiting for stable board…" : snapshot.message].filter(Boolean).join(" · ")
+      : "Start the shared host camera in Live throw or Vision settings.";
     if (debug) {
       get("capture").disabled = !snapshot.cameraReady || snapshot.capturePending;
       get("comparison").textContent = snapshot.comparison ?? "Reference needed";

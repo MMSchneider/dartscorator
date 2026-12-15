@@ -80,10 +80,26 @@ class VisionTest(unittest.TestCase):
             self.vision.set_enabled(True)
             self.assertTrue(opened.wait(2))
             self.vision.set_enabled(True)
+            self.vision.change_camera("manual", 0)
             self.assertFalse(self.vision.set_enabled(False))
+            camera.return_value.set.assert_any_call(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+            camera.return_value.set.assert_any_call(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
             camera.assert_called_once_with(0)
             camera.return_value.release.assert_called_once()
             self.assertFalse(self.vision.stop.is_set())
+
+    def test_shared_preview(self):
+        """Both clients receive the full camera JPEG and the actual negotiated dimensions."""
+        frame = np.full((1080, 1920, 3), 120, np.uint8)
+        encoded = self.feed(frame, count=1)
+        self.assertIs(self.vision.preview, encoded)
+        self.assertNotIn("ai", self.vision.images)
+        debug = self.vision.debug_images()
+        self.assertIs(debug["frame"], encoded)
+        self.assertIs(debug["ai"], self.vision.debug_images()["ai"])
+        self.assertEqual(self.vision.status()["resolution"], [1920, 1080])
+        self.feed(self.empty, count=1)
+        self.assertEqual(self.vision.status()["resolution"], [256, 256])
 
     def test_shared_framing(self):
         """Remember zoom and square independently, isolating cameras and preserving tip geometry."""

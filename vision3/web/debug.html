@@ -10,8 +10,12 @@
   <script type="module" src="./vision.js"></script>
 </head>
 <body data-view="debug">
+  <nav class="vision-nav topbar-inner" aria-label="Vision 3">
+    <a href="./">Live throw</a>
+    <a href="./debug" aria-current="page">Camera debug</a>
+    <a href="./training">Model training</a>
+  </nav>
   <main class="vision-page">
-    <nav><a href="./">Scoring</a> · <a href="./training">Training &amp; Model Performance</a></nav>
     <h1>Camera Testing &amp; Debug</h1>
     <p id="status" role="status"></p>
     <button id="capture">Capture empty-board reference</button>

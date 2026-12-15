@@ -25,7 +25,7 @@ if (location.pathname.startsWith("/vision3/")) {
   const back = document.createElement("a");
   back.href = "/settings.html#vision";
   back.textContent = "Vision settings";
-  document.querySelector(".vision-nav").prepend(back, " · ");
+  document.querySelector(".vision-nav").append(back);
 }
 
 const byId = id => document.getElementById(id);
@@ -203,13 +203,13 @@ function cameraView() {
 }
 
 function openCapture() {
-  if (!stream || video.readyState < 2 || captureEditor.isOpen) return;
+  if (captureEditor.isOpen || (serverCamera ? !serverPreview.naturalWidth : !stream || video.readyState < 2)) return;
   const view = cameraView();
   const photo = document.createElement("canvas");
   photo.width = view.width;
   photo.height = view.height;
   photo.getContext("2d").drawImage(
-    video, view.x, view.y, view.width, view.height, 0, 0, view.width, view.height,
+    serverCamera ? serverPreview : video, view.x, view.y, view.width, view.height, 0, 0, view.width, view.height,
   );
   const suggested = overlayResult?.board?.anchors?.map(([nx, ny]) => {
     const x = (nx * cameraWidth() - view.x) / view.width;
@@ -437,7 +437,7 @@ function watchMotion(activeSession, now) {
 }
 
 async function refreshCameras(selected = camera.value) {
-  if (!navigator.mediaDevices?.enumerateDevices) return;
+  if (serverCamera || !navigator.mediaDevices?.enumerateDevices) return;
   try {
     const cameras = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === "videoinput");
     camera.replaceChildren(new Option("Default camera", ""));
@@ -700,7 +700,10 @@ async function detectContinuously(activeSession) {
 }
 
 cameraButton.addEventListener("click", () => {
-  if (serverCamera) return;
+  if (serverCamera) {
+    void changeHostCamera();
+    return;
+  }
   if (stream) {
     stopCamera();
   } else {
@@ -709,7 +712,8 @@ cameraButton.addEventListener("click", () => {
   }
 });
 camera.addEventListener("change", () => {
-  if (stream) void startCamera(camera.value);
+  if (serverCamera) updateHostButton();
+  else if (stream) void startCamera(camera.value);
 });
 modelSelect.addEventListener("change", () => {
   detectionRevision++;
@@ -743,7 +747,18 @@ digitalZoom.addEventListener("input", () => {
   setText(byId("digital-zoom-value"), `${digitalZoom.value}×`);
   invalidateFraming();
 });
-emptyButton.addEventListener("click", () => resetRound(true));
+emptyButton.addEventListener("click", async () => {
+  if (!serverCamera) return resetRound(true);
+  emptyButton.disabled = true;
+  try {
+    await updateVision("reference", {cameraId: framingCamera});
+    showNotice();
+    byId("reference-status").textContent = "Waiting for a stable, clear board…";
+  } catch (error) {
+    showNotice(error.message);
+    byId("reference-status").textContent = error.message;
+  }
+});
 newDartsButton.addEventListener("click", () => resetRound(false));
 capturePhotoButton.addEventListener("click", openCapture);
 cropZoom.addEventListener("input", () => {
@@ -798,7 +813,6 @@ setInterval(async () => {
   stopCamera();
   showNotice("Vision 3 is off or unavailable. Check Vision settings.");
 }, 1500);
-void refreshCameras();
 void fetch("./api/model")
   .then(response => {
     if (!response.ok) throw new Error("Model unavailable");
@@ -897,15 +911,66 @@ viewport.addEventListener("click", async event => {
   drawOverlay();
 });
 
+let hostId = null;
+let switching = false;
+
+/** Display the action for the shared device, including a selection made in another tab. */
+function updateHostButton() {
+  const running = hostId !== null;
+  const stop = running && camera.value === hostId;
+  cameraButton.classList.toggle("running", stop);
+  setText(byId("camera-action"), stop ? "Stop camera" : running ? "Switch camera" : "Start camera");
+}
+
+/** Only an explicit user action can start or stop the worker's shared camera. */
+async function changeHostCamera() {
+  if (switching) return;
+  switching = cameraButton.disabled = camera.disabled = true;
+  try {
+    const mode = camera.value === hostId ? "off" : camera.value === "configured" ? "configured" : "manual";
+    await updateVision("cameras", {mode, index: Number(camera.value)});
+    showNotice();
+  } catch (error) {
+    showNotice(error.message);
+  } finally {
+    switching = cameraButton.disabled = camera.disabled = false;
+  }
+}
+
+/** Managed pages always follow the worker. Standalone use retains browser capture. */
 async function watchServerCamera() {
   let response = await fetch("./api/v1/status", {signal: AbortSignal.timeout(5000)});
-  if (!response.ok || !(await response.json()).cameraConfigured) return;
+  if (!response.ok) throw new Error("Cannot read Vision 3 status.");
+  const initial = await response.json();
+  if (!location.pathname.startsWith("/vision3/") && !initial.cameraConfigured) {
+    camera.disabled = cameraButton.disabled = false;
+    await refreshCameras();
+    return;
+  }
   serverCamera = true;
   stopCamera();
-  camera.disabled = cameraButton.disabled = modelSelect.disabled = true;
-  setText(byId("camera-action"), "Server camera");
+  modelSelect.disabled = true;
+  byId("camera-guide").textContent =
+    "One host camera feeds Live throw, Camera debug and Local learning. Test throws stay separate from X01 games.";
+  byId("reference-panel").hidden = false;
+  byId("reference-action").append(emptyButton);
+  emptyButton.className = "button primary";
+  emptyButton.textContent = "Capture empty board";
+  newDartsButton.hidden = true;
+  byId("round-feedback").hidden = false;
+  byId("round-feedback").textContent = "Remove all darts to begin a new round.";
+  const list = await fetch("./api/v1/cameras", {signal: AbortSignal.timeout(9000)});
+  if (!list.ok) throw new Error("Cannot list host cameras.");
+  const {devices, preferred, configured} = await list.json();
+  camera.replaceChildren();
+  if (configured) camera.add(new Option("Startup camera", "configured"));
+  for (const id of new Set([...Object.keys(devices), String(preferred), "0", "1", "2", "3"])) {
+    camera.add(new Option(devices[id] || "Camera " + id + " (manual index)", id));
+  }
+  camera.value = initial.cameraMode === "configured" ? "configured" : String(preferred);
+  camera.disabled = cameraButton.disabled = false;
   applyCrop.hidden = manualCalibration.hidden = false;
-  let frameId, capturePending = false;
+  let frameId, capturePending = false, previousPreferred = initial.preferredCamera;
   while (true) {
     try {
       response = await fetch(`./api/v1/preview?after=${frameId ?? ""}`, {signal: AbortSignal.timeout(5000)});
@@ -916,14 +981,32 @@ async function watchServerCamera() {
         await serverPreview.decode();
         frameId = frame.frameId;
       }
+      const current = frame.cameraMode === "configured" ? "configured" : frame.cameraId;
+      if (current !== hostId || frame.preferredCamera !== previousPreferred) {
+        const selected = current ?? String(frame.preferredCamera);
+        if (![...camera.options].some(option => option.value === selected)) {
+          camera.add(new Option("Camera " + selected, selected));
+        }
+        camera.value = selected;
+        previousPreferred = frame.preferredCamera;
+        hostId = current;
+        frameId = frame.frameId;
+        if (!switching) showNotice();
+      }
+      updateHostButton();
       syncFraming(frame);
       const live = frame.cameraReady && Boolean(frameId);
       serverPreview.hidden = viewport.hidden = !live;
       byId("placeholder").hidden = live;
-      applyCrop.disabled = cropToggle.disabled = digitalZoom.disabled = manualCalibration.disabled = !live;
+      capturePhotoButton.disabled = applyCrop.disabled = cropToggle.disabled = digitalZoom.disabled = manualCalibration.disabled = !live;
       const feedStatus = byId("feed-status");
       feedStatus.dataset.live = live;
       feedStatus.lastChild.nodeValue = live ? "Live" : "Camera off";
+      setText(byId("feed-details"), live ? "Host · " + frame.resolution.join(" × ") : "Shared host camera");
+      emptyButton.disabled = !live || frame.capturePending;
+      byId("reference-status").textContent = !live ? "Start the host camera first." :
+        frame.capturePending ? "Waiting for a stable, clear board…" :
+        frame.message || (frame.referenceReady ? "Reference ready" : "No matching reference yet.");
       const darts = frame.acceptedDarts ?? [];
       if (live && frame.state === "Empty board" && tracker.darts.length) {
         tracker.lastTotal = tracker.darts.reduce((total, dart) => total + dart.score, 0);
@@ -932,13 +1015,16 @@ async function watchServerCamera() {
       if (live && darts.length > tracker.darts.length) playCue([710, 990]);
       tracker.darts = live ? darts : [];
       overlayResult = live ? {board: frame.board, darts: darts.map((dart, slot) => ({...dart, slot}))} : null;
-      if (capturePending && !frame.capturePending && frame.message) showNotice(frame.message);
+      if (capturePending && !frame.capturePending && frame.message) showNotice(frame.referenceReady ? "" : frame.message);
       capturePending = frame.capturePending;
       renderScores();
       drawOverlay();
-      boardStatus("searching", live ? frame.state : "Camera unavailable",
-                  frame.comparison ?? "Capture an empty reference in Camera Testing & Debug.");
+      boardStatus(frame.referenceReady ? "empty" : "searching", live ? frame.state : "Camera off",
+                  !live ? (frame.cameraConfigured ? "Waiting for frames. Check camera access." : "Select a host camera and press Start camera.") :
+                  frame.comparison ?? "Clear the board and capture an empty reference.");
     } catch (error) {
+      emptyButton.disabled = true;
+      serverPreview.hidden = viewport.hidden = true;
       boardStatus("searching", "Camera unavailable", error.message);
     }
     await new Promise(resolve => setTimeout(resolve, 350));

@@ -33,6 +33,7 @@
   let cameraBusy = false;
   let pendingAction = "";
   let cameraMode = "";
+  let previousCamera;
   let initialized = false;
 
   const framing = document.getElementById("v3-framing");
@@ -189,13 +190,23 @@
       const response = await fetch(api + "preview", {cache: "no-store", signal: AbortSignal.timeout(4000)});
       if (!response.ok) throw new Error("Camera preview unavailable.");
       const data = await response.json();
+      // Mirror a device selected in Live throw without discarding a pending local choice.
+      if (previousCamera !== data.preferredCamera && data.preferredCamera != null) {
+        if (previousCamera != null) {
+          const id = String(data.preferredCamera);
+          if (![...device.options].some(option => option.value === id)) device.add(new Option("Camera " + id, id));
+          device.value = id;
+        }
+        previousCamera = data.preferredCamera;
+      }
+      cameraMode = data.cameraMode ?? cameraMode;
       framing.hidden = !data.cameraReady || !data.images.frame;
       if (!framing.hidden) {
         syncFrame(data);
         view.src = "data:image/jpeg;base64," + data.images.frame;
       }
       message.textContent = data.cameraReady ?
-        "Camera " + data.cameraId + " · " + (data.referenceReady ? "Reference ready" :
+        "Camera " + data.cameraId + " · " + (data.resolution?.join(" × ") || "") + " · " + (data.referenceReady ? "Reference ready" :
           "Open Vision 3 to capture an empty board.") :
         data.cameraConfigured ? "Waiting for frames. Check the camera index, permissions and other apps using it." :
         cameraMode === "off" ? "Stopped. Automatic start is off." : "Waiting for X01 gameplay.";
