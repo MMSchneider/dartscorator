@@ -104,6 +104,7 @@ class LiveDetector:
             crops = [primary] if fallback == primary else [primary, fallback]
 
         best_unscored = []
+        best_maps = None
         for left, top, crop_width, crop_height in crops:
             crop = frame[top : top + crop_height, left : left + crop_width]
             rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
@@ -122,8 +123,13 @@ class LiveDetector:
                 {"x": float(x / width), "y": float(y / height), "confidence": float(probability)}
                 for (x, y), probability in zip(image_tips, confidence)
             ]
-            if sum(confidence) > sum(dart["confidence"] for dart in best_unscored):
+            # A calibrated host can still score tips without fresh landmarks. Preserve
+            # the matching heatmaps even on an empty frame with no candidate tips.
+            if (best_maps is None and not best_unscored) or sum(confidence) > sum(
+                dart["confidence"] for dart in best_unscored
+            ):
                 best_unscored = darts
+                best_maps = maps
             if cal is None:
                 continue
 
@@ -166,4 +172,4 @@ class LiveDetector:
                 },
                 "darts": darts,
             }
-        return {"board": None, "darts": best_unscored}
+        return {"board": None, "darts": best_unscored, "_maps": best_maps}

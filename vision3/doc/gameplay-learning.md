@@ -13,6 +13,12 @@ With Vision 3 enabled, expand **Local learning** and choose a camera attached to
 
 **Stop camera** releases the host device and suspends automatic start. **Auto during games** releases manual control and uses the selected index during X01 activity. The worker remembers the index across restarts. Auto and Stop stay selected across reloads and worker restarts. A manual preview returns to the startup default after a worker restart. **Use startup camera** restores that device. Device numbering may change after reconnecting hardware. Verify the preview and recapture the reference after changes.
 
+## Check board detection
+
+**Local learning** shows the current board status beside the camera preview and the X01 capture stage in the statistics. Select the small **i** next to any setting or statistic to read its explanation.
+
+**Board detected** means the detector found landmarks in the current frame. **Using saved calibration** means Live throw and learning can still project current dart tips using the matching empty-board reference. The reference supplies geometry only. It cannot supply missing dart detections. If the camera moved, capture a new empty reference. **Board not detected** means neither source is available. Check the framing and use **Set board landmarks** in Live throw if necessary.
+
 ## Read the X01 capture indicator
 
 In the main X01 header a pulsing green dot means the worker is receiving the game and has a live camera for collection. **Auto training on** means the scheduler is enabled. It can wait for data or pause during play. The camera policy, **Save visit images** and **Train automatically** are independent. Select **Stop camera** to stop automatic capture or disable **Train automatically** to pause learning from existing images.

@@ -68,6 +68,28 @@ class VisionTest(unittest.TestCase):
         result = detector.detect(np.zeros((480, 480, 3), np.uint8), None, 0)
         self.assertIn("board", result)
         self.assertIsInstance(result["darts"], list)
+        self.assertEqual(result["_maps"].size, 450)
+
+    def test_learning_follows_live_calibration(self):
+        """A missing landmark can use the same validated reference as Live throw, never a stale crop."""
+        from src.score_head import features
+
+        self.capture()
+        raw = {"board": None, "darts": [{"x": .5, "y": .5, "confidence": .95}], "_maps": np.zeros(450)}
+        projected = self.vision.process(self.empty, jpeg(self.empty), raw, 10)
+        self.assertEqual(self.vision.status()["boardSource"], "reference")
+        self.assertFalse(self.vision.status()["landmarksDetected"])
+        self.assertEqual(projected["board"], self.vision.latest["board"])
+        self.assertEqual(projected["darts"][0]["label"], self.vision.latest["candidates"][0]["label"])
+        self.assertIsNotNone(features(projected, self.vision.gray(self.empty)))
+        self.vision.set_region([.5, .5, .7])
+        invalid = self.vision.process(self.empty, jpeg(self.empty), raw, 11)
+        self.assertIsNone(invalid["board"])
+        self.assertIsNone(invalid["referenceRevision"])
+        self.assertEqual(self.vision.status()["boardSource"], "none")
+        self.feed(self.empty)
+        self.assertEqual(self.vision.status()["boardSource"], "detector")
+        self.assertTrue(self.vision.status()["landmarksDetected"])
 
     def test_camera_switch(self):
         """Repeated enables share a thread and disabling releases the device before returning."""

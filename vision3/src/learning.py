@@ -280,7 +280,7 @@ class Learning:
             camera="browser" if browser else str(self.vision.camera),
             crop=None if browser else self.vision.region,
             verifiedEmpty=not browser and self.vision.state == "Empty board",
-            reference=None if browser or not self.vision.reference else self.vision.reference[0]["revision"],
+            reference=None if browser else result.get("referenceRevision"),
         )
         try:
             self.frames.put_nowait((encoded, result, timestamp, context))
@@ -431,6 +431,11 @@ class Learning:
                 cameraMs=self.camera_ms,
                 scoreMs=self.score_ms,
                 estimate=self.current_estimate(),
+                captureStage=self.archive.stage if (
+                    self.archive and self.archive.game and self.vision.ready
+                    and self.vision.enabled and self.options["collection"]
+                    and time.monotonic() - self.last_game < 35
+                ) else None,
                 cameraReady=self.vision.ready,
                 enabled=self.vision.enabled,
             )

@@ -186,7 +186,7 @@ class Archive:
         """Track a stable calibrated empty → occupied → removed cycle with a bounded delay."""
         if not self.game:
             return
-        source = (context["camera"], context["model"], str(context.get("crop")), context.get("epoch"))
+        source = (context["camera"], context["model"], str(context.get("crop")), context.get("reference"), context.get("epoch"))
         if source != self.source or at - self.last > 3:
             self.reset()
             self.source = source
@@ -244,6 +244,7 @@ class Archive:
         # had three identical scores. Never reuse an earlier game's frame.
         vector = features(result, gray)
         if vector is None:
+            self.stage = "Detector features unavailable"
             return
         quality = ""
         if (

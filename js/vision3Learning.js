@@ -22,7 +22,7 @@
   const form = document.getElementById("v3-options");
   const status = document.getElementById("v3-worker");
   const saved = document.getElementById("v3-saved");
-  const button = form.querySelector("button");
+  const button = form.querySelector('button[type="submit"]');
   const rollback = document.getElementById("v3-rollback");
   const endpoint = "/vision3/api/learning";
   const host = document.getElementById("v3-host");
@@ -31,6 +31,86 @@
   const view = document.getElementById("v3-camera-view");
   const policy = document.getElementById("v3-policy");
   let collectionEnabled = true;
+
+  const boardStatus = document.createElement("p");
+  boardStatus.id = "v3-board-status";
+  boardStatus.hidden = true;
+  message.after(boardStatus);
+
+  /** Distinguish current landmarks from the reference that Live throw and learning can reuse. */
+  function showBoard(data) {
+    boardStatus.hidden = !data?.cameraReady;
+    if (boardStatus.hidden) return;
+    const savedBoard = data.boardSource === "reference";
+    const detected = data.landmarksDetected;
+    boardStatus.dataset.state = savedBoard ? "ready" : detected ? "detected" : "missing";
+    const label = savedBoard ? (detected ? "Board detected · saved calibration active" :
+      "Using saved calibration · landmarks not visible") :
+      detected ? "Board detected · capture an empty reference in Live throw" :
+      "Board not detected · check the crop or set landmarks in Live throw";
+    boardStatus.textContent = label + (savedBoard ? " · " + data.state : "");
+  }
+
+  /** Explain the control next to its label, including the units of fractional thresholds. */
+  const help = {
+    collection: "Save full camera images with confirmed three-dart X01 scores and verified empty boards locally. Turning this off keeps existing images.",
+    training: "Train on saved examples when enough data and CPU time are available. You can keep collecting images while training is off.",
+    gpu: "This learning model runs on the CPU. GPU training is unavailable.",
+    minimum: "Number of new or corrected training samples needed to start a run. At least five scored visits and three empty boards from separate validation games are also required.",
+    batch: "How many examples are processed together. Smaller batches let the trainer pause sooner when the scorer needs resources.",
+    interval: "Seconds between checks for enough new examples. A check may skip training if the computer is busy.",
+    cpu: "Pause training above this percentage of total computer CPU usage. Lower it if scoring feels slow.",
+    storageMB: "Maximum space for original JPEG images in MiB. New images stop at the limit. Database metadata and models use additional space.",
+    retention: "All keeps uncertain images for review. Accepted only skips those images. Neither choice deletes existing examples.",
+    minGain: "Required improvement on held-out examples before switching models. 0.01 means one percentage point. Other quality and speed checks must also pass.",
+    rollback: "Return to the previous model if performance on fresh examples drops by this much. 0.10 means ten percentage points.",
+    maxHeadMs: "Maximum evaluation time in milliseconds for the additional score model. This excludes the camera and original detector.",
+  };
+  const metricHelp = {
+    "Board status": "Live throw and learning share the same calibration. When fresh landmarks are missing, the saved reference can still locate the board. The capture stage shows what the X01 collector is waiting for.",
+    Storage: "Space used by saved camera images compared with your image limit.",
+    Archive: "Manual images have X01 scores. Empty images show a verified cleared board. Totals include quarantined images.",
+    Training: "Waiting examples have new labels. Used examples have been through training. Quarantined examples are excluded.",
+    Detector: "The original detector locates board landmarks and dart tips. Camera ready means frames are arriving.",
+    "Active learning model": "The extra score model used for predictions. Frozen detector means no locally trained model has been activated yet.",
+    "Latest candidate": "The most recent model evaluated, including candidates that did not pass the checks.",
+    "Last training": "When the most recent candidate was evaluated on separate games.",
+    Validation: "Exact measures complete three-score matches. Empty classification measures whether the board was correctly identified as empty or occupied.",
+    Resources: "Total CPU usage, memory used by Vision 3 and training speed in examples per second.",
+    Latency: "Camera processing and game score entry times are measured separately in milliseconds.",
+    "Latest estimate": "The additional model predicts three scores or an empty board. This never changes the match score.",
+  };
+
+  /** Keep each disclosure outside its label so opening help cannot change a setting. */
+  function addHelp(container, name, description, id) {
+    const info = document.createElement("button");
+    info.type = "button";
+    info.className = "v3-info";
+    info.textContent = "i";
+    info.setAttribute("aria-label", "About " + name);
+    info.setAttribute("aria-controls", id);
+    info.setAttribute("aria-expanded", "false");
+    const explanation = document.createElement("span");
+    explanation.id = id;
+    explanation.className = "v3-explanation";
+    explanation.hidden = true;
+    explanation.textContent = description;
+    info.addEventListener("click", () => {
+      explanation.hidden = !explanation.hidden;
+      info.setAttribute("aria-expanded", String(!explanation.hidden));
+    });
+    container.append(info, explanation);
+  }
+
+  for (const [name, description] of Object.entries(help)) {
+    const input = form.elements.namedItem(name);
+    const label = input.closest("label");
+    const wrapper = document.createElement("div");
+    wrapper.className = "v3-field";
+    label.before(wrapper);
+    wrapper.append(label);
+    addHelp(wrapper, label.textContent.trim(), description, "v3-help-" + name);
+  }
 
   /** An automatic camera stays selected while waiting, streaming and between games. */
   function showPolicy() {
@@ -167,6 +247,7 @@
     if (cameraBusy && action) pendingAction = action;
     if (cameraBusy || document.hidden || !panel.open || !panel.getClientRects().length) return;
     if (!window.DartScoratorVisionMode?.current().vision3) {
+      showBoard(null);
       host.disabled = framing.hidden = true;
       cameraMode = "";
       showPolicy();
@@ -214,6 +295,7 @@
         }
         previousCamera = data.preferredCamera;
       }
+      showBoard(data);
       cameraMode = data.cameraMode ?? cameraMode;
       showPolicy();
       framing.hidden = !data.cameraReady || !data.images.frame;
@@ -227,6 +309,7 @@
         data.cameraConfigured ? "Waiting for frames. Check the camera index, permissions and other apps using it." :
         cameraMode === "off" ? "Stopped. Automatic start is off." : "Waiting for X01 gameplay.";
     } catch (error) {
+      showBoard(null);
       framing.hidden = true;
       message.textContent = error.message || "Camera unavailable.";
     } finally {
@@ -271,6 +354,8 @@
     const metric = data.validation?.candidate;
     const estimates = data.estimate;
     const metrics = [
+      ["Board status", (boardStatus.hidden ? "Camera idle" : boardStatus.textContent.split(" · ")[0]) +
+        " · " + (data.captureStage || (!data.settings.collection ? "Collection off" : "Waiting for X01"))],
       ["Storage", data.storageMiB.toFixed(1) + " / " + data.settings.storageMB + " MiB"],
       ["Archive", data.total + " images · " + data.manual + " manual · " + data.empty + " empty"],
       ["Training", data.waiting + " waiting · " + data.used + " used · " + data.quarantine + " quarantined"],
@@ -286,14 +371,21 @@
       ["Latest estimate", estimates ? (estimates.emptyProbability >= .5 ? "Empty" : estimates.scores.join(" · ")) +
         " · " + (100 * estimates.emptyProbability).toFixed(1) + "% empty probability" : "No active estimate"],
     ];
-    document.getElementById("v3-summary").replaceChildren(...metrics.map(([title, value]) => {
-      const row = document.createElement("div");
-      row.className = "vision-choice text-break";
-      const label = document.createElement("strong");
-      label.textContent = title;
-      row.append(label, document.createTextNode(value));
-      return row;
-    }));
+    // Update values in place so polling preserves open help and keyboard focus.
+    const summary = document.getElementById("v3-summary");
+    metrics.forEach(([title, value], index) => {
+      let row = summary.children[index];
+      if (!row) {
+        row = document.createElement("div");
+        row.className = "vision-choice text-break v3-field";
+        const label = document.createElement("strong");
+        label.textContent = title;
+        row.append(label, document.createElement("span"));
+        addHelp(row, title, metricHelp[title], "v3-metric-" + index);
+        summary.append(row);
+      }
+      row.children[1].textContent = value;
+    });
     document.getElementById("v3-warning").textContent = data.limit ?
       "Image limit reached. Collection paused. Back up the archive or increase the limit." : data.error;
   }

@@ -1684,3 +1684,45 @@ body {
   background: #bdc9dc;
   border-color: #bdc9dc;
 }
+
+/* Local learning disclosures work with touch, keyboard and mouse. */
+#v3-device { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+#v3-learning .v3-field { position: relative; min-width: 0; }
+#v3-options .v3-field label { display: block; padding-right: 1.9rem; }
+#v3-summary .v3-field strong { padding-right: 1.9rem; }
+#v3-learning .v3-info {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: bold 1rem/1 Georgia, serif;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+#v3-summary .v3-info { top: .7rem; right: .75rem; }
+#v3-learning .v3-info:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: #b6dcff;
+  color: #10233c;
+}
+#v3-learning .v3-explanation:not([hidden]) {
+  display: block;
+  max-width: 32rem;
+  margin-top: .5rem;
+  padding-left: .65rem;
+  border-left: 2px solid #78b9fa;
+  font-size: .9rem;
+  line-height: 1.45;
+}
+#v3-board-status {
+  border-left: .3rem solid #f6b851;
+  padding: .5rem .85rem;
+  background: var(--surface-2);
+  font-weight: 600;
+}
+#v3-board-status[data-state="ready"] { border-color: #42cf94; }
+#v3-board-status[data-state="detected"] { border-color: #78b9fa; }

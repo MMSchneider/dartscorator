@@ -264,7 +264,7 @@ class Vision:
                         result = self.detect(frame)
                         with self.lock:
                             self.ready = True
-                            self.process(frame, encoded, result, timestamp)
+                            result = self.process(frame, encoded, result, timestamp)
                         if self.learning:
                             self.learning.observe(encoded, result, timestamp, time.time()-timestamp)
             except Exception:
@@ -580,7 +580,10 @@ class Vision:
                             (uuid.uuid4().hex, json.dumps(record), encoded))
 
     def status(self):
-        return {"resolution": self.frame_size if self.ready else None,
+        """Report fresh landmark detection separately from the usable shared board geometry."""
+        return {"boardSource": self.latest.get("boardSource", "none") if self.ready else "none",
+                "landmarksDetected": bool(self.ready and self.latest.get("landmarksDetected")),
+                "resolution": self.frame_size if self.ready else None,
                 "cameraMode": self.mode, "preferredCamera": self.preferred,
                 "cameraReady": self.ready, "cameraId": str(self.camera) if self.camera is not None else None,
                 "referenceReady": self.empty is not None, "calibrationReady": self.empty is not None,
@@ -604,6 +607,11 @@ class Vision:
         return matched
 
     def process(self, frame, encoded, result, timestamp):
+        """Verify one frame and return the shared board projection for gameplay learning.
+
+        Only the current detector response supplies heatmaps and tips. A compatible empty
+        reference may supply geometry when an angled view obscures individual landmarks.
+        """
         gray = self.gray(frame)
         geometry = self.geometry(frame)
         if self.previous is not None and np.mean(self.difference(gray, self.previous)) < 0.001:
@@ -754,9 +762,14 @@ class Vision:
         if comparison_image is not None:
             self.images["comparison"] = comparison_image
         calibration = self.reference[0]["board"] if self.reference and not self.reference_invalid else None
-        self.latest = {"board": calibration or result["board"], "frameId": frame_id, "captureTimestamp": timestamp, "comparison": comparison,
+        shared_board = calibration or result["board"]
+        source = "reference" if calibration else "detector" if shared_board else "none"
+        self.latest = {"board": shared_board, "boardSource": source, "landmarksDetected": bool(result["board"]),
+                       "frameId": frame_id, "captureTimestamp": timestamp, "comparison": comparison,
                        "candidates": darts, "acceptedDarts": self.darts.copy(), "message": message}
-
+        # Never pass accumulated throw history or unprojected tips as current observations.
+        return {**result, "board": shared_board, "darts": [d for d in darts if "label" in d],
+                "referenceRevision": self.reference[0]["revision"] if calibration else None}
 
     def debug_images(self):
         """Under the vision lock, render overlays once per requested frame for all debug clients."""
