@@ -99,6 +99,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     updatePlayerCards();
     // a game that was left while the popup of a won leg / set was open shows the popup again
     if (resumed) gameData.syncWinnerModal();
+    window.DartScoratorVisits?.watch(gameData);
     listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");

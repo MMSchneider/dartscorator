@@ -91,6 +91,7 @@ class Vision:
         self.reference_invalid = bool(invalid and json.loads(invalid[0]))
         self.stop = threading.Event()
         # Camera power is independent of the lifetime of the training worker.
+        self.learning = None
         self.camera_stop = threading.Event()
         self.power_lock = threading.Lock()
         self.enabled = False
@@ -117,6 +118,22 @@ class Vision:
             self.enabled = enabled
             return enabled
 
+    def game_camera(self, start):
+        """Borrow camera zero for gameplay only when no explicit server camera was supplied."""
+        with self.power_lock:
+            if start and self.enabled and self.camera is None:
+                self.camera = 0
+                self.camera_stop.clear()
+                self.thread = threading.Thread(target=self.run, daemon=True)
+                self.thread.start()
+            elif not start:
+                self.camera_stop.set()
+                if self.thread:
+                    self.thread.join(timeout=8)
+                    if self.thread.is_alive():
+                        raise RuntimeError("Still releasing gameplay camera")
+                self.thread = self.camera = None
+
     def run(self):
         """Read server camera frames until switched off, retrying disconnected devices."""
         while not self.camera_stop.is_set():
@@ -138,10 +155,14 @@ class Vision:
                         with self.lock:
                             self.ready = True
                             self.process(frame, encoded, result, timestamp)
+                        if self.learning:
+                            self.learning.observe(encoded, result, timestamp, time.time()-timestamp)
             except Exception:
                 logging.exception("Camera processing failed")
             finally:
                 camera.release()
+                if self.learning:
+                    self.learning.disconnect()
                 with self.lock:
                     self.ready = False
                     self.previous = None

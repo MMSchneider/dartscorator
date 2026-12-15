@@ -111,6 +111,7 @@ class LiveDetector:
             batch = image[np.newaxis].astype(np.float32) / 255.0
             with self.lock:
                 boxes, scores, classes, counts = self.inference(batch)
+                maps = getattr(self.inference, "maps", None)
             cal, tips, confidence = extract_keypoints_from_nms(
                 boxes[0], scores[0], classes[0], int(counts[0]), max_darts=self.max_darts,
             )
@@ -156,6 +157,7 @@ class LiveDetector:
             next_side = min(shortest, max(high - low) / 0.75)
             frame_size = np.array([width, height], dtype=np.float32)
             return {
+                "_maps": maps,
                 "board": {
                     "anchors": ((origin + cal * size) / frame_size).tolist(),
                     "ring": (image_ring / frame_size).tolist(),

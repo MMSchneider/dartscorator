@@ -1,0 +1,602 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Bounded Vision 3 ingestion and a cooperative, low-priority residual training worker."""
+
+from collections import Counter
+import json
+import logging
+import os
+from pathlib import Path
+import queue
+import sqlite3
+import threading
+import time
+import uuid
+
+import numpy as np
+import psutil
+
+from src import score_head as head
+from src.visits import Archive, audit, initialize, log, validate_event
+
+DEFAULTS = dict(
+    collection=True,
+    training=True,
+    minimum=24,
+    batch=8,
+    interval=60,
+    cpu=60,
+    storageMB=2048,
+    retention="all",
+    minGain=0.01,
+    rollback=0.1,
+    maxHeadMs=4,
+    gpu=False,
+)
+LIMITS = dict(
+    minimum=(1, 10000),
+    batch=(1, 32),
+    interval=(5, 86400),
+    cpu=(1, 100),
+    storageMB=(1, 1000000),
+    minGain=(0.001, 1),
+    rollback=(0.01, 1),
+    maxHeadMs=(0.1, 100),
+)
+
+
+def validate_settings(changes):
+    """Allow only documented units and ranges. GPU training is unavailable on this backend."""
+    if not isinstance(changes, dict):
+        raise ValueError("Expected settings")
+    for key, value in changes.items():
+        if key in LIMITS:
+            lo, hi = LIMITS[key]
+            if (
+                type(value) not in (int, float)
+                or not lo <= value <= hi
+                or (type(DEFAULTS[key]) is int and type(value) is not int)
+            ):
+                raise ValueError("Invalid " + key)
+        elif key == "retention" and value in ("all", "accepted"):
+            continue
+        elif (
+            key not in ("collection", "training", "gpu")
+            or type(value) is not bool
+            or (key == "gpu" and value)
+        ):
+            raise ValueError("Unsupported option: " + key)
+    return changes
+
+
+def setting(db, key, fallback=None):
+    """Read one JSON setting without deserializing executable model objects."""
+    row = db.execute("SELECT value FROM config WHERE key=?", (key,)).fetchone()
+    return json.loads(row[0]) if row else fallback
+
+
+def store(db, key, value):
+    """Persist a setting in the caller's transaction."""
+    db.execute("INSERT OR REPLACE INTO config VALUES(?,?)", (key, json.dumps(value)))
+
+
+def examples(db, base, split, limit=1024, after=0, resume=None):
+    """Replay bounded, class-balanced history. Keep validation order independent of predictions."""
+    # Prioritize new revisions and rotate replay history on subsequent runs.
+    order = "updated, id" if split == "validation" else "(revision>trained) DESC, trained, random()"
+    if after:
+        order = "updated DESC"
+    columns = "id,revision,labels,vector,base,metadata"
+    if resume:
+        # Resume the exact previous members even when new games have since arrived.
+        rows = db.execute(
+            f"""SELECT {columns} FROM visits
+              WHERE reason='' AND split=? AND json_extract(metadata,'$.model')=?
+              AND id IN (SELECT json_extract(value,'$[0]') FROM json_each(?))""",
+            (split, base, json.dumps(resume)),
+        )
+    else:
+        rows = db.execute(
+            f"""SELECT {columns} FROM visits
+            WHERE reason='' AND split=? AND updated>=? AND json_extract(metadata,'$.model')=?
+            ORDER BY {order} LIMIT ?""",
+            (split, after, base, limit),
+        )
+    data = []
+    for sid, revision, labels, vector, logits, metadata in rows:
+        scores = json.loads(labels)
+        y = head.target([] if scores == ["EMPTY_BOARD"] else scores)
+        x = np.frombuffer(vector, np.float32)
+        b = np.frombuffer(logits, np.float32)
+        if x.size != head.INPUTS or b.size != head.OUTPUTS or not np.isfinite(x).all():
+            continue
+        data.append((sid, revision, (x, b, y), scores, int(json.loads(metadata)["brightness"] // 32)))
+    return data
+
+
+def balanced(rows, seed):
+    """Weight rare fields, combinations and illumination bins while bounding repetition."""
+    counts = Counter(k for row in rows for k in row[3])
+    combinations = Counter(tuple(sorted(row[3])) for row in rows)
+    lighting = Counter(row[4] for row in rows)
+    rng = np.random.default_rng(seed)
+    weights = np.array(
+        [
+            (min(counts[k] for k in row[3]) * combinations[tuple(sorted(row[3]))] * lighting[row[4]])
+            ** (-0.25)
+            for row in rows
+        ]
+    )
+    return rng.choice(len(rows), len(rows), p=weights / weights.sum())
+
+
+class Learning:
+    """Share immutable head snapshots with inference. Only background threads write samples."""
+
+    def __init__(self, path, vision):
+        self.path = Path(path)
+        self.vision = vision
+        self.base = vision.model
+        self.rollback_request = threading.Event()
+        self.stop = threading.Event()
+        self.events = queue.Queue(128)
+        self.frames = queue.Queue(2)
+        self.status_text = "idle"
+        self.error = ""
+        self.busy_until = self.last_frame = self.slow_until = 0.0
+        self.camera_ms = self.score_ms = self.cpu = self.memory = self.rate = 0.0
+        self.last_game = 0.0
+        self.auto_camera = False
+        self.camera_epoch = 0
+        self.last_browser = -100.0
+        self.last_monitor = self.last_cpu = 0.0
+        self.last_evaluation = 0.0
+        self.active = (None, head.weights())
+        self.prediction = None
+        self.archive = None
+        self.options = DEFAULTS.copy()
+        self.threads = []
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not self.path.exists():
+            self.path.touch(mode=0o600, exist_ok=False)
+        db = self.connect()
+        initialize(db)
+        self.options.update(validate_settings(setting(db, "options", {})))
+        self.reload(db)
+        db.close()
+
+    def connect(self):
+        """Use a separate WAL connection per caller."""
+        return sqlite3.connect(self.path, timeout=3)
+
+    def reload(self, db):
+        """Load only validated heads for this exact detector revision."""
+        mid = setting(db, "active:" + self.base)
+        row = db.execute(
+            "SELECT weights FROM models WHERE id=? AND base=? AND decision='active'", (mid, self.base)
+        ).fetchone()
+        self.active = (mid, head.weights(row[0])) if row else (None, head.weights())
+        self.prediction = None
+
+    def start(self):
+        """Separate image decoding from the training scheduler and the HTTP server."""
+        for task in (self.ingest, self.train):
+            thread = threading.Thread(target=task, daemon=True, name="vision3-" + task.__name__)
+            self.threads.append(thread)
+            thread.start()
+
+    def close(self):
+        """Drain ordered scoring events and leave the last committed checkpoint resumable."""
+        self.stop.set()
+        for thread in self.threads:
+            thread.join(5)
+
+    def configure(self, changes):
+        """Persist switches independently and leave prior samples untouched."""
+        validate_settings(changes)
+        db = self.connect()
+        try:
+            with db:
+                updated = {**self.options, **changes}
+                store(db, "options", updated)
+                audit(db, "settings", changes=changes)
+            self.options = updated
+            self.last_evaluation = 0.0
+            if not updated["collection"]:
+                self.last_game = 0
+            if self.archive:
+                self.archive.options = updated
+                self.archive.limit = False
+        finally:
+            db.close()
+
+    def submit(self, body):
+        """Queue validated manual events without waiting for image I/O or training."""
+        event = validate_event(body)
+        if event["action"] == "confirm":
+            latency = body.get("scoreMs")
+            if type(latency) in (float, int) and 0 <= latency < 60000:
+                self.score_ms = latency
+        if event["action"] != "open":
+            self.busy_until = time.monotonic() + 4
+        if not self.vision.enabled or not self.options["collection"]:
+            # Allow corrections to invalidate old labels even after capture stops.
+            if event["action"] != "cancel":
+                return False
+        else:
+            self.last_game = time.monotonic()
+        try:
+            self.events.put_nowait((event, time.time()))
+        except queue.Full:
+            self.error = "Scoring queue full. Check camera and storage."
+            log("queue limit", game=event["game"], turn=event["turn"])
+            raise
+        return True
+
+    def disconnect(self):
+        """Fence off camera frames that precede a device failure or power change."""
+        self.camera_epoch += 1
+        self.prediction = None
+
+    def observe(self, encoded, result, timestamp, elapsed, browser=False):
+        """Keep optional collection failures out of both camera and browser inference."""
+        try:
+            self.enqueue_frame(encoded, result, timestamp, elapsed, browser)
+        except Exception as error:
+            self.failure(error)
+
+    def enqueue_frame(self, encoded, result, timestamp, elapsed, browser=False):
+        """Publish the auxiliary estimate and sample up to five JPEGs/s without retaining raw frames."""
+        now = time.monotonic()
+        self.camera_ms = elapsed * 1000
+        if elapsed > 0.4:
+            self.slow_until = now + 2
+        if browser:
+            self.last_browser = now
+        if self.vision.model != self.base or now - self.last_frame < 0.2:
+            return
+        self.last_frame = now
+        if not self.active[0] and (not self.options["collection"] or now - self.last_game > 35):
+            return
+        context = dict(
+            model=self.base,
+            activeHead=self.active[0],
+            epoch=self.camera_epoch,
+            camera="browser" if browser else str(self.vision.camera),
+            crop=None if browser else self.vision.region,
+            verifiedEmpty=not browser and self.vision.state == "Empty board",
+            reference=None if browser or not self.vision.reference else self.vision.reference[0]["revision"],
+        )
+        try:
+            self.frames.put_nowait((encoded, result, timestamp, context))
+        except queue.Full:
+            pass  # Dropping camera frames never drops a queued score correction.
+
+    def failure(self, error):
+        """Keep gameplay and the original network available after worker errors."""
+        self.error = str(error)[:250]
+        self.status_text = "error"
+        logging.exception("Vision 3 learning worker failure")
+        log("failure", message=self.error)
+
+    def ingest(self):
+        """Bind visits to recent frames and release the automatic camera after game heartbeats stop."""
+        import cv2
+
+        db = self.connect()
+        archive = self.archive = Archive(db, self.options)
+        while not self.stop.is_set() or not self.events.empty():
+            try:
+                now = time.monotonic()
+                collecting = (
+                    self.options["collection"]
+                    and self.vision.enabled
+                    and self.last_game > 0
+                    and now - self.last_game < 35
+                )
+                if collecting and self.vision.camera is None and now - self.last_browser > 5:
+                    self.vision.game_camera(True)
+                    self.auto_camera = True
+                if archive.source and archive.source[-1] != self.camera_epoch:
+                    archive.reset()
+                if not collecting:
+                    if self.auto_camera:
+                        self.vision.game_camera(False)
+                        self.auto_camera = False
+                    archive.reset()
+                    archive.game = None
+                while not self.events.empty():
+                    event, at = self.events.get_nowait()
+                    with db:
+                        archive.event(event, at)
+                try:
+                    image, result, at, context = self.frames.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if context["epoch"] != self.camera_epoch:
+                    continue
+                if collecting and time.time() - at < 2:
+                    with db:
+                        archive.frame(image, result, at, context)
+                mid, matrix = self.active
+                self.prediction = None
+                if mid and result.get("board"):
+                    gray = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_GRAYSCALE)
+                    vector = head.features(result, cv2.resize(gray, (256, 256)))
+                    if vector:
+                        self.prediction = dict(
+                            head.decode(head.probabilities(*vector, matrix)), version=mid, at=at
+                        )
+            except Exception as error:
+                self.failure(error)
+                archive.reset()
+                self.stop.wait(0.5)
+        db.close()
+
+    def current_estimate(self):
+        """Never present a previous camera session or inactive model as a current estimate."""
+        estimate = self.prediction
+        if (
+            estimate
+            and estimate["version"] == self.active[0]
+            and time.time() - estimate["at"] < 2
+            and self.vision.enabled
+        ):
+            return estimate
+        return None
+
+    def status(self):
+        """Return counts and measurements only. Images and individual labels remain private."""
+        db = self.connect()
+        try:
+            total, manual, empty, waiting, used, quarantine = db.execute("""SELECT count(*),
+                count(*) FILTER(WHERE kind='manual'),count(*) FILTER(WHERE kind='empty'),
+                count(*) FILTER(WHERE reason='' AND split='train' AND revision>trained),
+                count(*) FILTER(WHERE trained>0),count(*) FILTER(WHERE reason!='') FROM visits""").fetchone()
+            last = db.execute(
+                "SELECT id,created,metrics,decision FROM models ORDER BY created DESC LIMIT 1"
+            ).fetchone()
+            image_bytes = db.execute("SELECT coalesce(sum(length(jpeg)),0) FROM images").fetchone()[0]
+            return dict(
+                settings=self.options,
+                storageMiB=image_bytes / 1048576,
+                total=total,
+                manual=manual,
+                empty=empty,
+                waiting=waiting,
+                used=used,
+                quarantine=quarantine,
+                limit=bool(self.archive and self.archive.limit),
+                base=self.vision.model,
+                active=self.active[0],
+                candidate=last[0] if last else None,
+                last=last[1] if last else None,
+                validation=json.loads(last[2]) if last else None,
+                decision=last[3] if last else None,
+                worker=self.status_text,
+                error=self.error,
+                cpu=self.cpu,
+                memoryMB=self.memory,
+                rate=self.rate,
+                cameraMs=self.camera_ms,
+                scoreMs=self.score_ms,
+                estimate=self.current_estimate(),
+                cameraReady=self.vision.ready,
+                enabled=self.vision.enabled,
+            )
+        finally:
+            db.close()
+
+    def paused(self, monitoring=False):
+        """Check scoring activity, inference pressure and whole-host CPU before each batch."""
+        now = time.monotonic()
+        if now - self.last_cpu >= 0.5 and threading.current_thread().name == "vision3-train":
+            self.cpu = psutil.cpu_percent()
+            self.last_cpu = now
+        return (
+            (not monitoring and not self.options["training"])
+            or now < max(self.busy_until, self.slow_until)
+            or self.cpu > self.options["cpu"]
+            or self.vision.model != self.base
+        )
+
+    def train(self):
+        """Run interruptible single-thread NumPy batches, with low OS priority where supported."""
+        if hasattr(os, "setpriority") and os.sys.platform.startswith("linux"):
+            try:
+                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 15)
+            except OSError:
+                pass
+        db = self.connect()
+        process = psutil.Process()
+        while not self.stop.wait(0.5):
+            try:
+                self.memory = process.memory_info().rss / 1048576
+                self.monitor(db)
+                if self.paused():
+                    if self.status_text != "paused":
+                        log("paused")
+                    self.status_text = "paused"
+                    continue
+                if self.status_text == "paused":
+                    log("resumed")
+                    self.status_text = "idle"
+                if time.monotonic() >= self.last_evaluation:
+                    finished = self.candidate(db)
+                    self.last_evaluation = time.monotonic() + (self.options["interval"] if finished else 0)
+            except Exception as error:
+                db.rollback()
+                self.failure(error)
+                self.stop.wait(5)
+        db.close()
+
+    def candidate(self, db):
+        """Checkpoint each epoch and discard stale checkpoints when labels change."""
+        options = self.options
+        prior = db.execute("SELECT state,weights FROM progress WHERE base=?", (self.base,)).fetchone()
+        waiting = db.execute(
+            """SELECT count(*) FROM visits WHERE reason='' AND split='train'
+            AND revision>trained AND json_extract(metadata,'$.model')=?""",
+            (self.base,),
+        ).fetchone()[0]
+        if not prior and waiting < options["minimum"]:
+            self.status_text = "waiting for samples"
+            return True
+        state = json.loads(prior[0]) if prior else {}
+        resume = state.get("rows")
+        train = examples(db, self.base, "train", resume=resume)
+        validation = examples(db, self.base, "validation", 256, resume=resume)
+        if resume:
+            records = {(r[0], r[1]): r for r in train + validation}
+            if set(map(tuple, resume)) != set(records) or state["parent"] != self.active[0]:
+                with db:
+                    db.execute("DELETE FROM progress WHERE base=?", (self.base,))
+                return False
+            ordered = [records[tuple(k)] for k in resume]
+            train, validation = ordered[: len(train)], ordered[len(train) :]
+        if (
+            not train
+            or not any(r[3] == ["EMPTY_BOARD"] for r in train)
+            or not any(r[3] != ["EMPTY_BOARD"] for r in train)
+            or sum(r[3] == ["EMPTY_BOARD"] for r in validation) < 3
+            or sum(r[3] != ["EMPTY_BOARD"] for r in validation) < 5
+        ):
+            self.status_text = "waiting for replay and validation"
+            return True
+        mid, active = self.active
+        identity = [[r[0], r[1]] for r in train + validation]
+        if state.get("rows") == identity and state.get("parent") == mid:
+            matrix = head.weights(prior[1]).copy()
+        else:
+            state = dict(rows=identity, parent=mid, epoch=0, id=uuid.uuid4().hex)
+            matrix = active.copy()
+            log("started", model=state["id"], samples=len(train))
+        self.status_text = "training"
+        start = time.monotonic()
+        seen = 0
+        for epoch in range(state["epoch"], 16):
+            # Cover every recorded training member once before oversampling rare examples.
+            indices = np.random.default_rng(0).permutation(len(train)) if epoch == 0 else balanced(train, epoch)
+            for i in range(0, len(indices), options["batch"]):
+                if self.stop.is_set() or self.paused() or self.options is not options:
+                    return False
+                tick = time.thread_time()
+                batch = [train[j][2] for j in indices[i : i + options["batch"]]]
+                head.step(matrix, *(np.stack(column) for column in zip(*batch)))
+                seen += len(batch)
+                self.rate = seen / max(0.001, time.monotonic() - start)
+                self.stop.wait(max(0.005, (time.thread_time() - tick) * (100 / options["cpu"] - 1)))
+            state["epoch"] = epoch + 1
+            with db:
+                db.execute(
+                    "INSERT OR REPLACE INTO progress VALUES(?,?,?)",
+                    (self.base, json.dumps(state), matrix.tobytes()),
+                )
+        if self.paused() or self.stop.is_set():
+            return False
+        holdout = [r[2] for r in validation]
+        old = head.evaluate(holdout, active)
+        if self.paused() or self.stop.is_set():
+            return False
+        new = head.evaluate(holdout, matrix)
+        if self.paused() or self.stop.is_set():
+            return False
+        decision = "active" if head.acceptable(old, new, options) else "rejected"
+        candidate = state["id"]
+        with db:
+            db.execute("DELETE FROM progress WHERE base=?", (self.base,))
+            if (
+                self.rollback_request.is_set()
+                or self.paused()
+                or self.options is not options
+                or self.active[0] != mid
+                or any(
+                    db.execute("SELECT revision FROM visits WHERE id=?", (sid,)).fetchone() != (rev,)
+                    for sid, rev in identity
+                )
+            ):
+                return False
+            log("validated", model=candidate, old=old, new=new)
+            db.execute(
+                "INSERT INTO models VALUES(?,?,?,?,?,?,?)",
+                (
+                    candidate,
+                    mid,
+                    time.time(),
+                    self.base,
+                    matrix.tobytes(),
+                    json.dumps(dict(previous=old, candidate=new)),
+                    decision,
+                ),
+            )
+            db.executemany(
+                "INSERT INTO members SELECT ?,id,revision,split FROM visits WHERE id=?",
+                [(candidate, sid) for sid, rev in identity],
+            )
+            audit(db, "replayed", model=candidate, training=len(train), validation=len(validation))
+            db.executemany(
+                "UPDATE visits SET trained=? WHERE id=?", [(rev, sid) for sid, rev in identity[: len(train)]]
+            )
+            if decision == "active":
+                store(db, "active:" + self.base, candidate)
+            audit(db, decision, model=candidate, previous=old, candidate=new)
+        log("completed", model=candidate, decision=decision)
+        self.reload(db)
+        self.status_text = "idle"
+        self.error = ""
+        return True
+
+    def monitor(self, db):
+        """Undo an activation on corrected evidence or regression on fresh manual observations."""
+        mid, active = self.active
+        if not mid:
+            return
+        parent, created = db.execute("SELECT parent,created FROM models WHERE id=?", (mid,)).fetchone()
+        invalid = db.execute(
+            """WITH RECURSIVE lineage(id) AS (
+                            SELECT ? UNION ALL SELECT parent FROM models JOIN lineage USING(id) WHERE parent IS NOT NULL)
+                            SELECT 1 FROM members m JOIN visits v ON m.sample=v.id
+                            WHERE m.model IN (SELECT id FROM lineage) AND m.revision!=v.revision LIMIT 1""",
+            (mid,),
+        ).fetchone()
+        if self.rollback_request.is_set():
+            self.rollback_request.clear()
+            invalid = True
+        if not invalid:
+            if self.paused(monitoring=True) or time.monotonic() - self.last_monitor < 30:
+                return
+            self.last_monitor = time.monotonic()
+            fresh = examples(db, self.base, "validation", 64, created)
+            if len(fresh) < 12:
+                return
+            prior = head.weights(
+                db.execute("SELECT weights FROM models WHERE id=?", (parent,)).fetchone()[0]
+                if parent
+                else None
+            )
+            rows = [r[2] for r in fresh]
+            before, after = head.evaluate(rows, prior), head.evaluate(rows, active)
+            changes = [before["exact"] - after["exact"], after["falseEmpty"] - before["falseEmpty"]]
+            if before["boards"] >= 3:
+                changes.append(before["emptyRecall"] - after["emptyRecall"])
+            if before["visits"] < 5 or max(changes) < self.options["rollback"]:
+                return
+        with db:
+            db.execute("UPDATE models SET decision='rolled back' WHERE id=?", (mid,))
+            store(db, "active:" + self.base, parent)
+            audit(db, "rolled back", model=mid, restored=parent)
+        self.reload(db)

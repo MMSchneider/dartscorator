@@ -466,7 +466,7 @@
               <div class="vision-choice">
                 <label class="vision-power-switch" for="v3-enabled">
                   <input id="v3-enabled" type="checkbox" role="switch" disabled aria-describedby="v3-power-status">
-                  <span>Vision 3 <small>Independent webcam tester</small></span>
+                  <span>Vision 3 <small>Webcam tester · local photo learning enabled by default</small></span>
                 </label>
                 <p id="v3-power-status" class="panel-hint mb-0" role="status" aria-live="polite">Checking Vision 3 status…</p>
               </div>
@@ -485,10 +485,39 @@
             <div class="panel-head">
               <div>
                 <h2 class="panel-title">Vision 3 <span class="vision-experimental">Experimental</span></h2>
-                <p class="panel-hint mb-0">Test dart detection independently. Browser camera access requires localhost or HTTPS.</p>
+                <p class="panel-hint mb-0">Independent detection. Local learning can store webcam photos during X01 games.</p>
               </div>
               <a class="btn btn-primary" id="vision3-link" href="vision3/" target="dartscorator-vision3" rel="noopener"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>Open Vision 3</a>
             </div>
+          </section>
+          <section class="panel" id="v3-training-panel" hidden>
+            <details id="v3-learning">
+              <summary>Local learning · <span id="v3-worker">Checking worker…</span></summary>
+              <p class="panel-hint mt-2">While Vision 3 is on, main-board X01 visits can use the host webcam and save full board photos locally. Predictions never enter the match score.</p>
+              <div id="v3-summary" class="vision-choices"></div>
+              <p id="v3-warning" class="text-warning" role="status"></p>
+              <form id="v3-options" hidden>
+                <div class="d-flex flex-wrap gap-3">
+                  <label><input name="collection" type="checkbox"> Save visit images</label>
+                  <label><input name="training" type="checkbox"> Train automatically</label>
+                  <label><input name="gpu" type="checkbox" disabled> GPU unavailable · CPU only</label>
+                </div>
+                <div class="vision-choices">
+                  <label>New samples required<input class="form-control" name="minimum" type="number" min="1" max="10000" required></label>
+                  <label>Batch size<input class="form-control" name="batch" type="number" min="1" max="32" required></label>
+                  <label>Interval (seconds)<input class="form-control" name="interval" type="number" min="5" max="86400" required></label>
+                  <label>CPU pause threshold (%)<input class="form-control" name="cpu" type="number" min="1" max="100" required></label>
+                  <label>Image limit (MiB)<input class="form-control" name="storageMB" type="number" min="1" max="1000000" required></label>
+                  <label>Keep new images<select class="form-select" name="retention"><option value="all">All, including quarantined</option><option value="accepted">Accepted only</option></select></label>
+                  <label>Minimum accuracy gain (0–1)<input class="form-control" name="minGain" type="number" min=".001" max="1" step=".001" required></label>
+                  <label>Rollback loss (0–1)<input class="form-control" name="rollback" type="number" min=".01" max="1" step=".01" required></label>
+                  <label>Head latency limit (ms)<input class="form-control" name="maxHeadMs" type="number" min=".1" max="100" step=".1" required></label>
+                </div>
+                <button class="btn btn-primary mt-3" type="submit" disabled>Save learning settings</button>
+                <button class="btn btn-outline-warning mt-3" id="v3-rollback" type="button" disabled>Restore previous model</button>
+                <span id="v3-saved" role="status"></span>
+              </form>
+            </details>
           </section>
           <section class="panel vision31" id="vision31">
             <header class="vision31-head">
@@ -597,6 +626,7 @@
     <script src="./js/visionKeypad.js"></script>
     <script src="./js/vision31.js"></script>
     <script src="./js/vision2Link.js"></script>
+    <script src="./js/vision3Learning.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
     <script src="./js/desktopAutostart.js"></script>

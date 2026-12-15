@@ -188,7 +188,7 @@ build_services() (
     mkdir -- "$stage/vision"
     python3 -m venv "$stage/vision/venv"
     "$stage/vision/venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
-      -r "$source/vision/requirements.txt" PyYAML==6.0.3
+      -r "$source/vision/requirements.txt" PyYAML==6.0.3 psutil==7.1.3
     "$stage/vision/venv/bin/python" -c 'import cv2, fastapi, uvicorn'
     if [[ $vision_ai == 1 ]]; then
       # OpenVINO publishes aarch64 wheels only for glibc 2.35 and newer (Ubuntu 22.04, Debian 12 or later).

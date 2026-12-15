@@ -4,6 +4,8 @@ Vision 3 runs separately from Vision 1 and Vision 2. Use **Settings → Vision �
 
 The native Linux installer with Vision enabled also stages this worker on Raspberry Pi OS and Linux. It uses a private loopback port and stores the database and saved captures under the installation’s `data/vision3`. Reinstall with Vision enabled to add the worker to an older runtime. A disabled checkbox indicates that the worker is unavailable.
 
+See [Local gameplay learning](doc/gameplay-learning.md) for automatic X01 webcam capture, privacy controls, model validation and backups.
+
 ### Manual integration on Windows, macOS, Linux or Raspberry Pi OS
 
 Use Python 3.11 or newer. From the repository root, create a virtual environment and install `vision3/requirements-live-opencv.txt`. Start two processes in separate terminals. The following example uses a POSIX shell and a built DartScorator checkout.

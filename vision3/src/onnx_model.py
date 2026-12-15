@@ -36,7 +36,13 @@ class OnnxPredictor:
     def __call__(self, batch):
         self.net.setInput(np.ascontiguousarray(batch.transpose(0, 3, 1, 2)))
         boxes, scores = [], []
+        # Keep the original spatial dart response before thresholding and NMS.
+        # The auxiliary heads consume these maps without another network pass.
+        maps = []
         for output in self.net.forward(self.outputs):
+            probabilities = sigmoid(output[0, ..., 4:5]) * sigmoid(output[0, ..., 5:])
+            heat = probabilities[..., -1]
+            maps.append(cv2.resize(heat.max(axis=-1), (15, 15), interpolation=cv2.INTER_AREA))
             height, width, count, _ = output.shape[1:]
             stride = self.size // height
             anchors, scale = self.levels[stride]
@@ -44,8 +50,9 @@ class OnnxPredictor:
             center = (sigmoid(output[0, ..., :2]) * scale - (scale - 1) / 2 + grid[:, :, None]) / width
             size = np.exp(np.clip(output[0, ..., 2:4], -10, 10)) * np.asarray(anchors, np.float32) / self.size
             boxes.append(np.concatenate([center - size / 2, size], axis=-1).reshape(height * width * count, 4))
-            scores.append((sigmoid(output[0, ..., 4:5]) * sigmoid(output[0, ..., 5:])).reshape(height * width * count, -1))
+            scores.append(probabilities.reshape(height * width * count, -1))
 
+        self.maps = np.asarray(maps, np.float32).ravel()
         boxes = np.concatenate(boxes)
         scores = np.concatenate(scores)
         kept = []

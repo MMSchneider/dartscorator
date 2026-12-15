@@ -24,3 +24,9 @@ __pycache__/
 *.h5
 *.onnx
 !/models/deepdarts_d2.onnx
+
+# Private archive exports and per-frame images
+samples.jsonl
+*.jpg
+*.jpeg
+*.sqlite3*

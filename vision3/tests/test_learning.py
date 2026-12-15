@@ -1,0 +1,339 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Synthetic full-board visits and deterministic training fixtures. No camera or network required."""
+
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import time
+from types import SimpleNamespace
+import unittest
+
+import cv2
+import numpy as np
+
+from src import score_head as head
+from src.learning import Learning, examples
+from src.visits import Archive, validate_event
+
+
+class LearningTest(unittest.TestCase):
+    """Keep the original JPEG, labels and model lineage inspectable across restarts."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "gameplay.sqlite3"
+        self.vision = SimpleNamespace(
+            model="base", enabled=True, camera=1, ready=True, region=None, reference=None, state=""
+        )
+        self.worker = Learning(self.path, self.vision)
+        self.db = self.worker.connect()
+        self.archive = Archive(self.db, self.worker.options)
+        self.event = dict(game="g", turn="1-1-1-0", player="p", action="open")
+        self.base = np.random.default_rng(42).integers(50, 205, (512, 512, 3), dtype=np.uint8)
+        self.now = 100.0
+
+    def tearDown(self):
+        self.worker.close()
+        self.db.close()
+        self.temp.cleanup()
+
+    def camera(self, count, displacement=0, confidence=0.9):
+        """Pass settled poses through the live frame association path."""
+        frame = self.base.copy()
+        darts = []
+        for i in range(count):
+            x = 130 + i * 110
+            cv2.line(frame, (x, 250), (x + 50, 190), (255, 255, 255), 12)
+            darts.append(dict(x=x / 512, y=250 / 512, confidence=confidence, label="20"))
+        result = dict(
+            board=dict(
+                anchors=[[x + displacement, y] for x, y in ((0.5, 0.1), (0.5, 0.9), (0.1, 0.5), (0.9, 0.5))]
+            ),
+            darts=darts,
+            _maps=np.zeros(450),
+        )
+        jpeg = cv2.imencode(".jpg", frame)[1].tobytes()
+        for _ in range(4):
+            self.now += 0.25
+            self.archive.frame(jpeg, result, self.now, dict(camera="0", model="base", verifiedEmpty=False))
+        return jpeg
+
+    def send(self, action, values=None):
+        """Submit one valid scoring transition at the synthetic camera time."""
+        event = dict(self.event, action=action)
+        if values is not None:
+            event["scores"] = values
+        self.archive.event(validate_event(event), self.now)
+
+    def test_visit_and_correction(self):
+        self.send("open")
+        self.camera(0)
+        self.camera(1)
+        self.send("dart")
+        self.camera(2)
+        raw = self.camera(3)
+        self.send("confirm", [20, 20, "D25"])
+        self.send("confirm", [20, 20, "D25"])
+        self.camera(0)
+        self.assertEqual(
+            self.db.execute("SELECT kind,reason FROM visits ORDER BY kind").fetchall(),
+            [("empty", ""), ("manual", "")],
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT jpeg FROM images WHERE hash=?", (hashlib.sha256(raw).hexdigest(),)
+            ).fetchone()[0],
+            raw,
+        )
+        self.send("cancel")
+        self.assertEqual(
+            self.db.execute("SELECT reason FROM visits WHERE kind='manual'").fetchone()[0], "cancelled"
+        )
+        self.send("confirm", ["T4", "S5", "DB"])
+        self.db.commit()
+        other = Learning(self.path, self.vision)
+        self.assertEqual(other.status()["total"], 2)
+        self.assertEqual(
+            json.loads(self.db.execute("SELECT labels FROM visits WHERE kind='manual'").fetchone()[0]),
+            ["T4", "5", "D25"],
+        )
+        self.assertEqual(self.db.execute("SELECT count(*) FROM images").fetchone()[0], 2)
+
+    def test_delayed_and_duplicate(self):
+        self.send("open")
+        self.camera(0)
+        self.camera(3)
+        self.camera(0)
+        self.send("confirm", [18, 5, 6])
+        self.event["turn"] = "2"
+        self.send("open")
+        self.camera(3)
+        self.send("confirm", [1, 2, 3])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM visits WHERE kind='manual'").fetchone()[0], 1)
+
+    def test_incomplete_disconnect_and_cancel(self):
+        self.send("open")
+        self.camera(0)
+        self.camera(2)
+        with self.assertRaises(ValueError):
+            self.send("confirm", [1, 2])
+        self.send("cancel")
+        self.event["game"] = "other"
+        self.send("open")
+        self.camera(0)
+        self.camera(3)
+        self.now += 20
+        self.send("confirm", [1, 2, 3])
+        self.camera(3, 0.09)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM visits").fetchone()[0], 0)
+
+    def test_low_confidence(self):
+        self.send("open")
+        self.camera(0)
+        self.camera(3, confidence=0.15)
+        self.send("confirm", [20, 20, 20])
+        self.assertEqual(self.db.execute("SELECT reason FROM visits").fetchone()[0], "unverified change")
+
+    def test_order_and_empty(self):
+        np.testing.assert_array_equal(head.target(["20", "20", "T4"]), head.target(["T4", "20", "20"]))
+        self.assertNotEqual(head.target([])[-1], head.target(["0"] * 3)[-1])
+        self.assertEqual(
+            [head.normalize(k) for k in ("B", "DB", "S5", "D7", "T4", 0)], ["25", "D25", "5", "D7", "T4", "0"]
+        )
+        with self.assertRaises(ValueError):
+            head.normalize("T25")
+
+    def dataset(self):
+        """Synthetic frozen features with repeatable mistakes on both tasks."""
+        for n in range(90):
+            empty = n % 3 == 0
+            labels = ["EMPTY_BOARD"] if empty else ["20", "20", "T4"]
+            x = np.zeros(head.INPUTS, np.float32)
+            x[int(empty) : 100 : 2] = 0.7
+            base = (head.target(["20", "20", "5"]) * 2 - 1) * 1.5
+            self.db.execute(
+                """INSERT INTO visits(id,game,turn,kind,reason,metadata,labels,split,vector,base,updated)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    str(n),
+                    str(n),
+                    "1",
+                    "empty" if empty else "manual",
+                    "",
+                    '{"model":"base","brightness":125}',
+                    json.dumps(labels),
+                    "train" if n < 72 else "validation",
+                    x.tobytes(),
+                    base.tobytes(),
+                    time.time(),
+                ),
+            )
+        self.db.commit()
+        self.worker.options.update(batch=16, minimum=5, cpu=100)
+
+    def test_candidate_resume_rollback(self):
+        self.dataset()
+        self.worker.busy_until = time.monotonic() + 2
+        self.assertFalse(self.worker.candidate(self.db))
+        self.assertIsNone(self.worker.active[0])
+        self.worker.busy_until = 0
+        self.assertTrue(self.worker.candidate(self.db))
+        status = self.worker.status()
+        self.assertEqual(status["decision"], "active", status)
+        self.assertEqual(status["used"], 72)
+        self.assertEqual(len(examples(self.db, "base", "train")), 72)
+        restored = Learning(self.path, self.vision)
+        self.assertEqual(restored.active[0], status["active"])
+        self.db.execute("UPDATE visits SET revision=2, reason='cancelled' WHERE id='3'")
+        self.db.commit()
+        restored.monitor(self.db)
+        self.assertIsNone(restored.active[0])
+
+    def test_regression_and_resource_limits(self):
+        old = dict(
+            visits=10,
+            boards=4,
+            emptyRecall=0.9,
+            falseEmpty=0,
+            empty=0.9,
+            exact=0.6,
+            brier=0.1,
+            milliseconds=1,
+            bytes=100,
+        )
+        self.assertFalse(head.acceptable(old, dict(old, empty=0.8, exact=0.8), self.worker.options))
+        self.worker.cpu = 95
+        self.assertTrue(self.worker.paused())
+        self.worker.cpu = 0
+        self.assertFalse(self.worker.paused())
+        self.worker.configure(dict(training=False))
+        self.assertTrue(self.worker.paused())
+        self.assertTrue(self.worker.options["collection"])
+        with self.assertRaises(ValueError):
+            self.worker.configure(dict(gpu=True))
+
+    def test_bounded_and_nonblocking(self):
+        self.worker.start()
+        self.worker.submit(self.event)
+        start = time.perf_counter()
+        for _ in range(1000):
+            self.worker.observe(b"", {}, time.time(), 0.5)
+        self.assertLess(time.perf_counter() - start, 0.25)
+        self.assertLessEqual(self.worker.frames.qsize(), 2)
+        self.assertTrue(self.worker.paused())
+        self.worker.close()
+        self.assertFalse(any(t.is_alive() for t in self.worker.threads))
+
+    def test_backup_recovery_export(self):
+        from learning_archive import copy_archive, export
+
+        self.send("open")
+        self.camera(0)
+        self.camera(3)
+        self.send("confirm", [18, 5, 6])
+        self.db.commit()
+        folder = self.path.parent / "private"
+        export(self.path, folder)
+        copy_archive(folder / "gameplay.sqlite3", self.path.parent / "restored.db")
+        self.assertEqual(json.loads((folder / "samples.jsonl").read_text())["original"], [18, 5, 6])
+        self.assertEqual(len(list(folder.glob("*.jpg"))), 1)
+        with self.assertRaises(FileExistsError):
+            copy_archive(self.path, self.path)
+
+    def test_resumes_committed_epoch(self):
+        from unittest.mock import patch
+
+        self.dataset()
+        original = head.step
+        calls = []
+
+        def stop_later(*args):
+            """Interrupt training after the first checkpoint."""
+            original(*args)
+            calls.append(1)
+            if len(calls) == 6:
+                self.worker.stop.set()
+
+        with patch.object(head, "step", stop_later):
+            self.assertFalse(self.worker.candidate(self.db))
+        progress = json.loads(self.db.execute("SELECT state FROM progress").fetchone()[0])
+        self.assertEqual(progress["epoch"], 1)
+        restarted = Learning(self.path, self.vision)
+        self.assertTrue(restarted.candidate(self.db))
+        self.assertEqual(restarted.active[0], progress["id"])
+
+    def test_new_validation_regression(self):
+        self.dataset()
+        self.worker.candidate(self.db)
+        self.assertTrue(self.worker.active[0])
+        self.db.execute(
+            """INSERT INTO visits(id,game,turn,kind,reason,metadata,labels,split,vector,base,updated)
+            SELECT 'new'||id,'next',id,kind,reason,metadata,'["20","20","5"]',split,vector,base,?
+            FROM visits WHERE split='validation' AND kind='manual'""",
+            (time.time(),),
+        )
+        self.db.commit()
+        self.worker.monitor(self.db)
+        self.assertIsNone(self.worker.active[0])
+
+    def test_consecutive_visits(self):
+        self.send("open")
+        self.camera(0)
+        self.camera(3)
+        self.send("confirm", [18, 5, 6])
+        self.camera(0)
+        self.event.update(turn="1-1-1-1", player="second")
+        self.base[120:145, 100:110] = 100
+        self.camera(3)
+        self.send("dart")
+        self.send("confirm", [20, 20, "T4"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM visits WHERE kind='manual'").fetchone()[0], 2)
+
+    def test_limit_never_removes_previous_images(self):
+        self.send("open")
+        self.camera(0)
+        self.camera(3)
+        self.send("confirm", [18, 5, 6])
+        self.archive.options = {**self.worker.options, "storageMB": 0}
+        self.camera(0)
+        self.assertTrue(self.archive.limit)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM images").fetchone()[0], 1)
+
+    def test_head_trains_separately_and_rejects_ties(self):
+        self.dataset()
+        self.worker.candidate(self.db)
+        active_id, before = self.worker.active
+        self.db.execute("UPDATE visits SET trained=0")
+        self.db.commit()
+        self.worker.candidate(self.db)
+        self.assertEqual(self.worker.status()["decision"], "rejected")
+        self.assertEqual(self.worker.active[0], active_id)
+        np.testing.assert_array_equal(self.worker.active[1], before)
+        self.worker.rollback_request.set()
+        self.worker.monitor(self.db)
+        self.assertIsNone(self.worker.active[0])
+
+    def test_observer_failure_is_isolated(self):
+        from unittest.mock import patch
+
+        with patch.object(self.worker, "enqueue_frame", side_effect=RuntimeError("test failure")):
+            with self.assertLogs(level="ERROR"):
+                self.worker.observe(b"", {}, time.time(), 0.0)
+        self.assertEqual(self.worker.error, "test failure")
+        self.assertTrue(self.vision.enabled)

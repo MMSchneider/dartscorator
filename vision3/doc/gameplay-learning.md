@@ -1,0 +1,40 @@
+# Local gameplay learning
+
+## Set up the board
+
+1. Update the worker’s Python environment from the repository root with `python -m pip install -r vision3/requirements-live-opencv.txt` and restart the worker. Managed Linux installations can rerun the native installer with Vision enabled.
+2. Open **Settings → Vision → Local learning**. Image collection and automatic CPU training default to on. Disable either independently. Training can continue from saved data while the camera is off.
+3. Enable Vision 3, open its tester, calibrate the board and capture an empty reference with the camera fixed in position. Keep the same view during games. Full JPEG frames can include people and surroundings. Limit access to the data directory and backups.
+4. Play a main-board X01 game and enter individual scores normally. The tester can stay closed when using the host webcam. A browser camera needs its stream kept open. Check the learning panel for accepted visits, quarantines and model status.
+
+## What becomes a sample
+
+The game sends asynchronous visit events keyed by game, set, leg, round and seat. A heartbeat lets Vision 3 borrow the host camera when no other stream is active. The worker releases an automatically opened camera after about 35 seconds without a heartbeat. Disconnected clients can lose events, including corrections. Scoring never waits for the worker.
+
+Only confirmed, ordinary three-dart visits supply score labels. Busts, finishes and incomplete visits are excluded. Undo cancels the previous label and a correction revises it. The worker checks stable, calibrated frames against the empty reference and looks for three confident detections. It can wait two seconds for a frame and retain a recent stable view for delayed entry. A stable return to the reference after a visit supplies an empty example. A missed throw scored zero is distinct from an empty board.
+
+Quick removal, occlusion, camera movement or missed detections can leave a visit without a reliable frame. Uncertain samples are excluded from training. This selection can underrepresent difficult throws. Other game modes and tournament interfaces have no visit integration.
+
+## What the model learns
+
+The existing ONNX detector stays frozen. Vision 3 reuses its two confidence maps, projected field counts and image statistics. A small additional model predicts whether each field occurs at least once, twice or three times, plus a separate empty probability. For example, 20, T4, 20 counts two singles and a triple regardless of entry order. The tester displays estimates separately. They never change match scores.
+
+Visit labels cannot identify individual tip coordinates. Improving localization would require separate position supervision, as in the existing localization training workflow. The original detector training corpus is unavailable here.
+
+The CPU worker checks for new data every minute by default. It needs 24 new samples by default and held-out examples from separate games including at least five scored visits and three empty frames. It replays up to 1,024 training examples and evaluates up to 256 validation examples. Epoch checkpoints allow interrupted work to resume. Bounded queues can drop frames under load. CPU throttling and pauses after scoring or slow inference are cooperative.
+
+Candidates must improve validation accuracy by the configured margin (default 0.01), avoid regressions on scored and empty examples and pass probability, size and timing checks. Only the additional model switches versions. The worker checks for revised training labels and degradation on fresh validation examples. The default rollback threshold is a ten percentage point loss. Use **Restore previous model** for manual rollback. Small validation sets cannot establish real-world accuracy.
+
+## Preserve the archive
+
+The worker stores images, labels, revisions, checkpoints and model versions in `gameplay.sqlite3` beside its Vision database. Managed Linux installations use `data/vision3`. The default 2,048 MiB limit covers unique JPEG data. Allow extra space for metadata, models and SQLite journals. Reaching the limit stops new image storage. Changing retention affects future saves and leaves history intact.
+
+Use private paths outside the checkout for copies. Each destination must be new.
+
+```sh
+python vision3/learning_archive.py backup data/vision3/gameplay.sqlite3 ../backup.sqlite3
+python vision3/learning_archive.py export data/vision3/gameplay.sqlite3 ../private-export
+python vision3/learning_archive.py restore ../backup.sqlite3 ../restored.sqlite3
+```
+
+Backup uses SQLite’s online backup API. Export includes a database snapshot, a JSON Lines manifest and JPEGs named by SHA-256 digest. To install a restored copy, stop the worker, move the existing database and any matching WAL and SHM files together to a safe directory, put the restored database in its place as `gameplay.sqlite3`, check ownership and restart.

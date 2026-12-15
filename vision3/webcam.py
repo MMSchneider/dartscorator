@@ -25,6 +25,8 @@ import math
 import mimetypes
 import os
 import threading
+import time
+import queue
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -99,8 +101,35 @@ class WebcamHandler(BaseHTTPRequestHandler):
         host = self.headers.get("X-Forwarded-Host", self.headers.get("Host"))
         return not origin or urlsplit(origin).netloc == host
 
+    def learning_request(self, visit=False):
+        """Accept small same-origin JSON messages separately from camera frame uploads."""
+        if not self.same_origin():
+            return self.send_error(403)
+        if not self.vision.learning:
+            return self.send_error(503)
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4096 or self.headers.get_content_type() != "application/json":
+                raise ValueError("Expected bounded JSON")
+            body = json.loads(self.rfile.read(size))
+            if visit:
+                return self.send_json(202, {"queued": self.vision.learning.submit(body)})
+            if body == {"rollback": "previous"}:
+                if not self.vision.learning.active[0]:
+                    return self.send_json(409, {"detail": "No active head"})
+                self.vision.learning.rollback_request.set()
+                return self.send_json(202, {"queued": True})
+            self.vision.learning.configure(body)
+            return self.send_json(200, self.vision.learning.status())
+        except ValueError as error:
+            return self.send_json(400, {"detail": str(error)})
+        except queue.Full:
+            return self.send_error(503)
+
     def do_PUT(self):
         """Implement the shared Vision settings switch with a bounded JSON body."""
+        if urlsplit(self.path).path == "/api/learning":
+            return self.learning_request()
         if urlsplit(self.path).path != "/api/vision":
             return self.send_error(404)
         if not self.same_origin():
@@ -113,6 +142,9 @@ class WebcamHandler(BaseHTTPRequestHandler):
             if not isinstance(body, dict) or type(body.get("enabled")) is not bool:
                 raise ValueError
             enabled = self.vision.set_enabled(body["enabled"])
+            if not enabled and self.vision.learning:
+                self.vision.learning.disconnect()
+                self.vision.learning.last_game = 0
         except ValueError:
             return self.send_json(400, {"detail": "Expected a boolean enabled field."})
         except RuntimeError as error:
@@ -122,6 +154,12 @@ class WebcamHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         """Expose power status even when disabled and serve the workspace only while enabled."""
         path = urlsplit(self.path).path
+        if path == "/api/learning/estimate":
+            return self.send_json(200, self.vision.learning.current_estimate() if self.vision.learning else None)
+        if path == "/api/learning":
+            if not self.vision.learning:
+                return self.send_error(503)
+            return self.send_json(200, self.vision.learning.status())
         if path == "/api/vision":
             return self.send_json(200, {"enabled": self.vision.enabled})
         if not self.vision.enabled:
@@ -146,6 +184,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
 
         if not self.same_origin():
             return self.send_json(403, {"error": "Cross-origin changes are forbidden."})
+        if urlsplit(self.path).path == "/api/learning/visit":
+            return self.learning_request(True)
         if not self.vision.enabled:
             return self.send_json(409, {"error": "Vision 3 is off."})
         url = urlsplit(self.path)
@@ -172,7 +212,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid board region.")
             if not 0 < length <= MAX_FRAME_BYTES or self.headers.get_content_type() != "image/jpeg":
                 raise ValueError("Expected a JPEG frame under 2 MB.")
-            frame = cv2.imdecode(np.frombuffer(self.rfile.read(length), np.uint8), cv2.IMREAD_COLOR)
+            raw = self.rfile.read(length)
+            frame = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
             if frame is None or min(frame.shape[:2]) < 32 or max(frame.shape[:2]) > 1600:
                 raise ValueError("Invalid frame. Use a JPEG between 32 and 1600 pixels per side.")
         except (ValueError, cv2.error) as error:
@@ -180,7 +221,13 @@ class WebcamHandler(BaseHTTPRequestHandler):
             return
         try:
             manual = params.get("crop") == ["1"]
-            self.send_json(200, self.checkpoints.get(model).detect(frame, hint, scan, manual=manual))
+            at = time.time()
+            detector = self.checkpoints.get(model)
+            result = detector.detect(frame, hint, scan, manual=manual)
+            if self.vision.learning and detector is self.vision.detector and self.vision.camera is None:
+                self.vision.learning.observe(raw, dict(result), at, time.time()-at, browser=True)
+            result.pop("_maps", None)
+            self.send_json(200, result)
         except Exception:
             logging.exception("Inference failed")
             self.send_json(500, {"error": "Model inference failed. Check the terminal for details."})
@@ -406,6 +453,18 @@ def main():
                         threshold, args.training_trigger, args.training_min_reduction,
                         args.real_throw_validation)
     jobs.restore()
+    try:
+        from src.learning import Learning
+        journal = logging.getLogger("vision3.learning")
+        journal.setLevel(logging.INFO)
+        if not journal.handlers:
+            journal.addHandler(logging.StreamHandler())
+            journal.propagate = False
+        vision.learning = Learning(args.vision_db.with_name("gameplay.sqlite3"), vision)
+        vision.learning.start()
+    except Exception:
+        logging.exception("Learning unavailable. Continuing with the original detector.")
+        vision.learning = None
     handler = partial(WebcamHandler, checkpoints=checkpoints, capture_dir=args.capture_dir,
                       vision=vision, jobs=jobs)
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
@@ -423,6 +482,8 @@ def main():
             pass
         finally:
             vision.stop.set()
+            if vision.learning:
+                vision.learning.close()
             vision.set_enabled(False)
             jobs.thread.join()
 

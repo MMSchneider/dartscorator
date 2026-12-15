@@ -933,3 +933,21 @@ async function watchServerCamera() {
 }
 
 void watchServerCamera().catch(error => showNotice(error.message));
+
+
+// Show the independent whole-board estimate without assigning any score to a tip.
+setInterval(async () => {
+  if (document.hidden) return;
+  const line = byId("learned-combination");
+  try {
+    const response = await fetch("./api/learning/estimate", {cache: "no-store", signal: AbortSignal.timeout(900)});
+    const estimate = response.ok && await response.json();
+    line.hidden = !estimate || (estimate.emptyProbability < .5 && estimate.scores.length !== 3);
+    if (!line.hidden) {
+      line.textContent = estimate.emptyProbability >= .5 ? "Learned estimate · empty board" :
+        "Learned combination · " + estimate.scores.join(" · ");
+    }
+  } catch {
+    line.hidden = true;
+  }
+}, 1200);
