@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Version 18.2: Fixed Missing addDragAndDropHandlers Function
+// Dashboard game settings, roster selection and the start/resume flow.
 
 import {
   validateLegs,
@@ -26,6 +26,7 @@ import {
   renderPlayersList,
   readConnectConfig,
   readCricketConfig,
+  readRoyaleConfig,
   readAroundConfig,
 } from "./settings_tools.js";
 
@@ -87,6 +88,7 @@ document.addEventListener("DOMContentLoaded", async function () {
     const legs = document.getElementById("legs").value;
     const gameFormat = document.getElementById("game-format").value;
     const emailSummary = document.getElementById("email-summary").value === "1";
+    const bullOff = document.getElementById("bull-off").value === "1";
 
     // The announcement settings (speechLanguage, speechType) are saved on the sound settings page,
     // the server keeps their current values when they are not sent
@@ -98,8 +100,10 @@ document.addEventListener("DOMContentLoaded", async function () {
       legs,
       gameFormat,
       emailSummary,
+      bullOff,
       connectConfig: readConnectConfig(),
       cricketConfig: readCricketConfig(),
+      royaleConfig: readRoyaleConfig(),
       aroundConfig: readAroundConfig(),
     };
     isSavingSettings = true;
@@ -628,6 +632,13 @@ document.addEventListener("DOMContentLoaded", async function () {
   populateFormFields(gameSettings);
   await attachSettingsListeners(gameSettings, saveSettings);
   const startWhenSettingsAreSaved = async () => {
+    if (document.getElementById("game-type").value === "arcade") {
+      const { arcade, minigames } = readRoyaleConfig();
+      if (!window.Royale.arcadeGames(arcade, minigames, selectedPlayers.length).length) {
+        await window.DartScoratorMessages.notice("Select at least two players and a minigame that supports the selected group.");
+        return;
+      }
+    }
     // A click immediately after a change must wait for that change before navigating.
     let save = pendingSettingsSave;
     let saved = await save;

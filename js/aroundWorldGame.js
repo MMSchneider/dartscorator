@@ -58,6 +58,7 @@
     }
 
     handleThrow(value) {
+      if (this.interceptThrow(value)) return;
       if (this.pendingWin || this.gameFinished || !this.currentPlayer) return;
       const number = Number(value);
       const multiplier = this.currentMultiplier;
@@ -125,9 +126,15 @@
       player.totalSetPoints = 0;
     }
 
+    restartLegForFirstPlayer() {
+      this.around.starter = 0;
+      this.around.current = 0;
+      this.syncCurrent();
+    }
+
     resetGame() {
       super.resetGame();
-      this.prepareLeg(0);
+      this.prepareLeg(this.gameStarter);
       this.players.forEach((player) => {
         for (const key of Object.keys(player.playerStats)) {
           if (key.startsWith("current")) player.playerStats[key] = Array.isArray(player.playerStats[key]) ? [] : 0;

@@ -43,7 +43,7 @@ const closeAll = (leg, player, except = []) => K.NUMBERS.forEach((n, i) => (leg.
 
 // ---- configuration
 {
-  equal(K.normalizeConfig(), { variant: "standard" }, "default: standard");
+  equal(K.normalizeConfig(), { variant: "standard", numbers: "classic", customNumbers: [20, 19, 18, 17, 16, 15], bullLast: false }, "default: standard, classic numbers");
   equal(K.normalizeConfig({ variant: "cutthroat" }).variant, "cutthroat", "cut-throat");
   equal(K.normalizeConfig({ variant: "Cut-Throat" }).variant, "cutthroat", "label of the variant");
   equal(K.normalizeConfig({ variant: "No score" }).variant, "noscore", "no score");
@@ -54,6 +54,67 @@ const closeAll = (leg, player, except = []) => K.NUMBERS.forEach((n, i) => (leg.
   equal(K.dartText(25, "D"), "D25", "double bull");
   equal(K.dartText(7, "S"), "7", "single");
   equal(K.dartText(0, "T"), "0", "miss");
+}
+
+// ---- numbers: custom and random games, the bull last, the marks per round of the leg
+{
+  const custom = K.normalizeConfig({ numbers: "custom", customNumbers: [3, "12", 7, 20, 1, 9] });
+  equal([custom.numbers, custom.customNumbers], ["custom", [20, 12, 9, 7, 3, 1]], "custom numbers are sorted, highest first");
+  equal(K.normalizeConfig({ numbers: "custom", customNumbers: [1, 2, 3] }).numbers, "classic", "a custom game without six numbers is classic");
+  equal(K.normalizeConfig({ numbers: "custom", customNumbers: [1, 1, 2, 3, 4, 5] }).numbers, "classic", "duplicates do not count");
+  equal(K.normalizeConfig({ numbers: "custom", customNumbers: [0, 2, 3, 4, 5, 21] }).numbers, "classic", "only 1-20");
+  equal(K.normalizeConfig({ numbers: "nonsense" }).numbers, "classic", "garbage numbers mode");
+  equal([K.normalizeConfig({ bullLast: true }).bullLast, K.normalizeConfig({ bullLast: "1" }).bullLast, K.normalizeConfig({ bullLast: "x" }).bullLast], [true, true, false], "bull last flag");
+
+  const leg = K.newLeg(custom, 2);
+  equal(leg.numbers, [20, 12, 9, 7, 3, 1, 25], "a custom leg plays the picked numbers, the bull last");
+  equal(leg.marks[0].length, 7, "marks for every target");
+  const cfg = custom;
+  const r = K.throwDart(leg, cfg, 2, 12, "D");
+  equal([r.type, r.marks], ["marks", 2], "a picked number counts");
+  equal(K.throwDart(leg, cfg, 2, 19, "T").type, "none", "a number that is not picked is a miss");
+
+  const seeded = (seed) => () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
+  for (let seed = 1; seed <= 25; seed++) {
+    const numbers = K.newLeg(K.normalizeConfig({ numbers: "random" }), 2, 0, seeded(seed)).numbers;
+    check(numbers.length === 7 && numbers[6] === 25, "random: six numbers and the bull");
+    const six = numbers.slice(0, 6);
+    check(new Set(six).size === 6 && six.every((n, i) => n >= 1 && n <= 20 && (i === 0 || six[i - 1] > n)), "random: different numbers 1-20, highest first");
+  }
+  const first = K.newLeg(K.normalizeConfig({ numbers: "random" }), 2, 0, seeded(1)).numbers;
+  const second = K.newLeg(K.normalizeConfig({ numbers: "random" }), 2, 0, seeded(2)).numbers;
+  check(first.join() !== second.join(), "random: the numbers depend on the draw");
+}
+
+{
+  const cfg = K.normalizeConfig({ bullLast: true });
+  const g = { leg: K.newLeg(cfg, 2, 0), cfg, players: 2 };
+  let r = hit(g, 25, "D");
+  equal([r.ok, r.blocked, r.type, r.marks, r.closed], [true, true, "none", 0, null], "bull before the others are closed: no marks");
+  equal([g.leg.marks[0][at(25)], g.leg.totalMarks[0], g.leg.darts[0], g.leg.dart], [0, 0, 1, 1], "the dart is used up");
+  equal(K.bullLocked(g.leg, cfg, 0), true, "locked");
+  closeAll(g.leg, 0, [25]);
+  equal(K.bullLocked(g.leg, cfg, 0), false, "open once the other numbers are closed");
+  equal(K.bullLocked(g.leg, cfg, 1), true, "still locked for the opponent");
+  r = hit(g, 25, "D");
+  equal([r.blocked, r.marks, r.closed], [false, 2, null], "the bull counts after all other numbers");
+  r = hit(g, 25);
+  equal([r.marks, r.closed, r.complete, r.winner], [1, 25, "win", 0], "closing the bull wins");
+
+  const open = K.normalizeConfig({});
+  const h = { leg: K.newLeg(open, 2, 0), cfg: open, players: 2 };
+  equal([hit(h, 25, "D").blocked, h.leg.marks[0][at(25)]], [false, 2], "without the option the bull counts from the start");
+}
+
+{
+  const g = game("standard", 2);
+  equal(K.legMpr(g.leg), [null, null], "no MPR before the first dart");
+  hit(g, 20, "T");
+  hit(g, 19, "D");
+  hit(g, 0);
+  equal(K.legMpr(g.leg), [5, null], "5 marks in 3 darts = 5.0 per round");
+  hit(g, 20);
+  equal(K.legMpr(g.leg)[1], 3, "one mark in one dart is 3.0 marks per round");
 }
 
 // ---- a new leg

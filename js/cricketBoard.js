@@ -61,7 +61,7 @@
     return `<div class="cr-head${active ? " is-active" : ""}${winner ? " is-winner" : ""}" data-p="${index}"${active ? ' aria-current="true"' : ""}>
       <div class="cr-name"><i class="cr-chip"></i><span>${esc(player.name)}</span></div>
       <div class="cr-score${leader ? " is-leader" : ""}"${c.scoring ? ` aria-label="${c.points[index]} points"` : ""}><b>${c.scoring ? c.points[index] : `${closedCount}<em>/${c.numbers.length}</em>`}</b><small>${c.scoring ? "pts" : "closed"}</small></div>
-      <div class="cr-meta">${c.starter === index ? '<span class="cr-start">Started</span>' : ""}<span>MPR <b>${fixed(c.mpr[index])}</b><button type="button" class="cr-info-btn" aria-label="About MPR" aria-controls="crInfo" aria-expanded="false"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></button></span>${sets}${legs}</div>
+      <div class="cr-meta">${c.starter === index ? '<span class="cr-start">Started</span>' : ""}<span>Leg MPR <b>${fixed(c.legMpr[index])}</b></span><span>Game MPR <b>${fixed(c.mpr[index])}</b><button type="button" class="cr-info-btn" aria-label="About MPR" aria-controls="crInfo" aria-expanded="false"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></button></span>${sets}${legs}</div>
       <div class="cr-darts" aria-label="Darts of the visit">${darts}</div>
     </div>`;
   }
@@ -73,13 +73,15 @@
     const active = c.current === index && c.mode !== "LEG_COMPLETE";
     const grown = previous && previous[index] && marks > previous[index][row];
     const scoring = marks >= 3 && !dead && c.scoring;
+    const locked = Boolean(c.bullLocked && c.bullLocked[index] && c.numbers[row] === 25 && marks < 3);
     const classes = ["cr-cell"];
     if (marks >= 3) classes.push("is-closed");
     if (scoring) classes.push("is-scoring");
     if (dead) classes.push("is-dead");
+    if (locked) classes.push("is-locked");
     if (active) classes.push("is-active");
     if (grown) classes.push("just-marked");
-    const status = dead ? "closed for everyone" : scoring ? "closed, open for scoring" : marksWord(marks);
+    const status = dead ? "closed for everyone" : scoring ? "closed, open for scoring" : locked ? "locked until all other numbers are closed" : marksWord(marks);
     return `<div class="${classes.join(" ")}" data-p="${index}" data-m="${marks}" role="img" aria-label="${esc(state.players[index].name)}: ${esc(c.labels[row])} ${status}">${markSvg(marks)}</div>`;
   }
 

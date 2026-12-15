@@ -116,6 +116,7 @@
 
     // value = the number key of the keypad (0-25)
     handleThrow(value) {
+      if (this.interceptThrow(value)) return;
       this.undoActive = false;
       if (this.pendingWin || this.gameFinished || !this.cricket) return; // the result of a leg / set / game is on screen until OK
       if (Number(value) === 25 && this.currentMultiplier === 3) {
@@ -177,6 +178,7 @@
 
     // What the dart did, for the status line and the displays: "Max closed 20 (+60)"
     noteOf(result, player) {
+      if (result.blocked) return `${player.name}: Bull counts after all other numbers are closed`;
       if (result.type !== "marks") return "";
       const label = K.labelOf(result.closed || result.dead || 0);
       if (result.closed && result.dead) return `${player.name} closed ${label} - it is dead now`;
@@ -217,9 +219,15 @@
       });
     }
 
+    restartLegForFirstPlayer() {
+      this.cricket.starter = 0;
+      this.cricket.current = 0;
+      this.syncCurrent();
+    }
+
     resetGame() {
       super.resetGame();
-      this.cricket = K.newLeg(this.cricketConfig, Math.max(1, this.players.length), 0);
+      this.cricket = K.newLeg(this.cricketConfig, Math.max(1, this.players.length), this.gameStarter);
       this.players.forEach((player) => {
         this.resetPlayerCounters(player, true);
         // the statistics of the finished game must not leak into the next one that is recorded
@@ -297,6 +305,10 @@
         dead: leg.numbers.map((_, index) => K.isDead(leg, index)),
         leaders: K.leaders(leg, this.cricketConfig),
         mpr: this.players.map((player) => K.marksPerRound(player.crMarks || 0, player.gameThrows || 0)),
+        legMpr: K.legMpr(leg),
+        numbersMode: K.normalizeConfig(this.cricketConfig).numbers,
+        bullLast: K.normalizeConfig(this.cricketConfig).bullLast,
+        bullLocked: this.players.map((_, index) => K.bullLocked(leg, this.cricketConfig, index)),
         mode: leg.mode,
         current: leg.current,
         dart: leg.dart,

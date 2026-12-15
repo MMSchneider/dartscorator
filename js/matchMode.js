@@ -208,6 +208,7 @@
     if (mode.finished || mode.blocked) return;
     mode.blocked = true;
     clearInterval(timer);
+    stopListeningToKeyserver();
     overlay({ icon, title, text, actions: [{ ...backAction, primary: true }] });
   }
 
@@ -247,6 +248,7 @@
   /** Release the page's claim before returning to the board. */
   async function leave() {
     clearInterval(timer);
+    stopListeningToKeyserver();
     if (!mode.finished && !mode.blocked) {
       try {
         await call({ action: "release" }, false, true);

@@ -27,6 +27,10 @@ Run the same `install` command from an updated source package to upgrade, or use
 
 `remove` stops the app and its optional services, then deletes their runtime. The data folder remains available for reinstall. For permanent removal, save any backups you want to keep, then delete the remaining installation directory separately. The Docker installer below also supports kiosk integration and automatic startup on Linux.
 
+### Sound and shutdown
+
+The app plays sounds in the browser and, depending on **Settings → Sounds → Output**, also on the computer's speaker. The speaker playback uses SoX (`play`) when it is installed and otherwise `pw-play`, `paplay` or `aplay`, so a desktop with PipeWire or PulseAudio needs no extra package. The browser may stay silent until you click once on the page. **Power → Shut down system** in the footer of the app, used in the browser on this computer, runs `systemctl poweroff`; it is not offered to other devices and needs a normal desktop login session.
+
 ### Optional USB Dartkeypad
 
 Run setup as your normal user to add the USB bridge to a new or existing native installation:
@@ -56,6 +60,8 @@ In the app, open **Settings → Vision → Camera setup** to configure your came
 If Camera setup has no preview, run `v4l2-ctl --list-devices` and `v4l2-ctl --device /dev/video0 --info` as the Linux user running Dart Scorator, substituting your camera's capture node. If access is denied and the node belongs to the `video` group, run `sudo usermod -aG video "$USER"`, sign out and back in, then restart Dart Scorator with `bash install.sh --native stop` and `bash install.sh --native open`. If the device is accessible but Vision still has no frames, check `data/vision.log` in the installation directory for capture errors.
 
 The data folder also holds Vision calibration, commentary settings and output, and `vision.log` and `commentary.log`. The start, stop and remove commands manage both services with the app. On start, the app reapplies the saved speaker volume to the sound card (`amixer`, when installed), because the card returns to the system default after a reboot.
+
+Selecting Vision also installs the experimental single-camera **Vision 2** (DeepDarts) next to it. It reuses the Vision Python environment, listens on loopback (private port 18087, or the next free one up to 18092) and is available through the app at `/vision2/`, with a **Vision 2** button in **Settings → Vision**. It writes `vision2.log` and keeps its settings in `data/vision2`. A camera can only be opened by one program, so switch Vision off in **Settings → Vision** before starting a camera in Vision 2. See [vision2/README.md](../vision2/README.md).
 
 ### Optional Vision AI models
 

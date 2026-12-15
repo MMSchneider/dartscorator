@@ -41,6 +41,8 @@
   let boardsSignature = "";
   let stats = null; // statistics of the tournament (php/tournament.php?action=stats)
   let statsVersion = null;
+  let liveBoards = {};
+  let bracketScoresPending = false;
 
   // ---------- admin token ----------
   function token() {
@@ -390,6 +392,7 @@
     if (["single_elim", "double_elim", "groups_ko"].includes(t.format) && view === "bracket") {
       draw.innerHTML = `<div class="tb-scroll"></div>`;
       V.renderBracket(draw.firstChild, data, { onMatchClick: (m) => onMatchClick(m) });
+      V.updateBracketScores(draw, data, liveBoards);
       draw.firstChild.scrollLeft = scrollLeft;
     } else {
       V.renderMatchList(draw, data, { actions, stages: t.format === "groups_ko" ? ["W"] : undefined });
@@ -501,6 +504,7 @@
       view = viewButton.dataset.view;
       localStorage.setItem(VIEW_KEY, view);
       render();
+      loadBracketScores();
       return;
     }
     const button = event.target.closest("[data-action]");
@@ -585,6 +589,22 @@
   });
 
   // ---------- loading ----------
+  /** Refresh the visible bracket counters from the same feed as the live display. */
+  async function loadBracketScores() {
+    if (bracketScoresPending || document.hidden || data?.tournament.status !== "running" || !root.querySelector("#t-draw .tb-svg")) return;
+    bracketScoresPending = true;
+    try {
+      const live = await window.DartScoratorApi.requestJson(`live-state?tournament=${id}`, 10000);
+      liveBoards = live.boards;
+      const bracket = root.querySelector("#t-draw .tb-svg");
+      if (bracket) V.updateBracketScores(bracket, data, liveBoards);
+    } catch (error) {
+      // Keep the last confirmed counters while the live feed is unavailable.
+    } finally {
+      bracketScoresPending = false;
+    }
+  }
+
   async function load() {
     try {
       const result = await request();
@@ -602,10 +622,15 @@
     root.innerHTML = `<div class="t-empty">No tournament selected.<div class="mt-3"><a class="btn btn-outline-primary" href="index.html">Back</a></div></div>`;
     return;
   }
-  load().then(loadBoards).then(loadStats).then(() => {
+  load().then(() => {
+    loadBoards().then(loadStats);
+    loadBracketScores();
     // every 3 seconds; the answer is tiny while nothing changes
     setInterval(() => {
-      if (!document.hidden) load().then(loadBoards).then(loadStats);
+      if (!document.hidden) {
+        load().then(loadBoards).then(loadStats);
+        loadBracketScores();
+      }
     }, 3000);
   });
 })();

@@ -18,7 +18,7 @@
 
 // Display of a tournament (display.html?t=<id>[&board=<n>]):
 //
-//   ?t=1            all boards: slides in turn - the live scores of every board (a tile per board), bracket, standings (round robin, groups,
+//   ?t=1            all boards: slides in turn - a live score tile per active match, bracket, standings (round robin, groups,
 //                   Swiss), highlights and statistics; when the tournament is over first the podium.
 //   ?t=1&board=2    one board: js/display.js draws the live game of this board. While the board has nothing to do, the same slides
 //                   (without the boards) take over the screen between the games.
@@ -28,7 +28,7 @@
 //   &view=boards|bracket|table|highlights|stats|final                   one slide only, no rotation (all boards)
 //   &slides=off|idle|always                                             one board: slides never / between the games / always
 //
-// Data: php/tournament.php (draw, matches, statistics) every 3 seconds and, for all boards, php/live_state.php?tournament=<id> (long polling).
+// Data: the tournament draw is polled every 3 seconds. The aggregate live stream supplies board scores and bracket counters.
 (function () {
   "use strict";
 
@@ -51,6 +51,7 @@
 
   let data = null; // answer of php/tournament.php?action=get
   let live = { boards: {} }; // answer of php/live_state.php?tournament=
+  let livePolling = false;
   let statuses = null; // match id -> status, to find what changed
   let view = null; // the view that is on screen (null: the scoreboard of the board itself)
   let stats = null; // answer of php/tournament.php?action=stats
@@ -75,7 +76,7 @@
   };
   const rule = (g) =>
     g && g.type ? `${g.type} · ${g.format === "Best of" ? "Best of" : "First to"} ${g.legs} leg${g.legs > 1 ? "s" : ""}${g.sets > 1 ? `, ${g.sets} sets` : ""}` : "";
-  const settingsRule = (s) => (s && s.gameType ? rule({ type: s.gameType, format: s.gameFormat, legs: s.numLegs, sets: s.numSets }) : "");
+  const text = window.DartScoratorLanguage?.text ?? ((label) => label);
 
   // The next match of every board that has nothing to do: matches that were assigned to the board first, then the free ones in draw order
   function nextMatches() {
@@ -147,72 +148,64 @@
       .join("");
   }
 
+  /** Render the score, leg or set counters and current thrower for an active match. */
   function liveTile(n, match, st) {
     const g = st.game || {};
     const showSets = Number(g.sets) > 1;
     const rows = st.players
-      .map((p) => {
-        const win = st.finished && st.winner === p.name;
-        return `<div class="tt-row${p.active && !st.finished ? " active" : ""}${win ? " win" : ""}">
+      .map((p) => `<div class="tt-row${p.active ? " active" : ""}">
           <div class="tt-who">
-            <div class="tt-name">${esc(p.name)}${p.started_leg ? '<i class="tt-dot"></i>' : ""}${win ? '<span class="tt-winner">WINNER</span>' : ""}</div>
+            <div class="tt-name">${esc(p.name)}${p.started_leg ? '<i class="tt-dot"></i>' : ""}</div>
             <div class="tt-sub">
-              <span class="tt-boxes">${boxes(p)}</span>${p.finish && !st.finished ? `<span class="tt-fin">${esc(p.finish)}</span>` : ""}
+              <span class="tt-boxes">${boxes(p)}</span>${p.finish ? `<span class="tt-fin">${esc(p.finish)}</span>` : ""}
               <span class="tt-avg">Ø ${Number(p.game_average).toFixed(1)}</span>
-              ${p.nine_darter_on && !st.finished ? '<span class="tt-nine" role="img" aria-label="Nine-darter possible" title="Nine-darter possible">9</span>' : ""}
+              ${p.nine_darter_on ? `<span class="tt-nine" role="img" aria-label="Perfect leg possible" title="Perfect leg possible">${Number(p.perfect_leg_darts) || 9}</span>` : ""}
             </div>
           </div>
           <div class="tt-pips">${showSets ? `<span>SETS<b>${p.sets}</b></span>` : ""}<span>LEGS<b>${p.legs}</b></span></div>
           <div class="tt-score">${esc(p.score)}</div>
-        </div>`;
-      })
+        </div>`)
       .join("");
     return `<div class="tt-top"><span class="tt-board">BOARD ${n}</span><span class="tt-round">${esc(roundName(match))}</span><span class="tt-rule">${esc(rule(g))} · Leg ${esc(g.leg)}</span></div>${rows}`;
   }
 
-  function idleTile(n, match, label) {
-    const body = match
-      ? `<div class="tt-label">${esc(label)}</div>
-         <div class="tt-vs"><span>${esc(nameOf(match.p1_id))}</span><i>vs</i><span>${esc(nameOf(match.p2_id))}</span></div>
-         <div class="tt-round">${esc(roundName(match))}${settingsRule(match.settings) ? ` · ${esc(settingsRule(match.settings))}` : ""}</div>`
-      : `<div class="tt-label">${esc(label)}</div>`;
-    return `<div class="tt-top"><span class="tt-board">BOARD ${n}</span></div><div class="tt-idle-body">${body}</div>`;
+  /** Show the claimed match as soon as it starts, while its first scoreboard is in flight. */
+  function waitingTile(n, match) {
+    return `<div class="tt-top"><span class="tt-board">BOARD ${n}</span><span class="tt-round">${esc(roundName(match))}</span></div>
+      <div class="tt-idle-body"><div class="tt-matchup">${esc(nameOf(match.p1_id))} · ${esc(nameOf(match.p2_id))}</div>
+        <div class="tt-label">${esc(text("Waiting for live score"))}</div></div>`;
   }
 
-  function tileHtml(n, upcoming) {
-    const t = data.tournament;
-    const running = data.matches.find((m) => m.status === "running" && m.board === n);
-    if (running) {
-      const st = live.boards[n];
-      // the state of an older match stays in the file: it only counts for this match
-      if (st && st.active && st.game_id === `T${tid}M${running.id}` && st.players && st.players.length) return liveTile(n, running, st);
-      return idleTile(n, running, "Starting");
-    }
-    if (t.status === "setup") return idleTile(n, null, "Not started");
-    if (t.status !== "running") return idleTile(n, null, "Finished");
-    return idleTile(n, upcoming[n], upcoming[n] ? "Next match" : "Free");
-  }
-
-  const tileCache = {};
+  const tileCache = new Map();
+  /** Show each active board, including a newly claimed match whose score has yet to arrive. */
   function renderBoards() {
     const grid = $("tv-boards");
-    const count = data.tournament.boards;
-    const upcoming = nextMatches();
-    if (grid.children.length !== count) {
-      grid.innerHTML = Array.from({ length: count }, (_, i) => `<article class="tt" data-board="${i + 1}"></article>`).join("");
-      Object.keys(tileCache).forEach((k) => delete tileCache[k]);
-    }
-    for (let n = 1; n <= count; n++) {
-      const html = tileHtml(n, upcoming);
-      const tile = grid.children[n - 1];
-      if (tileCache[n] !== html) {
-        tileCache[n] = html;
-        tile.innerHTML = html;
+    const active = V.liveBoardMatches(data, live.boards);
+
+    if (!active.length) {
+      if (!grid.querySelector(".tt-no-games")) {
+        grid.innerHTML = `<div class="tt-idle-body tt-no-games"><div class="tt-label">${esc(text("No game running"))}</div></div>`;
+        tileCache.clear();
       }
-      const row = tile.querySelector(".tt-row.active");
-      tile.classList.toggle("live", Boolean(tile.querySelector(".tt-row")));
-      tile.classList.toggle("has-active", Boolean(row));
+      layoutBoards();
+      return;
     }
+
+    const sameBoards = grid.children.length === active.length &&
+      active.every(({ board }, index) => grid.children[index].dataset.board === String(board));
+    if (!sameBoards) {
+      grid.innerHTML = active.map(({ board }) => `<article class="tt" data-board="${board}"></article>`).join("");
+      tileCache.clear();
+    }
+    active.forEach(({ board, match, state }, index) => {
+      const tile = grid.children[index];
+      const html = state ? liveTile(board, match, state) : waitingTile(board, match);
+      if (tileCache.get(board) !== html) {
+        tileCache.set(board, html);
+        tile.innerHTML = html;
+        tile.classList.toggle("has-active", Boolean(tile.querySelector(".tt-row.active")));
+      }
+    });
     layoutBoards();
   }
 
@@ -254,7 +247,9 @@
   function renderBracketView() {
     const el = $("tv-bracket");
     V.renderBracket(el, data);
+    V.updateBracketScores(el, data, live.boards);
     fitSvg(el);
+    if (!livePolling) pollLive();
   }
 
   function renderTableView() {
@@ -502,8 +497,9 @@
     }
   }
 
-  /** Keep the all-board display live while the separate draw request catches up. */
+  /** Refresh board tiles and visible bracket counters independently of the tournament draw. */
   async function pollLive() {
+    livePolling = true;
     let version = -1;
     for (;;) {
       try {
@@ -511,9 +507,10 @@
         if (json.version !== version) {
           version = json.version;
           live = json;
-          // Establish the audio baseline even when the draw request is still in flight.
-          announceLive();
+          // A single-board display already handles its own events in display.js.
+          if (!boardNo) announceLive();
           if (data && view === "boards") renderBoards();
+          if (data && view === "bracket") V.updateBracketScores($("tv-bracket"), data, live.boards);
         }
       } catch (error) {
         await window.DartScoratorApi.waitForReconnect(2000);

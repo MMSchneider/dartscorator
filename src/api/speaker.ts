@@ -19,9 +19,10 @@
 /** Resolve the browser's supported WAV sources and play them through the host speaker adapter. */
 
 import { spawn } from "node:child_process";
+import { accessSync, constants, existsSync } from "node:fs";
 import { mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Router } from "express";
 import type { CoreConfig } from "../configuration/core-config.js";
 import { hasNameAudio, type playerNameRecords } from "../games/player-name-record.js";
@@ -36,15 +37,55 @@ async function regularPath(path: string): Promise<string | undefined> {
   return resolved && (await stat(resolved).catch(() => undefined))?.isFile() ? resolved : undefined;
 }
 
-/** On Unix, apply the existing squared gain curve. Native Windows uses its WAV player. */
-function speakerCommand(path: string, volume: number): [string, string[]] {
+/** Find an executable on a PATH-style search list without spawning a shell. */
+export function findExecutable(name: string, searchPath = process.env.PATH ?? ""): string | undefined {
+  for (const directory of searchPath.split(delimiter)) {
+    if (!directory) continue;
+    const candidate = join(directory, name);
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // Try the next directory.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Build the player command for a WAV file.
+ *
+ * Windows uses its WAV player. On Unix SoX `play` is preferred (the Docker/Pi images ship it) and the existing squared
+ * gain curve is applied to the volume. Desktop Linux installs usually have no SoX, so PipeWire's `pw-play`, PulseAudio's
+ * `paplay` or ALSA's `aplay` (which has no volume control) are used instead. `searchPath` is injectable for tests.
+ */
+export function speakerCommand(path: string, volume: number, searchPath = process.env.PATH ?? ""): [string, string[]] {
   if (process.platform === "win32") {
     // Load the path from the child environment so PowerShell never interprets filename characters.
     const script = "[System.Media.SoundPlayer]::new($env:DARTSCORATOR_PLAY_WAV).PlaySync()";
     return ["powershell", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")]];
   }
-  const gain = volume < 100 ? ["vol", ((volume / 100) ** 2).toFixed(4)] : [];
-  return ["play", [path, ...gain]];
+  const gain = (volume / 100) ** 2;
+  const sox = findExecutable("play", searchPath);
+  if (sox || !findExecutable("pw-play", searchPath) && !findExecutable("paplay", searchPath) && !findExecutable("aplay", searchPath)) {
+    return ["play", [path, ...(volume < 100 ? ["vol", gain.toFixed(4)] : [])]];
+  }
+  const pipewire = findExecutable("pw-play", searchPath);
+  if (pipewire) return [pipewire, volume < 100 ? [`--volume=${gain.toFixed(4)}`, path] : [path]];
+  const pulse = findExecutable("paplay", searchPath);
+  if (pulse) return [pulse, volume < 100 ? [`--volume=${Math.round(gain * 65536)}`, path] : [path]];
+  return [findExecutable("aplay", searchPath) as string, ["-q", path]];
+}
+
+/**
+ * Environment for the player. Launchers start the service with a scrubbed environment, but PipeWire, PulseAudio and
+ * ALSA's pipewire plugin find the user's sound server only through `XDG_RUNTIME_DIR`.
+ */
+export function speakerEnvironment(path: string, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv | undefined {
+  if (process.platform === "win32") return { ...env, DARTSCORATOR_PLAY_WAV: path };
+  const uid = process.getuid?.();
+  if (env.XDG_RUNTIME_DIR || uid === undefined || !existsSync(`/run/user/${uid}`)) return undefined;
+  return { ...env, XDG_RUNTIME_DIR: `/run/user/${uid}` };
 }
 
 /** Wait for the player unless stopped or past the 30-second deadline. Reap the player before deleting its WAV. */
@@ -52,7 +93,7 @@ function playWav(path: string, volume: number, signal: AbortSignal): Promise<"ok
   if (signal.aborted) return Promise.resolve("cancelled");
   return new Promise(resolve => {
     const [file, args] = speakerCommand(path, volume);
-    const env = process.platform === "win32" ? { ...process.env, DARTSCORATOR_PLAY_WAV: path } : undefined;
+    const env = speakerEnvironment(path);
     const child = spawn(file, args, { stdio: ["ignore", "ignore", "inherit"], env, windowsHide: true });
     let timedOut = false;
     let forced: ReturnType<typeof setTimeout> | undefined;

@@ -212,7 +212,7 @@
     const state = live();
     const idle = document.body.classList.contains("is-idle");
     // the winner of a game is celebrated on the scoreboard; the slides are about darts scores, Connect Four and Cricket stay on their boards
-    if (state && (state.finished || state.connect || state.cricket || state.around)) return [];
+    if (state && (state.finished || state.connect || state.cricket || state.around || state.royale)) return [];
     const m = mode();
     if (m === "off" || (m === "idle" && !idle)) return [];
     const list = config.order.filter((key) => secondsOf(key) > 0).map((key) => [key, secondsOf(key)]);

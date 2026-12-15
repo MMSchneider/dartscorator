@@ -289,7 +289,9 @@ def verify_sqlite_workflows(browser, origin, api, stack):
     }) == {"success": True}
     assert post(api, "/php/save_settings.php", {"speechType": "WAV"}) == {"success": True}
     row = php(api, "load_settings")
-    assert row["cricket_config"] == {"variant": "noscore"}
+    assert row["cricket_config"] == {
+        "variant": "noscore", "numbers": "classic", "customNumbers": [20, 19, 18, 17, 16, 15], "bullLast": False,
+    }
     assert row["connect_config"]["rows"] == 6 and row["connect_config"]["multipliersCountAsSingles"]
     assert row["around_config"] == {"direction": "descending", "bull": False, "announcements": "off"}
     assert row["email_summary"] == 1

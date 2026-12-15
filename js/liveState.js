@@ -56,13 +56,15 @@ function displayEvents() {
   });
 }
 
-/** Build the current scoreboard and cues for a live update or a page-exit beacon. */
+/** Build the scoreboard and cues; publish tournament player IDs so the bracket can map scores after a bull-off. */
 function buildLiveState(active = true) {
+  const matchMode = window.DartScoratorMatchMode;
   const players = (gameData.players || []).map((player, index) => {
     const card = player.playerCard[player.playerCard.length - 1];
     const score = card ? card.score : player.score;
     const finishes = gameData.finishesFor(player, score);
     return {
+      ...(matchMode?.active ? { id: player.id } : {}),
       name: player.name,
       score,
       active: gameData.currentPlayerIndex === index,
@@ -73,7 +75,8 @@ function buildLiveState(active = true) {
         busted: card ? !!card.throws[`throw${n}busted`] : false,
       })),
       finish: finishes && finishes.length > 0 ? finishes[0] : "",
-      nine_darter_on: gameData.nineDarterOn(player),
+      nine_darter_on: gameData.perfectLegOn(player), // kept for the displays: any perfect leg, not only the nine-darter
+      perfect_leg_darts: gameData.perfectLegOn(player) ? gameData.perfectLegDarts() : 0,
       sets: player.numberOfSetsWon || 0,
       legs: player.numberOfLegsWon || 0,
       leg_average: player.legAverage || 0,
@@ -91,7 +94,6 @@ function buildLiveState(active = true) {
   });
 
   // a match of a tournament tells the displays where it belongs (js/matchMode.js)
-  const matchMode = window.DartScoratorMatchMode;
   const tournament =
     matchMode && matchMode.active && matchMode.data
       ? { id: matchMode.data.tournament.id, name: matchMode.data.tournament.name, round_name: matchMode.data.round_name, board: window.DartScoratorMatch.board }
@@ -113,6 +115,7 @@ function buildLiveState(active = true) {
       round: gameData.currentRound,
     },
     finished: !!gameData.gameFinished,
+    bull_off: window.DartScoratorBullOff ? window.DartScoratorBullOff.liveState(gameData) : null, // the open bull-off of the game, or null
     multiplier: gameData.currentMultiplier || 1,
     winner: gameData.gameFinished && gameData.currentPlayer ? gameData.currentPlayer.name : "",
     controls: {

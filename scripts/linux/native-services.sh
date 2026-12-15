@@ -19,10 +19,13 @@
 # Read saved private ports and mode markers from the selected runtime, including during rollback.
 read_service_ports() {
   vision_port=0
+  vision2_port=0
   keypad_port=0
   commentary_port=0
   vision_ai=0
   if [[ -f $runtime/vision/port ]]; then read -r vision_port < "$runtime/vision/port" || return 1; fi
+  # Vision 2 is installed with Vision and only exists in runtimes built from a source that includes it.
+  if [[ -f $runtime/vision2/port ]]; then read -r vision2_port < "$runtime/vision2/port" || return 1; fi
   # The marker keeps the AI runtime across upgrades, because every install rebuilds the virtual environment.
   if [[ -f $runtime/vision/ai ]]; then vision_ai=1; fi
   if [[ -f $runtime/keyserver/port ]]; then read -r keypad_port < "$runtime/keyserver/port" || return 1; fi
@@ -30,15 +33,32 @@ read_service_ports() {
   validate_service_ports
 }
 
+# Choose the private Vision 2 port: the first free number from 18087 that no other service uses.
+choose_vision2_port() {
+  vision2_port=0
+  [[ $vision_port != 0 ]] || return 0
+  local candidate
+  for candidate in 18087 18088 18089 18090 18091 18092; do
+    if [[ $candidate != "$port" && $candidate != "$vision_port" && $candidate != "$keypad_port" && $candidate != "$commentary_port" ]]; then
+      vision2_port=$candidate
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Ensure all enabled listeners use distinct, usable TCP ports.
 validate_service_ports() {
   if [[ $vision_port != 0 ]]; then valid_port "$vision_port" && [[ $vision_port != "$port" ]] || return 1; fi
+  if [[ $vision2_port != 0 ]]; then
+    valid_port "$vision2_port" && [[ $vision2_port != "$port" && $vision2_port != "$vision_port" ]] || return 1
+  fi
   if [[ $keypad_port != 0 ]]; then
-    valid_port "$keypad_port" && [[ $keypad_port != "$port" && $keypad_port != "$vision_port" ]] || return 1
+    valid_port "$keypad_port" && [[ $keypad_port != "$port" && $keypad_port != "$vision_port" && $keypad_port != "$vision2_port" ]] || return 1
   fi
   if [[ $commentary_port != 0 ]]; then
     valid_port "$commentary_port" &&
-      [[ $commentary_port != "$port" && $commentary_port != "$vision_port" && $commentary_port != "$keypad_port" ]] || return 1
+      [[ $commentary_port != "$port" && $commentary_port != "$vision_port" && $commentary_port != "$vision2_port" && $commentary_port != "$keypad_port" ]] || return 1
   fi
 }
 
@@ -173,6 +193,13 @@ build_services() (
     cp -R -- "$source/vision/app" "$source/vision/main.py" "$stage/vision/"
     printf '%s\n' "$vision_port" > "$stage/vision/port"
     relocate_service_venv "$stage/vision/venv"
+    # Vision 2 runs on the Vision virtual environment (same OpenCV, FastAPI and Uvicorn) with its own ONNX models.
+    if [[ $vision2_port != 0 && -f $source/vision2/main.py ]]; then
+      mkdir -p -- "$stage/vision2/models"
+      cp -R -- "$source/vision2/app" "$source/vision2/web" "$source/vision2/main.py" "$stage/vision2/"
+      cp -- "$source/vision2/models/"*.onnx "$stage/vision2/models/" 2>/dev/null || true
+      printf '%s\n' "$vision2_port" > "$stage/vision2/port"
+    fi
   fi
   if [[ $commentary_port != 0 ]]; then
     mkdir -p -- "$stage/speech/kokoro" "$staged_app/scripts"
@@ -213,6 +240,11 @@ start_services() {
       "VISION_STOP_REQUEST=$runtime/vision.stop" VISION_HOST=127.0.0.1 "VISION_PORT=$vision_port" \
       PYTHONUNBUFFERED=1 "VISION_CONFIG=$data/vision/config.json" "VISION_SNAPSHOT_DIR=$data/vision/snapshots" \
       "VISION_DATASET_DIR=$data/vision/datasets" "VISION_MODEL_DIR=$data/vision/models" || return 1
+  fi
+  if [[ $vision2_port != 0 ]]; then
+    start_process vision2 "$runtime/vision/venv/bin/python" "$runtime/vision2/main.py" "$runtime/vision2" \
+      "VISION2_STOP_REQUEST=$runtime/vision2.stop" VISION2_HOST=127.0.0.1 "VISION2_PORT=$vision2_port" \
+      PYTHONUNBUFFERED=1 "VISION2_DATA_DIR=$data/vision2" "VISION2_MODEL_DIR=$runtime/vision2/models" || return 1
   fi
   if [[ $commentary_port != 0 ]]; then
     start_process commentary "$node" "$app/commentary/server.js" "$app" \

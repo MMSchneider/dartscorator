@@ -71,6 +71,8 @@ export interface NativeUpdaterOptions {
   extract?: ArchiveExtractor;
   platform?: NodeJS.Platform;
   now?: () => Date;
+  /** Pause between the checks that follow an installation. Defaults to 5 seconds; tests use 0. */
+  retryDelayMs?: number;
 }
 
 /** Remove names the installer must not inherit, because they describe the app that is about to be replaced. */
@@ -217,12 +219,34 @@ export class NativeUpdater {
     await rm(this.exitFile, { force: true });
     await rm(this.workDirectory, { recursive: true, force: true }).catch(() => undefined);
     if (code === "0") {
-      this.running = this.check("Update installed. Reload this page to use the new version.")
-        .catch(async error => this.writeStatus("error", error instanceof Error ? error.message : "The check failed"))
-        .finally(() => { this.running = undefined; });
+      this.running = this.checkAfterInstall().finally(() => { this.running = undefined; });
     } else {
       await this.writeStatus("error", "The update failed, see the log below");
     }
+  }
+
+  /**
+   * Refresh the status after a successful install. The network often drops while the app restarts, so retry a few
+   * times. If GitHub stays unreachable, still report the installed update as done and say why the check is missing,
+   * instead of showing an error that makes a working update look failed.
+   */
+  private async checkAfterInstall(): Promise<void> {
+    const message = "Update installed. Reload this page to use the new version.";
+    const attempts = 4;
+    let reason = "";
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        await this.check(message);
+        return;
+      } catch (error) {
+        reason = error instanceof Error ? error.message : "The check failed";
+        if (attempt < attempts) await new Promise(resolve => setTimeout(resolve, this.options.retryDelayMs ?? 5000));
+      }
+    }
+    const build = await readBuildInfo(this.options.appRoot);
+    const version = (await readFile(join(this.options.appRoot, "VERSION"), "utf8").catch(() => "")).trim();
+    await this.writeStatus("idle", `${message} The follow-up check could not reach GitHub (${reason}). Check again later.`,
+      [`branch=${build.branch ?? "detached"}`, `current=${build.commit?.slice(0, 7) ?? "unknown"}`, `app_version=${version}`]);
   }
 
   /** Compare the installed commit with GitHub and publish the result in `status.txt`. */

@@ -26,6 +26,8 @@ import { HttpError } from "./http-error.js";
 /** Server-selected upstream addresses. Browser input supplies only the route suffix and query. */
 export interface PublicUpstreams {
   vision: URL;
+  /** The optional single-camera Vision 2 service, served under /vision2/. */
+  vision2?: URL;
   commentary: URL;
   keyserver?: URL;
 }
@@ -47,6 +49,7 @@ export function publicUpstreams(env: NodeJS.ProcessEnv = process.env): PublicUps
     (env.DARTS_KEYSERVER_PORT ? "host.docker.internal:" + env.DARTS_KEYSERVER_PORT : "");
   return {
     vision: upstreamAddress(env.DARTS_VISION_ENDPOINT || "vision:8001"),
+    vision2: env.DARTS_VISION2_ENDPOINT ? upstreamAddress(env.DARTS_VISION2_ENDPOINT) : undefined,
     commentary: upstreamAddress("127.0.0.1:" + (env.DARTS_COMMENTARY_PORT || "8096")),
     keyserver: keyserver ? upstreamAddress(keyserver) : undefined,
   };
@@ -85,18 +88,27 @@ function rewriteLocation(headers: IncomingHttpHeaders, target: URL, backend: str
 /** Proxy HTTP requests and responses, including multipart uploads, audio ranges and Vision camera streams. */
 export function publicHttpProxy(upstreams: PublicUpstreams): Router {
   const router = Router();
+  // Public prefix -> service, the service's own path for the prefix and its idle timeout. Vision 2 serves its page,
+  // API, server-sent events and camera stream under one prefix, so the page can use relative URLs.
+  const routes = [
+    { publicPath: "/vision-api/", target: upstreams.vision, backend: "/api/", timeout: 300_000 },
+    { publicPath: "/vision2/", target: upstreams.vision2, backend: "/", timeout: 300_000 },
+    { publicPath: "/commentary-api/", target: upstreams.commentary, backend: "/", timeout: 12_000 },
+  ];
   router.use((request, response, next) => {
     const url = request.url;
-    const vision = url.startsWith("/vision-api/");
-    const publicPath = vision ? "/vision-api/" : "/commentary-api/";
-    if (!url.startsWith(publicPath)) return next();
+    if (upstreams.vision2 && (url === "/vision2" || url.startsWith("/vision2?"))) {
+      response.redirect(308, "/vision2/" + url.slice("/vision2".length));
+      return;
+    }
+    const route = routes.find(candidate => url.startsWith(candidate.publicPath));
+    if (!route?.target) return next();
+    const { publicPath, target, backend, timeout } = route;
     if (Number(request.headers["content-length"]) > proxyBodyLimit) throw new HttpError(413, "Request body is too large");
-    const target = vision ? upstreams.vision : upstreams.commentary;
-    const backend = vision ? "/api/" : "/";
     const upstream = upstreamRequest(target, {
       method: request.method, path: backend + url.slice(publicPath.length), headers: requestHeaders(request, target),
     });
-    upstream.setTimeout(vision ? 300_000 : 12_000, () => upstream.destroy(new HttpError(504, "The local service timed out")));
+    upstream.setTimeout(timeout, () => upstream.destroy(new HttpError(504, "The local service timed out")));
     upstream.once("error", error => {
       if (response.destroyed) return;
       if (response.headersSent) response.destroy();

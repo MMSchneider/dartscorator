@@ -16,6 +16,8 @@
 
 import json
 import sys
+import threading
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -27,7 +29,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.ai import AIManager, decode_yolo
+from app.ai import AIManager, decode_yolo, effective_threads
 from app.ai_calibration import AI_RING_RADIUS, ai_seed, propose_ai_calibration
 from app.ai_tip import combine_tip, new_dart_tip
 from app.calibration import board_positions

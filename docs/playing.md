@@ -20,6 +20,8 @@ The pictures below are real screenshots of the app, using fictional players in a
 
 You can select up to six players for a normal match. One player can use a normal match to practise. Tournament matches are between two players.
 
+**Starting order.** By default the first thrower changes with every new game: the next player of the list starts. Choose **Bull-off** under **Starting order** in **Options** if you want to throw for it. Before every game each player throws one dart at the bull. Then press the number of the player who was closest, then the next closest and so on, on the keypad, the phone keypad or the screen. The numbers of the players that are still open blink. The order of your presses is the playing order of the game, **Undo** takes back the last press. The setting is off by default and is not used in tournament matches.
+
 ## Entering darts and fixing mistakes
 
 **Enter one dart at a time, not the total for all three darts.** A visit is one player's turn of up to three darts.
@@ -49,7 +51,7 @@ These games work the same way; only the starting score changes. Subtract each vi
 
 ![501 scoreboard showing the active player, remaining scores, recent darts and averages](images/x01-scoring.png)
 
-In straight-in, double-out 501, a **9 DART** badge appears on a player's scorer card once they have thrown a dart and can still finish the leg in nine darts. The audience display and tournament board overview show a **9** for the same player. The badge clears as soon as the finish becomes impossible or the leg ends.
+In straight-in, double-out 301, 501 and 701, a badge appears on a player's scorer card once they have thrown a dart and can still win the leg in the fewest possible darts: **6 DART** in 301, **9 DART** in 501 and **12 DART** in 701. No dart scores more than 60, so 301 needs at least 6 darts, 501 at least 9 and 701 at least 12. The audience display and tournament board overview show the number (6, 9 or 12) for the same player. The badge clears as soon as the finish becomes impossible or the leg ends.
 
 ### Finishing a leg
 
@@ -79,7 +81,9 @@ Choose **1 set** if you only want to count legs. **Best of** uses odd numbers, s
 
 ## Cricket
 
-Choose **Cricket** in **Game type**. Only **20, 19, 18, 17, 16, 15 and Bull** are targets. You need three marks to close each target: a single gives one mark, a double two, and a triple three. Outer bull gives one mark and centre bull two.
+Choose **Cricket** in **Game type**. By default **20, 19, 18, 17, 16, 15 and Bull** are the targets. You need three marks to close each target: a single gives one mark, a double two, and a triple three. Outer bull gives one mark and centre bull two.
+
+Under **Numbers** you can change the targets: **Classic** (20 to 15), **Custom** (a dialog opens in which you pick six numbers) or **Random** (six new random numbers at the start of every leg). Bull is always the seventh target. Under **Bull** choose **Last** if hits on the bull should only count for a player after he has closed all other numbers; earlier bull darts are used up without marks.
 
 Enter every dart, including misses and hits on numbers outside those targets. Those darts still use part of your turn.
 
@@ -95,7 +99,7 @@ Choose one of three scoring styles:
 
 Example in Standard: you have two marks on 20 and hit T20. One mark closes 20. The other two score 40 points if an opponent still has 20 open. Once everyone has closed 20, further hits on it score nothing.
 
-**MPR** means marks per round: your average number of target marks per three darts. The marks beside a target progress from a slash (one) to a cross (two) to a circled cross (closed).
+**MPR** means marks per round: your average number of target marks per three darts. The board shows **Leg MPR** (the current leg) and **Game MPR** (all legs of the game). The marks beside a target progress from a slash (one) to a cross (two) to a circled cross (closed).
 
 Closing all your targets is not enough in Standard if you are behind on points. Keep scoring on targets your opponent has not closed. Legs and sets work as described above.
 
@@ -141,6 +145,46 @@ A single, double, or triple of the current target moves you forward one step. A 
 
 Use **Spoken targets** to hear the target at the start of a turn, at turn start and after each advance, or to turn these calls off. In **Settings → Sounds**, choose the speech mode and configure the separate sounds for target hits and new turns.
 
+## Dart Royale
+
+Choose **Dart Royale (cards and risk)** in **Game type**. Every turn is a series of cards. A card sets a challenge or an event, and every success grows the **pot** of the turn. Bank the pot before a card takes it away. Points only count once they are banked.
+
+### A turn
+
+1. The first card of a turn is a **target** (for example *Hit 17*). The pot grows by the reward when you hit it. A miss ends the turn and the pot is lost.
+2. After a success choose **BANK** (keep the pot, next player) or **CONTINUE** (draw another card). Each completed challenge makes the next reward bigger: single × 1, double × 2, triple × 3.
+3. Further cards are targets, bonuses and multipliers, protections (**Shield**, **Second Chance**, **Insurance**), penalties (**Prison**, **Tax**, **Heavy Tax**, **Thief**, **Forced Play**) or interactions with other players (**Steal**, **Duel**, **Robin Hood**, **Lock**, **Gift**, **Revenge**). A **Freeze** banks the whole pot and ends the turn.
+4. The optional **Gamble** card (not part of the ready-made decks, add it under **Cards and limits**) lets you hit a number to double the pot or lose it.
+5. While **Vision 1 or Vision 2 is on**, the game asks you after every third dart to take your darts out of the board, so the camera sees the empty board. Press **OK** (or the key **R**) when they are out. Without Vision this step is skipped.
+
+**Points added to pot** shows what a hit earns. With a target of 6, **Triple 6 +3** means a triple 6 adds three points to the pot.
+
+**Gift** immediately moves up to 10 points from your pot to the banked score of the lowest-scoring opponent. With 5 in your pot, they get all 5. When the pot is empty, press **Continue** to draw another card.
+
+**Tax** takes up to 3 pot points and **Heavy Tax** takes up to 6. With 1 point in your pot, either card leaves you with 0. **Insurance** banks up to 5 points from your pot and your turn continues.
+
+Each turn starts with a separate number target. **Continue** takes the next card from the shuffled deck. Banking or running out of attempts passes play to the next eligible player in the selected order, including at the end of a round.
+
+After you draw a minigame card, a win or draw returns you to the **Bank** or **Continue** decision. A loss forfeits your unbanked pot and passes the turn to the next eligible player in order when you confirm the result.
+
+- **Shield** automatically saves your pot if you fail a challenge after all attempts are used. A Shield card lasts until used or until the end of the turn. A shield earned in a minigame carries over until used.
+- **Second Chance** automatically gives you one extra dart when the normal attempts run out, before a shield would be used. It expires at the end of the turn.
+- **Lock** automatically blocks the next attempt to steal your banked points. It carries over between turns.
+
+Enter the darts on the keypad as in the other games. **BANK** and **CONTINUE** are buttons on the game page, on the phone keypad (**Bank** and **Continue**) and the hardware keys **0** (the Miss key: bank) and **R** (continue). When a card needs an opponent, the numbers of the possible players blink on the keypad: press the number of the player.
+
+### Settings
+
+- **Deck**: *Family*, *Classic*, *Casino*, *Expert* or *Custom*. **Cards and limits** shows the quantity of each card type and the reward rules.
+- **Game ends**: a fixed number of rounds, the first to a target score, or *Survival* with a number of lives. A tie at the end is decided by sudden death or shared.
+- **Darts per target**: 1 to 3 darts per normal target. **Player handicaps** give individual players start points or their own number of darts. **Cards and limits** also sets the rewards and a pot limit.
+
+The result view shows the points, hit rate, busts and the highest pot of every player. Achievements (**Gambler**, **Banker**, **Thief**, **Jailbird**, **Ice Cold**, **The Lucky One**) are listed there. Change the sounds under **Settings → Sounds → Dart Royale**. A game can be paused and resumed like every other game. Dart Royale is not available in tournaments.
+
+The rules, the card list and the state machine are documented in [royale.md](royale.md). To try out card balances use the [simulator](royale-simulator.md).
+
+**Duel** and **Event** cards start one of 36 [minigames](minigames.md). You can also choose **Minigame Arcade** from the **Game type** list and play a single minigame or a random tournament. Open **Minigame settings** in either mode to adjust the rules or try a card in practice.
+
 ## Phone and hardware keypads
 
 A keypad sends your button presses to the scoring screen. It does not replace that screen: **keep the game page open on one scoring device**.
@@ -161,7 +205,7 @@ More than one phone can be connected, but agree who is entering the darts. If tw
 
 A compatible Dartkeypad provides physical buttons for the same scoring actions. Connect the keypad to the host and enable its bridge. A normal USB number pad is not automatically the same device. [Linux keypad setup](install.md#add-a-hardware-keypad) · [Windows keypad setup](windows-install.md#set-up-a-usb-dartkeypad)
 
-In a tournament, the shared hardware keypad is intended for **Board 1**, on the scoring device marked **Use the hardware keypad on this scoring screen**. Use board-paired phone or tablet keypads for the other boards. Do not enable the hardware keypad on several scoring screens.
+In a tournament, select **Use hardware keypad here** in the game menu of the board you want. Its button turns green and says **Hardware keypad here**. The other scoring screens show the selected board in red. To move the keypad during a match, press the keypad button on the destination board. Press the green button to release it. The bridge remembers your board between matches until you move or release the keypad, or restart the bridge.
 
 ### Pair with a tournament board
 
@@ -203,9 +247,9 @@ Player names and remarks about poor throws are opt-in. **General** also lets ind
 
 ## Vision camera setup and scoring tests
 
-Vision is experimental. Supported Linux installations include Vision. Windows setup offers Vision as an option. Use the normal scoring controls for matches and **Test throws** to evaluate camera recognition on its own. Local OpenCV processing works without model downloads. Optional AI models can assist calibration and dart detection, and every result shows whether OpenCV, the AI model or both found it. [Camera installation](vision-install.md) · [Optional AI models](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data)
+Vision is experimental. There are two versions, **Vision 1** (several cameras, the workspace described below) and **Vision 2** (one camera, DeepDarts). Choose one in **Settings → Vision**: the two cannot run at the same time, so ticking one switches the other off. While **Vision 2** is ticked, an **Open Vision 2** button next to the options leads to its own page, where you choose the camera and the board crop. Supported Linux installations include Vision. Windows setup offers Vision as an option. Use the normal scoring controls for matches and **Test throws** to evaluate camera recognition on its own. Local OpenCV processing works without model downloads. Optional AI models can assist calibration and dart detection, and every result shows whether OpenCV, the AI model or both found it. [Camera installation](vision-install.md) · [Optional AI models](vision-phase-3-usage.md#install-the-optional-runtime-and-model-data)
 
-1. Connect the cameras, light the board evenly and remove all darts. Open **Settings → Vision** and turn on **Vision enabled**. **Overview** shows what to do next. In **Cameras**, check that each camera sees the whole board in the correct orientation.
+1. Connect the cameras, light the board evenly and remove all darts. Open **Settings → Vision** and tick **Vision 1**. **Overview** shows what to do next. In **Cameras**, check that each camera sees the whole board in the correct orientation.
 2. Open **Calibrate**. A full-screen wizard guides each camera through four steps: take a photo of the empty board, fit the board (automatically, with an AI model or by hand), check that the grid numbers match the printed numbers, then check and save. Zoom in for precise points. Repeat for each camera and check for **Verified** status.
 3. In **Test throws**, start detection with an empty board. Throw one dart and wait for it to settle. Compare the result, such as **Triple 20**, and each camera's guess against the physical board. Select **That's right**, **Fix it** (tap where the dart landed) or **No dart there** to review it.
 4. Use **Record a miss** for a dart that missed the board. Clear the board before selecting **New turn**. Reviewed throws feed **Improve accuracy**, which shows how each camera tends to miss and creates a better alignment for you to check and save. **Diagnostics** shows camera and detection evidence.

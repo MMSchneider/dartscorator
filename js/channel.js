@@ -24,7 +24,6 @@
 //   keypad.html?channel=t1-b2    keypad of that board
 //   display.html?channel=t1-b2   display of that board
 //   display.html?t=1             display of all boards of tournament 1 (rotates with bracket / table, js/displayTournament.js)
-//   &hw=1                        this scoring page also listens to the hardware Dartkeypad (keyserver, board of the Pi)
 //   keypad.html?t=1&board=2      the same board, linked with tournament and board (so it can be paired)
 //   game.html?t=1&m=3&board=2    match 3 of tournament 1 on board 2: channel t1-b2, the running game is saved per match (t1-m3)
 (function () {
@@ -43,7 +42,6 @@
   const match = boardChannel && matchId ? { tournament, match: matchId, board, key: `t${tournament}-m${matchId}`, channel: boardChannel } : null;
   const requested = boardChannel || params.get("channel") || "main";
   const channel = /^[A-Za-z0-9_-]{1,40}$/.test(requested) ? requested : "main";
-
   window.DartScoratorMatch = match;
   window.DartScoratorChannel = {
     channel,
@@ -52,8 +50,6 @@
     board: boardChannel ? board : null,
     // display.html?t=1 (no board): the display of all boards of a tournament
     allBoards: !boardChannel && tournament ? tournament : null,
-    // The hardware keypad of the Pi belongs to the main game, or to the board that is marked with hw=1
-    hardwareKeypad: channel === "main" || params.get("hw") === "1",
     // "?channel=..." / "&channel=..." for the URLs of the PHP endpoints, empty for the main channel
     param(prefix = "?") {
       return channel === "main" ? "" : `${prefix}channel=${encodeURIComponent(channel)}`;

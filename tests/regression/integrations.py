@@ -14,6 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+"""Verify scoring and service integrations through the public pages and endpoints."""
+
 import base64
 import io
 import json
@@ -210,8 +212,13 @@ def verify_tournament(browser, origin, api, stack, *, query=None):
         assert guarded == {"error": 'This player takes part in the tournament "ZZ Fixture Cup"'}
 
     def open_match(context, board, match):
+        """Open a ready match from its board and check the initialized scorer."""
         page = context.new_page()
-        page.goto(f"/game.html?t={tid}&m={match['id']}&board={board}")
+        if sqlite:
+            page.goto(f"/board.html?t={tid}&board={board}")
+            page.locator(f'#b-matches a[href*="&m={match["id"]}&"]').click()
+        else:
+            page.goto(f"/game.html?t={tid}&m={match['id']}&board={board}")
         scorer = Scorer(page)
         assert scorer.scores == [301, 301]
         assert scorer.game_id == f"T{tid}M{match['id']}"
@@ -233,9 +240,28 @@ def verify_tournament(browser, origin, api, stack, *, query=None):
         browser.new_context(base_url=origin) as one,
         browser.new_context(base_url=origin) as two,
         browser.new_context(base_url=origin) as replacement,
+        browser.new_context(base_url=origin) as viewer,
     ):
+        if sqlite:
+            display = viewer.new_page()
+            display.goto(f"/display.html?t={tid}&view=boards")
+
+        def expect_live_boards(*boards):
+            """Check the board order and empty state on the current Node frontend."""
+            if not sqlite:
+                return
+            tiles = display.locator("#tv-boards .tt")
+            expect(tiles).to_have_count(len(boards))
+            for index, board in enumerate(boards):
+                expect(tiles.nth(index)).to_have_attribute("data-board", str(board))
+            if not boards:
+                expect(display.locator("#tv-boards")).to_have_text("No game running")
+
+        expect_live_boards()
         board1 = open_match(one, 1, ready[0])
+        expect_live_boards(1)
         board2 = open_match(two, 2, ready[1])
+        expect_live_boards(1, 2)
         assert action("claim", status=409, match_id=ready[0]["id"], client_id="fixture-other", board=1)["error"]
         live = eventually(
             lambda: php(api, "live_state", params={"tournament": tid}),
@@ -257,7 +283,9 @@ def verify_tournament(browser, origin, api, stack, *, query=None):
             board1 = take_over_scoring(api, replacement, board1, board2, tid, ready[0]["id"], result["id"])
         board1.keys("Q")
         finish_match(board1, ready[0])
+        expect_live_boards(2)
         finish_match(board2, ready[1])
+        expect_live_boards()
         final = next(match for match in tournament("get", id=tid)["matches"] if match["status"] == "ready")
         assert {final["p1_id"], final["p2_id"]} == {match["p1_id"] for match in ready}
         finish_match(open_match(one, 1, final), final)

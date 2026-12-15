@@ -125,9 +125,9 @@ body.cr-mode #status-card {
 .cr-cell[data-p="5"] { --pc: var(--cr-p5); }
 
 .cr-head.is-active {
-  background: linear-gradient(130deg, color-mix(in srgb, var(--pc) 24%, var(--cr-surface)), var(--cr-surface) 80%);
+  background: linear-gradient(130deg, color-mix(in srgb, var(--pc) 46%, var(--cr-surface)), color-mix(in srgb, var(--pc) 22%, var(--cr-surface)) 85%);
   border-color: var(--pc);
-  box-shadow: 0 0 0.8em color-mix(in srgb, var(--pc) 18%, transparent);
+  box-shadow: 0 0 0 1px var(--pc), 0 0 1em color-mix(in srgb, var(--pc) 40%, transparent);
 }
 
 .cr-head.is-winner {
@@ -369,6 +369,13 @@ body.cr-mode #status-card {
 .cr-cell.is-dead {
   background: color-mix(in srgb, var(--cr-surface) 65%, var(--cr-bg));
   border-color: var(--cr-border);
+}
+
+/* "bull last": the bull does not count for this player yet */
+.cr-cell.is-locked {
+  background:
+    repeating-linear-gradient(135deg, transparent 0 0.35em, color-mix(in srgb, var(--cr-muted) 16%, transparent) 0.35em 0.5em),
+    color-mix(in srgb, var(--cr-surface) 80%, var(--cr-bg));
 }
 
 .cr-cell.is-dead svg {

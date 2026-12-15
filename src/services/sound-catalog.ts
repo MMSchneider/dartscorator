@@ -53,6 +53,33 @@ export const soundEvents: Record<string, { label: string; description: string }>
   connect_four_claim: {"label":"Field claimed","description":"When a dart or field selection claims a box in Connect Four"},
   around_hit: {"label":"Around the World: target hit","description":"When a dart advances to the next target. The usual win sound plays when the leg ends."},
   around_turn: {"label":"Around the World: next turn","description":"After the third dart, when the next turn begins"},
+  royale_target: {"label":"Dart Royale: new card","description":"When a throwing card is drawn: the target is announced"},
+  royale_hit: {"label":"Dart Royale: challenge completed","description":"When a throwing challenge is hit and its reward goes into the pot"},
+  royale_bank: {"label":"Dart Royale: bank","description":"When a player banks the pot"},
+  royale_bust: {"label":"Dart Royale: bust","description":"When a challenge is missed and the pot is lost"},
+  royale_multiplier: {"label":"Dart Royale: multiplier","description":"When a multiplier card doubles or triples the pot"},
+  royale_bonus: {"label":"Dart Royale: bonus","description":"When a bonus card adds points to the pot"},
+  royale_jackpot: {"label":"Dart Royale: jackpot","description":"When the jackpot card is drawn"},
+  royale_freeze: {"label":"Dart Royale: freeze","description":"When the freeze card banks the pot and ends the turn"},
+  royale_prison: {"label":"Dart Royale: prison","description":"When the prison card takes the pot"},
+  royale_shield: {"label":"Dart Royale: shield","description":"When a shield is drawn or protects a miss"},
+  royale_steal: {"label":"Dart Royale: steal","description":"When points are taken from an opponent"},
+  royale_duel: {"label":"Dart Royale: duel","description":"When a duel against an opponent starts"},
+  royale_retrieve: {"label":"Dart Royale: retrieve darts","description":"After every third dart: the darts have to be taken out of the board"},
+  royale_round: {"label":"Dart Royale: new round","description":"When a new round begins"},
+  royale_win: {"label":"Dart Royale: winner","description":"When the game is over"},
+  minigame_card: {"label":"Minigame: card drawn","description":"When a Duel or Event card starts a minigame"},
+  minigame_intro: {"label":"Minigame: introduction","description":"When the rules of the minigame are shown"},
+  minigame_start: {"label":"Minigame: start","description":"When the players are ready and the minigame begins"},
+  minigame_turn: {"label":"Minigame: next player","description":"When the turn passes to the next participant"},
+  minigame_hit: {"label":"Minigame: scoring dart","description":"When a minigame dart scores on the board"},
+  minigame_miss: {"label":"Minigame: miss","description":"When a minigame dart misses the scoring board"},
+  minigame_countdown: {"label":"Minigame: countdown","description":"Memory sequence, bomb fuse and other countdowns"},
+  minigame_eliminated: {"label":"Minigame: eliminated","description":"When a participant is out of the minigame"},
+  minigame_win: {"label":"Minigame: win","description":"When a minigame is won"},
+  minigame_lose: {"label":"Minigame: defeat","description":"When a minigame is lost"},
+  minigame_draw: {"label":"Minigame: draw","description":"When a minigame ends without a winner"},
+  minigame_reward: {"label":"Minigame: reward","description":"When points, a shield or a life are awarded"},
 };
 
 // Several legacy packs keep these recordings under extras or reuse a phrase across game modes.
@@ -69,6 +96,12 @@ const eventExtras: Record<string, string[]> = {
   cricket_bullseye: ["extras/cricket/bullseye.wav"],
   x01_next_player: ["events/cricket_turn_end/next_player.wav"],
   around_turn: ["events/cricket_turn_end/next_player.wav"],
+  royale_round: ["events/cricket_turn_end/next_player.wav"],
+  royale_win: ["extras/x01/game_shot.wav", "extras/general/well_played.wav", "extras/general/game_over.wav"],
+  minigame_win: ["extras/x01/game_shot.wav", "extras/general/well_played.wav"],
+  minigame_turn: ["events/cricket_turn_end/next_player.wav"],
+  minigame_start: ["extras/general/start.wav", "extras/x01/game_on.wav"],
+  minigame_miss: ["extras/x01/no_score.wav"],
   connect_four_next_player: ["events/cricket_turn_end/next_player.wav"],
 };
 
@@ -144,7 +177,7 @@ export async function callerScores(root: string, directory: string, checkout = f
 
 /** Include shared and X01 events in the X01 override panel, excluding each other game mode's own events. */
 export function isX01SoundEvent(event: string): boolean {
-  return Object.hasOwn(soundEvents, event) && !/^(?:cricket_|around_|connect_four_)/.test(event);
+  return Object.hasOwn(soundEvents, event) && !/^(?:cricket_|around_|connect_four_|royale_|minigame_)/.test(event);
 }
 
 /** Score mode, optional name override, and muted events for X01 games. */

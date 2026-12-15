@@ -92,6 +92,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.tb-progress {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .tb-bar {
   fill: var(--ok);
 }
@@ -121,7 +128,9 @@
   stroke: var(--accent);
 }
 
-.tb-match.running .tb-box {
+.tb-match.is-live .tb-box {
+  fill: #204638;
+  fill: color-mix(in srgb, var(--surface-2) 76%, var(--ok));
   stroke: var(--ok);
   stroke-width: 2.5;
   animation: tb-pulse 2s ease-in-out infinite;
@@ -142,6 +151,11 @@
 .tb-match.clickable:focus-visible .tb-box {
   fill: #262d39;
   stroke: var(--accent);
+}
+
+.tb-match.is-live.clickable:is(:hover, :focus-visible) .tb-box {
+  fill: #295943;
+  fill: color-mix(in srgb, var(--surface-2) 66%, var(--ok));
 }
 
 /* ---------- table ---------- */

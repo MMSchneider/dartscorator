@@ -106,6 +106,24 @@ def score_board_point(x_mm: float, y_mm: float, tolerance_mm: float = 1.0) -> Sc
     return ScoreResult(f"{prefix}{sector}", multiplier * sector, sector, multiplier, x_mm, y_mm, radius, boundary <= tolerance_mm, boundary)
 
 
+def score_for_code(code: str) -> dict:
+    """Return `{code, score, sector, multiplier}` for a field name such as "T20", "D16", "S5", "Outer Bull", "Bull" or "Miss".
+
+    Raises ValueError for anything that is not a field of the board. The result has no position, so it describes
+    what a person says was hit rather than where.
+    """
+    text = str(code or "").strip()
+    fixed = {"Miss": (0, None, 0), "Outer Bull": (25, None, 1), "Bull": (50, None, 2)}
+    if text in fixed:
+        score, sector, multiplier = fixed[text]
+        return {"code": text, "score": score, "sector": sector, "multiplier": multiplier}
+    if len(text) >= 2 and text[0] in "SDT" and text[1:].isdigit() and 1 <= int(text[1:]) <= 20:
+        multiplier = {"S": 1, "D": 2, "T": 3}[text[0]]
+        sector = int(text[1:])
+        return {"code": text, "score": multiplier * sector, "sector": sector, "multiplier": multiplier}
+    raise ValueError("Choose a field of the board, for example T20, D16, S5, Outer Bull, Bull or Miss")
+
+
 def homography_from_normalized_points(
     normalized_points: Sequence[Sequence[float]], width: int, height: int,
     source_points_mm: Sequence[Sequence[float]] | None = None,

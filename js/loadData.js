@@ -29,9 +29,11 @@ async function loadSettings(rules = null) {
   let speechLanguage = "English";
   let speechType = "WAV";
   let emailSummary = false;
-  let connectConfig = null; // Connect Four: matrix size and targets (js/connectFour.js)
+  let bullOff = false; // every game starts with a bull-off that decides the playing order (js/bullOff.js)
+  let connectConfig = null; // Connect Four: matrix size and targets (js/connectFour.js) // Connect Four: matrix size and targets (js/connectFour.js)
   let cricketConfig = null; // Cricket: the scoring variant (js/cricket.js)
   let aroundConfig = null;
+  let royaleConfig = null; // Dart Royale: modes, deck, limits (js/royale.js)
 
   try {
     const response = await fetch("./php/load_settings.php");
@@ -46,9 +48,11 @@ async function loadSettings(rules = null) {
     speechLanguage = data.speech_language || speechLanguage;
     speechType = data.speech_type || speechType;
     emailSummary = Number(data.email_summary) === 1;
+    bullOff = Number(data.bull_off) === 1;
     connectConfig = data.connect_config || null;
     cricketConfig = data.cricket_config || null;
     aroundConfig = data.around_config || null;
+    royaleConfig = data.royale_config || null;
   } catch (err) {
     console.error("Error loading settings:", err);
   }
@@ -60,12 +64,14 @@ async function loadSettings(rules = null) {
     numSets = Number(rules.numSets) || numSets;
     numLegs = Number(rules.numLegs) || numLegs;
     emailSummary = false; // the tournament page has its own results
+    bullOff = false; // the players of a tournament match are fixed
   }
 
   gameData.gameType = gameType;
   if (window.ConnectFour) gameData.connectConfig = ConnectFour.normalizeConfig(connectConfig);
   if (window.Cricket) gameData.cricketConfig = Cricket.normalizeConfig(cricketConfig);
   if (window.AroundWorld) gameData.aroundConfig = AroundWorld.normalizeConfig(aroundConfig);
+  if (window.Royale) gameData.royaleConfig = Royale.normalizeConfig(royaleConfig);
   console.log("Game Type: ", gameData.gameType);
   gameData.gameFormat = gameFormat;
   console.log("Game Format: ", gameData.gameFormat);
@@ -82,6 +88,7 @@ async function loadSettings(rules = null) {
   gameData.speechType = speechType;
   console.log("Speech Type: ", gameData.speechType);
   gameData.emailSummary = emailSummary;
+  gameData.bullOff = bullOff;
   console.log("E-mail summary: ", gameData.emailSummary);
 }
 

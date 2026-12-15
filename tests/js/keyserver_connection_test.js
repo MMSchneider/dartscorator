@@ -16,13 +16,15 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Exercise the scorer’s hardware transports without a browser or physical radio. */
+/** Verify hardware keypad channel selection, WebSocket routing and wire key handling. */
 const fs = require("fs");
 const vm = require("vm");
+const { EventEmitter } = require("node:events");
 
 let checks = 0;
 let failures = 0;
 
+/** Record an assertion while allowing the other connection checks to run. */
 function equal(actual, expected, label) {
   checks++;
   if (actual !== expected) {
@@ -47,9 +49,11 @@ equal(proxiedConnection.websocketServer, "wss://dartscorator.local:8443/keyserve
 equal(proxiedConnection.websocketServerFallback, proxiedConnection.websocketServer, "proxy reconnects stay on the page origin");
 delete global.window;
 
+/** Track socket creation and let the test deliver bridge events without a serial device. */
 class FakeWebSocket {
   static CONNECTING = 0;
   static OPEN = 1;
+  static CLOSING = 2;
   static CLOSED = 3;
   static instances = [];
 
@@ -57,6 +61,7 @@ class FakeWebSocket {
     this.url = url;
     this.readyState = FakeWebSocket.CONNECTING;
     this.listeners = {};
+    this.sent = [];
     FakeWebSocket.instances.push(this);
   }
 
@@ -68,7 +73,14 @@ class FakeWebSocket {
     (this.listeners[type] || []).forEach((listener) => listener(event));
   }
 
-  send() {}
+  /** Deliver a bridge JSON message to the scorer. */
+  receive(message) {
+    this.emit("message", { data: JSON.stringify(message) });
+  }
+
+  send(message) {
+    this.sent.push(JSON.parse(message));
+  }
 }
 
 let reconnect = null;
@@ -77,13 +89,15 @@ const context = {
   console: { log() {}, error() {} },
   window: {
     location: { hostname: "dartscorator.local" },
-    DartScoratorChannel: { hardwareKeypad: true },
-    DartScoratorMatchMode: null,
+    DartScoratorChannel: { channel: "t1-b2", board: 2, isMain: false },
+    DartScoratorMatchMode: { active: true },
   },
+  document: { getElementById: () => null },
   gameData: {
     websocketServer: "ws://dartscorator.local:8080",
     websocketServerFallback: "ws://localhost:8080",
     keyserverConnected: false,
+    updateKeyserverDisplay() {},
     handleThrow(value) {
       throws.push(value);
     },
@@ -114,11 +128,100 @@ equal(typeof reconnect, "function", "a closed keypad connection schedules a retr
 reconnect();
 equal(FakeWebSocket.instances[1].url, "ws://localhost:8080", "the retry uses the Pi kiosk fallback");
 
-context.processKeypadData("J\r\n");
-equal(throws[0], 20, "a USB keypad character is still mapped to its dart value");
+const peer = FakeWebSocket.instances[1];
+peer.readyState = FakeWebSocket.OPEN;
+peer.receive({ type: "keypad-status", scoringAssignment: true, connected: true });
+equal(peer.sent[0].action, "scorer-join", "the scoring page subscribes to assignment updates");
+equal(peer.sent[0].channel, "t1-b2", "the subscription identifies its own board");
+peer.receive({ type: "keypad-assignment", channel: "t1-b1", here: false });
+peer.receive({ type: "keypress", data: "J" });
+equal(throws.length, 0, "Board 2 ignores input while Board 1 owns the keypad");
+context.toggleHardwareKeypad();
+equal(peer.sent.at(-1).action, "scorer-use", "the toggle asks the bridge to move the keypad here");
+peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
+peer.receive({ type: "keypress", data: "J\r\n" });
+equal(throws[0], 20, "the tournament scorer applies a USB keypad character received from the bridge");
+peer.receive({ type: "keypad-assignment", channel: "t1-b1", here: false });
+peer.receive({ type: "keypress", data: "J" });
+equal(throws.length, 1, "Board 2 stops scoring when the keypad moves away");
+
+/** Run the real bridge handlers with in-memory WebSocket clients and no serial hardware. */
+function verifyBridgeAssignment() {
+  const bridge = new EventEmitter();
+  bridge.clients = new Set();
+  const serialWrites = [];
+  const modules = {
+    serialport: {},
+    "@serialport/parser-readline": {},
+    ws: { OPEN: 1, Server: function () { return bridge; } },
+    fs, path: require("node:path"), os: require("node:os"),
+  };
+  const bridgeContext = vm.createContext({
+    require: name => modules[name],
+    process: { env: {}, on() {} },
+    console: { log() {} },
+    serialWrites,
+    setInterval() {},
+  });
+  vm.runInContext(fs.readFileSync("RP5/server/keyserver.js", "utf8"), bridgeContext);
+  vm.runInContext("sendDataToSerial = data => serialWrites.push(data)", bridgeContext);
+
+  /** Connect a scorer and collect only the bridge's messages to that socket. */
+  function connect(channel) {
+    const client = new EventEmitter();
+    const received = [];
+    client.readyState = 1;
+    client.send = message => received.push(JSON.parse(message));
+    bridge.clients.add(client);
+    bridge.emit("connection", client);
+    const control = action => client.emit("message", JSON.stringify({ type: "keypad-control", action, channel }));
+    control("scorer-join");
+    return {
+      control,
+      command: cmd => client.emit("message", JSON.stringify({ cmd })),
+      assigned: () => received.filter(message => message.type === "keypad-assignment").at(-1).here,
+      keys: () => received.filter(message => message.type === "keypress").map(message => message.data).join(""),
+      close() {
+        bridge.clients.delete(client);
+        client.emit("close");
+      },
+    };
+  }
+
+  const main = connect("main");
+  const first = connect("t1-b1");
+  const second = connect("t1-b2");
+  equal(main.assigned(), true, "the main scorer can use the keypad before a board claims it");
+  equal(first.assigned(), false, "Board 1 has no special ownership");
+  first.control("scorer-use");
+  vm.runInContext('routeKeypress("J")', bridgeContext);
+  first.command("first-screen");
+  second.control("scorer-use");
+  first.control("scorer-release");
+  first.command("previous-screen");
+  second.command("second-screen");
+  vm.runInContext('routeKeypress("A")', bridgeContext);
+  equal(main.keys(), "", "the main scorer receives no hardware darts after a tournament board takes over");
+  equal(first.keys(), "J", "Board 1 receives only the dart before the handoff");
+  equal(second.keys(), "A", "Board 2 owns the keypad despite the previous owner's late release");
+  equal(serialWrites.map(value => JSON.parse(value).cmd).join(","), "first-screen,second-screen",
+    "only the current scorer can update the physical keypad's display or LEDs");
+  second.close();
+  const next = connect("t1-b2");
+  vm.runInContext('routeKeypress("K")', bridgeContext);
+  equal(next.keys(), "K", "the next match on the selected board inherits the assignment");
+  next.control("scorer-release");
+  vm.runInContext('routeKeypress("J")', bridgeContext);
+  equal(next.keys(), "K", "releasing the keypad leaves no active scorer");
+}
+
+verifyBridgeAssignment();
 
 /** Simulate Nordic UART notifications, feedback fragmentation and link loss. */
 async function checkBluetooth() {
+  throws.length = 0;
+  peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
+  peer.receive({ type: "keypress", data: "J" });
   const button = {};
   const input = { async startNotifications() {} };
   const writes = [];
@@ -142,7 +245,7 @@ async function checkBluetooth() {
   const event = { target: { value: new DataView(Uint8Array.of(74).buffer) } };
   input.oncharacteristicvaluechanged(event);
   const usb = FakeWebSocket.instances[1];
-  usb.emit("message", { data: '{"data":"J"}' });
+  usb.emit("message", { data: '{"type":"keypress","data":"J"}' });
   equal(throws.length, 2, "a USB copy of a BLE press is ignored");
   equal(throws[1], 20, "BLE forwards keypad characters");
   const payload = { cmd: "displayPlayer", playerName: "Jürgen" };
@@ -152,7 +255,7 @@ async function checkBluetooth() {
   equal(Buffer.concat(writes).toString().endsWith(JSON.stringify(payload) + "\n"), true, "feedback retains UTF-8 and framing");
   dropped();
   input.oncharacteristicvaluechanged(event);
-  usb.emit("message", { data: '{"data":"1"}' });
+  usb.emit("message", { data: '{"type":"keypress","data":"1"}' });
   equal(throws.length, 3, "stale notifications are ignored");
   equal(throws[2], 1, "USB resumes on loss");
   await reconnect();
@@ -160,6 +263,12 @@ async function checkBluetooth() {
   equal(throws[3], 20, "reconnect restores notifications");
   await button.onclick();
   equal(reconnect, null, "manual disconnect cancels retries");
+  await button.onclick();
+  await new Promise(setImmediate);
+  peer.receive({ type: "keypad-assignment", channel: "t1-b1", here: false });
+  input.oncharacteristicvaluechanged(event);
+  equal(throws.length, 4, "moving the keypad to another board stops BLE scoring");
+  equal(context.gameData.keyserverConnected, false, "the previous board loses feedback access");
 }
 
 checkBluetooth().then(() => {

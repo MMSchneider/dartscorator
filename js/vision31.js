@@ -100,10 +100,21 @@
       }
     }
   }
+  /** A connected camera that Vision cannot assign to its saved profile on its own, so the user must confirm it. */
+  const needsIdentification = (camera) => camera.connected &&
+    Boolean(camera.identity?.requires_confirmation || camera.verification?.state === "identification_required" ||
+      /identif/i.test(camera.verification?.reason || ""));
+  /** Explains why a camera must be identified and offers the confirmation, in the camera cards and the settings dialog. */
+  const identifyNotice = (camera) => `<div class="v31-identify" role="alert">
+    <strong><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Which camera is this?</strong>
+    <p>${esc(camera.verification?.reason || "This camera has to be identified before it can score.")}</p>
+    <p class="vision31-small">Compare the live picture with the saved view of this camera. If the board looks the same, confirm it.</p>
+    <img class="vision31-preview" src="${url(`${cam(camera.id)}/reference`)}" alt="Saved view of camera ${camera.id}">
+    ${button(`Yes, this is camera ${camera.id}`, "confirm-identity", camera.id, "primary")}</div>`;
   function badge(camera) {
     const verification = camera.verification || {};
     if (!camera.connected) return '<span class="vision31-status warning">Disconnected</span>';
-    if (camera.identity?.requires_confirmation || /identif/i.test(verification.reason || ""))
+    if (needsIdentification(camera))
       return '<span class="vision31-status warning">Identification required</span>';
     if (verification.state === "verified") return '<span class="vision31-status verified">Verified</span>';
     if (verification.state === "recalibration_required") return '<span class="vision31-status warning">Needs calibration</span>';
@@ -118,6 +129,7 @@
     if (!visionEnabled) return;
     state.tab = tab;
     if (tab !== "test") clearTestAudio();
+    syncKeypad();
     root.querySelectorAll("[data-v31-tab]").forEach((node) => node.setAttribute("aria-current", node.dataset.v31Tab === tab ? "page" : "false"));
     ["overview", "cameras", "calibration", "test", "improve", "diagnostics"].forEach((name) => { $(name).hidden = name !== tab; });
     render();
@@ -128,10 +140,11 @@
   }
   async function refresh() {
     if (!visionEnabled) return;
-    const [cameras, ai, detection, geometry, reviews] = await Promise.all([
+    const [cameras, ai, detection, geometry, reviews, layout] = await Promise.all([
       api("cameras"), api("ai"), api("detection"), state.geometry ? Promise.resolve(state.geometry) : api("geometry"),
-      api("detection/reviews").catch(() => state.reviews)]);
+      api("detection/reviews").catch(() => state.reviews), api("layout").catch(() => state.layout)]);
     state.cameras = cameras.cameras;
+    state.layout = layout;
     state.ai = ai;
     state.detection = detection;
     state.geometry = geometry;
@@ -150,7 +163,7 @@
   /** The single action that moves a camera one step closer to scoring. */
   function nextCameraAction(camera) {
     if (!camera.connected) return { label: "Fix connection", action: "goto-camera", style: "primary" };
-    if (camera.identity?.requires_confirmation || /identif/i.test(camera.verification?.reason || ""))
+    if (needsIdentification(camera))
       return { label: "Confirm camera", action: "goto-camera", style: "primary" };
     if (!isVerified(camera)) return { label: "Calibrate", action: "calibrate-camera", style: "primary" };
     return { label: "Calibrate again", action: "calibrate-camera", style: "outline-secondary" };
@@ -180,10 +193,14 @@
     "not selected": "Installed, not selected", "weights missing": "Weights missing" };
   function setupSteps() {
     const connected = state.cameras.filter((camera) => camera.connected), verified = connected.filter(isVerified);
+    const unidentified = connected.filter(needsIdentification);
     const reviewed = state.reviews?.throws?.length || 0;
     return [
-      { title: "Connect cameras", done: connected.length > 0, action: "goto-cameras", label: connected.length ? "Check cameras" : "Set up cameras",
-        text: connected.length ? `${connected.length} of ${state.cameras.length} connected` : "No camera connected yet" },
+      unidentified.length
+        ? { title: "Connect cameras", done: false, action: "goto-cameras", label: "Identify cameras",
+            text: `${unidentified.map((camera) => `Camera ${camera.id}`).join(", ")} must be identified` }
+        : { title: "Connect cameras", done: connected.length > 0, action: "goto-cameras", label: connected.length ? "Check cameras" : "Set up cameras",
+            text: connected.length ? `${connected.length} of ${state.cameras.length} connected` : "No camera connected yet" },
       { title: "Calibrate the board", done: connected.length > 0 && verified.length === connected.length, action: "goto-calibration", label: "Calibrate",
         text: connected.length ? `${verified.length} of ${connected.length} ready to score` : "Connect a camera first" },
       { title: "Test and improve", done: reviewed >= 5, action: "goto-test", label: "Test throws",
@@ -215,19 +232,37 @@
       <div class="v31-overview-foot"><span>${state.detection?.running ? "Detection is running." : "Detection is stopped."} ${latest ? `Latest throw: ${esc(hitName(latest.code))}.` : "No test throw yet."}</span>
         ${state.detection?.last_error ? `<span class="vision31-status warning">${esc(state.detection.last_error)}</span>` : ""}</div>`;
   }
+  /** Where the calibrated cameras stand around the board, drawn like a clock, with plain advice on the spacing. */
+  function layoutCard() {
+    const layout = state.layout, cameras = layout?.cameras || [];
+    const help = "The slot number (1, 2 or 3) does not change scoring. Where the cameras stand does: every dart should be seen from clearly different directions. With three cameras, space them evenly, about 120° apart, all aiming at the bull. With two, place them opposite each other.";
+    if (!cameras.length) return `<section class="vision31-card v31-layout"><h4>Where to place the cameras</h4><p class="vision31-small">${esc(help)}</p></section>`;
+    const point = (degrees, radius) => [100 + radius * Math.sin(degrees * Math.PI / 180), 100 - radius * Math.cos(degrees * Math.PI / 180)];
+    const markers = cameras.map((item) => {
+      const [x, y] = point(item.azimuth_deg, 80);
+      return `<line class="v31-layout-ray" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="100" y2="100"/><g><circle class="v31-layout-cam" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12"/><text x="${x.toFixed(1)}" y="${y.toFixed(1)}">${item.camera_id}</text></g>`;
+    }).join("");
+    const advice = (layout.advice || []).map((sentence) => `<p class="vision31-status warning">${esc(sentence)}</p>`).join("");
+    const verdict = layout.status === "ok" ? '<p class="v31-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> The cameras are spread well around the board.</p>' : "";
+    return `<section class="vision31-card v31-layout" aria-labelledby="v31-layout-title"><h4 id="v31-layout-title">Where the cameras stand</h4>
+      <div class="v31-layout-body"><svg viewBox="0 0 200 200" role="img" aria-label="Camera directions around the board, seen from the front">
+          <circle class="v31-layout-board" cx="100" cy="100" r="58"/><text x="100" y="52" class="v31-layout-20">20</text>${markers}</svg>
+        <div><ul>${cameras.map((item) => `<li><strong>Camera ${item.camera_id}</strong> · about ${esc(item.clock)}</li>`).join("")}</ul>${verdict}${advice}</div></div>
+      <p class="vision31-small">${esc(help)} Positions are estimated from the saved calibrations.</p></section>`;
+  }
   function renderCameras() {
     $("cameras").innerHTML = `<div class="v31-page-head"><div><h3>Cameras</h3><p>Check each live view. The whole board should be visible with the 20 at the top.</p></div></div>
+      ${layoutCard()}
       <div class="vision31-grid">${state.cameras.map((camera) => {
         const next = nextCameraAction(camera), saved = state.savedCalibration[camera.id]?.geometry_signature;
         return `<article class="vision31-card vision31-camera-card"><div class="v31-card-head"><h4>Camera ${camera.id}</h4>${badge(camera)}</div>
         ${camera.connected ? livePreview(camera.id, camera.display_zoom, camera.display_pan) : '<div class="vision31-preview-frame vision31-muted">Camera disconnected</div>'}
-        <p class="vision31-small">${esc(statusText(camera))}</p><p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · ${esc(camera.measured_fps || camera.fps)} fps</p>
+        ${needsIdentification(camera) ? identifyNotice(camera) : `<p class="vision31-small">${esc(statusText(camera))}</p>`}<p class="vision31-small">${esc(camera.width)} × ${esc(camera.height)} · ${esc(camera.measured_fps || camera.fps)} fps</p>
         ${saved?.rotation !== undefined && saved.rotation !== camera.rotation ? `<p class="vision31-status warning">The saved calibration used ${esc(saved.rotation)}°. The view now uses ${esc(camera.rotation)}°.</p><div class="vision31-actions">${button("Restore saved orientation", "restore-orientation", camera.id)}</div>` : ""}
-        <div class="vision31-actions">${camera.identity?.requires_confirmation ? button("Confirm this camera", "confirm-identity", camera.id, "primary") : button(next.label, next.action, camera.id, next.style)}${button("Settings", "camera-settings", camera.id)}
-          <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Auto orientation", "orientation", camera.id)}${button("Auto optimize", "optimize", camera.id)}${button("Snapshot", "snapshot", camera.id)}${button("Reconnect", "reconnect", camera.id)}</div></details></div>
-        ${camera.identity?.requires_confirmation ? `<p class="vision31-small">Compare the live picture with its saved reference before confirming.</p><img class="vision31-preview" src="${url(`${cam(camera.id)}/reference`)}" alt="Saved reference for camera ${camera.id}">` : ""}
+        <div class="vision31-actions">${needsIdentification(camera) ? "" : button(next.label, next.action, camera.id, next.style)}${button("Settings", "camera-settings", camera.id)}
+          <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Auto orientation", "orientation", camera.id)}${button("Auto optimize", "optimize", camera.id)}${button("Settings assistant", "assistant", camera.id)}${button("Snapshot", "snapshot", camera.id)}${button("Reconnect", "reconnect", camera.id)}</div></details></div>
       </article>`; }).join("")}</div>
-      <details class="v31-help"><summary>How camera identity works</summary><p>Each camera has its own identity and calibration. If two devices cannot be told apart, confirm the live view before scoring.</p></details>`;
+      <details class="v31-help"><summary>How camera identity works</summary><p>Each camera has its own identity and calibration. Cameras of the same model often report the same USB ID, so Vision also uses the USB port and the saved board view. After a reboot or when a camera moves to another port, Vision asks you to confirm which camera is which. Look at the live picture, compare it with the saved view and confirm. Plugging each camera into the same port every time avoids the question.</p></details>`;
   }
   function currentDraft(id) { return state.draft[id] || state.cameras.find((item) => item.id === id)?.calibration || null; }
   function draftBody(id) {
@@ -289,7 +324,12 @@
       return `<circle class="v31-ai-center" data-r="8" cx="${item.x}" cy="${item.y}" r="8"><title>${esc(item.class)} · ${Math.round(item.confidence * 100)}%</title></circle>` +
         keypoints.map((point) => `<circle class="v31-ai-keypoint ${point.confidence < .35 ? "low-confidence" : ""}" data-r="4" cx="${point.x}" cy="${point.y}" r="4"><title>${esc(item.class)} · ${esc(point.name)} · ${Math.round(point.confidence * 100)}%</title></circle>`).join("");
     }).join("");
-    return `<svg class="v31-edit-overlay" viewBox="0 0 ${width} ${height}" aria-label="Projected scoring grid, fitted points and optional AI predictions">${grid}${aiPoints}${markers}</svg>`;
+    return `<svg class="v31-edit-overlay" viewBox="0 0 ${width} ${height}" aria-label="Projected scoring grid, fitted points and optional AI predictions">${edgeMarksFor(id, width, height)}${grid}${aiPoints}${markers}</svg>`;
+  }
+  /** Framing marks for the camera's current photo, once its photo check has finished. */
+  function edgeMarksFor(id, width, height) {
+    const info = state.placement[id];
+    return info && !info.pending && info.frame_id === state.capture[id]?.frame_id ? edgeMarks(info, width, height) : "";
   }
   /**
    * Keep markers, labels and line widths a constant size in screen pixels.
@@ -304,6 +344,32 @@
     svg.style.setProperty("--sector-label-size", `${14 * unit}px`);
     svg.querySelectorAll("[data-r]").forEach((node) => node.setAttribute("r", Number(node.dataset.r) * unit));
     svg.querySelectorAll("[data-fs]").forEach((node) => { node.style.fontSize = `${Number(node.dataset.fs) * unit}px`; });
+  }
+  /**
+   * Orange bands along the image sides the board runs too close to, and the detected outer ring with the cut-off part in
+   * red. `info` is the placement result for the shown photo. Returns "" when the board is framed well.
+   */
+  function edgeMarks(info, width, height) {
+    const framing = info?.framing;
+    if (!framing?.sides?.length) return "";
+    const band = Math.min(width, height) * .02;
+    const rects = { left: [0, 0, band, height], right: [width - band, 0, band, height], top: [0, 0, width, band], bottom: [0, height - band, width, band] };
+    const bands = framing.sides.map((side) => `<rect class="v31-edge-band" x="${rects[side][0]}" y="${rects[side][1]}" width="${rects[side][2]}" height="${rects[side][3]}"/>`).join("");
+    const points = framing.outline, at = ([x, y]) => `${(x * width).toFixed(1)} ${(y * height).toFixed(1)}`;
+    const ring = `M${points.map(at).join(" L")}Z`;
+    const cut = points.map((point, index) => {
+      const next = points[(index + 1) % points.length];
+      return point[2] || next[2] ? `M${at(point)} L${at(next)}` : "";
+    }).join("");
+    return `${bands}<path class="v31-edge-ring" d="${ring}"/><path class="v31-edge-flag" d="${cut}"/>`;
+  }
+  /** The photo of a capture with the framing marks over it, or "" when nothing needs marking. */
+  function edgePhotoHtml(id) {
+    const capture = state.capture[id], info = state.placement[id];
+    if (!capture || info?.frame_id !== capture.frame_id || !info.framing?.sides?.length) return "";
+    return `<figure class="v31-edge-figure"><div class="vision31-photo"><img src="${photo(capture.original)}" alt="Camera ${id} photo with the cut-off part of the board marked">
+      <svg class="v31-edit-overlay" viewBox="0 0 ${capture.width} ${capture.height}" style="--k:${(capture.width / 600).toFixed(2)}" aria-hidden="true">${edgeMarks(info, capture.width, capture.height)}</svg></div>
+      <figcaption>Red: where the board is cut off or too close to the ${esc(info.framing.sides.join(", "))} edge. Orange bands: the image edge zone.</figcaption></figure>`;
   }
   function rectifiedOverlay(view) {
     const matrix = view?.transforms?.board_to_rectified;
@@ -547,6 +613,19 @@
       <p class="vision31-small">Check the bull, triple and double wires. Click a field to test scoring.</p>
       ${button("Close rectified view", "close-dialog")}`);
   }
+  /**
+   * Convert a pointer position to the SVG's own drawing units. It uses the element's box and viewBox, not getScreenCTM():
+   * Firefox returns a matrix that is off by the page's CSS zoom factor (the UI scale setting), which scored taps on the
+   * wrong field.
+   */
+  function svgPoint(svg, clientX, clientY) {
+    const box = svg.getBoundingClientRect(), view = svg.viewBox.baseVal;
+    const unit = Math.min(box.width / view.width, box.height / view.height) || 1;
+    return {
+      x: view.x + (clientX - box.left - (box.width - view.width * unit) / 2) / unit,
+      y: view.y + (clientY - box.top - (box.height - view.height * unit) / 2) / unit,
+    };
+  }
   /** The board with up to three test darts, an optional chosen spot and optional extra markup. Positions arrive in mm. */
   function boardMarkup(events = [], latest = null, target = null, extra = "", className = "") {
     const geo = state.geometry;
@@ -633,6 +712,7 @@
   /** The big result card: what was found, how sure the cameras are, which engine found it, and the review buttons. */
   function testResultHtml(latest, darts, turnTotal, missDisabled) {
     const running = Boolean(state.detection?.running);
+    const recheckDisabled = missDisabled;
     const found = Boolean(latest?.code);
     const trust = found ? trustWords(latest.confidence, latest.uncertain) : null;
     const kinds = found ? [...new Set((latest.camera_results || []).filter((item) => item.code).map((item) => throwEngine(item).kind))] : [];
@@ -654,7 +734,24 @@
         return `<span class="v31-turn-dart ${dart ? "is-set" : ""}"><small>Dart ${index + 1}</small><strong>${dart ? esc(hitName(dart.code)) : "—"}</strong>${dart ? `<small>${esc(dart.score)}</small>` : ""}</span>`;
       }).join("")}</div>
         <p id="v31-turn-total" role="status">${darts.length === 3 ? "Turn total" : "Total so far"} <strong>${turnTotal}</strong>${darts.length === 3 ? ". Remove the darts, then start a new turn." : ""}</p>
-        <div class="vision31-actions"><button type="button" class="btn btn-outline-secondary btn-sm" data-action="record-miss" ${missDisabled ? "disabled" : ""}>Record a miss</button>${testAudioBlocked ? button("Enable announcements", "enable-test-audio") : ""}</div></div>`}`;
+        <div class="vision31-actions"><button type="button" class="btn btn-outline-secondary btn-sm" data-action="recheck-board" ${recheckDisabled ? "disabled" : ""}><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Check the board again</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-action="add-dart" ${missDisabled ? "disabled" : ""}><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a dart</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-action="record-miss" ${missDisabled ? "disabled" : ""}>Record a miss</button>${testAudioBlocked ? button("Enable announcements", "enable-test-audio") : ""}</div></div>`}`;
+  }
+  /** Keypad and announcement switches of the test tab, with the keys explained behind a disclosure. */
+  function testOptionsHtml() {
+    return `<section class="v31-test-options" aria-label="Test options">
+      <label class="vision31-control-toggle"><input type="checkbox" data-pref="keypad" ${preference("keypad") ? "checked" : ""}> Use the keypad for test throws</label>
+      <span id="v31-keypad-state" class="vision31-status ${keypadState === "ready" ? "verified" : "warning"}">${esc(keypadWords[keypadState])}</span>
+      <label class="vision31-control-toggle"><input type="checkbox" data-pref="announce" ${preference("announce") ? "checked" : ""}> Announce throws aloud</label>
+      <details class="v31-help"><summary>How the keypad works</summary>
+        <ul class="v31-keys">
+          <li><strong>Flashing key</strong> a dart that still needs a look. Green: sure, red: please check. Press it to choose that dart.</li>
+          <li><strong>Then type the right dart</strong> as in a game: Double or Triple (optional), then the number, Bull or Miss. It replaces the chosen dart.</li>
+          <li><strong>A key without a dart</strong> adds a dart. <strong>Double or Triple first</strong> always adds one, so a second dart on the same number works.</li>
+          <li><strong>Next (P)</strong> chooses the next dart, then the empty slot to add one. <strong>Undo (Q)</strong> removes the chosen dart, or the last one.</li>
+          <li><strong>L</strong> checks the board again for a dart that was not seen. <strong>OK (R)</strong> confirms all darts as right.</li>
+        </ul></details></section>`;
   }
   function renderTest() {
     const darts = state.detection?.test_darts || [];
@@ -678,6 +775,8 @@
         <span class="v31-run-state ${running ? "is-running" : ""}">${running ? "Detection is running" : "Detection is stopped"}</span>
         <details class="v31-more"><summary class="btn btn-outline-secondary">More</summary><div class="v31-more-menu">${button("Replay a saved throw", "replay-test")}${button("Refresh", "refresh-events")}${state.replayEvent ? button("Back to live", "live-test") : ""}</div></details></div>
       ${state.replayEvent ? '<p class="vision31-status warning">Replaying a saved throw</p>' : ""}
+      ${running && darts.length >= 3 && !state.replayEvent && state.detection?.settings?.mode !== "game" ? '<p class="vision31-status warning" role="status">Three darts are in. Take them out and clear the board, then a new turn starts by itself.</p>' : ""}
+      ${testOptionsHtml()}
       <div class="v31-test-layout">
         <section class="vision31-card v31-board-card" aria-labelledby="v31-board-title"><h4 id="v31-board-title">Where the cameras see the darts</h4>
           ${boardMarkup(state.replayEvent ? [state.replayEvent] : boardDarts, latest?.correction || latest)}
@@ -906,6 +1005,7 @@
     state.placement[id] = { ...result, frame_id: frameId };
     openDialog(`<h3>Camera ${id} placement</h3><p>${result.ready ? "This view is ready for a first calibration fit." : "Improve the failing checks and retake the photo."}</p>
       <ul class="vision31-checks">${result.checks.map((check) => `<li><strong>${esc(check.label)} · ${esc(check.level)}</strong><br>${esc(check.message)}</li>`).join("")}</ul>
+      ${edgePhotoHtml(id)}
       <p>AI placement: ${esc(result.ai?.message || "No AI placement result")}</p>
       <p class="vision31-small">Measured sharpness ${esc(result.measurements.sharpness)}; median brightness ${esc(result.measurements.brightness)}.</p>
       <div class="vision31-actions">${button("Close", "close-dialog")}</div>`);
@@ -923,7 +1023,7 @@
     const options = modes.flatMap((item) => (item.fps?.length ? item.fps : [camera.fps]).map((fps) => [
       `${item.pixel_format}|${item.width}|${item.height}|${fps}`,
       `${item.width} × ${item.height} · ${fps} fps · ${item.pixel_format}`]));
-    openDialog(`<h3>Camera ${id} settings</h3><p class="vision31-muted">Choose a supported capture mode. Rotation and flips affect calibration and scoring together; check the board again after changing them.</p>
+    openDialog(`<h3>Camera ${id} settings</h3>${needsIdentification(camera) ? identifyNotice(camera) : ""}<p class="vision31-muted">Choose a supported capture mode. Rotation and flips affect calibration and scoring together; check the board again after changing them.</p>
       ${livePreview(id, camera.display_zoom, camera.display_pan, `Camera ${id} settings preview`, "v31-settings-preview")}
       <form id="v31-camera-form" data-camera="${id}">
       ${select("device", [["auto", "Automatic assignment"], ["disabled", "Disabled"], ...(inventory.devices || []).map((item) => [
@@ -938,7 +1038,7 @@
       <label class="vision31-field">Move view horizontally<input name="display_pan_x" type="range" min="0" max="1" step="0.01" value="${esc(camera.display_pan?.[0] ?? .5)}"></label>
       <label class="vision31-field">Move view vertically<input name="display_pan_y" type="range" min="0" max="1" step="0.01" value="${esc(camera.display_pan?.[1] ?? .5)}"></label>
       <p class="vision31-small">Zoom and pan affect this display only. Calibration and scoring keep the full camera image.</p>
-      <div class="vision31-actions"><button class="btn btn-primary" type="submit">Apply</button>${button("Hardware controls", "hardware-controls", id)}${button("Cancel", "close-dialog")}</div></form>`);
+      <div class="vision31-actions"><button class="btn btn-primary" type="submit">Apply</button>${button("Hardware controls", "hardware-controls", id)}${button("Settings assistant", "assistant", id)}${button("Cancel", "close-dialog")}</div></form>`);
   }
   async function hardwareControls(id) {
     const result = await api(`${cam(id)}/settings/preview`, "POST");
@@ -1046,6 +1146,64 @@
       <ul class="vision31-checks">${(result.before?.recommendations || []).map((item) => `<li><strong>${esc(item.problem)}</strong> · measured ${esc(item.measurement)}<br>${esc(item.action)} ${esc(item.tradeoff)}</li>`).join("")}</ul>
       <div class="vision31-actions">${result.token ? `${button("Keep", "keep-optimization", id, "primary")}${button("Revert", "revert-optimization", id)}` : button("Close", "close-dialog")}</div>`);
   }
+  /** Wording for the assistant dialog: what it will do and how the result is judged. */
+  function assistantIntro() {
+    const settings = state.ai?.settings || {}, engine = engineSetup();
+    const modelReady = settings.enabled && (settings.mode !== "opencv" || settings.comparison) && engine.status.calibration === "ready";
+    return `<p>Clear the board and keep the lights as they are during play. The assistant tries the contrast, brightness, hue and the other image settings your camera offers, one at a time, and keeps what helps detection most. Nothing is saved until you choose Keep.</p>
+      <p class="vision31-small">${modelReady ? "Each picture is scored by the local AI calibration model: the better it finds the board's rings, bull and numbers, the higher the score. This takes a few minutes."
+        : "No AI calibration model is active, so picture quality is measured with OpenCV. For the best result, install the AI models and turn them on in Engine settings first."}</p>`;
+  }
+  function assistantHtml(id, status) {
+    const scores = (status.baseline != null && status.best != null) ? `Detection score ${Math.round(status.baseline * 100)} → ${Math.round(status.best * 100)}` : "";
+    const message = ["error", "cancelled", "done", "kept"].includes(status.state) && status.message
+      ? `<div class="vision31-notice ${status.state === "error" ? "error" : status.state === "kept" ? "success" : ""}" role="status">${esc(status.message)}</div>` : "";
+    if (status.state === "running") {
+      const { done = 0, total = 0, current = "" } = status.progress || {};
+      return `<h3>Camera ${id} settings assistant</h3><p>${esc(status.message || "Working…")}</p>
+        <progress class="v31-progress" max="${Math.max(total, done, 1)}" value="${done}" aria-label="Assistant progress"></progress>
+        <p class="vision31-small">${current ? `Testing ${esc(current)}. ` : ""}${done} of about ${total} pictures checked. Keep the board clear.</p>
+        ${status.note ? `<p class="vision31-small">${esc(status.note)}</p>` : ""}
+        <div class="vision31-actions">${button("Cancel", "assistant-cancel", id)}</div>`;
+    }
+    if (status.state === "ready") {
+      return `<h3>Camera ${id} settings assistant</h3><p>${esc(status.message)}</p>
+        <div class="vision31-workspace"><figure><figcaption>Before</figcaption><img src="${photo(status.before_image)}" alt="Picture before the assistant"></figure>
+        <figure><figcaption>With the new settings</figcaption><img src="${photo(status.after_image)}" alt="Picture with the new settings"></figure></div>
+        <p><strong>${esc(scores)}</strong> <span class="vision31-small">(${status.engine === "ai" ? "AI model" : "OpenCV"})</span></p>
+        <ul class="vision31-checks">${status.changes.map((item) => `<li><strong>${esc(item.name.replaceAll("_", " "))}</strong>: ${esc(item.before)} → ${esc(item.after)}</li>`).join("")}</ul>
+        <div class="vision31-actions">${button("Keep these settings", "assistant-keep", id, "primary")}${button("Revert", "assistant-revert", id)}</div>`;
+    }
+    return `<h3>Camera ${id} settings assistant</h3>${message}${assistantIntro()}
+      <div class="vision31-actions">${button(status.state === "idle" ? "Start" : "Start again", "assistant-start", id, "primary")}${button("Close", "close-dialog")}</div>`;
+  }
+  let assistantTimer = null;
+  function renderAssistant() {
+    if (state.assistant) openDialog(assistantHtml(state.assistant.id, state.assistant.status));
+  }
+  /** Poll while the assistant works or waits for a decision, which also keeps the preview from expiring. */
+  function pollAssistant(id) {
+    clearTimeout(assistantTimer);
+    assistantTimer = setTimeout(async () => {
+      if (state.assistant?.id !== id || !$("dialog").open) return;
+      try { state.assistant.status = await api(`${cam(id)}/assistant`); }
+      catch (error) { notice(error.message, "error"); return; }
+      renderAssistant();
+      if (["running", "ready"].includes(state.assistant.status.state)) pollAssistant(id);
+    }, 1500);
+  }
+  async function openAssistant(id) {
+    state.assistant = { id, status: await api(`${cam(id)}/assistant`) };
+    renderAssistant();
+    if (["running", "ready"].includes(state.assistant.status.state)) pollAssistant(id);
+  }
+  /** Close the assistant: stop a running search or revert a result nobody kept. */
+  async function cancelAssistant() {
+    clearTimeout(assistantTimer);
+    const current = state.assistant;
+    state.assistant = null;
+    if (current && ["running", "ready"].includes(current.status.state)) await api(`${cam(current.id)}/assistant/cancel`, "POST").catch(() => {});
+  }
   function aiSettings() {
     const settings = state.ai.settings || {}, models = state.ai.models || [], engine = engineSetup();
     const installed = (task) => models.filter((item) => item.installed && item.task === task);
@@ -1056,6 +1214,9 @@
       ["opencv", "OpenCV only", "Classic image processing. Works everywhere and needs no download."],
       ["hybrid", "OpenCV + AI check", "OpenCV finds the dart and the AI model double-checks it. If they disagree, OpenCV wins and you see a warning."],
       ["ai", "AI first", "The AI model finds the dart and OpenCV only cross-checks. If the AI sees nothing, no dart is reported."]];
+    const analyses = [
+      ["video", "Video (recommended)", "Looks at several pictures while the dart settles and keeps the result most of them agree on. A change that could not be read as a dart is checked again for a few seconds instead of being forgotten. Uses more CPU."],
+      ["single", "One picture", "Uses a single picture after the board has been still for a moment. Fastest, but one bad picture can miss a dart."]];
     const hasTip = installed("tip").length > 0, current = settings.mode || "opencv";
     openDialog(`<h3>Engine settings</h3><p class="v31-lead">OpenCV is built in and always works. An AI model is optional and helps in two places: finding the board in a photo and finding a dart tip.</p>
       ${!hasModel ? `<p class="v31-callout">No AI model is installed. The options below that need one are switched off. Install the optional models with <code>bash scripts/pi/install-vision-ai.sh</code> on Linux, or follow the Vision install guide.</p>`
@@ -1065,6 +1226,9 @@
           <input type="radio" name="mode" value="${value}" ${current === value ? "checked" : ""} ${value !== "opencv" && !hasTip && current !== value ? "disabled" : ""}>
           <span class="v31-mode-body"><span class="v31-mode-head">${engineChip(value === "opencv" ? "opencv" : value)}<strong>${title}</strong></span><span>${text}</span></span></label>`).join("")}
           <label class="vision31-control-toggle"><input type="checkbox" name="comparison" ${settings.comparison ? "checked" : ""} ${hasTip ? "" : "disabled"}> Also run the AI quietly to compare. It never changes the score. Only used with OpenCV only.</label></fieldset>
+        <fieldset><legend>Pictures per throw</legend>${analyses.map(([value, title, text]) => `<label class="v31-mode">
+          <input type="radio" name="analysis" value="${value}" ${(settings.analysis || "video") === value ? "checked" : ""}>
+          <span class="v31-mode-body"><span class="v31-mode-head"><strong>${title}</strong></span><span>${text}</span></span></label>`).join("")}</fieldset>
         <fieldset><legend>AI models</legend>
           ${select("calibration_model", modelOptions("calibration"), settings.calibration_model, `Board calibration model · ${modelStatusWords[engine.status.calibration] || engine.status.calibration}`)}
           ${select("tip_model", modelOptions("tip"), settings.tip_model, `Dart-tip model · ${modelStatusWords[engine.status.tip] || engine.status.tip}`)}
@@ -1194,9 +1358,12 @@
       useRecording();
     }
   }
+  /** Browser-only preferences of the test tab. Missing means on. */
+  const preference = (name) => { try { return localStorage.getItem(`vision31.${name}`) !== "0"; } catch (_) { return true; } };
+  const setPreference = (name, on) => { try { localStorage.setItem(`vision31.${name}`, on ? "1" : "0"); } catch (_) { /* Private mode: the choice lasts until reload. */ } };
   function announceTestDarts(status, live) {
     const darts = status.test_darts || [];
-    const audible = announcedTurn !== null && live && status.running && state.tab === "test" &&
+    const audible = preference("announce") && announcedTurn !== null && live && status.running && state.tab === "test" &&
       !state.replayEvent && !document.hidden;
     if (status.turn_id !== announcedTurn) {
       clearTestAudio();
@@ -1229,10 +1396,84 @@
       const changed = signature(state.events, state.detection) !== signature(events.events, status);
       state.events = events.events;
       state.detection = status;
+      // The service starts a new test turn by itself once a full turn is cleared. Say so, but not for an old restart.
+      if (status.rearmed_at && status.rearmed_at !== state.lastRearm) {
+        const announce = state.lastRearm !== undefined;
+        state.lastRearm = status.rearmed_at;
+        if (announce) notice("Board cleared. Three new darts can be thrown.", "success");
+      } else if (state.lastRearm === undefined) state.lastRearm = status.rearmed_at || 0;
       announceTestDarts(status, true);
+      syncKeypad();
       if (state.tab === "test" && (force || changed)) renderTest();
     })();
     try { return await eventsRequest; } finally { eventsRequest = null; }
+  }
+  /** The test turn as the keypad needs it: each dart with its review state and whether the cameras were unsure of it. */
+  function keypadTurn() {
+    const detection = state.detection;
+    const events = new Map(state.events.map((event) => [event.id, event]));
+    if (detection?.latest && !events.has(detection.latest.id)) events.set(detection.latest.id, detection.latest);
+    return { running: Boolean(detection?.running) && detection.settings?.mode !== "game", turnId: detection?.turn_id || "",
+      darts: (detection?.test_darts || []).map((dart) => {
+        const event = events.get(dart.id);
+        return { id: dart.id, code: dart.code, score: dart.score, manual: Boolean(dart.manual), decision: event?.decision || "pending",
+          doubtful: !dart.manual && event ? event.confidence !== "confirmed" || Boolean(event.uncertain) : false };
+      }) };
+  }
+  const turnIds = () => (state.detection?.test_darts || []).map((dart) => dart.id);
+  /** Ask the service to look at the board again and wait for its answer. Resolves to true when a dart was found. */
+  async function recheckBoard() {
+    const asked = await api("detection/recheck", "POST", { turn_id: state.detection.turn_id });
+    let outcome = asked.recheck;
+    for (let attempt = 0; attempt < 30 && !outcome?.finished_at; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      outcome = (await api("detection")).recheck;
+    }
+    await updateEvents(true);
+    if (!outcome?.finished_at) notice("The check is taking longer than expected. Wait a moment and look at the darts again.", "error");
+    else notice(outcome.found ? `A dart was found: ${hitName(outcome.code)}.` : "No new dart was found. If a dart is missing, add it by hand.", outcome.found ? "success" : "info");
+    return Boolean(outcome?.found);
+  }
+  /** What the keypad can do to the test turn. Each action returns when the page shows the result. */
+  const keypadActions = {
+    add: (code) => changeTest("test/dart", `${hitName(code)} added.`, { turn_id: state.detection.turn_id, dart_ids: turnIds(), code }),
+    correct: (id, code) => changeTest(`test/dart/${id}`, `Dart changed to ${hitName(code)}.`, { turn_id: state.detection.turn_id, action: "correct", code }),
+    remove: (id) => changeTest(`test/dart/${id}`, "Dart removed.", { turn_id: state.detection.turn_id, action: "remove" }),
+    async confirmAll() {
+      const pending = keypadTurn().darts.filter((dart) => !dart.manual && dart.decision === "pending");
+      await Promise.all(pending.map((dart) => api(`detection/events/${dart.id}`, "POST", { action: "accept" }).catch(() => null)));
+      await loadReviews().catch(() => {});
+      await updateEvents(true);
+      notice(pending.length ? "All darts confirmed." : "Nothing left to confirm.", "success");
+    },
+    recheck: recheckBoard,
+  };
+  let keypad = null, keypadLink = null, keypadState = "off";
+  const keypadWords = { off: "Keypad off", connecting: "Looking for the keypad…", "bridge-missing": "Keypad service not reachable",
+    "no-device": "No keypad plugged in", ready: "Keypad ready" };
+  function keypadUrl() {
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    const proxy = window.DartScoratorConfig?.keyserverProxyPath;
+    return proxy ? `${scheme}//${location.host}${proxy}` : `${scheme}//${location.hostname}:${window.DartScoratorConfig?.keyserverPort || 8080}`;
+  }
+  /** Connect to the keypad while the test tab is open and the user wants it, and disconnect (home screen) otherwise. */
+  function syncKeypad() {
+    const wanted = Boolean(window.VisionKeypad) && visionEnabled && state.tab === "test" && preference("keypad");
+    if (wanted && !keypadLink) {
+      keypad = window.VisionKeypad.create({ getTurn: keypadTurn, actions: keypadActions, send: (payload) => keypadLink?.send(payload),
+        notify: (message, kind) => notice(message, kind) });
+      keypadLink = window.VisionKeypad.connect({ url: keypadUrl(), onKey: (key) => keypad?.press(key), onState: (next) => {
+        keypadState = next;
+        if (next === "ready") keypad?.render(true);
+        const line = $("keypad-state");
+        if (line) { line.textContent = keypadWords[next]; line.className = `vision31-status ${next === "ready" ? "verified" : "warning"}`; }
+      } });
+    } else if (!wanted && keypadLink) {
+      keypad?.reset();
+      keypadLink.close();
+      keypadLink = keypad = null;
+      keypadState = "off";
+    } else keypad?.render();
   }
   async function changeTest(command, message, body) {
     if (testCommand) return;
@@ -1243,7 +1484,7 @@
       if (command === "reset" || command === "start") state.replayEvent = null;
       if (command === "stop") clearTestAudio();
       state.detection = status;
-      announceTestDarts(status, command === "test/miss");
+      announceTestDarts(status, command.startsWith("test/"));
       notice(message, "success");
       await updateEvents(true);
     } catch (error) {
@@ -1289,7 +1530,7 @@
       case "open-ai": await aiSettings(); break;
       case "camera-settings": await cameraSettings(id); break;
       case "hardware-controls": await hardwareControls(id); break;
-      case "close-dialog": await cancelPreview(); if (state.optimization?.token) await api(`${cam(state.optimization.id)}/settings/cancel`, "POST", { token: state.optimization.token }); state.optimization = null; closeDialog(); break;
+      case "close-dialog": await cancelAssistant(); await cancelPreview(); if (state.optimization?.token) await api(`${cam(state.optimization.id)}/settings/cancel`, "POST", { token: state.optimization.token }); state.optimization = null; closeDialog(); break;
       case "preview-controls": {
         await flushHardwarePreview(); break;
       }
@@ -1335,9 +1576,14 @@
         notice("Orientation applied. Review calibration before scoring.", "success"); break;
       }
       case "optimize": await optimize(id); break;
+      case "assistant": await openAssistant(id); break;
+      case "assistant-start": state.assistant = { id, status: await api(`${cam(id)}/assistant`, "POST") }; renderAssistant(); pollAssistant(id); break;
+      case "assistant-cancel": state.assistant.status = await api(`${cam(id)}/assistant/cancel`, "POST"); renderAssistant(); break;
+      case "assistant-keep": await api(`${cam(id)}/assistant/keep`, "POST"); state.assistant = null; clearTimeout(assistantTimer); closeDialog(); await refresh(); notice("Camera settings saved. Check the calibration again.", "success"); break;
+      case "assistant-revert": await cancelAssistant(); closeDialog(); notice("Camera settings reverted."); break;
       case "keep-optimization": await api(cam(id), "PUT", { preview_token: state.optimization.token }); state.optimization = null; closeDialog(); await refresh(); notice("Optimized control kept. Check calibration again.", "success"); break;
       case "revert-optimization": await api(`${cam(id)}/settings/cancel`, "POST", { token: state.optimization.token }); state.optimization = null; closeDialog(); notice("Camera setting reverted."); break;
-      case "confirm-identity": await api(`${cam(id)}/identity/confirm`, "POST", { device_path: state.cameras.find((item) => item.id === id).device }); await refresh(); notice(`Camera ${id} identity confirmed. Calibration still needs independent validation.`, "success"); break;
+      case "confirm-identity": await api(`${cam(id)}/identity/confirm`, "POST", { device_path: state.cameras.find((item) => item.id === id).device }); await refresh(); if ($("dialog").open) closeDialog(); notice(`Camera ${id} identity confirmed. Calibration still needs independent validation.`, "success"); break;
       case "snapshot": { const shot = await api(`${cam(id)}/snapshot`, "POST"); window.open(url(shot.url.replace(/^\/api\//, "")), "_blank", "noopener"); break; }
       case "reconnect": await api(`${cam(id)}/reconnect`, "POST"); await refresh(); break;
       case "restore-orientation": {
@@ -1410,6 +1656,15 @@
       case "stop-test": await changeTest("stop", "Detection stopped."); break;
       case "reset-test": await changeTest("reset", "New test turn. Three dart slots are ready."); break;
       case "refresh-events": await updateEvents(true); break;
+      case "recheck-board": await recheckBoard(); break;
+      case "add-dart":
+        delete state.boardViews?.correct;
+        openDialog(`<h3>Which field did the dart hit?</h3><p class="v31-lead">Tap the field where the dart is stuck. Use this for a dart the cameras did not see.</p>
+          ${zoomFrame(boardMarkup(), "correct")}
+          <form id="v31-add-form"><input type="hidden" name="code">
+            <p class="v31-pick" id="v31-pick" role="status">Tap the board to choose a field.</p>
+            <div class="vision31-actions"><button class="btn btn-primary" disabled>Add dart</button>${button("Cancel", "close-dialog")}</div></form>`);
+        enableBoardZoom($("dialog-body")); break;
       case "record-miss": await changeTest("test/miss", "Miss recorded as zero points.", {
         turn_id: state.detection.turn_id, dart_ids: (state.detection.test_darts || []).map((dart) => dart.id)
       }); break;
@@ -1563,8 +1818,7 @@
     const board = event.target.closest(".vision31-board");
     if (board && board.classList.contains("is-static")) return;
     if (board) {
-      const point = board.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
-      const local = point.matrixTransform(board.getScreenCTM().inverse());
+      const local = svgPoint(board, event.clientX, event.clientY);
       const x = local.x, y = local.y;
       const radius = state.geometry.double_outer_radius_mm;
       task(null, async () => {
@@ -1576,9 +1830,12 @@
           state.placedDarts.current = { target: { x: x_mm, y: y_mm, code: score.code }, photos: null };
           storePlacedDarts(); renderImprove(); notice(`Marked ${hitName(score.code)}. Now take the photos with the dart still in the board.`, "success");
         } else if (inDialog) {
-          const form = $("correct-form");
-          form.elements.board_x_mm.value = x_mm.toFixed(1);
-          form.elements.board_y_mm.value = y_mm.toFixed(1);
+          const form = $("correct-form") || $("add-form");
+          if (form.elements.board_x_mm) {
+            form.elements.board_x_mm.value = x_mm.toFixed(1);
+            form.elements.board_y_mm.value = y_mm.toFixed(1);
+          }
+          if (form.elements.code) form.elements.code.value = score.code;
           form.querySelector("button.btn-primary").disabled = false;
           $("pick").innerHTML = `You chose <strong>${esc(hitName(score.code))}</strong> · ${esc(score.score)} points${score.uncertain ? ". It is close to a wire." : ""}`;
           markBoard(board, x, y);
@@ -1658,6 +1915,13 @@
     }
   });
   root.addEventListener("change", (event) => {
+    const preferenceName = event.target.dataset?.pref;
+    if (preferenceName) {
+      setPreference(preferenceName, event.target.checked);
+      if (preferenceName === "announce" && !event.target.checked) clearTestAudio();
+      if (preferenceName === "keypad") syncKeypad();
+      return;
+    }
     if (event.target.matches('#v31-controls-form [data-hardware-control]:not([type="range"])')) {
       queueHardwarePreview(event.target.name, event.target.type === "checkbox" ? Number(event.target.checked) : Number(event.target.value));
       return;
@@ -1728,12 +1992,16 @@
           refresh().catch((error) => notice(error.message, "error"));
         } finally { clearDialogBusy(); }
       } else if (form.id === "v31-ai-form") {
-        const names = ["comparison", "mode", "calibration_model", "tip_model", "confidence"];
+        const names = ["comparison", "mode", "analysis", "calibration_model", "tip_model", "confidence"];
         const values = Object.fromEntries(names.map((name) => [name, form.elements[name].type === "checkbox" ? form.elements[name].checked : form.elements[name].value]));
         values.confidence = Number(values.confidence);
         // AI is on exactly when something uses it, so there is no separate master switch to forget.
         values.enabled = values.mode !== "opencv" || values.comparison;
         await api("ai", "PUT", values); closeDialog(); await refresh(); notice("Engine settings saved. New tests use them.", "success");
+      } else if (form.id === "v31-add-form") {
+        const code = form.elements.code.value;
+        closeDialog();
+        await changeTest("test/dart", `${hitName(code)} added.`, { turn_id: state.detection.turn_id, dart_ids: turnIds(), code });
       } else if (form.id === "v31-correct-form") {
         const correction = { board_x_mm: Number(form.elements.board_x_mm.value), board_y_mm: Number(form.elements.board_y_mm.value) };
         await api(`detection/events/${form.dataset.event}`, "POST", { action: "correct", correction });
@@ -1758,8 +2026,7 @@
   });
   root.addEventListener("pointermove", (event) => {
     if (drag?.pointerId !== event.pointerId || !drag.svg.isConnected) return;
-    const point = drag.svg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
-    const local = point.matrixTransform(drag.svg.getScreenCTM().inverse());
+    const local = svgPoint(drag.svg, event.clientX, event.clientY);
     const box = drag.svg.viewBox.baseVal;
     const x = Math.max(0, Math.min(1, local.x / box.width));
     const y = Math.max(0, Math.min(1, local.y / box.height));
@@ -1815,7 +2082,9 @@
     power.disabled = true;
     powerStatus.textContent = desired ? "Starting Vision and connecting cameras…" : "Stopping detection and disconnecting cameras…";
     try {
-      const result = await api("vision", "PUT", { enabled: desired }, 15000);
+      // Vision 1 and Vision 2 never run together: the mode helper switches the other one off first
+      const mode = window.DartScoratorVisionMode;
+      const result = mode ? { enabled: (await mode.set("vision1", desired)).vision1 === true } : await api("vision", "PUT", { enabled: desired }, 15000);
       showPower(result.enabled);
       if (result.enabled) await refresh();
     } catch (error) {
@@ -1824,6 +2093,13 @@
     } finally {
       power.disabled = false;
     }
+  });
+  // Vision 2 was switched on (which switches Vision 1 off) or the other way round
+  window.addEventListener("dartscorator-vision-mode", (event) => {
+    const mode = event.detail.vision1;
+    if (power.disabled || mode === null || mode === visionEnabled) return;
+    showPower(mode);
+    if (mode) refresh().catch((error) => notice(error.message, "error"));
   });
   setInterval(() => {
     if (!visionEnabled || document.hidden || !document.getElementById("pane-vision")?.classList.contains("active")) return;
@@ -1857,6 +2133,7 @@
   $("refresh").addEventListener("click", (event) => task(event.currentTarget, refresh));
   $("dialog").addEventListener("cancel", (event) => {
     event.preventDefault(); task(null, async () => {
+      await cancelAssistant();
       await cancelPreview();
       if (state.optimization?.token) await api(`${cam(state.optimization.id)}/settings/cancel`, "POST", { token: state.optimization.token });
       state.optimization = null; closeDialog();

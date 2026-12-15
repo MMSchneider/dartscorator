@@ -20,16 +20,20 @@
 let socket;
 let usingFallbackServer = false;
 let keyserverReconnectTimer = null;
-let lastDisplayedCard = null;
+let supportsKeypadAssignment = null;
+let keypadAssignment = null;
+let keypadDeviceConnected = false;
+let keypadSelectionPending = false;
 let lastDisplayedCards = {};
 
 // Direct BLE is scoped to the owning game tab. Keep the USB socket alive for
 // fallback, but accept only one hardware source while notifications are active.
 let bleOutput = null;
+let cancelBle = null;
 const bleButton = window.document?.getElementById("bleKeypad");
 if (bleButton && window.navigator?.bluetooth) {
   window.addEventListener("load", () => {
-    if (!window.DartScoratorChannel || window.DartScoratorChannel.hardwareKeypad)
+    if (!window.DartScoratorChannel || window.DartScoratorChannel.isMain)
       enableBleKeypad(bleButton);
   });
 }
@@ -46,7 +50,7 @@ function enableBleKeypad(button) {
   function disconnected() {
     generation++;
     bleOutput = null;
-    gameData.keyserverConnected = socket?.readyState === WebSocket.OPEN;
+    syncHardwareKeypad(true);
     clearTimeout(retry);
     button.textContent = device ? "Retrying BLE · Cancel" : "Connect BLE keypad";
     if (device) retry = setTimeout(connect, 3000);
@@ -82,8 +86,7 @@ function enableBleKeypad(button) {
         });
       };
       button.textContent = "Disconnect BLE keypad";
-      gameData.keyserverConnected = true;
-      welcomeKeyserver();
+      syncHardwareKeypad(true);
     } catch (error) {
       if (current !== generation) return;
       console.error("BLE keypad connection failed", error);
@@ -92,29 +95,38 @@ function enableBleKeypad(button) {
     }
   }
 
+  // Cancel pending device selection as well as active or retrying connections.
+  cancelBle = () => {
+    generation++;
+    if (!device) return;
+    const previous = device;
+    device = null;
+    previous.removeEventListener("gattserverdisconnected", disconnected);
+    previous.gatt.disconnect();
+    disconnected();
+  };
+
   button.onclick = async () => {
-    if (device) {
-      const previous = device;
-      device = null;
-      previous.removeEventListener("gattserverdisconnected", disconnected);
-      previous.gatt.disconnect();
-      disconnected();
-      return;
-    }
+    if (device) return cancelBle();
+    if (window.DartScoratorMatchMode?.blocked || window.DartScoratorGameEnded) return;
+    const selection = ++generation;
     button.disabled = true;
     try {
-      device = await window.navigator.bluetooth.requestDevice({ filters: [{ services: [serviceId] }] });
+      const selected = await window.navigator.bluetooth.requestDevice({ filters: [{ services: [serviceId] }] });
+      if (selection !== generation) return;
+      device = selected;
       device.addEventListener("gattserverdisconnected", disconnected);
       button.textContent = "Connecting BLE · Cancel";
       connect();
     } catch (error) {
       if (error.name !== "NotFoundError") console.error("BLE keypad unavailable", error);
     } finally {
-      button.disabled = false;
+      button.disabled = Boolean(keypadAssignment?.channel && !keypadAssignment.here);
     }
   };
 }
 
+/** Use the configured bridge address, alternating with the kiosk fallback after a disconnect. */
 function getWebSocketUrl() {
   // Use gameData's WebSocket URLs
   const url = usingFallbackServer
@@ -133,51 +145,82 @@ function getWebSocketUrl() {
   return url;
 }
 
-function reconnectToKeyserver(connect) {
+/** Retry the same scoring subscription after the bridge comes back. */
+function reconnectToKeyserver() {
   clearTimeout(keyserverReconnectTimer);
   keyserverReconnectTimer = setTimeout(() => {
-    socket = null;
-    // Alternate between the page host and localhost. This covers a remote
-    // scoring browser as well as the Chromium kiosk on the Pi, and keeps
-    // trying when the USB bridge is restarted after the page has loaded.
     usingFallbackServer = !usingFallbackServer;
-    connect(getWebSocketUrl());
+    listenToKeyserver();
   }, 1500);
 }
 
+/** Send firmware display and LED commands only while this game owns the keypad. */
 function sendToKeyserver(message) {
-  // only the scoring page that owns the hardware keypad talks to it
-  if (window.DartScoratorChannel && !window.DartScoratorChannel.hardwareKeypad) return;
   if (bleOutput) return bleOutput(message);
-  if (!socket || socket.readyState === WebSocket.CLOSED) {
-    const serverUrl = getWebSocketUrl();
-    console.log(`Attempting to connect to ${serverUrl}`);
-    socket = new WebSocket(serverUrl);
+  if (gameData?.keyserverConnected && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
 
-    socket.addEventListener("open", () => {
-      console.log(
-        `Connected to ${usingFallbackServer ? "fallback" : "main"} server`
-      );
-      socket.send(JSON.stringify(message));
-    });
+/** Send a scorer subscription or assignment request to the bridge, separate from firmware commands. */
+function sendKeypadControl(action, fields = {}) {
+  socket.send(JSON.stringify({ type: "keypad-control", action, ...fields }));
+}
 
-    socket.addEventListener("error", (error) => {
-      console.error("WebSocket error:", error);
-      if (!usingFallbackServer) {
-        console.log("Attempting to connect to fallback server...");
-        usingFallbackServer = true;
-        socket = null;
-        sendToKeyserver(message); // Retry with fallback
-      }
-    });
-
-    socket.addEventListener("close", () => {
-      console.log("WebSocket connection closed.");
-    });
-  } else if (socket.readyState === WebSocket.OPEN) {
-    //console.log("Socket is open, sending message:", message);
-    socket.send(JSON.stringify(message));
+/** Reflect the bridge's current assignment in the game menu and name the board receiving input. */
+function renderHardwareKeypad() {
+  const button = document.getElementById("hardwareKeypadButton");
+  if (!button) return;
+  const text = window.DartScoratorLanguage.text;
+  const here = Boolean(keypadAssignment?.here);
+  const channel = keypadAssignment?.channel;
+  const board = /^t\d+-b([1-4])$/.exec(channel)?.[1];
+  const otherBoard = channel && channel !== window.DartScoratorChannel.channel;
+  const useHere = text("Use hardware keypad here");
+  let label = useHere;
+  let title = useHere;
+  if (here) {
+    label = text(keypadDeviceConnected ? "Hardware keypad here" : "Keypad here · disconnected");
+    title = text("Release the hardware keypad");
+  } else if (channel) {
+    if (otherBoard && board) label = text("Keypad on Board {board}", { board });
+    else if (otherBoard && channel === "main") label = text("Keypad on main board");
+    else label = text("Keypad on another screen");
+    title = text("Move the hardware keypad to this board");
   }
+  if (!keypadAssignment) {
+    label = text(supportsKeypadAssignment === false ? "Update keypad bridge" : "Hardware keypad offline");
+    title = label;
+  }
+  button.querySelector("span").textContent = keypadSelectionPending ? text("Moving keypad…") : label;
+  button.disabled = !keypadAssignment || keypadSelectionPending;
+  button.title = title;
+  button.setAttribute("aria-pressed", String(here));
+  button.dataset.assignment = here ? (keypadDeviceConnected ? "here" : "disconnected") : channel ? "elsewhere" : "";
+}
+
+/** Start or stop the scoring input and restore the device output when the assignment becomes usable. */
+function syncHardwareKeypad(transportChanged = false) {
+  const wasConnected = gameData.keyserverConnected;
+  const legacyMain = supportsKeypadAssignment === false && window.DartScoratorChannel.isMain;
+  gameData.keyserverConnected = Boolean(bleOutput || (keypadDeviceConnected && (keypadAssignment?.here || legacyMain)));
+  renderHardwareKeypad();
+  if ((transportChanged || !wasConnected) && gameData.keyserverConnected) {
+    welcomeKeyserver();
+    const bullOff = window.DartScoratorBullOff;
+    if (bullOff?.open(gameData)) bullOff.blinkKeys(gameData);
+    else if (!gameData.isAroundWorld && !gameData.isRoyale) {
+      gameData.updateKeyserverDisplay();
+      const multiplier = gameData.currentMultiplier;
+      if (multiplier === 2 || multiplier === 3) blinkButton(multiplier + 22, 200, 255, 255, 255, true);
+    }
+  }
+}
+
+/** Ask the bridge to move the keypad to this screen or release it if it is already here. */
+function toggleHardwareKeypad() {
+  if (!keypadAssignment || keypadSelectionPending || socket?.readyState !== WebSocket.OPEN) return;
+  keypadSelectionPending = true;
+  renderHardwareKeypad();
+  sendKeypadControl(keypadAssignment.here ? "scorer-release" : "scorer-use");
 }
 
 // Key characters of the Dartkeypad and what they mean. The hardware keypad (through the keyserver) and the
@@ -207,7 +250,8 @@ const KEYPAD_NUMBERS = {
   M: "0",
 };
 
-function processKeypadData(value) {
+/** Decode one DartPad wire character. Phone presses use the same dart map with a separate Bank/Miss key. */
+function processKeypadData(value, hardware = true) {
   if (!gameData) return;
   const dataString = String(value)
     .trim()
@@ -216,24 +260,26 @@ function processKeypadData(value) {
   // a match that another device took over is not scored here any more, a finished match is final (js/matchMode.js)
   const matchMode = window.DartScoratorMatchMode;
   if (matchMode && (matchMode.blocked || (matchMode.finished && dataString !== "R"))) return;
+  if (gameData.isRoyale && gameData.handleKeypadDecision(dataString, hardware)) return;
+  const canMultiply = !gameData.isRoyale || !gameData.royale || window.Royale.actions(gameData.royale).canThrow;
 
   if (dataString.length === 1 && KEYPAD_NUMBERS[dataString]) {
-    blinkingOff();
+    if (!gameData.isRoyale) blinkingOff(); // Royale keeps its decision LEDs on until an action is accepted.
     gameData.handleThrow(parseInt(KEYPAD_NUMBERS[dataString]));
   }
 
   if (dataString === "N") {
-    handleMultiplier(2);
+    if (canMultiply) handleMultiplier(2);
     console.log(
       `2x button clicked, multiplier set to ${gameData.currentMultiplier}`
     );
   } else if (dataString === "O") {
-    handleMultiplier(3);
+    if (canMultiply) handleMultiplier(3);
     console.log(
       `3x button clicked, multiplier set to ${gameData.currentMultiplier}`
     );
-  } else if (dataString === "P") {
-    console.log(`P Button`);
+  } else if (dataString === "Z" && gameData.isRoyale) {
+    gameData.redo();
   } else if (dataString === "Q") {
     console.log(`Q Button`);
     gameData.undo();
@@ -257,54 +303,67 @@ async function listenToRemoteKeys() {
     try {
       const result = await window.DartScoratorApi.pollKeys(remoteKeysLast, DartScoratorChannel.param("&"));
       remoteKeysLast = result.last;
-      result.keys.forEach((entry) => processKeypadData(entry.key));
+      result.keys.forEach((entry) => processKeypadData(entry.key, false));
     } catch (error) {
       await window.DartScoratorApi.waitForReconnect(2000);
     }
   }
 }
 
+/** Subscribe a scoring page to assignment updates. The bridge sends USB keys only to the owner. */
 function listenToKeyserver() {
-  console.log("Server name: ", window.location.hostname);
+  if (socket || window.DartScoratorMatchMode?.blocked || window.DartScoratorGameEnded) return;
+  document.getElementById("hardwareKeypadButton")?.addEventListener("click", toggleHardwareKeypad);
   gameData.serverIP = window.location.hostname;
+  const peer = new WebSocket(getWebSocketUrl());
+  socket = peer;
 
-  const connectToServer = (url) => {
-    if (!url) {
-      console.error("Invalid WebSocket URL:", url);
-      url = getWebSocketUrl();
-    }
-    console.log(`Attempting to connect to ${url}`);
-    socket = new WebSocket(url);
-
-    socket.addEventListener("message", (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (!bleOutput && data !== undefined) processKeypadData(data.data);
-      } catch (error) {
-        console.error("Invalid message from keypad server:", error);
+  peer.addEventListener("message", (event) => {
+    if (socket !== peer) return;
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === "keypad-status") {
+        const joined = supportsKeypadAssignment === true;
+        supportsKeypadAssignment = data.scoringAssignment === true;
+        keypadDeviceConnected = data.connected === true;
+        if (supportsKeypadAssignment && !joined) sendKeypadControl("scorer-join", { channel: window.DartScoratorChannel.channel });
+        syncHardwareKeypad();
+      } else if (data.type === "keypad-assignment") {
+        keypadAssignment = data;
+        // A USB-connected BLE keypad can otherwise score on two boards.
+        if (bleButton) bleButton.disabled = Boolean(data.channel && !data.here);
+        if (data.channel && !data.here) cancelBle?.();
+        keypadSelectionPending = false;
+        syncHardwareKeypad();
+      } else if (data.type === "keypress" && !bleOutput && gameData.keyserverConnected) {
+        processKeypadData(data.data);
       }
-    });
+    } catch (error) {
+      console.error("Invalid message from keypad server:", error);
+    }
+  });
 
-    socket.addEventListener("open", () => {
-      console.log(
-        `Connected to ${usingFallbackServer ? "fallback" : "main"} server`
-      );
-      gameData.keyserverConnected = true;
-      if (!bleOutput) welcomeKeyserver();
-    });
+  peer.addEventListener("close", () => {
+    if (socket !== peer) return;
+    stopListeningToKeyserver(true);
+    reconnectToKeyserver();
+  });
+}
 
-    socket.addEventListener("error", (error) => {
-      console.error("WebSocket error:", error);
-    });
-
-    socket.addEventListener("close", () => {
-      console.log("WebSocket connection closed.");
-      gameData.keyserverConnected = Boolean(bleOutput);
-      reconnectToKeyserver(connectToServer);
-    });
-  };
-
-  connectToServer(getWebSocketUrl());
+/** Drop this scoring subscription and cancel its retry when the page leaves or loses its match. */
+function stopListeningToKeyserver(bridgeLost = false) {
+  clearTimeout(keyserverReconnectTimer);
+  const peer = socket;
+  socket = null;
+  if (peer && peer.readyState < WebSocket.CLOSING) peer.close();
+  supportsKeypadAssignment = null;
+  keypadAssignment = null;
+  keypadDeviceConnected = false;
+  // A transient USB bridge outage must leave independent BLE scoring active.
+  if (!bridgeLost) cancelBle?.();
+  if (bleButton) bleButton.disabled = false;
+  keypadSelectionPending = false;
+  if (gameData) syncHardwareKeypad();
 }
 
 function debounce(func, wait) {
@@ -470,4 +529,8 @@ function welcomeKeyserver() {
   sendToKeyserver(jsonObject);
   blinkingOff();
   if (gameData?.isAroundWorld && gameData.keyserverConnected) gameData.updateKeyserverDisplay();
+  if (gameData?.isRoyale && gameData.keyserverConnected) {
+    gameData.updateKeyserverDisplay();
+    gameData.blinkKeypad();
+  }
 }

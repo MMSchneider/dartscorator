@@ -33,7 +33,10 @@ from integrations import verify_tournament
 from node_web import verify_checkpoint_retry
 from release_cutover import finish_game
 from scoring import game
-from support import KEYS, Scorer, create_player, eventually, php, post
+from support import (
+    DOUBLE_TWO, KEYS, LEAVE_DOUBLE_TWO_FROM_121, THREE_MISSES, THREE_TRIPLE_TWENTIES,
+    Scorer, create_player, eventually, php, post,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -193,14 +196,14 @@ def verify_draw_recovery(browser, origin, tournament_id):
     print("  Tournament overview recovered its draw after the first response stalled.", flush=True)
 
 
-def start_load_tournament(api, board_count, number):
-    """Start a knockout with one match per board and return its tournament ID and ready matches."""
+def start_load_tournament(api, board_count, number, *, sets=1, legs=1):
+    """Start a knockout with one ready match per board and the given first-to rules."""
     endpoint = "/php/tournament.php"
     created = post(api, endpoint, {
         "action": "create", "name": f"ZZ Board Load Cup {number}", "format": "single_elim", "boards": board_count,
         "pin": "2468", "players": [{"guest": f"ZZ Board Guest {i}"} for i in range(1, 2 * board_count + 1)],
         "match_settings": {"default": {
-            "gameType": "301", "gameFormat": "First to", "numSets": 1, "numLegs": 1,
+            "gameType": "301", "gameFormat": "First to", "numSets": sets, "numLegs": legs,
             "checkinRule": "Straight", "checkoutRule": "Double",
         }},
     })
@@ -210,6 +213,51 @@ def start_load_tournament(api, board_count, number):
     ready = [match["id"] for match in started["matches"] if match["status"] == "ready"]
     assert len(ready) == board_count, ready
     return tournament_id, ready
+
+
+def verify_reused_board_display(browser, origin, api):
+    """Keep the live display and bracket tied to the new match when a running board is reused."""
+    tournament, matches = start_load_tournament(api, 4, "live bracket", sets=2, legs=2)
+    with ExitStack() as devices:
+        first, second, viewer = [devices.enter_context(browser.new_context(base_url=origin)) for _ in range(3)]
+        for context, board, match in zip((first, second), (1, 2), matches):
+            page = context.new_page()
+            page.goto(f"/game.html?t={tournament}&m={match}&board={board}")
+            Scorer(page)
+        display, bracket = viewer.new_page(), viewer.new_page()
+        display.goto(f"/display.html?t={tournament}&view=boards")
+        bracket.goto(f"/display.html?t={tournament}&view=bracket")
+        tiles = display.locator("#tv-boards .tt")
+        expect(tiles).to_have_count(2)
+        old_box = bracket.locator(f".tb-match[data-match='{matches[1]}']")
+        expect(old_box.locator("[data-live-score='1']")).to_have_text("Sets 0 · Legs 0")
+
+        page.locator("#titleLogoLink").click()
+        page.wait_for_url(f"**/board.html?t={tournament}&board=2")
+        # The old match remains "running" and has a saved scoreboard. Delay the
+        # replacement's first snapshot to exercise the waiting tile as well.
+        publication = "**/api/live-state?*"
+        page.route(publication, lambda route: route.abort() if route.request.method == "POST" else route.continue_())
+        page.goto(f"/game.html?t={tournament}&m={matches[2]}&board=2")
+        replacement = Scorer(page)
+        expect(tiles.nth(1)).to_contain_text("Waiting for live score")
+        expect(bracket.locator(f".tb-match.is-live[data-match='{matches[1]}']")).to_have_count(0)
+        page.unroute(publication)
+        page.evaluate("() => pushLiveState()")
+        expect(tiles.nth(1).locator(".tt-score").first).to_have_text("301")
+        expect(tiles).to_have_count(2)
+
+        box = bracket.locator(f".tb-match.is-live[data-match='{matches[2]}']")
+        count = box.locator("[data-live-score='1']")
+        finish_leg = THREE_TRIPLE_TWENTIES + THREE_MISSES + LEAVE_DOUBLE_TWO_FROM_121 + DOUBLE_TWO
+        replacement.keys(finish_leg)
+        expect(count).to_have_text("Sets 0 · Legs 1")
+        replacement.keys("R")
+        if replacement.read("gameData.currentPlayerIndex") != 0:
+            replacement.keys(THREE_MISSES)
+        replacement.keys(finish_leg)
+        expect(count).to_have_text("Sets 1 · Legs 0")
+    print("  The reused board stayed visible and its bracket box updated after a leg and set win.", flush=True)
 
 
 def verify_board_load(browser, origin, api, board_count, visits):
@@ -318,6 +366,7 @@ def main():
                 finish_game(browser, origin, api, players, check_reconnect=True)
                 tournament_id, _ = verify_tournament(browser, origin, api, None, query=lambda sql: sqlite_query(name, sql))
                 verify_draw_recovery(browser, origin, tournament_id)
+                verify_reused_board_display(browser, origin, api)
             for count in options.boards:
                 verify_board_load(browser, origin, api, count, options.visits)
     print(f"DartScorator real-time regression passed in {monotonic() - started:.0f} seconds.")

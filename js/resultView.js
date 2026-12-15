@@ -214,7 +214,100 @@
     };
   }
 
+  const ACHIEVEMENT = {
+    gambler: ["fa-dice", "The Gambler", "Kept going with a big pot again and again"],
+    banker: ["fa-coins", "The Banker", "Banked five times and never lost a pot"],
+    thief: ["fa-user-secret", "The Thief", "Stole 15 points or more"],
+    jailbird: ["fa-gavel", "Jailbird", "Went to prison twice"],
+    iceCold: ["fa-snowflake", "Ice Cold", "Froze a pot of 15 or more"],
+    lucky: ["fa-star", "The Lucky One", "Three good cards in one turn"],
+    arcade: ["fa-gamepad", "Arcade Champion", "Won three minigames"],
+    unbeaten: ["fa-shield-halved", "Unbeaten", "Won every minigame played"],
+    ropeMaster: ["fa-link", "Rope Master", "Won Tug of War and Power Pull"],
+    bossSlayer: ["fa-dragon", "Boss Slayer", "Helped defeat the boss"],
+    treasureCollector: ["fa-gem", "Treasure Collector", "Won Gold Rush"],
+  };
+
+  // Minigame Arcade: points, minigames won and played
+  function buildArcade(g) {
+    const r = g.royale;
+    const winners = r.winners;
+    const rows = g.players.map((p, i) => {
+      const s = p.royale || window.Royale.playerReport(r, i);
+      return { name: p.name, winner: winners.includes(i), points: s.banked, won: s.minigamesWon, lost: s.minigamesLost,
+        draws: s.minigamesDrawn, played: s.minigames, accuracy: s.minigameDarts ? `${Math.round(100 * s.minigameAccuracy)}%` : "–" };
+    });
+    const best = [...g.players.keys()].sort((a, b) => (r.players[b].stats.minigamesWon - r.players[a].stats.minigamesWon))[0];
+    const highlights = [];
+    if (best !== undefined && r.players[best].stats.minigamesWon > 0) highlights.push({ icon: "fa-gamepad", title: "Most minigames won", text: `${g.players[best].name} · ${r.players[best].stats.minigamesWon}` });
+    g.players.forEach((p, i) => {
+      const earned = (p.royale || window.Royale.playerReport(r, i)).achievements || [];
+      earned.forEach((id) => {
+        const info = ACHIEVEMENT[id];
+        if (info && highlights.length < 3) highlights.push({ icon: info[0], title: info[1], text: p.name });
+      });
+    });
+    const c = r.config;
+    return {
+      type: "game",
+      kicker: KIND.game,
+      winner: winners.map((i) => g.players[i].name).join(" & "),
+      context: ["Minigame Arcade", c.arcade.mode === "tournament" ? "Random tournament" : (window.Minigames.get(c.arcade.game) || { name: "" }).name, r.round > 1 ? `${r.round} minigames` : ""].filter(Boolean).join(" · "),
+      scoreLabel: "Points",
+      score: rows.map((row) => ({ name: row.name, value: row.points, winner: row.winner })),
+      highlights,
+      rows,
+      sets: false,
+      columns: [{ label: "Player" }, { label: "Points", key: "points" }, { label: "Played", key: "played" },
+        { label: "Won", key: "won" }, { label: "Lost", key: "lost", cls: "c-opt1" }, { label: "Draws", key: "draws", cls: "c-opt1" },
+        { label: "Scoring darts", key: "accuracy", cls: "c-opt2" }],
+    };
+  }
+
+  // Dart Royale: points, hit rate, busts and the risk index; the achievements of the game as highlights
+  function buildRoyale(g) {
+    const r = g.royale;
+    const winners = r.winners;
+    const percent = (value) => `${Math.round(100 * value)}%`;
+    const rows = g.players.map((p, i) => {
+      const s = p.royale || window.Royale.playerReport(r, i);
+      return { name: p.name, winner: winners.includes(i), points: s.banked, accuracy: percent(s.targetAccuracy), busts: s.busts, risk: percent(s.riskIndex), pot: s.highestPot };
+    });
+    const highlights = [];
+    const best = [...rows].sort((a, b) => b.pot - a.pot)[0];
+    if (best && best.pot > 0) highlights.push({ icon: "fa-coins", title: "Highest pot", text: `${best.name} · ${best.pot}` });
+    g.players.forEach((p, i) => {
+      const earned = (p.royale || window.Royale.playerReport(r, i)).achievements || [];
+      earned.forEach((id) => {
+        const info = ACHIEVEMENT[id];
+        if (info && highlights.length < 3) highlights.push({ icon: info[0], title: info[1], text: p.name });
+      });
+    });
+    const c = r.config;
+    const limit = c.mode === "target" ? `First to ${c.target}` : c.mode === "survival" ? `Survival ${c.lives} lives` : `${c.rounds} rounds`;
+    return {
+      type: "game",
+      kicker: KIND.game,
+      winner: winners.map((i) => g.players[i].name).join(" & "),
+      context: ["Dart Royale", g.presetLabel(), limit, ...(c.mode === "rounds" ? [] : [`${r.round} rounds`])].join(" · "),
+      scoreLabel: "Points",
+      score: rows.map((row) => ({ name: row.name, value: row.points, winner: row.winner })),
+      highlights: highlights.slice(0, 2),
+      rows,
+      sets: false,
+      columns: [
+        { label: "Player" },
+        { label: "Points", key: "points" },
+        { label: "Hit rate", key: "accuracy", cls: "c-opt2" },
+        { label: "Busts", key: "busts", cls: "c-opt1" },
+        { label: "Risk", key: "risk", cls: "c-opt1" },
+      ],
+    };
+  }
+
   function build(g, type) {
+    if (g.gameType === "royale") return buildRoyale(g);
+    if (g.gameType === "arcade") return buildArcade(g);
     if (g.gameType === "connect4") return buildConnect(g, type);
     if (g.gameType === "cricket") return buildCricket(g, type);
     if (g.gameType === "around") return buildAround(g, type);

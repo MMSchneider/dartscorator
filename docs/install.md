@@ -107,7 +107,7 @@ The game page must remain open for phone input and the audience display to follo
 
 Plug a compatible Dartkeypad into the Pi's USB connection. The keypad bridge is already running, including on a new installation where no keypad was connected during setup. Open **Settings → Keypad**, select the USB serial port, press **Use this port**, and press buttons on the physical keypad in the key test.
 
-Do not assume every USB number pad speaks the Dartkeypad protocol. In tournaments the shared Pi hardware keypad belongs to Board 1; use the phone/tablet pairing for other boards.
+Do not assume every USB number pad speaks the Dartkeypad protocol. In a tournament, open a match on the board you want and select **Use hardware keypad here** in the game menu. You can move the keypad to another board from that board's scoring page while games are running.
 
 ### Add sound
 

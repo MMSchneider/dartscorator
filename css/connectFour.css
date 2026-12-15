@@ -149,7 +149,7 @@ html[data-ui-short] .c4:is([data-players="5"], [data-players="6"]) .c4-pstats {
 
 .c4-player.is-active {
   opacity: 1;
-  background: color-mix(in srgb, var(--pc) 16%, var(--c4-surface));
+  background: color-mix(in srgb, var(--pc) 32%, var(--c4-surface));
   border-color: var(--pc);
   box-shadow: 0 0 0 1px var(--pc), 0 6px 22px color-mix(in srgb, var(--pc) 28%, transparent);
 }
@@ -726,7 +726,7 @@ html[data-ui-short] #buttonContainer.c4-keys[data-mode="FIELD_SELECTION"] .c4k-k
   .c4-cell[data-owner="5"] { --pc-rgb: 230, 202, 87; }
 
   .c4-player.is-active {
-    background: linear-gradient(rgba(var(--pc-rgb), 0.16), rgba(var(--pc-rgb), 0.16)), var(--c4-surface);
+    background: linear-gradient(rgba(var(--pc-rgb), 0.32), rgba(var(--pc-rgb), 0.32)), var(--c4-surface);
     box-shadow: 0 0 0 1px var(--pc), 0 6px 22px rgba(var(--pc-rgb), 0.28);
   }
 

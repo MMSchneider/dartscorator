@@ -81,7 +81,6 @@
     button.addEventListener("click", async () => {
       status.textContent = "";
       dialog.showModal();
-      if (!token) return;
       close.disabled = shutdown.disabled = true;
       hint.textContent = unavailableHint;
       try {

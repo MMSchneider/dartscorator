@@ -24,6 +24,7 @@
   const STORAGE_KEY = match ? `dartscorator.activeGame.v1.${match.key}` : "dartscorator.activeGame.v1";
   const SCHEMA_VERSION = 1;
   const MAX_SAVED_SNAPSHOTS = 30;
+  const CHECKPOINT_TARGET_BYTES = 1_900_000; // leave room for JSON escaping and the server's 2 MiB limit
 
   const STATE_PROPERTIES = [
     "gameVersion",
@@ -42,6 +43,9 @@
     "previousPlayerIndex",
     "numberOfPlayers",
     "startingPlayer",
+    "gameStarter",
+    "bullOff",
+    "startOrder",
     "initialScore",
     "currentRound",
     "currentLeg",
@@ -61,6 +65,8 @@
     "connect",
     "cricketConfig",
     "cricket",
+    "royaleConfig",
+    "royale",
     "aroundConfig",
     "around",
     "multiplier",
@@ -103,16 +109,28 @@
     const currentIndex = Number.isInteger(gameData.currentSnapshotIndex)
       ? gameData.currentSnapshotIndex
       : snapshots.length - 1;
-    const firstSavedIndex = includeSnapshots
-      ? Math.max(0, currentIndex - MAX_SAVED_SNAPSHOTS + 1)
-      : 0;
-
-    state.snapshots = includeSnapshots
-      ? snapshots.slice(firstSavedIndex, currentIndex + 1)
-      : [];
-    state.currentSnapshotIndex = includeSnapshots
-      ? state.snapshots.length - 1
-      : -1;
+    state.snapshots = [];
+    state.currentSnapshotIndex = -1;
+    if (includeSnapshots && currentIndex >= 0) {
+      // Save both sides of the cursor so an undone decision can still be redone after resume.
+      const last = gameData.isRoyale ? Math.min(snapshots.length, currentIndex + MAX_SAVED_SNAPSHOTS) : currentIndex + 1;
+      let first = Math.max(0, last - MAX_SAVED_SNAPSHOTS);
+      let end = last;
+      if (gameData.isRoyale) {
+        const encoder = new TextEncoder();
+        const bytes = (value) => encoder.encode(JSON.stringify(value)).length;
+        let size = bytes(state);
+        for (let i = first; i < end; i++) size += bytes(snapshots[i]) + 1;
+        while (size > CHECKPOINT_TARGET_BYTES && first < end) {
+          const index = currentIndex - first > end - 1 - currentIndex ? first++ : --end;
+          size -= bytes(snapshots[index]) + 1;
+        }
+      }
+      if (first < end) {
+        state.snapshots = snapshots.slice(first, end);
+        state.currentSnapshotIndex = currentIndex - first;
+      }
+    }
     state.previousAverages =
       gameData.previousAverages instanceof Map
         ? Array.from(gameData.previousAverages.entries())
@@ -165,6 +183,7 @@
     if (!saved || !gameData) return false;
 
     Object.assign(gameData, saved.state);
+    gameData.restoreMinigameState?.();
     gameData.previousAverages = new Map(saved.state.previousAverages || []);
     gameData.snapshots = Array.isArray(saved.state.snapshots)
       ? saved.state.snapshots
@@ -224,13 +243,14 @@
     const connect = state.gameType === "connect4" && state.connect;
     const cricket = state.gameType === "cricket" && state.cricket;
     const around = state.gameType === "around" && state.around;
-    const name = { connect4: "Connect Four", cricket: "Cricket", around: "Around the World" }[state.gameType] || state.gameType;
+    const royale = (state.gameType === "royale" || state.gameType === "arcade") && state.royale;
+    const name = { connect4: "Connect Four", cricket: "Cricket", around: "Around the World", royale: "Dart Royale", arcade: "Minigame Arcade" }[state.gameType] || state.gameType;
     return {
-      meta: `${name} · Set ${state.currentSet} · Leg ${state.currentLeg}`,
+      meta: royale ? `${name} · Round ${royale.round}` : `${name} · Set ${state.currentSet} · Leg ${state.currentLeg}`,
       players: state.players.map((player, index) => ({
         name: player.name,
         // Connect Four counts fields, Cricket the points
-        score: around ? `${around.progress[index]}/${around.numbers.length}` : connect ? connect.owners.filter((owner) => owner === index).length : cricket ? cricket.points[index] : player.score,
+        score: royale ? royale.players[index].banked : around ? `${around.progress[index]}/${around.numbers.length}` : connect ? connect.owners.filter((owner) => owner === index).length : cricket ? cricket.points[index] : player.score,
         current: index === state.currentPlayerIndex,
       })),
       savedAt: saved.savedAt,

@@ -75,7 +75,7 @@ test("a fresh file installs the complete schema and opens every connection with 
     .all().map(({ name }) => name);
   assert.deepEqual(tables, [
     "active_games", "cricket_player_stats", "game_history", "game_player_stats", "game_settings",
-    "player_averages", "player_name_audio", "players", "remote_key_queues", "remote_key_receipts", "selected_players",
+    "player_averages", "player_name_audio", "players", "remote_key_queues", "remote_key_receipts", "royale_minigame_records", "royale_player_stats", "selected_players",
     "tournament_board_clients", "tournament_board_publishers", "tournament_matches", "tournament_players",
     "tournament_token_key", "tournaments",
   ]);
@@ -124,6 +124,11 @@ test("the receipt migration preserves the version 4 keypad queue and cursor", as
   const { file, open } = await fixture(t);
   const old = open(file);
   old.exec(`
+    DROP TRIGGER touch_game_settings;
+    DROP TABLE royale_minigame_records;
+    DROP TABLE royale_player_stats;
+    ALTER TABLE game_settings DROP COLUMN royale_config;
+    ALTER TABLE game_settings DROP COLUMN bull_off;
     ALTER TABLE tournament_matches DROP COLUMN scoring_claim;
     DROP TABLE tournament_board_publishers;
     DROP TABLE remote_key_receipts;
@@ -145,6 +150,11 @@ test("the display migration preserves the newest running claim on each already a
   const { file, open } = await fixture(t);
   const old = open(file);
   old.exec(`
+    DROP TRIGGER touch_game_settings;
+    DROP TABLE royale_minigame_records;
+    DROP TABLE royale_player_stats;
+    ALTER TABLE game_settings DROP COLUMN royale_config;
+    ALTER TABLE game_settings DROP COLUMN bull_off;
     ALTER TABLE tournament_matches DROP COLUMN scoring_claim;
     DROP TABLE tournament_board_publishers;
     PRAGMA user_version = 5;

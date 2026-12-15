@@ -16,8 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-//import { GameData } from "./GameData.js";
-// Ensure GameData is available
+// Start or recover the scoring page, select its game class and update the live scoring UI.
 if (typeof GameData === "undefined") {
   throw new Error("GameData class not loaded");
 }
@@ -34,7 +33,8 @@ function gameFor(type, base) {
   if (type === "connect4") return base.isConnectFour ? base : ConnectFourGame.from(base);
   if (type === "cricket") return base.isCricket ? base : CricketGame.from(base);
   if (type === "around") return base.isAroundWorld ? base : AroundWorldGame.from(base);
-  return base.isConnectFour || base.isCricket || base.isAroundWorld ? Object.assign(new GameData(), base) : base;
+  if (type === "royale" || type === "arcade") return base.isRoyale && base.gameType === type ? base : RoyaleGame.from(base);
+  return base.isConnectFour || base.isCricket || base.isAroundWorld || base.isRoyale ? Object.assign(new GameData(), base) : base;
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -99,12 +99,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     updatePlayerCards();
     // a game that was left while the popup of a won leg / set was open shows the popup again
     if (resumed) gameData.syncWinnerModal();
-    // The hardware Dartkeypad of the Pi belongs to the main game (or the board marked with &hw=1), not to every scoring page
-    if (window.DartScoratorChannel.hardwareKeypad) listenToKeyserver();
+    listenToKeyserver();
     listenToRemoteKeys(); // phone / tablet keypad
     showStatus(resumed ? "Game resumed - ready to play" : "Game started - ready to play");
-    if (!resumed) announceGameStart();
-    if (gameData.isAroundWorld) gameData.announceTurn(false);
+    // with a bull-off the game is announced and the Dartkeypad shows the start only when the order is chosen
+    if (resumed) window.DartScoratorBullOff.resume(gameData);
+    else if (!window.DartScoratorBullOff.begin(gameData)) announceGameStart();
+    if ((gameData.isAroundWorld || gameData.isRoyale) && !window.DartScoratorBullOff.open(gameData)) gameData.announceTurn(false);
 
     const saveBeforeLeaving = () => {
       if (window.DartScoratorGameEnded) return;
@@ -115,14 +116,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     };
     window.DartScoratorSaveBeforeExit = saveBeforeLeaving;
     window.addEventListener("pagehide", () => {
+      stopListeningToKeyserver();
       clearGameAudio(false);
       saveBeforeLeaving();
+    });
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) listenToKeyserver();
     });
 
     // The running game was deleted (or finished) on another device: close it here and go back to the start page
     const leaveEndedGame = () => {
       if (window.DartScoratorGameEnded) return;
       window.DartScoratorGameEnded = true;
+      stopListeningToKeyserver();
       window.DartScoratorActiveGame?.dropLocal();
       showStatus("This game was deleted - going back to the start page");
       setTimeout(() => (window.location.href = "index.html"), 1500);
@@ -157,6 +163,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   console.log("Game initialized");
 });
 
+// The Cricket targets of the settings strip: "20 - 15 + Bull", "20, 14, 9, 5, 3, 1 + Bull" (custom), "Random + Bull", plus "Bull last"
+function cricketTargetsText(config) {
+  const c = Cricket.normalizeConfig(config);
+  const numbers = c.numbers === "custom" ? c.customNumbers.join(", ") : c.numbers === "random" ? gameText("Random") : "20 - 15";
+  return `${numbers} + Bull${c.bullLast ? ` · ${gameText("Bull last")}` : ""}`;
+}
+
 // The settings strip stays visible for the whole game (the format already names the sets and legs)
 function updateGameSettings() {
   // Update game settings display
@@ -184,6 +197,26 @@ function updateGameSettings() {
     const counting = c.multiStrike ? ` · ${gameText("D / T strike several")}` : c.multipliersCountAsSingles && c.singles ? ` · ${gameText("D / T count as singles")}` : "";
     relabel("checkinDisplay", "Targets:", `${targets}${counting}`);
     document.getElementById("checkoutDisplay").closest(".settings-group").style.display = "none";
+  } else if (gameData.isRoyale) {
+    const c = gameData.royaleConfig;
+    const relabel = (id, label, value) => {
+      const element = document.getElementById(id);
+      element.textContent = gameText(value);
+      const caption = element.closest(".settings-group").querySelector(".settings-label");
+      if (caption) caption.textContent = gameText(label);
+    };
+    relabel("gameTypeDisplay", "Game Type:", gameData.isArcade ? "Minigame Arcade" : "Dart Royale");
+    if (gameData.isArcade) {
+      document.getElementById("gameFormatDisplay").textContent = gameText(c.arcade.rounds === 1 ? "Single minigame" : "{n} minigames", { n: c.arcade.rounds });
+      relabel("checkinDisplay", "Mode:", c.arcade.mode === "tournament" ? "Random tournament" : (window.Minigames.get(c.arcade.game) || { name: "Minigame" }).name);
+      document.getElementById("checkoutDisplay").closest(".settings-group").style.display = "none";
+    } else {
+      document.getElementById("gameFormatDisplay").textContent = c.mode === "target"
+        ? gameText("First to {n} points", { n: c.target }) : c.mode === "survival" ? gameText("Survival · {lives} lives", { lives: c.lives })
+        : gameText("{n} rounds", { n: c.rounds });
+      relabel("checkinDisplay", "Deck:", gameData.presetLabel());
+      relabel("checkoutDisplay", "Darts per target:", String(c.attempts));
+    }
   } else if (gameData.isCricket || gameData.isAroundWorld) {
     const relabel = (id, label, value) => {
       const element = document.getElementById(id);
@@ -194,7 +227,7 @@ function updateGameSettings() {
     if (gameData.isCricket) {
       relabel("gameTypeDisplay", "Game Type:", "Cricket");
       relabel("checkinDisplay", "Scoring:", Cricket.VARIANTS[gameData.cricketConfig.variant].label);
-      relabel("checkoutDisplay", "Targets:", "20 - 15 + Bull");
+      relabel("checkoutDisplay", "Targets:", cricketTargetsText(gameData.cricketConfig));
     } else {
       if (Number(gameData.numSets) === 1) {
         const leg = Number(gameData.numLegs) === 1 ? "leg" : "legs";
@@ -214,6 +247,7 @@ function showStatus(message, key = message, values) {
   // Connect Four and Cricket show it in their prompt (the status card is hidden there)
   if (gameData && gameData.isConnectFour && window.ConnectFourView) window.ConnectFourView.note(message);
   if (gameData && gameData.isCricket && window.CricketView) window.CricketView.note(message);
+  if (gameData && gameData.isRoyale && window.RoyaleView) window.RoyaleView.note(message);
   const statusMessage = document.getElementById("status-message");
   const statsElement = document.getElementById("status-stats");
 
@@ -252,7 +286,7 @@ function startStatsCycle() {
   // Don't start cycle if status message is showing
   if (isStatusMessageShowing) return;
   // the statistics of the cycle are about darts scores
-  if (gameData && (gameData.isConnectFour || gameData.isCricket || gameData.isAroundWorld)) return;
+  if (gameData && (gameData.isConnectFour || gameData.isCricket || gameData.isAroundWorld || gameData.isRoyale)) return;
 
   const statsElement = document.getElementById("status-stats");
   if (!statsElement || !gameData || !gameData.players) return;
@@ -363,6 +397,12 @@ function updatePlayerCards() {
     pushLiveState();
     return;
   }
+  if (gameData.isRoyale) {
+    gameData.renderRoyale();
+    if (gameData.keyserverConnected) gameData.updateKeyserverDisplay();
+    pushLiveState();
+    return;
+  }
   if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
   else updatePlayerCards2();
   pushLiveState(); // beamer display
@@ -414,7 +454,7 @@ function redo() {
 // AUDIO FUNCTIONS
 
 function isX01Game() {
-  return gameData && !gameData.isConnectFour && !gameData.isCricket && !gameData.isAroundWorld;
+  return gameData && !gameData.isConnectFour && !gameData.isCricket && !gameData.isAroundWorld && !gameData.isRoyale;
 }
 
 function x01EventMuted(settings, eventId) {

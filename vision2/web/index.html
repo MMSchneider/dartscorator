@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Vision 2: camera selection, board crop, live detection preview and recognised throws. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Dart Scorator - Vision 2</title>
+    <link rel="stylesheet" href="static/vision2.css" />
+  </head>
+  <body>
+    <header class="v2-header">
+      <div class="v2-header-inner">
+        <h1 class="v2-title">Vision 2 <span class="v2-badge">Experimental</span></h1>
+        <div class="v2-chips" aria-live="polite">
+          <span class="v2-chip" id="chip-camera" data-state="off">Camera off</span>
+          <span class="v2-chip" id="chip-model" data-state="off">Model –</span>
+        </div>
+        <a class="v2-btn v2-btn-outline" id="back-link" href="#" hidden>Back to settings</a>
+      </div>
+    </header>
+
+    <main class="v2-main">
+      <section class="v2-panel v2-view" aria-labelledby="view-title">
+        <header class="v2-panel-head">
+          <h2 class="v2-panel-title" id="view-title">Camera view</h2>
+          <div class="v2-panel-actions">
+            <button class="v2-btn v2-btn-outline" type="button" id="btn-adjust" aria-pressed="false">Adjust crop</button>
+          </div>
+        </header>
+        <div class="v2-notice" id="notice" role="status" hidden></div>
+        <div class="v2-stage" id="stage">
+          <img id="preview" alt="Live camera image" hidden />
+          <canvas id="overlay" aria-label="Detected board and darts"></canvas>
+          <p class="v2-empty" id="stage-empty">Select a camera to start</p>
+        </div>
+        <p class="v2-legend" aria-hidden="true">
+          <span><i class="dot dot-cal"></i>Calibration</span>
+          <span><i class="dot dot-dart"></i>Dart</span>
+          <span><i class="dot dot-crop"></i>Model crop</span>
+        </p>
+      </section>
+
+      <div class="v2-side">
+        <section class="v2-panel" aria-labelledby="throws-title">
+          <header class="v2-panel-head">
+            <h2 class="v2-panel-title" id="throws-title">Throws <span class="v2-round" id="round">Round 1</span></h2>
+            <div class="v2-panel-actions">
+              <button class="v2-btn v2-btn-outline" type="button" id="btn-reset">New round</button>
+            </div>
+          </header>
+          <ol class="v2-darts" id="darts" aria-live="polite"></ol>
+          <p class="v2-total"><span>Total</span><strong id="total">0</strong></p>
+          <h3 class="v2-subtitle">History</h3>
+          <ul class="v2-history" id="history"><li class="v2-muted">No throws yet</li></ul>
+          <details class="v2-api">
+            <summary>API for other modules</summary>
+            <ul>
+              <li><code>GET api/throws?after=&lt;seq&gt;</code> throws and events</li>
+              <li><code>GET api/events</code> live events (SSE)</li>
+              <li><code>POST api/round/reset</code> new round</li>
+            </ul>
+          </details>
+        </section>
+
+        <section class="v2-panel" aria-labelledby="camera-title">
+          <header class="v2-panel-head">
+            <h2 class="v2-panel-title" id="camera-title">Camera</h2>
+            <div class="v2-panel-actions">
+              <button class="v2-btn v2-btn-outline" type="button" id="btn-refresh" aria-label="Refresh camera list">Refresh</button>
+            </div>
+          </header>
+          <div class="v2-field">
+            <label for="camera">Device</label>
+            <select id="camera"></select>
+          </div>
+          <div class="v2-field">
+            <label for="resolution">Resolution</label>
+            <select id="resolution"></select>
+          </div>
+          <div class="v2-row">
+            <button class="v2-btn v2-btn-primary" type="button" id="btn-start">Start</button>
+            <button class="v2-btn v2-btn-outline" type="button" id="btn-stop">Stop</button>
+          </div>
+        </section>
+
+        <section class="v2-panel" aria-labelledby="crop-title">
+          <header class="v2-panel-head">
+            <h2 class="v2-panel-title" id="crop-title">Board crop</h2>
+            <div class="v2-panel-actions">
+              <button class="v2-btn v2-btn-outline" type="button" id="btn-fit">Reset</button>
+            </div>
+          </header>
+          <div class="v2-field">
+            <label for="crop-size">Size <output id="crop-size-out">100%</output></label>
+            <input type="range" id="crop-size" min="20" max="100" step="1" value="100" />
+          </div>
+          <p class="v2-hint">The square must contain the whole board including the numbers. Use <em>Adjust crop</em> to drag it.</p>
+        </section>
+
+        <section class="v2-panel" aria-labelledby="detect-title">
+          <header class="v2-panel-head"><h2 class="v2-panel-title" id="detect-title">Detection</h2></header>
+          <div class="v2-field">
+            <label for="model">Model</label>
+            <select id="model"></select>
+          </div>
+          <div class="v2-field">
+            <label for="rate">Analysis rate <output id="rate-out">5 / s</output></label>
+            <input type="range" id="rate" min="1" max="15" step="1" value="5" />
+          </div>
+          <p class="v2-stats" id="stats">–</p>
+        </section>
+      </div>
+    </main>
+    <script src="static/vision2.js"></script>
+  </body>
+</html>

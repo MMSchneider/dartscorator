@@ -588,6 +588,11 @@ test("tournament board claims serialize, discard checkpoints on reset and revoke
   await action("board_remove", { id, client_id: device.client_id, role: "keypad" }, 200, token);
   assert.equal((await press(1, joined.token, receipt)).status, 403);
   await action("board_ping", device, 403);
+  // a keypad stays paired for the whole tournament; its ping tells it when the tournament is over
+  await action("board_join", device);
+  await action("board_ping", device);
+  db.prepare("UPDATE tournaments SET status = 'finished' WHERE id = ?").run(id);
+  await action("board_ping", device, 409);
 });
 
 test("tournament detail honors version polls and returns only public fields", async (t) => {

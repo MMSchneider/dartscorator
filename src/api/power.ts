@@ -88,8 +88,38 @@ async function sendPowerRequest(path: string, desktopClose: boolean, action: "cl
   }
 }
 
+/** Power-off of the machine itself, for desktop installations that run as the logged-in user. */
+export interface NativePower {
+  /** Whether this host can be powered off by the service. */
+  available(): Promise<boolean>;
+  /** Ask the operating system to power off; rejects with an HttpError if the request was refused. */
+  poweroff(): Promise<void>;
+}
+
+/**
+ * Native Linux desktop installations have no root watcher like the Pi, but the service runs in the user's own login
+ * session, which logind/polkit allows to power off the machine. The command only needs the system bus, not a session bus.
+ */
+export function nativeSystemPower(command = "/usr/bin/systemctl"): NativePower {
+  let requestedAt = 0;
+  return {
+    available: () => accessibleFile(command, constants.X_OK),
+    poweroff() {
+      if (Date.now() - requestedAt < 30_000) throw new HttpError(409, "A power request is already pending");
+      requestedAt = Date.now();
+      return new Promise((resolve, reject) => {
+        const child = spawn(command, ["poweroff", "--no-ask-password"], { stdio: "ignore" });
+        const timeout = setTimeout(() => child.kill(), 10_000);
+        const refuse = () => { requestedAt = 0; reject(new HttpError(503, "The system refused the shutdown request")); };
+        child.once("error", () => { clearTimeout(timeout); refuse(); });
+        child.once("close", code => { clearTimeout(timeout); if (code === 0) resolve(); else refuse(); });
+      });
+    },
+  };
+}
+
 /** Expose launcher status, close and poweroff on the existing browser route. */
-export function powerRoutes(directory = "/run/dartscorator-power"): Router {
+export function powerRoutes(directory = "/run/dartscorator-power", native?: NativePower): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const path = "/php/power.php";
   router.post(path, (request, _response, next) => {
@@ -100,6 +130,13 @@ export function powerRoutes(directory = "/run/dartscorator-power"): Router {
     }
     next();
   }, async (request, response, next) => {
+    // A native desktop has no launcher token. Loopback Host, matching Origin and the custom header (which a
+    // cross-site page cannot send without a failed preflight) restrict it to Dart Scorator's own local pages.
+    if (native && request.get("x-dartscorator-power") !== undefined) {
+      response.locals.powerSession = { native: true };
+      next();
+      return;
+    }
     const token = request.get("x-dartscorator-power") ?? "";
     if (!/^[0-9a-f]{64}$/.test(token)) throw new HttpError(403, "Power controls require a managed browser session");
     const kiosk = await isKiosk(directory, token);
@@ -108,8 +145,18 @@ export function powerRoutes(directory = "/run/dartscorator-power"): Router {
     response.locals.powerSession = { kiosk, session };
     next();
   }, smallJsonBody, async (request, response) => {
-    const { kiosk, session } = response.locals.powerSession;
+    const { kiosk, session, native: direct } = response.locals.powerSession;
     const { action } = readJsonObject(request.body, "Unknown power action");
+    if (direct && native) {
+      // The page closes its own browser tab, so only status and power-off are handled here.
+      if (action === "status") response.json({ managed: false, poweroff: await native.available() });
+      else if (action === "poweroff") {
+        if (!await native.available()) throw new HttpError(503, unavailable);
+        await native.poweroff();
+        response.json({ success: true });
+      } else throw new HttpError(400, "Unknown power action");
+      return;
+    }
     const target = join(directory, "request");
     if (action === "status") {
       response.json({ managed: true, poweroff: await accessibleFile(target, constants.W_OK) });

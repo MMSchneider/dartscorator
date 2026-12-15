@@ -48,9 +48,24 @@
 set -euo pipefail
 
 # Keep the existing Compose entry point and dispatch the opt-in per-user installation early.
-if [[ ${1:-} == --native ]]; then
-  shift
-  exec bash "$(dirname -- "$0")/native.sh" "$@"
+# --native may appear anywhere, so `install.sh --all --native` works like `install.sh --native --all`.
+native_arguments=()
+native_requested=0
+for argument in "$@"; do
+  if [[ $argument == --native ]]; then native_requested=1; else native_arguments+=("$argument"); fi
+done
+if [[ $native_requested == 1 ]]; then
+  # The lifecycle action (status, stop, open, remove) must come first for the native installer.
+  for index in "${!native_arguments[@]}"; do
+    case ${native_arguments[index]} in
+      install|open|stop|status|remove)
+        action=${native_arguments[index]}
+        unset 'native_arguments[index]'
+        native_arguments=("$action" "${native_arguments[@]}")
+        break ;;
+    esac
+  done
+  exec bash "$(dirname -- "$0")/native.sh" "${native_arguments[@]}"
 fi
 
 BUILD=auto
@@ -117,6 +132,7 @@ fi
 . scripts/linux/wizard.sh
 
 printf '\nFull log: %s\n' "$HOME/dartscorator-install.log"
+printf 'Installing Dart Scorator from: %s\n  The app runs in Docker; its database lives in Docker volumes and host settings in /var/lib/dartscorator.\n' "$PWD"
 sudo -v
 trap '' HUP
 start_log "$HOME/dartscorator-install.log" "$VERBOSE"

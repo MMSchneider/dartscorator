@@ -43,6 +43,13 @@ const escapeHtml = (text) =>
       ])
   );
 
+// The badge "9 DART" / "6 DART" / "12 DART": the player can still win the leg in the fewest possible darts
+function perfectLegBadge(darts, t) {
+  const title = darts === 9 ? t("Nine-darter possible") : t("Perfect leg possible");
+  const label = darts === 9 ? t("9 DART") : `${darts} ${t("DART")}`;
+  return `<span class="pc-nine" role="img" aria-label="${title}" title="${title}">${label}</span>`;
+}
+
 function buildPlayerCardInner(player) {
   const t = (source) => escapeHtml(window.DartScoratorLanguage?.text(source) ?? source);
   const latestCard =
@@ -74,7 +81,7 @@ function buildPlayerCardInner(player) {
             <div class="pc-name">${escapeHtml(player.name)}${
       player.startedLeg ? `<span class="green-dot" title="${t("Started leg")}"></span>` : ""
     }</div>
-            ${gameData.nineDarterOn(player) ? `<span class="pc-nine" role="img" aria-label="${t("Nine-darter possible")}" title="${t("Nine-darter possible")}">${t("9 DART")}</span>` : ""}
+            ${gameData.perfectLegOn(player) ? perfectLegBadge(gameData.perfectLegDarts(), t) : ""}
           </div>
           <div class="pc-setleg">
             <span class="pc-setleg-item">${t("Sets")} <b>${

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dart Royale minigame cards - preview</title>
+  <!--
+    Developer preview of the minigame card artwork (js/minigameCards.js, css/minigameCards.css): all 36 cards inline in the
+    responsive grid with the legend of the categories, the two deck cards and switches for the compact, selected and disabled
+    states. Static page: open it directly from disk (file://) or through the app server. Not part of the app.
+  -->
+  <link rel="stylesheet" href="../css/minigameCards.css">
+  <style>
+    :root { --bg: #0e1116; --surface: #171b22; --border: #2a303b; --text: #e8eaed; --muted: #9aa4b2; --accent: #4c9aff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.25rem clamp(0.75rem, 3vw, 2rem) 3rem; background: radial-gradient(circle at 20% 0%, #1b1038 0%, var(--bg) 55%); color: var(--text); font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; }
+    h1 { margin: 0 0 0.25rem; font-size: clamp(1.4rem, 3.2vw, 2.1rem); color: #f6e4a8; }
+    h2 { margin: 2rem 0 0.75rem; font-size: 1.15rem; color: #f6e4a8; }
+    p { margin: 0 0 1rem; color: var(--muted); max-width: 60rem; }
+    .bar { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: center; margin-bottom: 1rem; }
+    .legend { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+    .pill { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.3rem 0.9rem 0.3rem 0.6rem; border: 1px solid #5a3fa0; border-radius: 0.9rem; background: rgba(60, 30, 120, 0.35); font-weight: 700; }
+    .pill svg { width: 1.7rem; height: 1.7rem; }
+    .pill small { display: block; color: var(--muted); font-weight: 400; font-size: 0.75rem; }
+    label { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; cursor: pointer; }
+    input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
+    .row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+    .row .mgc { width: 11rem; }
+    .bare h1, .bare > p, .bare .bar, .bare h2, .bare #deck { display: none; }
+    .bare { padding-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <h1>Dart Royale &ndash; Minigame Cards</h1>
+  <p>All 36 minigames as scalable SVG cards. Click a card to toggle the selected state.</p>
+  <div class="bar">
+    <div class="legend" id="legend"></div>
+    <label><input type="checkbox" id="compact"> Compact (small cards)</label>
+    <label><input type="checkbox" id="shine"> Shine</label>
+    <label><input type="checkbox" id="disabledOdd"> Disable every 5th</label>
+    <label>Min width <input type="range" id="min" min="96" max="480" value="144"> <span id="minValue">144</span> px</label>
+  </div>
+  <div class="mgc-grid" id="grid"></div>
+  <h2>Deck cards</h2>
+  <div class="row" id="deck"></div>
+
+  <script src="../js/minigameCards.js"></script>
+  <script>
+    (function () {
+      const MC = window.MinigameCards;
+      const grid = document.getElementById("grid");
+      const compact = document.getElementById("compact");
+      const shine = document.getElementById("shine");
+      const disabledOdd = document.getElementById("disabledOdd");
+      const min = document.getElementById("min");
+      const selected = new Set();
+      const params = new URLSearchParams(location.search);
+      if (params.get("min")) min.value = params.get("min");
+      if (params.get("bare")) document.body.classList.add("bare");
+      if (params.get("compact")) compact.checked = true;
+      if (params.get("shine")) shine.checked = true;
+      if (params.get("off")) disabledOdd.checked = true;
+      if (params.get("selected")) params.get("selected").split(",").forEach(function (k) { selected.add(k); });
+
+      function labelOf(category) { return MC.CATEGORY_LABELS[category]; }
+
+      function draw() {
+        grid.style.setProperty("--mgc-min", min.value / 16 + "rem");
+        document.getElementById("minValue").textContent = min.value;
+        grid.innerHTML = MC.keys().filter(function (key) {
+          const id = MC.INFO[key].id;
+          return id >= (Number(params.get("from")) || 1) && id <= (Number(params.get("to")) || 36);
+        }).map(function (key) {
+          const info = MC.INFO[key];
+          const i = info.id - 1;
+          const off = disabledOdd.checked && (i + 1) % 5 === 0;
+          const svg = MC.svg(key, { idPrefix: "p" + info.id + "-", compact: compact.checked, selected: selected.has(key), disabled: off, categoryLabel: labelOf(info.category) });
+          return '<button type="button" class="mgc' + (shine.checked ? " mgc-shine" : "") + '" data-key="' + key + '" aria-pressed="' + selected.has(key) + '"' + (off ? " disabled" : "") + ">" + svg + "</button>";
+        }).join("");
+      }
+
+      grid.addEventListener("click", function (event) {
+        const card = event.target.closest(".mgc");
+        if (!card || card.disabled) return;
+        const key = card.dataset.key;
+        if (selected.has(key)) selected.delete(key); else selected.add(key);
+        draw();
+        const again = grid.querySelector('[data-key="' + key + '"]');
+        if (again) again.focus();
+      });
+      [compact, shine, disabledOdd, min].forEach(function (el) { el.addEventListener("input", draw); });
+
+      document.getElementById("legend").innerHTML = [
+        ["duel", "choose an opponent"], ["multi", "all players"], ["coop", "team up"]
+      ].map(function (row) {
+        return '<span class="pill">' + MC.icon(row[0]) + "<span>" + labelOf(row[0]) + "<small>(" + row[1] + ")</small></span></span>";
+      }).join("");
+
+      document.getElementById("deck").innerHTML =
+        '<div class="mgc">' + MC.generic("duel", { idPrefix: "dk1-" }) + "</div>" +
+        '<div class="mgc">' + MC.generic("event", { idPrefix: "dk2-" }) + "</div>" +
+        '<div class="mgc">' + MC.generic("duel", { idPrefix: "dk3-", title: "Duell", text: "Fordere einen Gegner zu einem zufälligen Minispiel heraus." }) + "</div>" +
+        '<div class="mgc">' + MC.svg("theWall", { idPrefix: "dk4-", title: "Eine sehr lange Kartenüberschrift Übertreibung", text: "Ein deutlich zu langer Beschreibungstext, der zeigen soll, dass nichts über den Kartenrand hinausläuft, auch wenn Übersetzungen länger werden als das englische Original." }) + "</div>";
+
+      draw();
+    })();
+  </script>
+</body>
+</html>

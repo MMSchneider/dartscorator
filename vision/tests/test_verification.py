@@ -112,7 +112,9 @@ class VerificationTests(unittest.TestCase):
         self.publish(self.first, self.frame)
         self.assertEqual(self.verification.status(1)["state"], "verified")
         self.publish(duplicate, np.roll(self.frame, 26, axis=1))
-        self.assertEqual(self.verification.status(1)["state"], "matching")
+        verification = self.verification.status(1)
+        self.assertEqual(verification["state"], "identification_required")
+        self.assertIn("confirm which camera", verification["reason"])
         self.assertIsNone(self.verification.token(1))
 
     def test_failed_save_preserves_previous_calibration_and_reference(self):

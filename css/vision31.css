@@ -118,6 +118,11 @@
 .vision-power-switch { display: flex; align-items: center; gap: .65rem; white-space: nowrap; cursor: pointer; font-weight: 600; }
 .vision-power-switch input { width: 1.25rem; height: 1.25rem; accent-color: #3484ff; }
 .vision-power .panel-head { align-items: center; flex-wrap: wrap; gap: 1.5rem; }
+.vision-power-switch small { display: block; font-weight: 400; color: #aab8cb; white-space: normal; }
+.vision-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem 1.5rem; margin-top: 1rem; }
+.vision-choice { display: flex; flex-direction: column; gap: .35rem; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.vision2-panel .panel-head { align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; }
+.vision2-panel[hidden] { display: none; }
 
 /* ---------- Shared building blocks (Vision workspace redesign) ---------- */
 .v31-page-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: .75rem 1.5rem; margin-bottom: 1rem; }
@@ -158,6 +163,21 @@
 .v31-camera-rows li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem 1rem; border: 1px solid #344151; border-radius: 12px; background: #1c2530; }
 .v31-camera-rows li > div { display: grid; gap: .15rem; min-width: 0; }
 .v31-camera-rows .vision31-small { color: #aebdd0; }
+.v31-layout { margin-bottom: 1rem; display: grid; gap: .75rem; }
+.v31-layout-body { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: center; }
+.v31-layout svg { width: 170px; height: 170px; flex: none; }
+.v31-layout-board { fill: #111921; stroke: #344151; stroke-width: 1.5; }
+.v31-layout-cam { fill: #3484ff; stroke: #1c2530; stroke-width: 2; }
+.v31-layout-ray { stroke: #47617b; stroke-width: 1; stroke-dasharray: 3 3; }
+.v31-layout svg text { fill: #e7edf6; font-size: 10px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.v31-layout ul { display: grid; gap: .25rem; margin: 0 0 .5rem; padding: 0; list-style: none; }
+.v31-layout p { margin: 0; }
+.v31-progress { width: 100%; height: .9rem; accent-color: #3484ff; }
+.v31-identify { display: grid; gap: .5rem; margin: .75rem 0; padding: .85rem 1rem; border: 1px solid #9c6f32; border-radius: 12px; background: #2b2518; grid-column: 1 / -1; }
+.v31-identify strong { color: #ffd18a; font-size: 1.05rem; }
+.v31-identify p { margin: 0; color: #e7edf6; }
+.v31-identify .btn { justify-self: start; min-height: 2.75rem; }
+@media (max-width: 560px) { .v31-identify .btn { justify-self: stretch; } }
 .v31-engine-card { margin-top: 1.25rem; }
 .v31-engine-row { display: grid; grid-template-columns: minmax(10rem, 1fr) 2fr; gap: .5rem 1rem; align-items: center; padding: .65rem 0; border-top: 1px solid #344151; }
 .v31-engine-row > div:first-child { display: grid; gap: .1rem; }
@@ -344,3 +364,16 @@ details.v31-more > summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .v31-run-state.is-running::before, .v31-busy::before { animation: none; }
 }
+/* Test tab: keypad and announcement switches. */
+.v31-test-options { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; margin: .75rem 0 1rem; }
+.v31-test-options .vision31-control-toggle { margin: 0; }
+.v31-test-options .v31-help { flex-basis: 100%; margin: 0; }
+.v31-keys { margin: .5rem 0 0; padding-left: 1.2rem; display: grid; gap: .35rem; font-size: .9rem; color: #c5d3e3; }
+.v31-keys strong { color: #fff; }
+.v31-result-card .vision31-actions { flex-wrap: wrap; }
+/* Photo check: where the board is cut off by the image edge. --k keeps line widths constant on screen. */
+.v31-edge-band { fill: rgba(255, 159, 64, .3); pointer-events: none; }
+.v31-edge-ring { fill: none; stroke: #ffb347; stroke-width: calc(2px * var(--k, 1)); stroke-dasharray: calc(8px * var(--k, 1)) calc(6px * var(--k, 1)); pointer-events: none; }
+.v31-edge-flag { fill: none; stroke: #ff5a4a; stroke-width: calc(5px * var(--k, 1)); stroke-linecap: round; pointer-events: none; }
+.v31-edge-figure { margin: .75rem 0; }
+.v31-edge-figure figcaption { margin-top: .4rem; font-size: .85rem; color: #aab8cb; }
