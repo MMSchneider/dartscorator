@@ -1,0 +1,93 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+# DeepDarts Dataset 2 (D2 - 1,050 multi-angle images) configuration
+# Recommended: fine-tune from a trained D1 checkpoint via --resume-weights runs/deepdarts_d1/best.weights.h5
+experiment_name: deepdarts_d2
+
+data:
+  dataset_root: "."
+  labels_path: "labels_pkl/labels.pkl"
+  images_dir: "cropped_images/cropped_images/800"
+  subset: "d2"
+  input_size: 480
+  bbox_size: 0.025
+  num_classes: 5
+  class_names:
+    - "cal_top_5_20"
+    - "cal_bot_17_3"
+    - "cal_left_8_11"
+    - "cal_right_13_6"
+    - "dart"
+  max_boxes_per_image: 10
+  # Official D2 test folders (from models/deepdarts_d2/results.pkl)
+  test_folders:
+    - "d2_02_03_2021_2"
+    - "d2_02_10_2021"
+    - "d2_03_03_2020"
+  val_folders:
+    - "d2_02_16_2021"
+    - "d2_02_23_2021_2"
+  val_fraction: 0.15
+
+augmentation:
+  enabled: true
+  rotate_board_prob: 0.8
+  rotate_step_deg: 36.0
+  perspective_prob: 0.75          # Stronger perspective augmentation for angled views
+  perspective_rho: 0.25
+  translate_prob: 0.5
+  max_translate: 0.06
+  scale_prob: 0.5
+  scale_range: [0.85, 1.15]
+  color_jitter_prob: 0.5
+  brightness_delta: 0.15
+  contrast_range: [0.85, 1.15]
+  saturation_range: [0.85, 1.15]
+  hue_delta: 0.05
+
+model:
+  backbone: "yolov4_tiny"
+  strides: [16, 32]
+  xyscale: [1.05, 1.05]
+  anchors_base_size: 416
+  anchors:
+    - [[10, 14], [23, 27], [37, 58]]
+    - [[81, 82], [135, 169], [344, 319]]
+  pretrained_weights: "models/models/yolov4-tiny.h5"
+  iou_loss_thresh: 0.5
+  anchor_iou_thresh: 0.3
+  label_smoothing: 0.0
+
+train:
+  epochs: 50
+  batch_size: 8
+  learning_rate: 0.0005
+  warmup_epochs: 3
+  min_lr_ratio: 0.01
+  weight_decay: 0.0005
+  grad_clip_norm: 10.0
+  mixed_precision: false
+  seed: 42
+  shuffle_buffer: 512
+  output_dir: "runs/deepdarts_d2"
+  save_best_only: false
+  eval_pcs_every_n_epochs: 5
+
+eval:
+  score_threshold: 0.25
+  iou_threshold: 0.3
+  max_darts: 3

@@ -28,6 +28,8 @@ export interface PublicUpstreams {
   vision: URL;
   /** The optional single-camera Vision 2 service, served under /vision2/. */
   vision2?: URL;
+  /** Independent Vision 3 tester with its own API and web assets. */
+  vision3?: URL;
   commentary: URL;
   keyserver?: URL;
 }
@@ -50,6 +52,7 @@ export function publicUpstreams(env: NodeJS.ProcessEnv = process.env): PublicUps
   return {
     vision: upstreamAddress(env.DARTS_VISION_ENDPOINT || "vision:8001"),
     vision2: env.DARTS_VISION2_ENDPOINT ? upstreamAddress(env.DARTS_VISION2_ENDPOINT) : undefined,
+    vision3: env.DARTS_VISION3_ENDPOINT ? upstreamAddress(env.DARTS_VISION3_ENDPOINT) : undefined,
     commentary: upstreamAddress("127.0.0.1:" + (env.DARTS_COMMENTARY_PORT || "8096")),
     keyserver: keyserver ? upstreamAddress(keyserver) : undefined,
   };
@@ -93,13 +96,17 @@ export function publicHttpProxy(upstreams: PublicUpstreams): Router {
   const routes = [
     { publicPath: "/vision-api/", target: upstreams.vision, backend: "/api/", timeout: 300_000 },
     { publicPath: "/vision2/", target: upstreams.vision2, backend: "/", timeout: 300_000 },
+    { publicPath: "/vision3/", target: upstreams.vision3, backend: "/", timeout: 300_000 },
     { publicPath: "/commentary-api/", target: upstreams.commentary, backend: "/", timeout: 12_000 },
   ];
   router.use((request, response, next) => {
     const url = request.url;
-    if (upstreams.vision2 && (url === "/vision2" || url.startsWith("/vision2?"))) {
-      response.redirect(308, "/vision2/" + url.slice("/vision2".length));
-      return;
+    for (const version of ["vision2", "vision3"] as const) {
+      const prefix = "/" + version;
+      if (upstreams[version] && (url === prefix || url.startsWith(prefix + "?"))) {
+        response.redirect(308, prefix + "/" + url.slice(prefix.length));
+        return;
+      }
     }
     const route = routes.find(candidate => url.startsWith(candidate.publicPath));
     if (!route?.target) return next();

@@ -1,0 +1,159 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/** Render server camera diagnostics, reference controls and training status. */
+const get = id => document.getElementById(id);
+const debug = document.body.dataset.view === "debug";
+let snapshot;
+let updating = false;
+
+function list(element, values) {
+  element.replaceChildren(...values.map(value => {
+    const item = document.createElement("li");
+    item.textContent = value;
+    return item;
+  }));
+}
+
+function image(id, encoded) {
+  const element = get(id);
+  element.hidden = !encoded;
+  if (encoded) element.src = "data:image/jpeg;base64," + encoded;
+}
+
+function renderFrame() {
+  const images = snapshot?.images ?? {};
+  image("frame", images[get("show-mask").checked ? "mask" : "frame"]);
+}
+
+async function poll() {
+  try {
+    const response = await fetch(debug ? "./api/v1/debug" : "./api/v1/status");
+    if (!response.ok) throw new Error("Camera status unavailable.");
+    snapshot = await response.json();
+    get("status").textContent = snapshot.cameraReady
+      ? [snapshot.state, snapshot.message].filter(Boolean).join(" · ")
+      : "Configured camera unavailable.";
+    if (debug) {
+      get("capture").disabled = !snapshot.cameraReady || snapshot.capturePending;
+      get("comparison").textContent = snapshot.comparison ?? "Reference needed";
+      renderFrame();
+      image("ai", snapshot.images.ai);
+      image("comparison-image", snapshot.images.comparison);
+      image("reference", snapshot.images.reference);
+      list(get("candidates"), (snapshot.candidates ?? []).map(dart =>
+        `${dart.label ?? "Unscored"} · ${Math.round(dart.confidence * 100)}% · ${dart.accepted ? "Accepted" : "Rejected"} · ${dart.reason}`));
+    } else {
+      if (!updating) get("collection").checked = snapshot.collection;
+      get("collection").disabled = updating;
+      get("samples").textContent =
+        `${snapshot.samples.training ?? 0} training negatives · ${snapshot.samples["held-out"] ?? 0} held-out negatives ? ${snapshot.confirmedPositives.training ?? 0} training positives ? ${snapshot.confirmedPositives["held-out"] ?? 0} held-out positives`;
+      list(get("skips"), Object.entries(snapshot.skips).map(([reason, count]) => `${reason} · ${count}`));
+      get("model").textContent = "Active ? " + snapshot.modelVersion;
+      await renderTraining();
+    }
+  } catch (error) {
+    get("status").textContent = error.message;
+  } finally {
+    setTimeout(poll, 750);
+  }
+}
+
+async function change(path, data) {
+  updating = true;
+  try {
+    const response = await fetch("./api/v1/" + path, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error((await response.json()).error);
+  } catch (error) {
+    get("status").textContent = error.message;
+  } finally {
+    updating = false;
+  }
+}
+
+if (debug) {
+  get("capture").onclick = () => change("reference", {});
+  get("show-mask").onchange = renderFrame;
+} else {
+  get("activate").onclick = () => change("activate-model", {});
+  get("rollback").onclick = () => change("rollback-model", {});
+  get("boundary").onchange = event => change("boundary-activation", {enabled: event.target.checked});
+  get("retraining").onchange = event => change("retraining", {enabled: event.target.checked});
+  get("collection").onchange = event => change("collection", {enabled: event.target.checked});
+}
+poll();
+
+async function renderTraining() {
+  const response = await fetch("./api/v1/training");
+  if (!response.ok) throw new Error("Training status unavailable.");
+  const jobs = await response.json();
+  get("model").textContent = jobs.previous
+    ? `Active ? ${jobs.active} ? Previous ? ${jobs.previous}`
+    : `Active ? ${jobs.active}`;
+  get("staged").textContent = jobs.approved ? `Approved candidate ? Run ${jobs.approved}` : "No approved candidate.";
+  get("activate").disabled = updating || !jobs.approved;
+  get("rollback").disabled = updating || !jobs.previous;
+  if (!updating) get("boundary").checked = jobs.boundaryActivation;
+  get("boundary").disabled = updating;
+  list(get("decisions"), jobs.decisions.map(([date, action, detail]) =>
+    `${new Date(date * 1000).toLocaleString()} ? ${action} ? ${detail}`));
+  const run = jobs.history[0];
+  const progress = run?.progress;
+  const metrics = progress?.evaluation;
+  if (!updating) get("retraining").checked = jobs.enabled;
+  get("retraining").disabled = updating || jobs.checking || jobs.missing.length > 0;
+  get("trigger").textContent = `${jobs.new} of ${jobs.trigger} new eligible training samples`;
+  list(get("readiness"), jobs.missing.map(asset => `Missing · ${asset}`));
+  get("run").textContent = run
+    ? [run.phase === "Running" ? progress?.phase ?? run.phase : run.phase,
+       progress?.device, progress?.datasetSize && `${progress.datasetSize} images`,
+       run.elapsed && `${Math.floor(run.elapsed)} s elapsed`, run.base,
+       `Updated ${new Date(run.updated * 1000).toLocaleString()}`, run.detail].filter(Boolean).join(" · ")
+    : jobs.enabled ? "Waiting for eligible samples and idle time." : "No runs recorded.";
+  get("run-progress").hidden = run?.phase !== "Running";
+  get("real-throws").textContent = metrics && !metrics.realThrows
+    ? "Real-throw validation coverage ? 0 independently scored recordings"
+    : metrics?.realThrows
+      ? [`${metrics.realThrows.throws} throws across ${metrics.realThrows.visits} visits`,
+         ...Object.entries({correct: "Correct segments", missed: "Missed darts",
+                            wrong: "Wrong segments", extra: "Extra hits"}).map(([key, title]) => {
+           const active = metrics.realThrows.active[key];
+           const candidate = metrics.realThrows.candidate[key];
+           return `${title} ? ${active} ? ${candidate} ? Change ${candidate - active}`;
+         })].join(" | ")
+      : "";
+  list(get("epochs"), (progress?.epochs ?? []).map(row =>
+    `Epoch ${row.epoch} · Training loss ${row.loss.toFixed(4)}`));
+  get("evaluation").textContent = metrics
+    ? `Raw phantom frames · Active ${metrics.activeRawPhantoms}/${metrics.emptyFrames} · Candidate ${metrics.candidateRawPhantoms}/${metrics.emptyFrames} · Change ${metrics.candidateRawPhantoms - metrics.activeRawPhantoms} · Set ${metrics.set} (${metrics.version})`
+    : "No held-out comparison is available.";
+  get("accepted-phantoms").textContent = metrics?.acceptedPhantoms
+    ? `Accepted phantom hits on ${metrics.emptyReplayFrames} replayed empty photos ? Active ${metrics.acceptedPhantoms[0]} ? Candidate ${metrics.acceptedPhantoms[1]} ? Change ${metrics.acceptedPhantoms[1] - metrics.acceptedPhantoms[0]}`
+    : "";
+  get("decision").textContent = metrics?.decision ?? "";
+  list(get("history"), jobs.history.map(item =>
+    `${new Date(item.started * 1000).toLocaleString()} · ${item.phase} · ${item.eligible} collected examples`));
+  if (run && get("log").parentElement.open) {
+    const log = await fetch(`./api/v1/training-log?run=${run.id}`);
+    if (log.ok) get("log").textContent = (await log.json()).log;
+  }
+}

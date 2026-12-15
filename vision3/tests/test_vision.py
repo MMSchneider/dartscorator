@@ -1,0 +1,219 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Exercise the Vision 3 camera lifecycle, detection and training workflow without hardware."""
+from unittest.mock import patch
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from src.board import canonical_cal_points_norm
+from src.vision import Vision, jpeg
+from src.training_jobs import TrainingJobs
+from training.replay_validation import replay_real_visits
+
+
+class VisionTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "vision.sqlite"
+        self.vision = Vision(self.path, 0, None, "test-model")
+        self.vision.ready = True
+        self.empty = np.full((256, 256, 3), 120, np.uint8)
+        angles = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+        self.board = {"anchors": canonical_cal_points_norm().tolist(),
+                      "ring": np.column_stack((.5 + .375 * np.cos(angles),
+                                               .5 + .375 * np.sin(angles))).tolist()}
+
+    def tearDown(self):
+        self.vision.db.close()
+        self.temp.cleanup()
+
+    def feed(self, frame, tip=(.5, .5), count=3):
+        data = {"board": self.board, "darts": [{"x": tip[0], "y": tip[1], "confidence": .95}]}
+        encoded = jpeg(frame)
+        for tick in range(count):
+            self.vision.process(frame, encoded, data, tick)
+        return encoded
+
+    def capture(self):
+        self.vision.capture()
+        return self.feed(self.empty)
+
+    def test_bundled_model(self):
+        """Check the deployed graph's output layout with a synthetic frame."""
+        from src.config import load_config
+        from src.live import LiveDetector
+        root = Path(__file__).resolve().parents[1]
+        cfg = load_config(root / "configs/deepdarts_d2.yaml")
+        detector = LiveDetector(root / "models/deepdarts_d2.onnx", cfg)
+        result = detector.detect(np.zeros((480, 480, 3), np.uint8), None, 0)
+        self.assertIn("board", result)
+        self.assertIsInstance(result["darts"], list)
+
+    def test_camera_switch(self):
+        """Repeated enables share a thread and disabling releases the device before returning."""
+        import threading
+        opened = threading.Event()
+        with patch("src.vision.cv2.VideoCapture") as camera:
+            camera.return_value.read.return_value = (False, None)
+            camera.side_effect = lambda _: (opened.set(), camera.return_value)[1]
+            self.assertFalse(self.vision.enabled)
+            self.vision.set_enabled(True)
+            self.assertTrue(opened.wait(2))
+            self.vision.set_enabled(True)
+            self.assertFalse(self.vision.set_enabled(False))
+            camera.assert_called_once_with(0)
+            camera.return_value.release.assert_called_once()
+            self.assertFalse(self.vision.stop.is_set())
+
+    def test_exact_negative_and_reopen(self):
+        self.vision.set_collection(True)
+        encoded = self.capture()
+        self.feed(self.empty)
+        status = self.vision.status()
+        self.assertEqual(status["state"], "Empty board")
+        self.assertEqual(sum(status["samples"].values()), 1)
+        self.assertEqual(status["skips"]["Near duplicate"], 3)
+        self.assertEqual(self.vision.db.execute("SELECT image FROM samples").fetchone()[0], encoded)
+        self.assertFalse(self.vision.latest["candidates"][0]["accepted"])
+        self.vision.db.close()
+        self.vision = Vision(self.path, 0, None, "test-model")
+        self.feed(self.empty)
+        self.assertTrue(self.vision.collecting())
+        self.assertEqual(self.vision.state, "Empty board")
+        self.feed(self.empty[:200])
+        self.assertEqual(self.vision.state, "Reference needed")
+
+    def test_throw_removal_occlusion_and_exposure(self):
+        self.capture()
+        occluded = self.empty.copy()
+        cv2.rectangle(occluded, (64, 60), (200, 190), (0, 0, 0), -1)
+        self.feed(occluded)
+        self.assertEqual(self.vision.state, "Inconclusive")
+        self.feed(np.full_like(self.empty, 200))
+        self.assertEqual(self.vision.state, "Inconclusive")
+        first = self.empty.copy()
+        cv2.line(first, (128, 128), (150, 160), (10, 10, 10), 8)
+        self.feed(first)
+        self.assertEqual(len(self.vision.darts), 1)
+        self.feed(first)
+        self.assertEqual(self.vision.state, "Occupied and unchanged")
+        second = first.copy()
+        cv2.line(second, (85, 75), (65, 52), (10, 10, 10), 8)
+        self.feed(second, (85 / 255, 75 / 255))
+        self.assertEqual(len(self.vision.darts), 2)
+        self.feed(self.empty)
+        self.assertFalse(self.vision.darts)
+        feed = self.vision.events(0)
+        self.assertEqual(len([event for event in feed["events"] if event["type"] == "dart"]), 2)
+        self.assertFalse(self.vision.events(feed["cursor"])["events"])
+
+    def test_mixed_entries_and_undo(self):
+        self.vision.set_collection(True)
+        self.capture()
+        def submit(kind, event_id, **fields):
+            return self.vision.submit_context({
+                "eventId": event_id, "type": kind, "gameId": "game", **fields,
+            })
+        submit("game_started", "game-start")
+        submit("turn_started", "turn-start", turnId="turn")
+        first = self.empty.copy()
+        cv2.line(first, (128, 128), (150, 160), (10, 10, 10), 8)
+        self.feed(first)
+        submit("score", "score-first", turnId="turn", throwOrder=1, segment="DB")
+        self.assertFalse(self.vision.status()["confirmedPositives"])
+        second = first.copy()
+        cv2.line(second, (85, 75), (65, 52), (10, 10, 10), 8)
+        self.feed(second, (85 / 255, 75 / 255))
+        segment = self.vision.darts[1]["label"]
+        if segment.isdecimal() and segment != "0":
+            segment = "S" + segment
+        submit("turn_ended", "turn-end", turnId="turn")
+        self.assertFalse(self.vision.status()["confirmedPositives"])
+        submit("score", "score-second", turnId="turn", throwOrder=2, segment=segment)
+        metadata = self.vision.db.execute("SELECT metadata FROM confirmed_labels").fetchone()[0]
+        self.assertEqual(len(json.loads(metadata)["xy"]), 5)
+        submit("undo", "undo", turnId="turn", throwOrder=2)
+        self.assertFalse(self.vision.status()["confirmedPositives"])
+
+    def test_approval_activation_and_rollback(self):
+        root = Path(self.temp.name)
+        jobs = TrainingJobs(self.path, self.vision, root, None, root / "base.weights.h5",
+                            root / "config.yaml", .25, 20, .1)
+        jobs.load_model = lambda entry: entry["version"]
+        with self.assertRaises(ValueError):
+            jobs.switch("activate")
+        with self.vision.db:
+            self.vision.db.execute("INSERT INTO training_jobs VALUES (1, ?, ?, 1, 1, 4, '')",
+                                   ("Approved", self.vision.model))
+        folder = jobs.output / "1"
+        folder.mkdir(parents=True)
+        (folder / "progress.json").write_text(json.dumps({
+            "phase": "Approved", "artifactSha256": "0123456789abcdef",
+        }))
+        self.vision.game = "in-progress"
+        with self.assertRaises(ValueError):
+            jobs.switch("activate", boundary=True)
+        self.vision.game = None
+        jobs.auto_activate()
+        self.assertEqual(self.vision.model, "test-model")
+        jobs.enable(True, "boundary_activation")
+        jobs.auto_activate()
+        self.assertEqual(self.vision.model, "candidate.keras@0123456789ab")
+        self.assertEqual(jobs.switch("rollback")["active"], "test-model")
+
+    def test_real_visit_replay_counts(self):
+        class Detector:
+            def __init__(self, darts):
+                self.darts = darts
+
+            def detect(self, frame, manual):
+                return {"board": None, "darts": self.darts}
+
+        folder = Path(self.temp.name)
+        first = self.empty.copy()
+        cv2.line(first, (128, 128), (150, 160), (10, 10, 10), 8)
+        (folder / "empty.jpg").write_bytes(jpeg(self.empty))
+        (folder / "board.jpg").write_bytes(jpeg(first))
+        (folder / "visits.json").write_text(json.dumps({
+            "visits": [{"reference": "empty.jpg", "board": self.board,
+                        "throws": [{"segment": "DB", "frames": ["board.jpg"] * 4},
+                                   {"segment": "miss", "frames": ["board.jpg"] * 4}]}],
+        }))
+        active = Detector([{"x": .5, "y": .5, "confidence": .95}])
+        candidate = Detector([])
+        results = replay_real_visits(folder, [active, candidate], hashlib.sha256())
+        self.assertEqual(results["throws"], 2)
+        self.assertEqual(results["active"], {"correct": 1, "missed": 0, "wrong": 0, "extra": 0})
+        self.assertEqual(results["candidate"], {"correct": 0, "missed": 1, "wrong": 0, "extra": 0})
+
+    def test_context_event_ids(self):
+        score = {"eventId": "score-1", "gameId": "game", "turnId": "turn",
+                 "type": "score", "throwOrder": 2, "segment": "D20"}
+        self.assertFalse(self.vision.submit_context(score)["duplicate"])
+        self.assertTrue(self.vision.submit_context(score)["duplicate"])
+        with self.assertRaises(FileExistsError):
+            self.vision.submit_context({**score, "segment": "T20"})
+
+
+if __name__ == "__main__":
+    unittest.main()

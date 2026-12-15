@@ -16,52 +16,47 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* The Vision 2 checkbox of the Vision settings tab and the Vision 2 panel with the link to its page.
-   The checkbox is the on-off switch of the Vision 2 service; Vision 1 and Vision 2 never run together, so switching
-   Vision 2 on switches Vision 1 off (js/visionMode.js does both). Only while Vision 2 is on the panel with the link
-   to its own page is shown, next to the Vision 1 workspace, not inside it.
-   The app's server forwards /vision2/ to the service (see src/server/public-proxy.ts), so the same address works
-   from every device. Installations without the service leave the checkbox disabled. A "back" parameter lets
-   Vision 2 offer a way home. */
-(() => {
-  "use strict";
-  const box = document.getElementById("v2-enabled");
-  const status = document.getElementById("v2-power-status");
-  const panel = document.getElementById("vision2-panel");
-  const link = document.getElementById("vision2-link");
+/** Bind the independent Vision 2 and 3 pages to the shared camera switch. */
+for (const version of [2, 3]) {
+  const name = "Vision " + version;
+  const key = "vision" + version;
+  const box = document.getElementById("v" + version + "-enabled");
+  const status = document.getElementById("v" + version + "-power-status");
+  const panel = document.getElementById(key + "-panel");
+  const link = document.getElementById(key + "-link");
   const mode = window.DartScoratorVisionMode;
-  if (!box || !status || !panel || !link || !mode) return;
+  if (!box || !status || !panel || !link || !mode) continue;
   let busy = false;
 
-  link.href = "vision2/?back=" + encodeURIComponent(location.origin + location.pathname);
+  link.href = key + "/?back=" + encodeURIComponent(location.origin + location.pathname);
 
-  /** Show the state of Vision 2: null = the service does not answer (not installed or not running). */
+  /** Show the state of this service: null = the service does not answer (not installed or not running). */
   function show(state) {
-    const on = state.vision2;
+    const on = state[key];
     box.disabled = on === null;
     box.checked = on === true;
     panel.hidden = on !== true;
-    status.textContent = on === null ? "Vision 2 is not running on this installation."
-      : on ? "Vision 2 is on. Open its page to choose the camera."
-      : "Vision 2 is off.";
+    status.textContent = on === null ? name + " is not running on this installation."
+      : on ? name + " is on. Open its page to choose the camera."
+      : name + " is off.";
   }
 
   box.addEventListener("change", async () => {
     const wanted = box.checked;
     busy = true;
     box.disabled = true;
-    status.textContent = wanted ? "Starting Vision 2 and switching Vision 1 off…" : "Stopping Vision 2 and releasing the camera…";
+    status.textContent = wanted ? "Starting " + name + "…" : "Stopping " + name + "…";
     try {
-      show(await mode.set("vision2", wanted));
+      show(await mode.set(key, wanted));
     } catch (error) {
       show(mode.current());
       status.textContent = error.message;
     } finally {
       busy = false;
-      box.disabled = mode.current().vision2 === null;
+      box.disabled = mode.current()[key] === null;
     }
   });
 
   window.addEventListener("dartscorator-vision-mode", (event) => { if (!busy) show(event.detail); });
   mode.refresh().then(show);
-})();
+}

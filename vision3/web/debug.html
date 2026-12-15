@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Check the server camera and capture an empty-board reference. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera Testing &amp; Debug</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./vision.js"></script>
+</head>
+<body data-view="debug">
+  <main class="vision-page">
+    <nav><a href="./">Scoring</a> · <a href="./training">Training &amp; Model Performance</a></nav>
+    <h1>Camera Testing &amp; Debug</h1>
+    <p id="status" role="status"></p>
+    <button id="capture">Capture empty-board reference</button>
+    <label><input id="show-mask" type="checkbox" checked> Show change mask</label>
+    <div class="vision-views">
+      <section><h2>OpenCV</h2><p id="comparison"></p><img id="frame" alt="OpenCV comparison frame"></section>
+      <section><h2>AI candidates</h2><img id="ai" alt="AI detections on the same frame"><ul id="candidates"></ul></section>
+    </div>
+    <h2>Active comparison frame</h2>
+    <img id="comparison-image" width="200" alt="Active OpenCV comparison reference" hidden>
+    <h2>Captured empty reference</h2>
+    <img id="reference" width="200" alt="Captured empty-board reference" hidden>
+  </main>
+</body>
+</html>

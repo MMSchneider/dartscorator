@@ -1,0 +1,134 @@
+# Vision 3 webcam tester
+
+Vision 3 runs separately from Vision 1 and Vision 2. Use **Settings → Vision → Vision 3 → Open Vision 3**. The worker starts disabled in managed mode. Switching on another version disables it. Visit the scorer over localhost or HTTPS to grant browser camera access. The tester sends frames to the scorer host and keeps its scores separate from live matches.
+
+The native Linux installer with Vision enabled also stages this worker on Raspberry Pi OS and Linux. It uses a private loopback port and stores the database and saved captures under the installation’s `data/vision3`. Reinstall with Vision enabled to add the worker to an older runtime. A disabled checkbox indicates that the worker is unavailable.
+
+### Manual integration on Windows, macOS, Linux or Raspberry Pi OS
+
+Use Python 3.11 or newer. From the repository root, create a virtual environment and install `vision3/requirements-live-opencv.txt`. Start two processes in separate terminals. The following example uses a POSIX shell and a built DartScorator checkout.
+
+```sh
+python3 -m venv vision3/.venv-live
+vision3/.venv-live/bin/python -m pip install -r vision3/requirements-live-opencv.txt
+VISION3_PORT=18088 vision3/.venv-live/bin/python vision3/webcam.py
+```
+
+```sh
+DARTSCORATOR_PUBLIC_WEB=1 DARTS_VISION3_ENDPOINT=127.0.0.1:18088 npm start
+```
+
+On Windows use PowerShell in the first terminal.
+
+```powershell
+py -3.12 -m venv vision3/.venv-live
+vision3/.venv-live/Scripts/python.exe -m pip install -r vision3/requirements-live-opencv.txt
+$env:VISION3_PORT = "18088"
+vision3/.venv-live/Scripts/python.exe vision3/webcam.py
+```
+
+In the second PowerShell terminal run the following commands.
+
+```powershell
+$env:DARTSCORATOR_PUBLIC_WEB = "1"
+$env:DARTS_VISION3_ENDPOINT = "127.0.0.1:18088"
+npm start
+```
+
+Keep any existing Vision 1 and 2 endpoint settings. The public route is `/vision3/`. Keep the worker bound to loopback and use a trusted network. The optional `--camera 0` selects a server camera for the debug and training tools instead of using the browser webcam. The managed worker honours `VISION3_DATA_DIR` and `VISION3_STOP_REQUEST`. Without a data directory override, state lives in `vision3/.webcam-run/`.
+
+### Model and limitations
+
+The bundled OpenCV model is the supplied `deepdarts_d2_dartdetection2_20261213_101950/candidate.onnx`, stored as `models/deepdarts_d2.onnx`. Its original evaluation reported 120 correct scores on 150 D2 images and false detections in all six empty-board holdout frames. Check against your own board before relying on its scores. Vision 2 uses a different output format. Training datasets, photos, checkpoints and reports are intentionally excluded. Training tools require their own dependencies and local data.
+
+## Live webcam tester on Linux Mint
+
+Use Python 3.11 or newer. For standalone use, run these commands inside `vision3/`:
+
+```bash
+sudo apt install python3-venv
+python3 -m venv .venv-live
+source .venv-live/bin/activate
+python -m pip install -r requirements-live-opencv.txt
+python webcam.py
+```
+
+Open [the local webcam tester](http://localhost:8000), click **Start camera**, and allow camera access. The camera names become available after you grant permission. Pick the webcam from the **Camera** menu. Keep the entire outer double ring in view for automatic calibration. The app searches again if the camera moves, and uses the latest calibration to score dart tips on a perspective-corrected board. The preview stays at the camera's original angle.
+
+The tester requests 1920 × 1080 and uses the resolution the camera returns. **Digital zoom** magnifies the live preview and sends the centered zoomed area to the detector. For an off-center board, turn on **Manual crop** and drag the square into place, or focus it and use the arrow keys. Use **Crop zoom** to resize it. Leave a little space around the whole double ring. **Reset crop** centers it again.
+
+Press **Empty board** with the darts removed to clear the scores and save the current empty view. Use **New darts** to reset the three throw slots at any time. Both buttons ignore detections in areas that look unchanged from the moment you pressed the button. The reference is held for the camera session and is discarded if a substantial board movement is detected.
+
+Use **Capture photo** to freeze the current framing for labeling. Click a visible dart tip, choose Single, Double, or Triple, then choose its segment on the keypad. The keypad also has 25, 50, and Miss. Mark only darts visible in the photo. Check the four **Board points**, or place them manually if the model could not find them, and confirm them before saving. For a photo with no darts, select **This photo shows an empty board**. Each save creates an `image.jpg` and `labels.json` pair under `.webcam-run/captures/` by default. The `xy` field has the four normalized calibration points followed by the normalized dart tips.
+
+The three throw boxes fill in as the darts are confirmed. If multiple darts are already visible when detection starts, they fill in from left to right. When the app confirms a calibrated board has been clear for a short time, it saves the last round total and resets the throw boxes. **Sound on** toggles the two cues. Frames go only to the local inference server.
+
+The tester defaults to the included D2 OpenCV model. For other trained models, pass `--cfg` and a matching `--weights` file. Use `--backend tensorflow` with `requirements-live.txt` for Keras checkpoints. The model menu offers D1 when its checkpoint is available.
+
+On Linux, `bash start-webcam.sh` sets up the local virtual environment and starts the tester on port 8000 in the background. `bash stop-webcam.sh` stops it. The startup and inference log is saved in `.webcam-run/server.log`.
+
+The start script uses OpenCV for inference with the bundled D2 model. This lets the tester run on older CPUs without AVX. Set `DEEPDARTS_BACKEND=tensorflow` when starting to use the original Keras checkpoints on an AVX-capable machine.
+
+## Important Note About GPU Training on Windows
+
+Official **TensorFlow >= 2.11** (including the latest TensorFlow 2.22 / Keras 3) dropped native Windows GPU support—native Windows `pip install tensorflow` runs on **CPU only**.
+
+Since this machine has an **NVIDIA GeForce RTX 3070**, you have two options:
+
+1. **Recommended (Latest TensorFlow + RTX 3070 GPU via WSL2):**
+   - Install WSL2 Ubuntu from an elevated PowerShell prompt:
+     ```powershell
+     wsl --install -d Ubuntu-24.04
+     ```
+   - After rebooting and creating your Ubuntu user, open Ubuntu and run:
+     ```bash
+     cd /mnt/c/dartscorator/vision3
+     bash setup_wsl.sh
+     source .venv_wsl/bin/activate
+     ```
+2. **Native Windows (CPU-only):**
+   - Run `.\setup_windows_cpu.ps1` in PowerShell (very slow for full 15,000-image training, useful for quick tests).
+
+## Project Structure
+
+- `configs/deepdarts_d1.yaml` — Dataset 1 (15,000 face-on images, official D1 test folders)
+- `configs/deepdarts_d2.yaml` — Dataset 2 (1,050 angled images, official D2 test folders)
+- `configs/deepdarts_all.yaml` — Combined D1 + D2 training config
+- `src/config.py` — YAML config loader and anchor scaling
+- `src/board.py` — Regulation dartboard geometry, calibration homography, and PCS scoring
+- `src/dataloader.py` — `labels.pkl` loader, session-level split, 36-deg rotation & perspective augmentations, and `tf.data` target encoder
+- `src/model.py` — Pure Keras 3 `YOLOv4Tiny` (`CSPDarknet53Tiny` + `PANetTiny`), NMS decoder, and `yolov4-tiny.h5` backbone weight loader
+- `src/loss.py` — YOLOv4 CIoU box regression + focal objectness + BCE class loss
+- `train.py` — Training script with warmup cosine LR, mixed precision, TensorBoard, and PCS validation
+- `predict.py` — Split evaluation (`PCS`, calibration rate, localization error) and single-image inference
+
+## Usage
+
+### 1. Train on Dataset 1 (D1)
+```bash0
+python train.py --cfg configs/deepdarts_d1.yaml --mixed-precision
+```
+TF_GPU_ALLOCATOR=cuda_malloc_async python3 train.py \
+  --cfg configs/deepdarts_d1.yaml \
+  --epochs 30
+
+
+### 2. Fine-tune on Dataset 2 (D2) from D1 Checkpoint
+```bash
+python train.py --cfg configs/deepdarts_d2.yaml --resume-weights runs/deepdarts_d1/best.weights.h5 --mixed-precision
+```
+
+### 3. Quick Smoke Test (CPU or GPU)
+```bash
+python train.py --cfg configs/deepdarts_d1.yaml --max-samples 64 --epochs 2 --batch-size 8
+```
+
+### 4. Evaluate Test Split (PCS & Calibration Rate)
+```bash
+python predict.py --cfg configs/deepdarts_d1.yaml --weights runs/deepdarts_d1/best.weights.h5 --split test --save-vis
+```
+
+### 5. Single-Image Inference
+```bash
+python predict.py --cfg configs/deepdarts_d1.yaml --weights runs/deepdarts_d1/best.weights.h5 --image cropped_images/cropped_images/800/d1_03_03_2020/IMG_9644.JPG --save-vis
+```

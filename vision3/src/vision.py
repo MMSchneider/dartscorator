@@ -1,0 +1,600 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Server-owned camera and stable-board verification."""
+
+import json
+import logging
+import sqlite3
+import threading
+import time
+import uuid
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from src.capture import segment_score
+from src.board import R_DOUBLE_OUTER, compute_homography, score_point_mm, warp_points
+
+
+def jpeg(frame, quality=95):
+    ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    if not ok:
+        raise ValueError("Could not encode camera frame.")
+    return encoded.tobytes()
+
+
+class Vision:
+    def __init__(self, path, camera, detector, model, region=None, resolution=None):
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS reference (id INTEGER PRIMARY KEY, metadata TEXT, image BLOB);
+            CREATE TABLE IF NOT EXISTS observations (id INTEGER PRIMARY KEY, payload TEXT);
+            CREATE TABLE IF NOT EXISTS throws (
+                observation INTEGER PRIMARY KEY, metadata TEXT, before_image BLOB, after_image BLOB
+            );
+            CREATE TABLE IF NOT EXISTS skips (reason TEXT PRIMARY KEY, count INTEGER);
+            CREATE TABLE IF NOT EXISTS confirmed_labels (
+                observation INTEGER PRIMARY KEY, game TEXT, turn TEXT, metadata TEXT
+            );
+            CREATE TABLE IF NOT EXISTS context (id TEXT PRIMARY KEY, payload TEXT);
+            CREATE TABLE IF NOT EXISTS samples (id TEXT PRIMARY KEY, metadata TEXT, image BLOB);
+        """)
+        self.lock = threading.Lock()
+        self.frame_lock = threading.Lock()
+        self.game = self.turn = None
+        for (payload,) in self.db.execute("SELECT payload FROM context ORDER BY rowid"):
+            self.apply_context(json.loads(payload))
+        self.camera = camera
+        self.resolution = resolution
+        self.detector = detector
+        self.model = model
+        stored_region = self.db.execute("SELECT value FROM settings WHERE key=?", (f"crop:{camera}",)).fetchone()
+        self.region = json.loads(stored_region[0]) if stored_region else region
+        self.capture_board = None
+        self.session = uuid.uuid4().hex
+        self.reference = None
+        row = self.db.execute("SELECT metadata, image FROM reference").fetchone()
+        if row:
+            self.reference = json.loads(row[0]), row[1]
+        self.empty = self.last = self.previous = None
+        self.last_image = None
+        self.last_timestamp = None
+        self.pending = None
+        self.stable = 0
+        self.darts = []
+        self.ready = False
+        self.latest = {}
+        self.images = {}
+        self.preview = None
+        self.state = "Reference needed"
+        self.armed = False
+        invalid = self.db.execute("SELECT value FROM settings WHERE key='reference_invalid'").fetchone()
+        self.reference_invalid = bool(invalid and json.loads(invalid[0]))
+        self.stop = threading.Event()
+        # Camera power is independent of the lifetime of the training worker.
+        self.camera_stop = threading.Event()
+        self.power_lock = threading.Lock()
+        self.enabled = False
+        self.thread = None
+
+    def start(self):
+        """Start the standalone worker with the camera enabled."""
+        self.set_enabled(True)
+
+    def set_enabled(self, enabled):
+        """Serialize camera changes and confirm release before another service starts."""
+        with self.power_lock:
+            if enabled and not self.enabled:
+                self.camera_stop.clear()
+                if self.camera is not None:
+                    self.thread = threading.Thread(target=self.run, daemon=True)
+                    self.thread.start()
+            elif not enabled and self.thread:
+                self.camera_stop.set()
+                self.thread.join(timeout=8)
+                if self.thread.is_alive():
+                    raise RuntimeError("Vision 3 is still releasing the camera. Retry shortly.")
+                self.thread = None
+            self.enabled = enabled
+            return enabled
+
+    def run(self):
+        """Read server camera frames until switched off, retrying disconnected devices."""
+        while not self.camera_stop.is_set():
+            camera = cv2.VideoCapture(self.camera)
+            try:
+                if self.resolution:
+                    camera.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+                    camera.set(cv2.CAP_PROP_FRAME_WIDTH, self.resolution[0])
+                    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, self.resolution[1])
+                while not self.camera_stop.is_set():
+                    ok, frame = camera.read()
+                    if not ok:
+                        break
+                    timestamp = time.time()
+                    encoded = jpeg(frame)
+                    frame = cv2.imdecode(np.frombuffer(encoded, np.uint8), cv2.IMREAD_COLOR)
+                    with self.frame_lock:
+                        result = self.detect(frame)
+                        with self.lock:
+                            self.ready = True
+                            self.process(frame, encoded, result, timestamp)
+            except Exception:
+                logging.exception("Camera processing failed")
+            finally:
+                camera.release()
+                with self.lock:
+                    self.ready = False
+                    self.previous = None
+                    self.stable = 0
+                    self.armed = False
+                    if self.pending is not None:
+                        self.pending = None
+                        self.latest["message"] = "The camera disconnected during reference capture."
+            self.camera_stop.wait(2)
+
+    def reset_tracking(self):
+        self.empty = self.last = self.previous = None
+        self.last_image = self.last_timestamp = None
+        self.armed = False
+        self.stable = 0
+        self.pending = None
+        self.darts.clear()
+        self.latest = {}
+        self.images = {}
+        self.preview = None
+        self.state = "Waiting for board to settle" if self.reference else "Reference needed"
+
+    def detect(self, frame):
+        if self.region is None:
+            return self.detector.detect(frame, manual=True)
+        from src.live import square_crop
+
+        height, width = frame.shape[:2]
+        x, y, scale = self.region
+        left, top, side, _ = square_crop(width, height, x * width, y * height,
+                                          scale * min(width, height))
+        result = self.detector.detect(frame[top:top + side, left:left + side], manual=True)
+
+        def project(point):
+            return [(left + point[0] * side) / width, (top + point[1] * side) / height]
+
+        if result["board"]:
+            for name in ("anchors", "ring"):
+                result["board"][name] = [project(point) for point in result["board"][name]]
+        for dart in result["darts"]:
+            dart["x"], dart["y"] = project((dart["x"], dart["y"]))
+        return result
+
+    def geometry(self, frame):
+        return {"cameraId": str(self.camera), "resolution": list(frame.shape[1::-1]),
+                "rotation": 0, "crop": list(self.region) if self.region else "full camera frame",
+                "preprocessing": "jpeg-bgr-gray256-blur5-v1",
+                "modelInputSize": getattr(self.detector, "size", None)}
+
+    @staticmethod
+    def gray(frame):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        return cv2.GaussianBlur(cv2.resize(gray, (256, 256)), (5, 5), 0)
+
+    @staticmethod
+    def difference(a, b):
+        mask = (cv2.absdiff(a, b) > 18).astype(np.uint8)
+        return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+
+    def set_region(self, region):
+        if region == self.region:
+            return
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)",
+                            (f"crop:{self.camera}", json.dumps(region)))
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('reference_invalid', 'true')")
+        self.region = region
+        self.reference_invalid = True
+        self.reset_tracking()
+
+    def capture(self, anchors=None):
+        if not self.ready:
+            raise ValueError("The configured camera is unavailable.")
+        self.capture_board = None
+        if anchors is not None:
+            if not isinstance(anchors, list) or len(anchors) != 4:
+                raise ValueError("Provide four calibration landmarks.")
+            from src.capture import point
+
+            anchors = np.asarray([point(anchor) for anchor in anchors], dtype=np.float32)
+            transform = compute_homography(anchors)
+            outline = anchors[[0, 3, 1, 2]]
+            if transform is None or not cv2.isContourConvex(outline) or cv2.contourArea(outline) < .02:
+                raise ValueError("The four landmarks do not define a usable board.")
+            angles = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+            circle = R_DOUBLE_OUTER * np.column_stack((np.cos(angles), np.sin(angles)))
+            ring = warp_points(circle, np.linalg.inv(transform))
+            if not np.all(np.isfinite(ring)) or np.any(ring < 0) or np.any(ring > 1):
+                raise ValueError("Fit the full double ring inside the frame.")
+            self.capture_board = {"anchors": anchors.tolist(), "ring": ring.tolist(), "manual": True}
+        self.pending = time.monotonic() + 10
+        self.stable = 0
+        self.latest["message"] = ""
+
+    def set_collection(self, enabled):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('collection', ?)",
+                            (json.dumps(enabled),))
+
+    def collecting(self):
+        row = self.db.execute("SELECT value FROM settings WHERE key='collection'").fetchone()
+        return bool(row and json.loads(row[0]))
+
+    def apply_context(self, payload):
+        kind = payload["type"]
+        if kind == "game_started":
+            self.game, self.turn = payload["gameId"], None
+        elif kind == "turn_started":
+            self.turn = payload["turnId"]
+        elif kind == "turn_ended":
+            self.turn = None
+        elif kind == "game_ended":
+            self.game = self.turn = None
+
+    def submit_context(self, payload):
+        kind = payload.get("type")
+        lifecycle = ("game_started", "game_ended", "turn_started", "turn_ended")
+        if kind not in (*lifecycle, "score", "undo"):
+            raise ValueError("Invalid event type.")
+        allowed = {"eventId", "gameId", "type"}
+        if kind not in ("game_started", "game_ended"):
+            allowed.add("turnId")
+        for field in allowed - {"type"}:
+            value = payload.get(field)
+            if not isinstance(value, str) or not value.strip() or len(value) > 128:
+                raise ValueError(f"Invalid {field}.")
+        if kind in ("score", "undo"):
+            allowed.add("throwOrder")
+            if type(payload.get("throwOrder")) is not int or not 1 <= payload["throwOrder"] <= 3:
+                raise ValueError("throwOrder must be 1, 2, or 3.")
+        if kind == "score":
+            allowed.add("segment")
+            if payload.get("segment") not in ("miss", "bounce-out"):
+                segment_score(payload.get("segment"))
+        if payload.keys() != allowed:
+            raise ValueError("Unexpected event fields.")
+        encoded = json.dumps(payload, sort_keys=True)
+        existing = self.db.execute(
+            "SELECT payload FROM context WHERE id = ?", (payload["eventId"],)
+        ).fetchone()
+        if existing:
+            if existing[0] != encoded:
+                raise FileExistsError("Event ID was already used with a different payload.")
+            return {"eventId": payload["eventId"], "duplicate": True}
+        if kind == "game_started" and self.game is not None:
+            raise ValueError("End the current game before starting another.")
+        if kind in ("game_ended", "turn_started", "turn_ended") and self.game != payload["gameId"]:
+            raise ValueError("Event does not match the current game.")
+        if kind == "turn_started" and self.turn is not None:
+            raise ValueError("End the current turn before starting another.")
+        if kind == "turn_ended" and self.turn != payload["turnId"]:
+            raise ValueError("Event does not match the current turn.")
+        with self.db:
+            self.db.execute("INSERT INTO context VALUES (?, ?)", (payload["eventId"], encoded))
+            if kind in ("score", "undo", "turn_ended"):
+                self.match_turn(payload["gameId"], payload["turnId"])
+        self.apply_context(payload)
+        return {"eventId": payload["eventId"], "duplicate": False}
+
+    def match_turn(self, game, turn):
+        events = self.db.execute("""
+            SELECT payload FROM context
+            WHERE json_extract(payload, '$.gameId')=? AND json_extract(payload, '$.turnId')=?
+            ORDER BY rowid
+        """, (game, turn))
+        scores = {}
+        closed = False
+        for (encoded,) in events:
+            event = json.loads(encoded)
+            if event["type"] == "score":
+                scores[event["throwOrder"]] = event["segment"]
+            elif event["type"] == "undo":
+                scores.pop(event["throwOrder"], None)
+            elif event["type"] == "turn_ended":
+                closed = True
+        existing = self.db.execute("""
+            SELECT observation, metadata FROM confirmed_labels WHERE game=? AND turn=?
+        """, (game, turn)).fetchone()
+        replacement = None
+        if scores and (closed or len(scores) == 3) and sorted(scores) == list(range(1, len(scores) + 1)):
+            physical = [(order, segment) for order, segment in sorted(scores.items())
+                        if segment not in ("miss", "bounce-out")]
+            throws = self.db.execute("""
+                SELECT t.observation, t.metadata, o.payload FROM throws t
+                JOIN observations o ON o.id=t.observation
+                WHERE json_extract(t.metadata, '$.gameId')=? AND json_extract(t.metadata, '$.turnId')=?
+                ORDER BY t.observation
+            """, (game, turn)).fetchall()
+            if physical and len(physical) == len(throws) and physical[0][0] == 1:
+                matched = []
+                for index, ((order, segment), (observation, metadata, recorded)) in enumerate(
+                        zip(physical, throws), 1):
+                    sample = json.loads(metadata)
+                    tip = json.loads(recorded)["tip"]
+                    projected = tip["label"]
+                    if projected.isdecimal() and projected != "0":
+                        projected = f"S{projected}"
+                    if sample["throwOrder"] != index or projected != segment:
+                        break
+                    matched.append((observation, sample, tip))
+                if len(matched) == len(throws):
+                    observation, sample, tip = matched[0]
+                    if "anchors" in sample:
+                        sample.update(labelSource="confirmed individual score",
+                                      xy=[*sample["anchors"], [tip["x"], tip["y"]]],
+                                      segment=physical[0][1])
+                        replacement = observation, json.dumps(sample, sort_keys=True)
+        if existing == replacement:
+            return
+        with self.db:
+            self.db.execute("DELETE FROM confirmed_labels WHERE game=? AND turn=?", (game, turn))
+            if replacement:
+                self.db.execute("INSERT INTO confirmed_labels VALUES (?, ?, ?, ?)",
+                                (replacement[0], game, turn, replacement[1]))
+            if existing and self.db.execute("""
+                    SELECT 1 FROM sqlite_master WHERE name='training_job_labels'
+                    """).fetchone():
+                self.db.execute("""
+                    UPDATE training_jobs SET phase='Evidence invalidated', updated=?,
+                    detail='A confirmed score used by this run was corrected or undone.'
+                    WHERE id IN (SELECT job FROM training_job_labels WHERE observation=?)
+                """, (time.time(), existing[0]))
+
+    def split(self):
+        return "held-out" if int(self.session[:8], 16) % 5 == 0 else "training"
+
+    def emit(self, event_type, timestamp, **fields):
+        payload = {"type": event_type, "captureTimestamp": timestamp,
+                   "cameraId": str(self.camera), "modelVersion": self.model,
+                   "gameId": self.game, "turnId": self.turn, **fields}
+        with self.db:
+            return self.db.execute(
+                "INSERT INTO observations(payload) VALUES (?)", (json.dumps(payload),)
+            ).lastrowid
+
+    def events(self, cursor):
+        rows = self.db.execute(
+            "SELECT id, payload FROM observations WHERE id > ? ORDER BY id LIMIT 200", (cursor,)
+        ).fetchall()
+        return {"events": [{"id": number, **json.loads(data)} for number, data in rows],
+                "cursor": rows[-1][0] if rows else cursor}
+
+    def skip(self, reason):
+        with self.db:
+            self.db.execute("""
+                INSERT INTO skips VALUES (?, 1)
+                ON CONFLICT(reason) DO UPDATE SET count = count + 1
+            """, (reason,))
+
+    def collect(self, gray, encoded, darts, timestamp, geometry):
+        metadata, _ = self.reference
+        fingerprint = cv2.resize(gray, (16, 16)).astype(int).ravel()
+        rows = self.db.execute(
+            "SELECT metadata FROM samples WHERE json_extract(metadata, '$.geometry.cameraId') = ?",
+            (geometry["cameraId"],),
+        )
+        for (row,) in rows:
+            if np.mean(np.abs(fingerprint - json.loads(row)["fingerprint"])) < 3:
+                self.skip("Near duplicate")
+                return
+        record = {"referenceRevision": metadata["revision"], "session": self.session,
+                  "split": self.split(), "modelVersion": self.model, "labelSource": "stable empty reference",
+                  "geometry": geometry, "xy": metadata["board"]["anchors"],
+                  "dartTips": [], "phantoms": darts, "captureTimestamp": timestamp,
+                  "inferenceThreshold": getattr(self.detector, "threshold", None),
+                  "fingerprint": fingerprint.tolist()}
+        with self.db:
+            self.db.execute("INSERT INTO samples VALUES (?, ?, ?)",
+                            (uuid.uuid4().hex, json.dumps(record), encoded))
+
+    def status(self):
+        return {"cameraReady": self.ready, "cameraId": str(self.camera) if self.camera is not None else None,
+                "referenceReady": self.empty is not None, "calibrationReady": self.empty is not None,
+                "cameraConfigured": self.camera is not None, "visionAvailable": self.ready and self.empty is not None, "state": self.state,
+                "capturePending": self.pending is not None, "modelVersion": self.model,
+                "collection": self.collecting(), "skips": dict(self.db.execute("SELECT reason, count FROM skips")),
+                "confirmedPositives": dict(self.db.execute(
+                    "SELECT json_extract(metadata, '$.split'), count(*) FROM confirmed_labels GROUP BY 1")),
+                "samples": dict(self.db.execute(
+                    "SELECT json_extract(metadata, '$.split'), count(*) FROM samples GROUP BY 1"))}
+
+    def previous_candidates(self, darts):
+        pairs = sorted((np.hypot(dart["x"] - old["x"], dart["y"] - old["y"]), index, prior)
+                       for index, dart in enumerate(darts) for prior, old in enumerate(self.darts))
+        used = set()
+        matched = set()
+        for distance, index, prior in pairs:
+            if distance < 0.035 and index not in matched and prior not in used:
+                matched.add(index)
+                used.add(prior)
+        return matched
+
+    def process(self, frame, encoded, result, timestamp):
+        gray = self.gray(frame)
+        geometry = self.geometry(frame)
+        if self.previous is not None and np.mean(self.difference(gray, self.previous)) < 0.001:
+            self.stable += 1
+        else:
+            self.stable = 0
+        self.previous = gray
+        message = ""
+        if self.pending is not None:
+            if time.monotonic() > self.pending:
+                self.pending = None
+                message = "Capture timed out. Check calibration and wait for the board to settle."
+            elif self.stable >= 2 and (self.capture_board or result["board"]):
+                metadata = {"geometry": geometry, "board": self.capture_board or result["board"],
+                            "revision": uuid.uuid4().hex, "captureTimestamp": timestamp}
+                with self.db:
+                    self.db.execute("INSERT OR REPLACE INTO reference VALUES (1, ?, ?)",
+                                    (json.dumps(metadata), encoded))
+                    self.db.execute("DELETE FROM settings WHERE key='reference_invalid'")
+                self.reference = metadata, encoded
+                self.reference_invalid = False
+                self.empty = self.last = gray
+                self.last_image = encoded
+                self.last_timestamp = timestamp
+                self.darts.clear()
+                self.pending = None
+                message = "Empty-board reference captured."
+        elif self.latest.get("message"):
+            message = self.latest["message"]
+
+        state = "Reference needed"
+        comparison = None
+        mask = np.zeros_like(gray)
+        accepted = None
+        comparison_image = None
+        darts = [dict(dart) for dart in result["darts"]]
+        for dart in darts:
+            dart.update(accepted=False, reason="No verified new change")
+        if self.reference and not self.reference_invalid:
+            reference_geometry = self.reference[0]["geometry"]
+            compatible = reference_geometry == geometry
+            if compatible and self.stable >= 2 and result["board"] and not self.reference[0]["board"].get("manual"):
+                shift = np.asarray(result["board"]["anchors"]) - self.reference[0]["board"]["anchors"]
+                compatible = np.median(np.linalg.norm(shift, axis=1)) <= 0.045
+            if not compatible:
+                with self.db:
+                    self.db.execute("INSERT OR REPLACE INTO settings VALUES ('reference_invalid', 'true')")
+                self.reference_invalid = True
+        if self.reference and not self.reference_invalid and self.reference[0]["geometry"] == geometry:
+            metadata, reference_image = self.reference
+            if self.empty is None:
+                self.last_image = reference_image
+                self.last_timestamp = metadata.get("captureTimestamp")
+                self.empty = self.last = self.gray(cv2.imdecode(
+                    np.frombuffer(reference_image, np.uint8), cv2.IMREAD_COLOR))
+            board = metadata["board"]
+            area = np.zeros_like(gray)
+            cv2.fillPoly(area, [np.rint(np.asarray(board["ring"]) * 255).astype(np.int32)], 1)
+            empty_mask = self.difference(gray, self.empty) & area
+            mask = self.difference(gray, self.last) & area
+            comparison = "Last accepted stable board" if self.darts else "Empty board"
+            comparison_image = self.last_image
+            changed = np.count_nonzero(mask) / np.count_nonzero(area)
+            transform = compute_homography(np.asarray(board["anchors"]))
+            for dart in darts:
+                x, y = warp_points(np.array([[dart["x"], dart["y"]]]), transform)[0]
+                if np.isfinite([x, y]).all():
+                    dart["score"], dart["label"] = score_point_mm(float(x), float(y))
+            if self.pending is not None or self.stable < 2:
+                state = "Waiting for board to settle"
+            elif changed > 0.12 or np.mean(self.difference(gray, self.empty)) > 0.14:
+                state = "Inconclusive"
+            elif not empty_mask.any():
+                state = "Empty board"
+                comparison, mask = "Empty board", empty_mask
+                comparison_image = reference_image
+                self.armed = True
+                self.last = self.empty
+                self.last_image = encoded
+                self.last_timestamp = timestamp
+                self.darts.clear()
+                if darts and self.collecting():
+                    self.collect(gray, encoded, darts, timestamp, geometry)
+            elif not self.armed:
+                state = "Inconclusive"
+            elif not mask.any():
+                state = "Occupied and unchanged"
+            else:
+                state = "New change detected"
+                near = cv2.dilate(mask, np.ones((13, 13), np.uint8))
+                candidates = []
+                old_candidates = self.previous_candidates(darts)
+                for index, dart in enumerate(darts):
+                    x, y = np.clip(np.rint([dart["x"] * 255, dart["y"] * 255]), 0, 255).astype(int)
+                    if index in old_candidates:
+                        dart["reason"] = "Already accepted"
+                    elif not near[y, x] or "label" not in dart:
+                        dart["reason"] = "Outside localized change or missing projection"
+                    else:
+                        candidates.append(dart)
+                if len(candidates) == 1 and len(self.darts) < 3:
+                    accepted = candidates[0]
+                    accepted.update(accepted=True, reason="Matches localized change")
+                    self.darts.append(accepted)
+                    self.last = gray
+                else:
+                    state = "Inconclusive"
+                    for dart in candidates:
+                        dart["reason"] = "Ambiguous change or turn full"
+        else:
+            self.empty = self.last = None
+            self.armed = False
+            self.darts.clear()
+            if self.pending is not None:
+                state = "Waiting for board to settle"
+
+        if darts and state in ("Inconclusive", "Reference needed", "Waiting for board to settle"):
+            if self.collecting():
+                self.skip(state)
+        if state != self.state:
+            self.emit("board", timestamp, state=state)
+            self.state = state
+        if accepted:
+            observation = self.emit("dart", timestamp, tip=accepted,
+                                    coordinateSystem="normalized camera frame",
+                                    throwOrder=len(self.darts))
+            if self.collecting():
+                record = {"session": self.session, "referenceRevision": self.reference[0]["revision"],
+                          "geometry": geometry, "modelVersion": self.model,
+                          "captureTimestamp": timestamp, "beforeTimestamp": self.last_timestamp,
+                          "gameId": self.game, "turnId": self.turn,
+                          "throwOrder": len(self.darts), "labelSource": None,
+                          "split": self.split(), "anchors": self.reference[0]["board"]["anchors"]}
+                with self.db:
+                    self.db.execute("INSERT INTO throws VALUES (?, ?, ?, ?)",
+                                    (observation, json.dumps(record), self.last_image, encoded))
+                if self.game is not None and self.turn is not None:
+                    self.match_turn(self.game, self.turn)
+            self.last_image = encoded
+            self.last_timestamp = timestamp
+        frame_id = uuid.uuid4().hex
+        overlay = frame.copy()
+        changed_pixels = cv2.resize(mask, frame.shape[1::-1], interpolation=cv2.INTER_NEAREST) != 0
+        overlay[changed_pixels] = (0, 180, 255)
+        ai = frame.copy()
+        for dart in darts:
+            height, width = ai.shape[:2]
+            point = (round(dart["x"] * width), round(dart["y"] * height))
+            color = (0, 220, 0) if dart["accepted"] else (0, 160, 255)
+            cv2.circle(ai, point, 6, color, 2)
+            cv2.putText(ai, f'{dart.get("label", "?")} {dart["confidence"]:.0%}', point,
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+        self.images = {"frame": encoded, "mask": jpeg(overlay), "ai": jpeg(ai)}
+        preview = frame
+        height, width = frame.shape[:2]
+        if width > 800:
+            preview = cv2.resize(frame, (800, round(800 * height / width)), interpolation=cv2.INTER_AREA)
+        self.preview = jpeg(preview, quality=70)
+        if comparison_image is not None:
+            self.images["comparison"] = comparison_image
+        calibration = self.reference[0]["board"] if self.reference and not self.reference_invalid else None
+        self.latest = {"board": calibration or result["board"], "frameId": frame_id, "captureTimestamp": timestamp, "comparison": comparison,
+                       "candidates": darts, "acceptedDarts": self.darts.copy(), "message": message}

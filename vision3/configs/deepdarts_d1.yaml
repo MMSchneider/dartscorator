@@ -1,0 +1,101 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+# DeepDarts Dataset 1 (D1 - 15,000 face-on images) configuration
+experiment_name: deepdarts_d1
+
+data:
+  dataset_root: "."
+  labels_path: "labels_pkl/labels.pkl"
+  images_dir: "cropped_images/cropped_images/800"
+  subset: "d1"                    # "d1", "d2", or "all"
+  input_size: 480                 # 480 (paper default) or 800 (must be divisible by 32)
+  bbox_size: 0.025                # Normalized synthetic keypoint bbox size (2.5% of image)
+  num_classes: 5                  # 4 calibration keypoints + 1 dart tip class
+  class_names:
+    - "cal_top_5_20"
+    - "cal_bot_17_3"
+    - "cal_left_8_11"
+    - "cal_right_13_6"
+    - "dart"
+  max_boxes_per_image: 10
+  # Official D1 test folders (from models/deepdarts_d1/results.pkl)
+  test_folders:
+    - "d1_03_03_2020"
+    - "d1_03_19_2020"
+    - "d1_03_23_2020"
+    - "d1_03_27_2020"
+    - "d1_03_28_2020"
+    - "d1_03_30_2020"
+    - "d1_03_31_2020"
+  # Validation folders (held out by session to prevent data leakage)
+  val_folders:
+    - "d1_02_25_2020"
+    - "d1_02_26_2020"
+    - "d1_02_26_2020_2"
+    - "d1_03_17_2020"
+    - "d1_03_25_2020"
+  val_fraction: 0.15              # Used only if val_folders is empty
+
+augmentation:
+  enabled: true
+  rotate_board_prob: 0.8          # Random 36-deg sector rotations preserving board colors
+  rotate_step_deg: 36.0
+  perspective_prob: 0.5
+  perspective_rho: 0.15           # Perspective warp perturbation strength
+  translate_prob: 0.5
+  max_translate: 0.05
+  scale_prob: 0.5
+  scale_range: [0.9, 1.1]
+  color_jitter_prob: 0.5
+  brightness_delta: 0.15
+  contrast_range: [0.85, 1.15]
+  saturation_range: [0.85, 1.15]
+  hue_delta: 0.05
+
+model:
+  backbone: "yolov4_tiny"
+  strides: [16, 32]
+  xyscale: [1.05, 1.05]
+  # YOLOv4-tiny base anchors at 416x416; automatically scaled to input_size at runtime
+  anchors_base_size: 416
+  anchors:
+    - [[10, 14], [23, 27], [37, 58]]       # Stride 16 (medium/small objects & keypoints)
+    - [[81, 82], [135, 169], [344, 319]]   # Stride 32 (large objects)
+  pretrained_weights: "models/models/yolov4-tiny.h5"
+  iou_loss_thresh: 0.5
+  anchor_iou_thresh: 0.3
+  label_smoothing: 0.0
+
+train:
+  epochs: 30
+  batch_size: 16                  # Safe default for 8GB RTX 3070 at 480x480 (increase to 32 with mixed precision)
+  learning_rate: 0.001
+  warmup_epochs: 2
+  min_lr_ratio: 0.01
+  weight_decay: 0.0005
+  grad_clip_norm: 10.0
+  mixed_precision: false          # Set true or pass --mixed-precision for RTX 3070 speedup
+  seed: 42
+  shuffle_buffer: 1024
+  output_dir: "runs/deepdarts_d1"
+  save_best_only: false
+  eval_pcs_every_n_epochs: 5
+
+eval:
+  score_threshold: 0.25
+  iou_threshold: 0.3
+  max_darts: 3

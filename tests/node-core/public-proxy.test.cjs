@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Covers the same-origin proxy routes of the optional local services, in particular /vision2/.
+// Covers the same-origin proxy routes of the optional local services, including the two standalone Vision pages.
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { createServer, get } = require("node:http");
@@ -41,18 +41,18 @@ async function listen(server) {
   return server.address().port;
 }
 
-test("Vision 2 is reachable under /vision2/ with its own paths and only when configured", async t => {
+test("Vision 2 and 3 use independent prefixes and are only reachable when configured", async t => {
   const seen = [];
   const service = createServer((req, res) => {
     seen.push(req.url);
     res.setHeader("content-type", "text/plain");
-    res.end("vision2:" + req.url);
+    res.end("worker:" + req.url);
   });
   const servicePort = await listen(service);
   const upstream = new URL(`http://127.0.0.1:${servicePort}`);
-  const build = async vision2 => {
+  const build = async (vision2, vision3) => {
     const app = express();
-    app.use(publicHttpProxy({ vision: upstream, commentary: upstream, vision2 }));
+    app.use(publicHttpProxy({ vision: upstream, commentary: upstream, vision2, vision3 }));
     app.use((_request, response) => response.status(404).end("app"));
     const server = createServer(app);
     return [server, await listen(server)];
@@ -61,19 +61,28 @@ test("Vision 2 is reachable under /vision2/ with its own paths and only when con
   const [disabled, disabledPort] = await build(undefined);
   t.after(() => { service.close(); enabled.close(); disabled.close(); });
 
+  const [third, thirdPort] = await build(undefined, upstream);
+  t.after(() => third.close());
+  assert.equal((await request(thirdPort, "/vision3?x=1")).headers.location, "/vision3/?x=1");
+  assert.equal((await request(thirdPort, "/vision3/api/vision")).body, "worker:/api/vision");
+  assert.equal((await request(thirdPort, "/vision2/")).body, "app");
+  assert.equal((await request(enabledPort, "/vision3/")).body, "app");
   const page = await request(enabledPort, "/vision2/?back=http%3A%2F%2Fa");
-  assert.equal(page.body, "vision2:/?back=http%3A%2F%2Fa");
-  assert.equal((await request(enabledPort, "/vision2/api/throws?after=3")).body, "vision2:/api/throws?after=3");
+  assert.equal(page.body, "worker:/?back=http%3A%2F%2Fa");
+  assert.equal((await request(enabledPort, "/vision2/api/throws?after=3")).body, "worker:/api/throws?after=3");
   const redirect = await request(enabledPort, "/vision2?x=1");
   assert.equal(redirect.status, 308);
   assert.equal(redirect.headers.location, "/vision2/?x=1");
   // The old Vision API keeps its /api/ mapping, and nothing is forwarded when Vision 2 is not configured.
-  assert.equal((await request(enabledPort, "/vision-api/health")).body, "vision2:/api/health");
+  assert.equal((await request(enabledPort, "/vision-api/health")).body, "worker:/api/health");
   assert.equal((await request(disabledPort, "/vision2/api/health")).body, "app");
   assert.equal((await request(disabledPort, "/vision2")).body, "app");
 });
 
-test("the Vision 2 endpoint comes from the installer's environment", () => {
+test("each Vision endpoint comes from the installer's environment", () => {
+  assert.equal(publicUpstreams({}).vision3, undefined);
+  assert.equal(publicUpstreams({ DARTS_VISION3_ENDPOINT: "127.0.0.1:18088" }).vision3.port, "18088");
+  assert.throws(() => publicUpstreams({ DARTS_VISION3_ENDPOINT: "http://evil/path" }));
   assert.equal(publicUpstreams({}).vision2, undefined);
   assert.equal(publicUpstreams({ DARTS_VISION2_ENDPOINT: "127.0.0.1:18087" }).vision2.host, "127.0.0.1:18087");
   assert.throws(() => publicUpstreams({ DARTS_VISION2_ENDPOINT: "http://evil/path" }));

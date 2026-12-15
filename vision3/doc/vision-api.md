@@ -1,0 +1,181 @@
+# Standalone camera and training API
+
+The webcam server listens on loopback. The scoring page, debug page at
+`/debug`, and model page at `/training` share one physical camera in
+server camera mode. Camera access and collection continue with the pages
+closed. Keep the camera in its playing position and use the debug page to
+capture the empty reference.
+
+## Linux Mint setup
+
+Use Python 3.12 and run these commands from the repository root. OpenCV
+uses the host's Linux video device. Prefer a stable
+`/dev/v4l/by-id/…-video-index0` path and ensure the service user can read
+the device. The training dependencies are
+installed separately from the scoring server startup.
+
+```bash
+python3.12 -m venv .venv-training
+.venv-training/bin/python -m pip install -r requirements-training-cpu.txt
+.venv-training/bin/python training/smoke_training.py
+.venv-training/bin/python webcam.py   --camera /dev/video0   --weights runs/deepdarts_d2/best.weights.h5   --training-python .venv-training/bin/python
+```
+
+Open `http://localhost:8000/debug`. Use `--camera-region X Y SCALE` if
+the full image prevents calibration. X and Y are the crop center divided
+by frame width and height. SCALE is the crop side divided by the shorter
+frame dimension. Capture a fresh reference after changing the setup.
+
+The D2 model uses the repository's TensorFlow/Keras YOLOv4-Tiny
+architecture, `configs/deepdarts_d2.yaml`, and
+`runs/deepdarts_d2/best.weights.h5`. The worker writes a Keras artifact.
+OpenCV DNN can serve existing ONNX artifacts with `--backend opencv
+--weights path/to/model.onnx`. Background training currently accepts the
+explicit D2 Keras checkpoint. The CPU smoke command reports discovered
+GPUs, checkpoint, example counts, export location, and runtime inference.
+It writes a temporary artifact. Run it on the target host before
+enabling the background worker.
+
+The SQLite database defaults to `.webcam-run/vision.sqlite3`. Use
+`--vision-db` to change it. Worker snapshots, logs, progress, and
+candidate files live under `vision-jobs` next to that database. The
+automatic trigger defaults to 20 new eligible training examples. The server
+waits for at least one minute of idle camera state and checks game
+context before starting a job. Session groups are assigned to training
+or hold-out together. The worker mixes collected negatives and eligible confirmed positives
+with the original D2 training folders and the older calibrated negatives.
+Candidates pending real-throw validation remain inactive. Approved
+candidates can be activated from the training page, which also offers
+rollback. Automatic activation is off by default and requires an
+explicit client game-end event.
+
+## HTTP resources
+
+All requests and responses use JSON unless fetching a webpage. For
+writes, use `Content-Type: application/json`. Same-origin browser
+requests and loopback clients share the server's existing local access.
+
+| Method and path | Request | Success |
+| --- | --- | --- |
+| GET `/api/v1/status` | None | 200 with camera readiness, reference readiness, board state, collection, and model version |
+| GET `/api/v1/observations?after=0` | Optional integer cursor | 200 with up to 200 events and the next cursor |
+| POST `/api/v1/reference` | `{}` | 202 with pending capture state |
+| GET `/api/v1/debug` | None | 200 with frame ID, matching JPEGs as Base64, comparison reference, and candidates |
+| POST `/api/v1/collection` | `{"enabled":true}` | 200 with updated collection status |
+| POST `/api/v1/retraining` | `{"enabled":true}` | 200. Poll the training resource for worker status |
+| GET `/api/v1/training` | None | 200 with readiness, trigger, and run history |
+| POST `/api/v1/activate-model` | `{}` or `{"run":1}` | 200 with active and previous model versions |
+| POST `/api/v1/rollback-model` | `{}` | 200 with active and previous model versions |
+| POST `/api/v1/boundary-activation` | `{"enabled":true}` | 200. Poll the training resource for the updated setting |
+| GET `/api/v1/training-log?run=1` | Numeric job ID | 200 with the last 32 KiB of the worker log |
+| POST `/api/v1/game-events` | Lifecycle or individual score event | 201 on first submission and 200 on an exact retry |
+
+A representative event feed response is:
+
+```json
+{
+  "cursor": 42,
+  "events": [{
+    "id": 42,
+    "type": "dart",
+    "captureTimestamp": 1797163200.25,
+    "cameraId": "0",
+    "modelVersion": "best.weights.h5@12f0e2bcb6d1",
+    "gameId": "game-7",
+    "turnId": "visit-4",
+    "throwOrder": 1,
+    "coordinateSystem": "normalized camera frame",
+    "tip": {"x": 0.46, "y": 0.31, "confidence": 0.92, "label": "T20", "score": 60}
+  }]
+}
+```
+
+Store the cursor after processing the returned events. Timestamps are
+Unix seconds. Board events use `"type":"board"` with a `state` field.
+Game and turn IDs can be null. The feed reports observations only.
+
+Send lifecycle types `game_started`, `turn_started`, `turn_ended`,
+and `game_ended` with `eventId` and `gameId`. Turn events also
+require `turnId`. Scores take `throwOrder` in 1 through 3 and a
+`segment` such as `S20`, `D16`, `T5`, `B`, `DB`, `0`,
+`miss`, or `bounce-out`.
+
+```json
+{"eventId":"score-1","type":"score","gameId":"game-7","turnId":"visit-4","throwOrder":1,"segment":"T20"}
+```
+
+A successful first request returns
+`{"eventId":"score-1","duplicate":false}`. To submit a correction,
+send a new score event ID targeting the same game, turn, and throw.
+An `undo` targets the same fields and omits `segment`. These inputs
+are persisted in submission order, including late entries. A completed turn can supply a first-dart label when the ordered camera
+changes and confirmed segments agree. Missing or inconsistent matches
+are skipped. Corrections can invalidate evidence used by a worker run.
+
+Invalid payloads receive HTTP 400 with a message, for example
+`{"error":"throwOrder must be 1, 2, or 3."}`. Conflicting reuse of an
+event ID receives HTTP 409 with
+`{"error":"Event ID was already used with a different payload."}`.
+Cross-origin changes receive HTTP 403. An unavailable job log receives
+HTTP 404.
+
+## Independent real-throw validation recordings
+
+Supply a separate held-out recording directory with
+`--real-throw-validation /path/to/recordings`. Keep entire visits out of
+training. Use independently confirmed individual scores and keep the
+settle frames in capture order, including for misses and bounce-outs.
+Derive the reference's normalized anchors and ring from a valid
+calibration. Copy the reference and frames into the recording directory.
+
+The directory contains `visits.json` with this structure. The anchor
+coordinates below illustrate the existing landmark order. Use the actual
+calibration and ring for each recording.
+
+```json
+{
+  "visits": [{
+    "reference": "visit-1/empty.jpg",
+    "board": {
+      "anchors": [[0.45,0.2],[0.55,0.8],[0.2,0.55],[0.8,0.45]],
+      "ring": [[0.5,0.19],[0.81,0.5],[0.5,0.81],[0.19,0.5]]
+    },
+    "throws": [{
+      "segment": "T20",
+      "frames": ["visit-1/01.jpg", "visit-1/02.jpg", "visit-1/03.jpg"]
+    }]
+  }]
+}
+```
+
+Include the optional `crop` array with the normalized camera region if
+the recording used a fixed inference crop. Each visit contains one to
+three ordered throws. Give each throw at least three frames and include
+enough steady frames for the pipeline to settle. The worker snapshots
+the directory and replays the same frames, expected outcomes, and
+inference settings for both models.
+
+## Verification coverage
+
+The Windows development host used TensorFlow 2.22 CPU and Python 3.12
+to load D2 weights, fine-tune one head step, export Keras, and run the
+export through the live detector. Synthetic fixtures exercised empty
+phantom rejection, deduplication, two ordered throws, an unchanged
+occupied board, removal, persistence, geometry mismatch, event cursor
+resumption, and score retries. A recorded empty-board photo replay through the existing ONNX model
+produced three raw tips, zero accepted hits, and one byte-exact stored
+negative after duplicate suppression. A full Windows CPU worker run trained on 828
+images for four epochs and evaluated the exported Keras candidate
+against six held-out empty photos. The candidate was rejected because both models
+produced raw phantoms on all six photos. Both pipelines accepted zero
+phantoms on five empty-photo replays, with the sixth photo supplying the
+reference. The HTTP server started with the existing
+ONNX artifact and served the pages and API endpoints.
+
+The OpenCV server returned 31 status responses within one second each
+during a concurrent Windows CPU training smoke test.
+
+The deployment host still needs physical camera checks and capture-rate
+measurement during training. Real-throw approval and deployment have to
+be verified with independently scored recordings. Activation and rollback
+were exercised with synthetic approval state. The worker exports Keras.

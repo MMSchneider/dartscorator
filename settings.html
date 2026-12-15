@@ -445,7 +445,7 @@
             <div class="panel-head">
               <div>
                 <h2 class="panel-title">Vision <span class="vision-experimental">Experimental</span></h2>
-                <p class="panel-hint mb-0">Turn on automatic dart detection with a camera. Choose one version: Vision 1 and Vision 2 cannot run at the same time. Turning a version off disconnects its cameras.</p>
+                <p class="panel-hint mb-0">Turn on automatic dart detection with a camera. Choose one version at a time. Turning a version off disconnects its cameras.</p>
               </div>
             </div>
             <div class="vision-choices">
@@ -463,6 +463,13 @@
                 </label>
                 <p id="v2-power-status" class="panel-hint mb-0" role="status" aria-live="polite">Checking Vision 2 status…</p>
               </div>
+              <div class="vision-choice">
+                <label class="vision-power-switch" for="v3-enabled">
+                  <input id="v3-enabled" type="checkbox" role="switch" disabled aria-describedby="v3-power-status">
+                  <span>Vision 3 <small>Independent webcam tester</small></span>
+                </label>
+                <p id="v3-power-status" class="panel-hint mb-0" role="status" aria-live="polite">Checking Vision 3 status…</p>
+              </div>
             </div>
           </section>
           <section class="panel vision2-panel" id="vision2-panel" hidden>
@@ -472,6 +479,15 @@
                 <p class="panel-hint mb-0">Select the camera, crop the board and watch the recognised darts on the Vision 2 page.</p>
               </div>
               <a class="btn btn-primary" id="vision2-link" href="vision2/" target="dartscorator-vision2" rel="noopener"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>Open Vision 2</a>
+            </div>
+          </section>
+          <section class="panel vision2-panel" id="vision3-panel" hidden>
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Vision 3 <span class="vision-experimental">Experimental</span></h2>
+                <p class="panel-hint mb-0">Test dart detection independently. Browser camera access requires localhost or HTTPS.</p>
+              </div>
+              <a class="btn btn-primary" id="vision3-link" href="vision3/" target="dartscorator-vision3" rel="noopener"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>Open Vision 3</a>
             </div>
           </section>
           <section class="panel vision31" id="vision31">

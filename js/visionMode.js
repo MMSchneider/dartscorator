@@ -16,17 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* Which camera recognition is switched on: Vision 1 (multi-camera workspace, service on VISION_PORT / /vision-api/) or
-   Vision 2 (single camera DeepDarts, served under /vision2/). Both services keep their own on-off switch at GET|PUT
-   .../api/vision ({enabled}); this module reads both and keeps the rule that they never run together: switching one on
-   switches the other off first.
-
-   window.DartScoratorVisionMode
-     refresh()          -> Promise<{vision1, vision2}>  true = on, false = off, null = the service does not answer
-     current()          -> the last known {vision1, vision2}
-     active()           -> true while one of the two is on (the scoring page uses this to know that a camera may be in use)
-     set(which, on)     -> Promise<{vision1, vision2}>  which = "vision1" | "vision2"; rejects with a readable Error
-   The event "dartscorator-vision-mode" (detail = {vision1, vision2}) fires whenever a value changed. */
+/** Coordinate the three camera services. A null state means the service is unreachable. */
 (() => {
   "use strict";
   const config = window.DartScoratorConfig || {};
@@ -36,14 +26,16 @@
   if (!config.visionProxyPath) vision1.port = config.visionPort || 8001;
   const endpoints = {
     vision1: new URL("vision", vision1).href,
+    vision3: new URL("vision3/api/vision", location.href).href,
     vision2: new URL("vision2/api/vision", location.href).href,
   };
-  const NAMES = { vision1: "Vision 1", vision2: "Vision 2" };
+  const NAMES = { vision1: "Vision 1", vision2: "Vision 2", vision3: "Vision 3" };
 
-  let known = { vision1: null, vision2: null };
+  const versions = Object.keys(NAMES);
+  let known = { vision1: null, vision2: null, vision3: null };
 
   function publish(next) {
-    const changed = next.vision1 !== known.vision1 || next.vision2 !== known.vision2;
+    const changed = versions.some(key => next[key] !== known[key]);
     known = next;
     if (changed) window.dispatchEvent(new CustomEvent("dartscorator-vision-mode", { detail: { ...known } }));
     return { ...known };
@@ -62,8 +54,8 @@
   }
 
   async function refresh() {
-    const [first, second] = await Promise.all([read("vision1"), read("vision2")]);
-    return publish({ vision1: first, vision2: second });
+    const states = await Promise.all(versions.map(read));
+    return publish(Object.fromEntries(versions.map((key, index) => [key, states[index]])));
   }
 
   async function write(which, on) {
@@ -86,13 +78,25 @@
     return Boolean((await response.json()).enabled);
   }
 
-  async function set(which, on) {
-    if (!endpoints[which]) throw new Error("Unknown Vision version");
-    const other = which === "vision1" ? "vision2" : "vision1";
+  // Serialize clicks within this page so two switches cannot claim the camera at once.
+  let pending = Promise.resolve();
+  /** Run even after a previous operation failed and return the final observed states. */
+  function set(which, on) {
+    const operation = pending.then(() => switchService(which, on));
+    pending = operation.catch(() => {});
+    return operation;
+  }
+
+  /** Release every other active camera before starting the selected service. */
+  async function switchService(which, on) {
+    if (!versions.includes(which)) throw new Error("Unknown Vision version");
     try {
       const before = await refresh();
-      // The other version stops first, so the two never run together, not even for a moment
-      if (on && before[other] === true) await write(other, false);
+      if (before[which] === null) throw new Error(NAMES[which] + " is unavailable.");
+      for (const other of versions) {
+        if (on && other !== which && before[other] && await write(other, false))
+          throw new Error(NAMES[other] + " is still running.");
+      }
       await write(which, on);
     } finally {
       await refresh();
@@ -104,7 +108,7 @@
     refresh,
     set,
     current: () => ({ ...known }),
-    active: () => known.vision1 === true || known.vision2 === true,
+    active: () => versions.some(key => known[key] === true),
   };
 
   refresh();
