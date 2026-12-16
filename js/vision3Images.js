@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Browse local X01 captures on demand and submit one revision-checked review at a time. */
+/** Review X01 photos individually or in page-sized selections using revision-checked writes. */
 (() => {
   const get = name => document.getElementById("v3-" + name);
   const panel = get("images");
@@ -43,20 +43,31 @@
     return result;
   }
 
-  const imageURL = item => endpoint + "/image?id=" + encodeURIComponent(item.id);
+  const imageURL = (item, original = false) => endpoint + "/image?id=" + encodeURIComponent(item.id) +
+    (original ? "" : "&view=framed");
   const title = item => item.labels[0] === "EMPTY_BOARD" ? "Empty board" : item.labels.join(" · ");
   const date = item => new Date(item.captured * 1000).toLocaleString();
   const state = item => !item.compatible ? "Different detector version" : item.reason ||
     (item.split === "validation" ? "Validation" : item.trained ? "Used for training" : "Ready for training");
 
-  /** Enlarge the original only on request. Corrections and conflicts remain controlled by X01. */
+  /** Use the saved detector view by default and request the full archive only on demand. */
+  function showPhoto() {
+    const original = get("original").checked;
+    get("photo").alt = original ? "Full camera image" : "Learning view";
+    get("photo").src = imageURL(selection, original);
+  }
+  get("original").onchange = showPhoto;
+
+  /** Reset the view and pending delete confirmation when opening a different visit. */
   function inspect(item) {
     selection = item;
     delete remove.dataset.confirm;
     get("photo-title").textContent = title(item);
     get("photo-detail").textContent = date(item) + " · " + state(item);
-    get("photo").src = imageURL(item);
-    eligible.hidden = !item.compatible || ["conflict", "cancelled"].includes(item.reason);
+    get("original-option").hidden = !item.framed;
+    get("original").checked = false;
+    showPhoto();
+    eligible.hidden = !editable(item);
     eligible.textContent = item.reason ? (item.split === "validation" ? "Use for validation" : "Use for training") :
       "Exclude from learning";
     warning.textContent = eligible.hidden ? "This image cannot be approved with the current labels or detector." :
@@ -65,37 +76,116 @@
     dialog.showModal();
   }
 
-  /** Render only the current page. Ignore stale requests after filter changes. */
-  async function refresh() {
+  // Keep the exact revision the reviewer saw. Never carry selection into a different page.
+  const selected = new Set();
+  const selectPage = get("select-page");
+  const approve = get("approve-selected");
+  const discard = get("delete-selected");
+  const editable = item => item.compatible && !["conflict", "cancelled"].includes(item.reason);
+  const pending = () => [...selected].filter(item => item.reason && editable(item));
+  let items = [];
+
+  /** Mirror the selection in the cards and count only valid approvals in mixed selections. */
+  function syncSelection() {
+    const count = selected.size;
+    const available = pending().length;
+    selectPage.checked = count > 0 && count === items.length;
+    selectPage.indeterminate = count > 0 && count < items.length;
+    get("count").textContent = count + " selected";
+    approve.disabled = !available;
+    approve.textContent = available ? "Approve (" + available + ")" : "Approve selected";
+    discard.disabled = !count;
+    items.forEach((item, index) => {
+      const card = gallery.children[index];
+      card.classList.toggle("selected", selected.has(item));
+      card.querySelector("input").checked = selected.has(item);
+    });
+  }
+
+  selectPage.onchange = () => {
+    selected.clear();
+    if (selectPage.checked) items.forEach(item => selected.add(item));
+    syncSelection();
+  };
+  approve.onclick = () => save("approve", pending());
+  discard.onclick = () => save("delete", [...selected]);
+
+  /** Keep selection and quick actions independent of the full-size photo button. */
+  function makeCard(item) {
+    const card = document.createElement("article");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "v3-inspect";
+    const photo = document.createElement("img");
+    photo.alt = "";
+    photo.loading = "lazy";
+    photo.src = imageURL(item) + "&size=thumb";
+    const scores = document.createElement("strong");
+    scores.textContent = title(item);
+    const label = document.createElement("span");
+    label.textContent = state(item);
+    label.className = item.reason || !item.compatible ? "held" : "";
+    const time = document.createElement("small");
+    time.textContent = date(item);
+    open.append(photo, scores, label, time);
+    open.onclick = () => inspect(item);
+
+    const actions = document.createElement("div");
+    actions.className = "v3-card-actions";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    const description = title(item) + " · " + date(item);
+    box.setAttribute("aria-label", "Select " + description);
+    box.onchange = () => {
+      if (box.checked) selected.add(item);
+      else selected.delete(item);
+      syncSelection();
+    };
+    const target = document.createElement("label");
+    target.append(box);
+    actions.append(target);
+    const actionButton = (text, action, color) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-sm btn-outline-" + color;
+      button.textContent = text;
+      button.setAttribute("aria-label", text + " " + description);
+      button.onclick = () => save(action, [item]);
+      actions.append(button);
+    };
+    if (editable(item)) {
+      if (item.reason) actionButton("Approve", "approve", "success");
+      else actionButton("Exclude", "exclude", "secondary");
+    }
+    actionButton("Delete", "delete", "danger");
+    card.append(open, actions);
+    return card;
+  }
+
+  /** Refresh a page and preserve untouched selections only when the revision still matches. */
+  async function refresh(message = "", keep = false) {
     const token = ++request;
     status.textContent = "Loading captures…";
+    gallery.inert = true;
+    get("bulk").hidden = true;
     try {
       const result = await json(endpoint + "?" + new URLSearchParams({page, group: filter.value}));
       if (token !== request) return;
       page = result.page;
       review.checked = result.review;
       review.disabled = false;
-      gallery.replaceChildren(...result.items.map(item => {
-        const card = document.createElement("button");
-        card.type = "button";
-        const photo = document.createElement("img");
-        photo.alt = "";
-        photo.loading = "lazy";
-        photo.src = imageURL(item) + "&size=thumb";
-        const scores = document.createElement("strong");
-        scores.textContent = title(item);
-        const label = document.createElement("span");
-        label.textContent = state(item);
-        label.className = item.reason || !item.compatible ? "held" : "";
-        const time = document.createElement("small");
-        time.textContent = date(item);
-        card.append(photo, scores, label, time);
-        card.onclick = () => inspect(item);
-        return card;
-      }));
-      status.textContent = result.total ? result.total + (result.total === 1 ? " image" : " images") +
-        " · Select an image to review it." : filter.value === "all" ?
-        "No images yet. Enable Save visit images in Local learning and play X01." : "No images match this filter.";
+      const previous = new Map([...selected].map(item => [item.id, item.revision]));
+      selected.clear();
+      items = result.items;
+      if (keep) items.forEach(item => {
+        if (previous.get(item.id) === item.revision) selected.add(item);
+      });
+      gallery.replaceChildren(...items.map(makeCard));
+      syncSelection();
+      get("bulk").hidden = !items.length;
+      status.textContent = message || (result.total ? result.total + (result.total === 1 ? " image" : " images") +
+        " · Check photos for group actions or open a photo to inspect it." : filter.value === "all" ?
+        "No images yet. Enable Save visit images in Local learning and play X01." : "No images match this filter.");
       get("pages").hidden = result.total <= 12;
       get("prev").disabled = page === 0;
       get("next").disabled = (page + 1) * 12 >= result.total;
@@ -104,23 +194,39 @@
       if (token !== request) return;
       gallery.replaceChildren();
       get("pages").hidden = review.disabled = true;
-      status.textContent = error.message;
+      status.textContent = (message ? message + " " : "") + error.message;
+    } finally {
+      if (token === request) gallery.inert = false;
     }
   }
 
-  /** Apply one disposition and refresh counts. Deletion always requires a second click. */
-  async function save(action) {
-    if (saving) return;
+  /** Submit one revision at a time. Stop on conflict and report only confirmed changes. */
+  async function save(action, batch = [selection]) {
+    if (saving || !batch.length) return;
+    const inDialog = dialog.open;
+    if (action === "delete" && !inDialog && !window.confirm("Permanently delete " +
+        (batch.length === 1 ? "this image and its learning sample" : batch.length + " images and their learning samples") +
+        "? This cannot be undone. Match scores are unchanged.")) return;
     saving = true;
+    panel.inert = true;
     remove.disabled = eligible.disabled = get("close").disabled = true;
+    let done = 0;
+    let message;
     try {
-      await json(endpoint, "POST", {id: selection.id, revision: selection.revision, action});
-      dialog.close();
-      await refresh();
+      for (const item of batch) {
+        status.textContent = "Updating " + (done + 1) + " of " + batch.length + "…";
+        await json(endpoint, "POST", {id: item.id, revision: item.revision, action});
+        selected.delete(item);
+        done++;
+      }
+      message = done + (done === 1 ? " image " : " images ") +
+        {approve: "approved.", exclude: "excluded.", delete: "deleted."}[action];
     } catch (error) {
-      warning.textContent = error.message;
+      message = done + " of " + batch.length + " changes confirmed. " + error.message;
     } finally {
-      saving = false;
+      if (inDialog) dialog.close();
+      await refresh(message, true);
+      saving = panel.inert = false;
       remove.disabled = eligible.disabled = get("close").disabled = false;
     }
   }
@@ -152,8 +258,8 @@
   };
   get("close").onclick = () => dialog.close();
   filter.onchange = () => { page = 0; refresh(); };
-  get("reload").onclick = refresh;
+  get("reload").onclick = () => refresh();
   get("prev").onclick = () => { page = Math.max(0, page - 1); refresh(); };
   get("next").onclick = () => { page++; refresh(); };
-  panel.addEventListener("v3-show", refresh);
+  panel.addEventListener("v3-show", () => { if (!saving) refresh(); });
 })();

@@ -29,7 +29,7 @@ After the last throw, leave the darts in place until the board settles. **Ready 
 
 Start the host camera in **Camera setup**. For an angled or distant board, start with **Digital zoom** at 1× so you can see the full image. Adjust **Crop zoom** to fit the board and drag the square into place, or focus the preview and use the arrow keys. Leave space around the entire double ring. For a centered board you can also turn off **Manual crop** and use digital zoom alone.
 
-Choose **Save zoom and crop** in Camera setup. The worker stores both controls by host camera ID and shares them with Live throw and gameplay learning across restarts. A manual square determines the detector input even when digital zoom magnifies the preview. Without a manual square, the detector uses the centered zoomed rectangle. The archive keeps original images and records the effective crop. Browser-only webcam sessions have separate controls.
+Choose **Save zoom and crop** in Camera setup. The worker stores both controls by host camera ID and shares them with Live throw and gameplay learning across restarts. A manual square determines the detector input even when digital zoom magnifies the preview. Without a manual square, the detector uses the centered zoomed rectangle. The archive keeps original images and records the effective crop. Captured images shows that historical detector view by default. Open a photo and select **Show full camera image** to inspect the original. Training uses the features extracted from the detector view at capture time. Browser-only webcam sessions have separate controls.
 
 After changing the detection area, clear the board and capture a fresh empty reference in Vision 3. Use **Reset framing** followed by **Save zoom and crop** to restore the full frame.
 
@@ -57,7 +57,9 @@ Open **Settings → Vision → Captured images** with Vision 3 enabled. The gall
 
 By default, eligible images enter training or validation automatically. Enable **Review new captures before learning** to hold new images until approval. Quality rejects discarded by **Accepted only** cannot be recovered. The X01 confirmation count excludes images awaiting review. Switching the review option off leaves earlier decisions unchanged.
 
-Select a thumbnail and check the image against its scores. **Use for training** approves a training example. **Use for validation** keeps evaluation games separate. Cancelled or conflicting scores need correction in X01. Images from a different detector version cannot be approved for the active version. **Exclude from learning** retains the photo for later review. Confirming deletion removes its sample and unshared JPEG from the live archive. Match scores, past backups and audit records remain. The worker checks active score models for changed or deleted samples and rolls affected versions back.
+Use **Approve**, **Exclude** or **Delete** below a photo without opening it. Tick individual photos or choose **Select this page** for up to twelve. Changing pages or filters clears the selection. The approval count includes only selected photos that can be approved. Each retains its original training or validation assignment. Deletion requires confirmation and applies to all selected photos. A group action stops at the first failed update and reports how many changes were confirmed.
+
+Open a thumbnail to compare the photo with its scores in detail. **Use for training** approves a training example. **Use for validation** keeps evaluation games separate. Cancelled or conflicting scores need correction in X01. Images from a different detector version cannot be approved for the active version. **Exclude from learning** retains the photo for later review. Confirming deletion removes its sample and unshared JPEG from the live archive. Match scores, past backups and audit records remain. The worker checks active score models for changed or deleted samples and rolls affected versions back.
 
 ## Preserve the archive
 

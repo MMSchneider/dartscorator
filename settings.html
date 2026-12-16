@@ -503,7 +503,7 @@
             <div id="v3-images" role="tabpanel" aria-labelledby="v3-tab-images" hidden>
               <header class="v3-heading">
                 <h2>Captured images</h2>
-                <p>Review X01 visits and empty boards saved by Local learning. Validation images test accuracy and stay separate from training.</p>
+                <p>Photos show the view used for learning, including the saved crop or zoom. Open a photo to see the original. Validation images test accuracy and stay separate from training.</p>
               </header>
               <div class="v3-gallery-tools">
                 <label><input id="v3-review" type="checkbox" disabled> Review new captures before learning</label>
@@ -516,6 +516,12 @@
                 <button type="button" class="btn btn-outline-secondary" id="v3-reload">Refresh</button>
               </div>
               <p id="v3-gallery-status" role="status"></p>
+              <div class="v3-gallery-tools" id="v3-bulk" hidden>
+                <label><input id="v3-select-page" type="checkbox"> Select this page</label>
+                <span id="v3-count" role="status"></span>
+                <button type="button" class="btn btn-sm btn-outline-success" id="v3-approve-selected">Approve selected</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" id="v3-delete-selected">Delete selected</button>
+              </div>
               <div id="v3-gallery"></div>
               <div class="v3-gallery-tools" id="v3-pages" hidden>
                 <button type="button" id="v3-prev" class="btn btn-outline-secondary">Previous</button>
@@ -524,7 +530,8 @@
               </div>
               <dialog id="v3-photo-dialog" aria-labelledby="v3-photo-title">
                 <h3 id="v3-photo-title"></h3>
-                <img id="v3-photo" alt="Full camera capture">
+                <img id="v3-photo" alt="Learning view">
+                <label id="v3-original-option" hidden><input type="checkbox" id="v3-original"> Show full camera image</label>
                 <p id="v3-photo-detail"></p>
                 <p id="v3-photo-warning" role="alert"></p>
                 <div class="v3-gallery-tools">

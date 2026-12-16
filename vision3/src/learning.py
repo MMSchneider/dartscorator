@@ -414,29 +414,39 @@ class Learning:
             count = db.execute("SELECT count(*) FROM visits WHERE " + where).fetchone()[0]
             page = min(page, max(0, (count - 1) // 12))
             rows = db.execute(f"""SELECT id, captured, labels, reason, split, revision, trained,
-                json_extract(metadata,'$.model') FROM visits WHERE {where}
+                json_extract(metadata,'$.model'), json_type(metadata,'$.crop')='array' FROM visits WHERE {where}
                 ORDER BY captured DESC, id DESC LIMIT 12 OFFSET ?""", (page * 12,))
             items = [dict(id=sid, captured=at, labels=json.loads(labels), reason=reason,
-                          split=split, revision=rev, trained=trained >= rev, compatible=model == self.base)
-                     for sid, at, labels, reason, split, rev, trained, model in rows]
+                          split=split, revision=rev, trained=trained >= rev, compatible=model == self.base,
+                          framed=bool(framed))
+                     for sid, at, labels, reason, split, rev, trained, model, framed in rows]
         return dict(items=items, page=page, total=count, review=self.options["review"])
 
-    def photo(self, sid, thumbnail):
-        """Read a single archive JPEG by visit ID. Decode thumbnails outside the database."""
+    def photo(self, sid, thumbnail, framed=False):
+        """Return the original JPEG or render the detector view saved with this visit.
+
+        Decode at native resolution before applying the historical crop so that even
+        small off-center views match inference. Never use the current camera settings.
+        """
         with closing(self.connect()) as db:
-            row = db.execute("SELECT jpeg FROM visits JOIN images ON image=hash WHERE id=?", (sid,)).fetchone()
+            row = db.execute("""SELECT jpeg, json_extract(metadata,'$.crop')
+                                FROM visits JOIN images ON image=hash WHERE id=?""", (sid,)).fetchone()
         if not row:
             raise LookupError("Image no longer exists.")
-        if not thumbnail:
+        region = json.loads(row[1]) if framed and row[1] else None
+        if not thumbnail and not region:
             return row[0]
         import cv2
-        image = cv2.imdecode(np.frombuffer(row[0], np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
+        mode = cv2.IMREAD_REDUCED_COLOR_2 if thumbnail and not region else cv2.IMREAD_COLOR
+        image = cv2.imdecode(np.frombuffer(row[0], np.uint8), mode)
         if image is None:
             raise ValueError("Unreadable image.")
-        scale = min(1, 420 / max(image.shape[:2]))
-        if scale < 1:
+        image, _, _ = Vision.framed(image, region)
+        if thumbnail and max(image.shape[:2]) > 420:
+            scale = 420 / max(image.shape[:2])
             image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-        return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 82])[1].tobytes()
+        quality = 82 if thumbnail else 95
+        return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
 
     def review_image(self, sid, revision, action):
         """Change eligibility or delete a gameplay image, retaining its original game split.

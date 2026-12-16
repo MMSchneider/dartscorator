@@ -1730,9 +1730,21 @@ body {
 .v3-gallery-tools input { accent-color: var(--v3-accent); }
 .v3-gallery-tools :is(.btn, select) { font-size: 14px; max-width: 100%; }
 #v3-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); gap: 14px; }
-#v3-gallery button, #v3-photo-dialog { background: var(--v3-card); color: inherit; border: 1px solid var(--v3-line); border-radius: 14px; }
-#v3-gallery button { display: grid; text-align: left; gap: 5px; padding: 12px; }
-#v3-gallery button:is(:hover, :focus-visible) { border-color: var(--v3-accent); }
+#v3-gallery article, #v3-photo-dialog { background: var(--v3-card); color: inherit; border: 1px solid var(--v3-line); border-radius: 14px; }
+#v3-gallery article { display: flex; flex-direction: column; padding: 12px; min-width: 0; }
+#v3-gallery article:is(:hover, :focus-within) { border-color: var(--v3-accent); }
+#v3-gallery article.selected { border-color: var(--v3-accent); background: #203348; }
+#v3-gallery .v3-inspect { display: grid; text-align: left; gap: 5px; background: none; color: inherit; border: 0; padding: 0 0 12px; }
+#v3-gallery .v3-card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+#v3-gallery .v3-card-actions label { padding: 6px; margin-right: auto; cursor: pointer; }
+#v3-gallery input, #v3-select-page { width: 18px; height: 18px; accent-color: var(--v3-accent); vertical-align: middle; cursor: pointer; }
+#v3-gallery .btn, #v3-bulk .btn { font-size: .84rem; padding: 5px 9px; }
+#v3-images .btn-outline-success { color: #90e2d1; border-color: #427867; }
+#v3-images .btn-outline-success:hover { background: #225e50; color: white; }
+#v3-images .btn-outline-danger:not(:hover) { color: #ff9a9a; border-color: #914947; }
+#v3-bulk { background: var(--v3-card); padding: 12px; border-radius: 12px; }
+#v3-bulk label { flex-basis: 152px; }
+#v3-count { font-size: .9rem; color: var(--v3-muted); }
 #v3-gallery img { width: 100%; aspect-ratio: 16/10; object-fit: contain; background: #080b0c; border-radius: 7px; margin-bottom: 5px; }
 #v3-gallery span, #v3-gallery-status { color: #90e2d1; }
 #v3-gallery small, #v3-photo-detail { color: var(--v3-muted); }

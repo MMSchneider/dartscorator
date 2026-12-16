@@ -326,6 +326,25 @@ class LearningTest(unittest.TestCase):
         self.worker.close()
         self.assertFalse(any(t.is_alive() for t in self.worker.threads))
 
+    def test_historical_view(self):
+        """Both framing modes follow capture metadata and preserve the original bytes."""
+        self.send("open")
+        self.camera(0)
+        raw = self.camera(3)
+        self.send("confirm", [18, 5, 6])
+        self.camera(0)
+        for crop, side in [([.25, .6, .5], 256), ([.5, .5, .25, .25], 128)]:
+            self.db.execute("UPDATE visits SET metadata=json_set(metadata,'$.crop',json(?))",
+                            (json.dumps(crop),))
+            self.db.commit()
+            item = next(i for i in self.worker.gallery(0, "all")["items"] if i["labels"] != ["EMPTY_BOARD"])
+            self.assertTrue(item["framed"])
+            self.assertEqual(self.worker.photo(item["id"], False), raw)
+            for thumb in (True, False):
+                data = self.worker.photo(item["id"], thumb, framed=True)
+                view = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+                self.assertEqual(view.shape[:2], (side, side))
+
     def test_review_eligibility_and_removal(self):
         """Hold new photos by choice and retain their original split through review and deletion."""
         self.worker.archive = self.archive

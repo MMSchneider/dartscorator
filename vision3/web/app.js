@@ -984,6 +984,15 @@ function previewHidden() {
 
 let previewActive = false;
 let previewSequence = "";
+let previewGeneration = 0;
+let lastPreviewAt = 0;
+
+/** Reject a late JPEG from the previous camera, even when both devices have the same size. */
+function resetPreview() {
+  previewGeneration++;
+  previewSequence = "";
+  lastPreviewAt = 0;
+}
 
 /** Fetch at most one full-size JPEG at a time, skipping stale frames on slow clients. */
 async function previewLoop() {
@@ -993,18 +1002,24 @@ async function previewLoop() {
       continue;
     }
     const start = performance.now();
+    const generation = previewGeneration;
     try {
       const response = await fetch("./api/v1/preview.jpg?after=" + previewSequence,
         {cache: "no-store", signal: AbortSignal.timeout(4000)});
       if (!response.ok) throw new Error("Preview unavailable");
       if (response.status === 200) {
-        const url = URL.createObjectURL(await response.blob());
+        const blob = await response.blob();
+        if (generation !== previewGeneration) continue;
+        const url = URL.createObjectURL(blob);
         try {
           const oldWidth = serverPreview.naturalWidth;
           const oldHeight = serverPreview.naturalHeight;
           serverPreview.src = url;
           await serverPreview.decode();
-          previewSequence = response.headers.get("X-Frame-Sequence");
+          if (generation !== previewGeneration) continue;
+          // The sequence only avoids duplicate downloads. A proxy may omit this header.
+          lastPreviewAt = performance.now();
+          previewSequence = response.headers.get("X-Frame-Sequence") || "";
           if (oldWidth !== serverPreview.naturalWidth || oldHeight !== serverPreview.naturalHeight) drawOverlay();
         } finally {
           URL.revokeObjectURL(url);
@@ -1080,7 +1095,7 @@ async function watchServerCamera() {
       if (!response.ok) throw new Error("Server camera status unavailable.");
       const frame = await response.json();
       previewActive = frame.cameraConfigured;
-      if (!frame.cameraReady) previewSequence = "";
+      if (!frame.cameraConfigured && lastPreviewAt) resetPreview();
       const current = frame.cameraMode === "configured" ? "configured" : frame.cameraId;
       if (current !== hostId || frame.preferredCamera !== previousPreferred) {
         const selected = current ?? String(frame.preferredCamera);
@@ -1090,7 +1105,7 @@ async function watchServerCamera() {
         camera.value = selected;
         previousPreferred = frame.preferredCamera;
         hostId = current;
-        previewSequence = "";
+        resetPreview();
         if (!switching) showNotice();
       }
       if (setupPage && !switching) {
@@ -1105,22 +1120,27 @@ async function watchServerCamera() {
         updateSetup(frame);
       }
       syncFraming(frame);
-      const live = frame.cameraReady && Boolean(previewSequence);
+      // Tolerate a dropped request, but never leave a frozen preview marked live.
+      const live = frame.cameraReady && lastPreviewAt > 0 && performance.now() - lastPreviewAt < 5000;
       serverPreview.hidden = viewport.hidden = !live;
       byId("placeholder").hidden = live;
       capturePhotoButton.disabled = applyCrop.disabled = cropToggle.disabled = digitalZoom.disabled = manualCalibration.disabled = !live;
       const feedStatus = byId("feed-status");
       feedStatus.dataset.live = live;
       const waiting = !frame.cameraConfigured && frame.cameraMode === "auto" && frame.saveVisits;
-      feedStatus.lastChild.nodeValue = live ? "Live" : waiting ? "Standby" : "Camera off";
+      const feedLabel = live ? "Live" : frame.cameraConfigured ? "Connecting" : waiting ? "Standby" : "Camera off";
+      feedStatus.lastChild.nodeValue = feedLabel;
       if (setupPage) {
-        setText(document.querySelector("#placeholder p"), waiting ?
+        setText(document.querySelector("#placeholder p"), frame.cameraConfigured ?
+          frame.cameraReady ? "Camera is running. Reconnecting to the live preview…" :
+          "Waiting for camera " + frame.cameraId + ". Retrying automatically. After reconnecting USB, refresh cameras and check the device number." :
+          waiting ?
           "Starts automatically with X01. Starting manually switches off automatic start." :
           "Select a camera above to preview the board.");
       }
       setText(byId("feed-details"), live ? "Host · " + frame.resolution.join(" × ") : "Shared host camera");
       emptyButton.disabled = !live || frame.capturePending;
-      byId("reference-status").textContent = !live ? "Start the host camera first." :
+      byId("reference-status").textContent = !live ? (frame.cameraConfigured ? "Waiting for live video…" : "Start the host camera first.") :
         frame.capturePending ? "Waiting for a stable, clear board…" :
         frame.message || (frame.referenceReady ? "Reference ready" : "No matching reference yet.");
       const darts = frame.acceptedDarts ?? [];
@@ -1146,10 +1166,13 @@ async function watchServerCamera() {
       } else if (!frame.landmarksDetected) {
         detail = "Using saved calibration · " + (detail || "Landmarks not visible");
       }
-      boardStatus(frame.referenceReady ? "empty" : "searching", live ? frame.state : waiting ? "Standby" : "Camera off",
+      boardStatus(frame.referenceReady ? "empty" : "searching", live ? frame.state : feedLabel,
         waiting ? "Waiting for an X01 game." : detail || "");
     } catch (error) {
       previewActive = false;
+      resetPreview();
+      byId("placeholder").hidden = false;
+      setText(document.querySelector("#placeholder p"), "Waiting for the camera service. Retrying…");
       emptyButton.disabled = true;
       serverPreview.hidden = viewport.hidden = true;
       boardStatus("searching", "Camera unavailable", error.message);

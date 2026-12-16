@@ -66,7 +66,7 @@ requests and loopback clients share the server's existing local access.
 | Method and path | Request | Success |
 | --- | --- | --- |
 | GET `/api/v1/captures` | Optional zero-based `page` and `group` (all, review, train, validation) | 200 with up to 12 X01 sample records, total and review setting |
-| GET `/api/v1/captures/image` | `id` from the gallery and optional `size=thumb` | 200 with an uncached JPEG or 404 |
+| GET `/api/v1/captures/image` | `id` from the gallery and optional `size=thumb` and `view=framed` for the saved detector view | 200 with an uncached JPEG or 404 |
 | POST `/api/v1/captures` | `id`, `revision` and `action` (approve, exclude, delete) | 200 on success or 409 for stale revisions |
 | GET `/api/v1/status` | None | 200 with camera readiness, reference readiness, board state, collection, and model version |
 | POST `/api/v1/camera-setup` | `{"cameraId":"0","size":"1280x720","controls":{"brightness":64,"contrast":32}}` | 200 after saving the active device's overrides. A changed request restarts capture and invalidates the reference. |
