@@ -96,7 +96,7 @@ class Archive:
 
     def reset(self):
         """Invalidate all image evidence after loss of calibration, camera or game."""
-        self.previous = self.baseline = self.anchor = self.full = self.previous_tips = None
+        self.previous = self.baseline = self.anchor = self.candidate = None
         self.removal = self.pending = None
         self.stable = 0
         self.last = self.cleared = -100
@@ -121,8 +121,8 @@ class Archive:
             self.visit = None
             self.game = game
         if action in ("open", "dart"):
-            if self.visit and self.visit["turn"] != turn and self.full and not self.pending:
-                self.full = None
+            if self.visit and self.visit["turn"] != turn and self.candidate and not self.pending:
+                self.candidate = None
                 self.blocked = True
             self.visit = event
             return
@@ -156,14 +156,17 @@ class Archive:
                 audit(self.db, "quarantined", game=game, turn=turn, sample=sid, reason="conflict")
             return
         if action == "cancel":
-            self.full = None
+            self.candidate = None
             self.blocked = True
             return
         if not self.visit or event["turn"] != self.visit["turn"] or event["player"] != self.visit["player"]:
             audit(self.db, "quarantined", game=game, turn=turn, reason="unmatched turn")
             return
-        if self.full and 0 <= now - self.full["at"] <= 12 and not self.blocked and now - self.last <= 2:
-            self.confirm(event, self.full)
+        # A previous settled image may show only the first throw. Wait for any
+        # motion already seen by the camera to settle before attaching labels.
+        if (self.candidate and self.stable >= 2 and not self.blocked
+                and 0 <= now - self.candidate["at"] <= 12 and now - self.last <= 2):
+            self.confirm(event, self.candidate)
         elif not self.blocked and now - self.last < 2:
             self.pending = (now, event)
         else:
@@ -174,7 +177,7 @@ class Archive:
         self.visit = None
         self.save(event, frame, "manual")
         self.removal = event if not frame["quality"] else None
-        self.pending = self.full = None
+        self.pending = self.candidate = None
         self.blocked = True
         if self.cleared > frame["at"]:
             if self.removal and self.cleared_frame and not self.cleared_frame["quality"]:
@@ -198,15 +201,15 @@ class Archive:
         if not result.get("board"):
             self.stage = "Board not detected"
             self.stable = 0
-            if self.full and at - self.full["at"] > 2:
-                self.full = None
+            if self.candidate and at - self.candidate["at"] > 2:
+                self.candidate = None
             return
         image = cv2.imdecode(np.frombuffer(encoded, np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             self.reset()
             return
-        # Compare only the detector area. Tip coordinates arrive in full-frame space.
-        view, left, top = Vision.framed(image, context.get("crop"))
+        # Compare the detector crop but retain the original full-resolution JPEG.
+        view, _, _ = Vision.framed(image, context.get("crop"))
         gray = Vision.gray(view)
         anchors = np.asarray(result["board"]["anchors"])
         if self.anchor is not None and np.max(np.linalg.norm(anchors - self.anchor, axis=1)) > 0.04:
@@ -216,17 +219,10 @@ class Archive:
         self.stable = self.stable + 1 if stable else 0
         self.previous = gray
         darts = result["darts"]
-        tips = np.asarray(sorted((d["x"], d["y"]) for d in darts))
-        if tips.size:
-            tips = (tips * image.shape[1::-1] - (left, top)) / view.shape[1::-1]
-        consistent = (
-            self.previous_tips is not None
-            and tips.shape == self.previous_tips.shape
-            and np.allclose(tips, self.previous_tips, atol=0.02)
-        )
-        self.previous_tips = tips
-        if self.stable < 2 or not consistent:
-            self.stage = "Waiting for stable image" if self.stable < 2 else "Dart positions changing"
+        # Tip count, positions and confidence can fluctuate on a stationary board.
+        # They are detector features, never evidence that a manual visit is complete.
+        if self.stable < 2:
+            self.stage = "Waiting for stable image"
             return
         if self.anchor is None:
             self.anchor = anchors
@@ -237,11 +233,14 @@ class Archive:
             if not darts or context["verifiedEmpty"]:
                 self.baseline = gray
             return
-        self.stage = f"{len(darts)}/3 darts detected"
         mask = Vision.difference(gray, self.baseline)
         change = float(mask.mean())
-        # Preserve positive evidence of a removal even when the previous board
-        # had three identical scores. Never reuse an earlier game's frame.
+        # A verified empty board or unchanged baseline cannot be a new manual
+        # sample, even if the detector hallucinates tips. Keep the last occupied
+        # image for delayed score entry until the next visible board change.
+        clear = context["verifiedEmpty"] or not mask.any()
+        if not clear:
+            self.candidate = None
         vector = features(result, gray)
         if vector is None:
             self.stage = "Detector features unavailable"
@@ -270,10 +269,13 @@ class Archive:
                 confidence=[d["confidence"] for d in darts],
             ),
         )
-        if not mask.any() and (not darts or context["verifiedEmpty"]):
+        if clear:
             self.stage = "Board clear"
             self.cleared = at
             self.cleared_frame = frame
+            if self.pending and self.candidate and 0 <= at - self.candidate["at"] <= 12:
+                self.confirm(self.pending[1], self.candidate)
+                return
             if self.removal:
                 if not quality:
                     self.save(self.removal, frame, "empty")
@@ -283,19 +285,10 @@ class Archive:
         if self.blocked:
             self.stage = "Remove darts"
             return
-        if self.full and self.cleared > self.full["at"]:
-            # Another throw after removal makes delayed attribution ambiguous.
-            self.full = None
-        if len(darts) != 3:
-            self.full = None
-            return
-        near = cv2.dilate(mask, np.ones((13, 13), np.uint8))
-        if min(d["confidence"] for d in darts) < 0.35 or not all(
-            near[int(np.clip(y * 255, 0, 255)), int(np.clip(x * 255, 0, 255))] for x, y in tips
-        ):
-            frame["quality"] = "unverified change"
+        # The newest stable occupied frame supersedes earlier throws. Only
+        # validate_event's three-score confirmation can turn it into a label.
         self.stage = frame["quality"] or "Ready for scores"
-        self.full = frame
+        self.candidate = frame
         if self.pending and at >= self.pending[0]:
             self.confirm(self.pending[1], frame)
 

@@ -53,8 +53,8 @@ class LearningTest(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
-    def camera(self, count, displacement=0, confidence=0.9):
-        """Pass settled poses through the live frame association path."""
+    def camera(self, count, displacement=0, confidence=0.9, *, detected=None, frames=4):
+        """Draw count physical darts and vary the number detected independently on each frame."""
         frame = self.base.copy()
         darts = []
         for i in range(count):
@@ -69,7 +69,9 @@ class LearningTest(unittest.TestCase):
             _maps=np.zeros(450),
         )
         jpeg = cv2.imencode(".jpg", frame)[1].tobytes()
-        for _ in range(4):
+        for index in range(frames):
+            if detected is not None:
+                result["darts"] = darts[:detected[index]]
             self.now += 0.25
             self.archive.frame(jpeg, result, self.now, dict(camera="0", model="base", verifiedEmpty=False))
         return jpeg
@@ -87,14 +89,15 @@ class LearningTest(unittest.TestCase):
         self.worker.last_game = time.monotonic()
         self.send("open")
         self.camera(0)
-        self.camera(2)
+        self.camera(0)
         self.send("confirm", [1, 2, 3])
         self.assertTrue(self.worker.feedback("g")["pending"])
         self.archive.expire(self.now + 3)
         self.db.commit()
         skipped = self.worker.feedback("g")
         self.assertFalse(skipped["outcome"]["saved"])
-        self.assertEqual(skipped["outcome"]["reason"], "2/3 darts detected")
+        self.assertEqual(skipped["outcome"]["reason"], "Board clear")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM images").fetchone()[0], 0)
         self.event["turn"] = "2"
         self.send("open")
         self.camera(3)
@@ -176,12 +179,52 @@ class LearningTest(unittest.TestCase):
         self.camera(3, 0.09)
         self.assertEqual(self.db.execute("SELECT count(*) FROM visits").fetchone()[0], 0)
 
-    def test_low_confidence(self):
+    def test_manual_labels_survive_detector_errors(self):
+        """Train on confirmed scores even when tip predictions fluctuate or miss every dart."""
+        self.worker.archive = self.archive
+        self.archive.options = {**self.worker.options, "retention": "accepted"}
+        for detected in range(4):
+            with self.subTest(detected=detected):
+                self.event["game"] = "missed-" + str(detected)
+                self.send("open")
+                self.base = np.roll(self.base, 8, axis=0)
+                self.camera(0)
+                raw = self.camera(3, confidence=0.15, detected=[1, 2, (detected + 1) % 4, detected])
+                self.assertEqual(self.archive.stage, "Ready for scores")
+                self.send("confirm", ["T4", 5, 0])
+                self.db.commit()
+                game = self.event["game"]
+                self.assertTrue(self.worker.feedback(game)["outcome"]["saved"])
+                sid, split, metadata, jpeg = self.db.execute(
+                    "SELECT id,split,metadata,jpeg FROM visits JOIN images ON image=hash WHERE game=?", (game,)
+                ).fetchone()
+                self.assertEqual(jpeg, raw)
+                self.assertEqual(json.loads(metadata)["scores"], ["20"] * detected)
+                row = next(row for row in examples(self.db, "base", split) if row[0] == sid)
+                np.testing.assert_array_equal(row[2][2], head.target(["T4", "5", "0"]))
+
+    def test_confirm_during_last_throw(self):
+        """Do not label the earlier one-dart image while the final pose is settling."""
         self.send("open")
         self.camera(0)
-        self.camera(3, confidence=0.15)
-        self.send("confirm", [20, 20, 20])
-        self.assertEqual(self.db.execute("SELECT reason FROM visits").fetchone()[0], "unverified change")
+        self.camera(1)
+        self.camera(3, frames=1)
+        self.send("confirm", [20, 1, 5])
+        self.assertIsNotNone(self.archive.pending)
+        raw = self.camera(3, detected=[0, 0, 0, 0])
+        self.assertEqual(self.db.execute("SELECT jpeg FROM images").fetchone()[0], raw)
+
+    def test_confirm_during_removal(self):
+        """A settled return to empty can still resolve the preceding visit with missed tips."""
+        self.send("open")
+        self.camera(0)
+        raw = self.camera(3, detected=[2] * 4)
+        self.camera(0, frames=1)
+        self.send("confirm", [20, 1, 5])
+        self.camera(0)
+        self.assertEqual(self.db.execute(
+            "SELECT jpeg FROM visits JOIN images ON image=hash WHERE kind='manual'"
+        ).fetchone()[0], raw)
 
     def test_order_and_empty(self):
         np.testing.assert_array_equal(head.target(["20", "20", "T4"]), head.target(["T4", "20", "20"]))
