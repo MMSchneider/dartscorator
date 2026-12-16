@@ -1726,3 +1726,7 @@ body {
 }
 #v3-board-status[data-state="ready"] { border-color: #42cf94; }
 #v3-board-status[data-state="detected"] { border-color: #78b9fa; }
+
+/* The worker pages share the settings scroll area and use the module tab styling. */
+#vision3-panel [role="tab"][aria-selected="true"] { color: #fff; border-color: #3484ff; font-weight: 700; }
+#vision3-panel iframe { display: block; width: 100%; border: 0; min-height: 12rem; }

@@ -58,6 +58,7 @@ requests and loopback clients share the server's existing local access.
 | Method and path | Request | Success |
 | --- | --- | --- |
 | GET `/api/v1/status` | None | 200 with camera readiness, reference readiness, board state, collection, and model version |
+| POST `/api/v1/camera-setup` | `{"cameraId":"0","size":"1280x720","controls":{"brightness":64,"contrast":32}}` | 200 after saving the active device's overrides. A changed request restarts capture and invalidates the reference. |
 | GET `/api/v1/observations?after=0` | Optional integer cursor | 200 with up to 200 events and the next cursor |
 | POST `/api/v1/reference` | `{}` | 202 with pending capture state |
 | GET `/api/v1/debug` | None | 200 with frame ID, matching JPEGs as Base64, comparison reference, and candidates |
@@ -69,6 +70,14 @@ requests and loopback clients share the server's existing local access.
 | POST `/api/v1/boundary-activation` | `{"enabled":true}` | 200. Poll the training resource for the updated setting |
 | GET `/api/v1/training-log?run=1` | Numeric job ID | 200 with the last 32 KiB of the worker log |
 | POST `/api/v1/game-events` | Lifecycle or individual score event | 201 on first submission and 200 on an exact retry |
+
+Status and preview return the requested `cameraSetup.size` and `cameraSetup.controls`.
+Choose a size from `cameraSetup.sizes` or send an empty string for the startup default.
+Use only listed `cameraSetup.names` with finite driver values between −65535 and 65535.
+Each POST replaces all overrides. Send an empty controls object to stop applying them.
+Invalid requests return 400 and a changed or inactive camera returns 409.
+After frames resume, check `resolution`, driver readings in `cameraSetup.values`,
+and refused or adjusted controls in `cameraSetup.rejected`.
 
 A representative event feed response is:
 

@@ -241,3 +241,12 @@ select { appearance: none; cursor: pointer; width: 100%; padding: 0 32px 0 12px;
   .camera-controls { flex-wrap: wrap; }
   .camera-controls .select-wrap { min-width: 150px; }
 }
+
+/* Settings supplies the navigation and page margins. Keep sound controls in Live throw. */
+body.in-settings { min-width: 0; background: transparent; --accent: #90c0ff; }
+.in-settings .vision-nav, .in-settings .brand { display: none; }
+.in-settings .topbar { background: transparent; border: 0; }
+.in-settings .topbar-inner { width: 100%; height: auto; justify-content: flex-end; }
+.in-settings main { width: 100%; padding: 0; }
+.in-settings h1 { font-size: 1.5rem; letter-spacing: -.02em; }
+.in-settings .vision-page { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }

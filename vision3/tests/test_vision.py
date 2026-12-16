@@ -15,7 +15,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Exercise the Vision 3 camera lifecycle, detection and training workflow without hardware."""
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import hashlib
 import json
 import tempfile
@@ -171,6 +171,37 @@ class VisionTest(unittest.TestCase):
                 vision.game_camera(True)
                 self.assertEqual(vision.camera, 6)
                 vision.set_enabled(False)
+
+    def test_camera_setup(self):
+        """Keep overrides per device, reject stale writes and expose unsupported driver controls."""
+        vision = self.vision
+        with patch.object(vision, "run"):
+            vision.start()
+            for controls in ({"gain": True}, {"gain": float("nan")}, {"unknown": 1}, []):
+                with self.assertRaises(ValueError):
+                    vision.configure("0", "", controls)
+            with self.assertRaises(ValueError):
+                vision.configure("0", "999x1", {})
+            with self.assertRaises(RuntimeError):
+                vision.configure("1", "", {})
+            vision.configure("0", "1280x720", {"brightness": 0, "gain": 4})
+            self.assertTrue(vision.reference_invalid)
+            self.assertFalse(vision.ready)
+            device = Mock()
+            device.set.side_effect = lambda prop, value: prop != cv2.CAP_PROP_GAIN
+            device.get.return_value = 0
+            vision.apply_setup(device)
+            device.set.assert_any_call(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+            device.set.assert_any_call(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+            device.set.assert_any_call(cv2.CAP_PROP_BRIGHTNESS, 0)
+            self.assertEqual(vision.status()["cameraSetup"]["rejected"], ["gain"])
+            vision.change_camera("manual", 1)
+            self.assertEqual(vision.setup["controls"], {})
+            vision.change_camera("manual", 0)
+            self.assertEqual(vision.setup["size"], "1280x720")
+            vision.configure("0", "", {})
+            self.assertEqual(vision.setup["controls"], {})
+            vision.set_enabled(False)
 
     def test_game_camera_selection(self):
         """A heartbeat cannot release a manually selected device or defeat Stop."""

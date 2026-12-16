@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Bind the independent Vision 2 and 3 pages to the shared camera switch. */
+/** Bind the Vision 2 link and embedded Vision 3 workspace to the shared camera switch. */
 for (const version of [2, 3]) {
   const name = "Vision " + version;
   const key = "vision" + version;
@@ -25,10 +25,10 @@ for (const version of [2, 3]) {
   const panel = document.getElementById(key + "-panel");
   const link = document.getElementById(key + "-link");
   const mode = window.DartScoratorVisionMode;
-  if (!box || !status || !panel || !link || !mode) continue;
+  if (!box || !status || !panel || !mode) continue;
   let busy = false;
 
-  link.href = key + "/?back=" + encodeURIComponent(location.origin + location.pathname);
+  if (link) link.href = key + "/?back=" + encodeURIComponent(location.origin + location.pathname);
 
   /** Show the state of this service: null = the service does not answer (not installed or not running). */
   function show(state) {
@@ -36,8 +36,9 @@ for (const version of [2, 3]) {
     box.disabled = on === null;
     box.checked = on === true;
     panel.hidden = on !== true;
+    if (panel.hidden) panel.querySelectorAll("iframe").forEach(frame => frame.remove());
     status.textContent = on === null ? name + " is not running on this installation."
-      : on ? name + " is on. Open its page to choose the camera."
+      : on ? (link ? name + " is on. Open its page to choose the camera." : "Vision 3 is on. Choose a tool below.")
       : name + " is off.";
   }
 
@@ -60,3 +61,68 @@ for (const version of [2, 3]) {
   window.addEventListener("dartscorator-vision-mode", (event) => { if (!busy) show(event.detail); });
   mode.refresh().then(show);
 }
+
+/** Keep each worker view alive across tab changes so camera edits and test rounds survive. */
+function setupVision3Tabs(workspace) {
+  if (!workspace) return;
+  const tabs = [...workspace.querySelectorAll('[role="tab"]')];
+  let selected = tabs[0];
+
+  /** Load only the visible view. The worker serves the same documents for standalone users. */
+  function showView() {
+    const view = document.getElementById(selected.getAttribute("aria-controls"));
+    if (!view.getClientRects().length) return;
+    if (!view.dataset.src) {
+      view.dispatchEvent(new Event("v3-show"));
+      return;
+    }
+    if (view.firstElementChild) return;
+    const frame = document.createElement("iframe");
+    frame.title = selected.textContent;
+    frame.src = view.dataset.src;
+    frame.addEventListener("load", () => {
+      const body = frame.contentDocument?.body;
+      if (!body) return;
+      body.classList.add("in-settings");
+      // Follow changes in preview aspect ratio, expandable settings and training history.
+      const observer = new ResizeObserver(([entry]) => {
+        if (entry.contentRect.height) frame.height = String(Math.ceil(entry.contentRect.height));
+      });
+      observer.observe(body);
+      frame.contentWindow.addEventListener("pagehide", () => observer.disconnect(), {once: true});
+    });
+    view.append(frame);
+  }
+
+  /** Select one tab and keep only that control in the keyboard tab order. */
+  function select(tab) {
+    selected = tab;
+    for (const item of tabs) {
+      item.tabIndex = item === tab ? 0 : -1;
+      item.setAttribute("aria-selected", String(item === tab));
+      document.getElementById(item.getAttribute("aria-controls")).hidden = item !== tab;
+    }
+    showView();
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => select(tab));
+    tab.addEventListener("keydown", event => {
+      const next = {ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
+        Home: 0, End: tabs.length - 1}[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      tabs[next].focus();
+      select(tabs[next]);
+    });
+  });
+  // Entering Settings → Vision and enabling Vision 3 can happen in either order.
+  let visible = false;
+  new ResizeObserver(() => {
+    const shown = Boolean(workspace.getClientRects().length);
+    if (shown && !visible) showView();
+    visible = shown;
+  }).observe(workspace);
+}
+
+setupVision3Tabs(document.getElementById("vision3-panel"));

@@ -47,8 +47,10 @@ function renderFrame() {
   image("frame", images[get("show-mask").checked ? "mask" : "frame"]);
 }
 
+/** Refresh the active tool only. Hidden Settings tabs resume on the next timer tick. */
 async function poll() {
   try {
+    if (window.frameElement && !window.frameElement.getClientRects().length) return;
     const response = await fetch(debug ? "./api/v1/debug" : "./api/v1/status");
     if (!response.ok) throw new Error("Camera status unavailable.");
     snapshot = await response.json();

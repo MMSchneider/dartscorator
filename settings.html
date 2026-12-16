@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Configure the scorer, connected devices and in-app Vision workspaces. -->
 <html lang="en" data-bs-theme="dark">
   <head>
     <script src="./js/appApi.js"></script>
@@ -481,18 +482,18 @@
               <a class="btn btn-primary" id="vision2-link" href="vision2/" target="dartscorator-vision2" rel="noopener"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>Open Vision 2</a>
             </div>
           </section>
-          <section class="panel vision2-panel" id="vision3-panel" hidden>
-            <div class="panel-head">
-              <div>
-                <h2 class="panel-title">Vision 3 <span class="vision-experimental">Experimental</span></h2>
-                <p class="panel-hint mb-0">Independent detection. Local learning can store webcam photos during X01 games.</p>
-              </div>
-              <a class="btn btn-primary" id="vision3-link" href="vision3/" target="dartscorator-vision3" rel="noopener"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>Open Vision 3</a>
+          <section class="panel" id="vision3-panel" aria-label="Vision 3" hidden>
+            <div class="vision31-nav" role="tablist" aria-label="Vision 3 tools">
+              <button type="button" role="tab" id="v3-tab-live" aria-controls="v3-live" aria-selected="true">Live throw</button>
+              <button type="button" role="tab" id="v3-tab-learning" aria-controls="v3-learning" aria-selected="false" tabindex="-1">Local learning</button>
+              <button type="button" role="tab" id="v3-tab-debug" aria-controls="v3-debug" aria-selected="false" tabindex="-1">Camera debug</button>
+              <button type="button" role="tab" id="v3-tab-training" aria-controls="v3-training" aria-selected="false" tabindex="-1">Model training</button>
             </div>
-          </section>
-          <section class="panel" id="v3-training-panel" hidden>
-            <details id="v3-learning">
-              <summary>Local learning · <span id="v3-worker">Checking worker…</span></summary>
+            <div id="v3-live" role="tabpanel" aria-labelledby="v3-tab-live" data-src="vision3/"></div>
+            <div id="v3-debug" role="tabpanel" aria-labelledby="v3-tab-debug" data-src="vision3/debug" hidden></div>
+            <div id="v3-training" role="tabpanel" aria-labelledby="v3-tab-training" data-src="vision3/training" hidden></div>
+            <div id="v3-learning" role="tabpanel" aria-labelledby="v3-tab-learning" hidden>
+              <h3 class="h5" id="v3-worker" role="status">Checking worker…</h3>
               <p class="panel-hint mt-2">While Vision 3 is on, main-board X01 visits can use the host webcam and save full board photos locally. Predictions never enter the match score.</p>
               <fieldset id="v3-host" class="my-3" disabled>
                 <legend class="h6">Camera on the DartScorator host</legend>
@@ -546,7 +547,7 @@
                 <button class="btn btn-outline-warning mt-3" id="v3-rollback" type="button" disabled>Restore previous model</button>
                 <span id="v3-saved" role="status"></span>
               </form>
-            </details>
+            </div>
           </section>
           <section class="panel vision31" id="vision31">
             <header class="vision31-head">

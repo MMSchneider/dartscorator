@@ -40,7 +40,7 @@ if os.name == "nt":
 
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
-ASSETS = {"/": "index.html", "/style.css": "style.css", "/app.js": "app.js",
+ASSETS = {"/camera-setup.js": "camera-setup.js", "/": "index.html", "/style.css": "style.css", "/app.js": "app.js",
           "/debug": "debug.html", "/training": "training.html", "/vision.js": "vision.js",
           "/round.js": "round.js", "/capture.js": "capture.js"}
 DATA = Path(os.environ.get("VISION3_DATA_DIR", ROOT / ".webcam-run"))
@@ -286,6 +286,7 @@ class WebcamHandler(BaseHTTPRequestHandler):
         self.send_json(200, data)
 
     def vision_post(self, path):
+        """Dispatch bounded JSON updates after the origin and power checks."""
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 16384 or self.headers.get_content_type() != "application/json":
@@ -293,6 +294,12 @@ class WebcamHandler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 raise ValueError("Expected a JSON object.")
+            if path == "/api/v1/camera-setup":
+                try:
+                    self.vision.configure(payload.get("cameraId"), payload.get("size"), payload.get("controls"))
+                except RuntimeError as error:
+                    return self.send_json(409, {"error": str(error)})
+                return self.send_json(200, {"saved": True})
             if path == "/api/v1/cameras":
                 try:
                     self.vision.change_camera(payload.get("mode"), payload.get("index"))

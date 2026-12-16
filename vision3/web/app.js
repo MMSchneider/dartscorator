@@ -17,6 +17,7 @@
  */
 
 /** Capture webcam frames, submit them to DeepDarts and display independent test rounds. */
+import {cameraSetup, browserSetup} from "./camera-setup.js";
 import {RoundTracker} from "./round.js";
 import {createCaptureEditor} from "./capture.js";
 
@@ -75,6 +76,7 @@ const landmarkNames = ["5/20", "17/3", "8/11", "13/6"];
 const cameraWidth = () => serverCamera ? serverPreview.naturalWidth : video.videoWidth;
 const cameraHeight = () => serverCamera ? serverPreview.naturalHeight : video.videoHeight;
 let stream = null;
+let updateBrowserSetup;
 let session = 0;
 let request = null;
 let detectionRevision = 0;
@@ -478,6 +480,7 @@ function stopCamera() {
   request = null;
   for (const track of stream?.getTracks() ?? []) track.stop();
   stream = null;
+  updateBrowserSetup?.(null);
   video.srcObject = null;
   overlayResult = null;
   signature = null;
@@ -534,6 +537,7 @@ async function startCamera(deviceId) {
     setCameraUI(true);
     boardStatus("searching", "Finding board", "Keep the whole double ring in view.");
     const track = acquired.getVideoTracks()[0];
+    updateBrowserSetup?.(track);
     track.addEventListener("ended", () => {
       if (activeSession === session) {
         stopCamera();
@@ -944,6 +948,12 @@ async function watchServerCamera() {
   const initial = await response.json();
   if (!location.pathname.startsWith("/vision3/") && !initial.cameraConfigured) {
     camera.disabled = cameraButton.disabled = false;
+    updateBrowserSetup = browserSetup(camera.closest(".camera-controls"), initial.cameraSetup.sizes, () => {
+      reference = null;
+      latestAnchors = null;
+      invalidateFraming();
+    });
+    updateBrowserSetup(null);
     await refreshCameras();
     return;
   }
@@ -970,8 +980,14 @@ async function watchServerCamera() {
   camera.value = initial.cameraMode === "configured" ? "configured" : String(preferred);
   camera.disabled = cameraButton.disabled = false;
   applyCrop.hidden = manualCalibration.hidden = false;
+  const updateSetup = cameraSetup(camera.closest(".camera-controls"), "./api/v1/");
   let frameId, capturePending = false, previousPreferred = initial.preferredCamera;
   while (true) {
+    // A hidden iframe remains a visible document to the Page Visibility API.
+    if (window.frameElement && !window.frameElement.getClientRects().length) {
+      await new Promise(resolve => setTimeout(resolve, 350));
+      continue;
+    }
     try {
       response = await fetch(`./api/v1/preview?after=${frameId ?? ""}`, {signal: AbortSignal.timeout(5000)});
       if (!response.ok) throw new Error("Server camera status unavailable.");
@@ -994,6 +1010,7 @@ async function watchServerCamera() {
         if (!switching) showNotice();
       }
       updateHostButton();
+      updateSetup(frame);
       syncFraming(frame);
       const live = frame.cameraReady && Boolean(frameId);
       serverPreview.hidden = viewport.hidden = !live;
@@ -1036,7 +1053,7 @@ void watchServerCamera().catch(error => showNotice(error.message));
 
 // Show the independent whole-board estimate without assigning any score to a tip.
 setInterval(async () => {
-  if (document.hidden) return;
+  if (document.hidden || (window.frameElement && !window.frameElement.getClientRects().length)) return;
   const line = byId("learned-combination");
   try {
     const response = await fetch("./api/learning/estimate", {cache: "no-store", signal: AbortSignal.timeout(900)});

@@ -124,6 +124,7 @@
       cameraMode ? "Camera stays on until you stop it or switch to Auto during games." : "";
   }
   const api = "/vision3/api/v1/";
+  let updateSetup;
   let cameraBusy = false;
   let pendingAction = "";
   let cameraMode = "";
@@ -245,7 +246,7 @@
   /** Refresh only while visible. Use the worker's preview so remote HTTP clients need no camera permission. */
   async function cameraRefresh(action = "") {
     if (cameraBusy && action) pendingAction = action;
-    if (cameraBusy || document.hidden || !panel.open || !panel.getClientRects().length) return;
+    if (cameraBusy || document.hidden || !panel.getClientRects().length) return;
     if (!window.DartScoratorVisionMode?.current().vision3) {
       showBoard(null);
       host.disabled = framing.hidden = true;
@@ -295,6 +296,12 @@
         }
         previousCamera = data.preferredCamera;
       }
+      // Load worker assets only after Vision 3 is enabled. Older workers lack this panel.
+      if (data.cameraSetup && !updateSetup) {
+        const {cameraSetup} = await import("/vision3/camera-setup.js");
+        updateSetup = cameraSetup(message, api);
+      }
+      updateSetup?.(data);
       showBoard(data);
       cameraMode = data.cameraMode ?? cameraMode;
       showPolicy();
@@ -305,7 +312,7 @@
       }
       message.textContent = data.cameraReady ?
         "Camera " + data.cameraId + " · " + (data.resolution?.join(" × ") || "") + " · " + (data.referenceReady ? "Reference ready" :
-          "Open Vision 3 to capture an empty board.") :
+          "Use Live throw to capture an empty board.") :
         data.cameraConfigured ? "Waiting for frames. Check the camera index, permissions and other apps using it." :
         cameraMode === "off" ? "Stopped. Automatic start is off." : "Waiting for X01 gameplay.";
     } catch (error) {
@@ -327,7 +334,6 @@
     control.addEventListener("click", () => cameraRefresh(control.dataset.camera));
   });
   document.getElementById("v3-rescan").addEventListener("click", () => cameraRefresh("scan"));
-  panel.addEventListener("toggle", () => cameraRefresh());
   window.addEventListener("dartscorator-vision-mode", () => cameraRefresh());
   setInterval(() => cameraRefresh(), 1500);
   let reading = false;
@@ -392,8 +398,6 @@
 
   /** Only poll visible settings and keep a failed worker independent of the power switch. */
   async function refresh() {
-    const state = window.DartScoratorVisionMode?.current().vision3;
-    panel.parentElement.hidden = typeof state !== "boolean";
     if (reading || document.hidden || !panel.getClientRects().length) return;
     reading = true;
     try {
@@ -441,7 +445,10 @@
     }
     setTimeout(refresh, 1000);
   });
-  panel.addEventListener("toggle", refresh);
+  panel.addEventListener("v3-show", () => {
+    refresh();
+    cameraRefresh();
+  });
   window.addEventListener("dartscorator-vision-mode", refresh);
   setInterval(refresh, 5000);
   refresh();

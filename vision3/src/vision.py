@@ -18,6 +18,7 @@
 
 import json
 import logging
+import math
 import os
 import sqlite3
 import subprocess
@@ -32,6 +33,12 @@ import numpy as np
 
 from src.capture import segment_score
 from src.board import R_DOUBLE_OUTER, compute_homography, score_point_mm, warp_points
+
+
+# OpenCV uses backend-specific units. Never scale them to a fictitious percentage.
+CONTROLS = {name: getattr(cv2, "CAP_PROP_" + name.upper()) for name in
+            ("brightness", "contrast", "saturation", "sharpness", "gamma", "gain", "exposure", "focus")}
+SIZES = ("640x480", "800x600", "1280x720", "1280x960", "1920x1080", "2560x1440", "3840x2160")
 
 
 def jpeg(frame, quality=95):
@@ -77,6 +84,7 @@ class Vision:
         self.camera = camera if self.mode == "configured" else None
         # Request Full HD for physical devices. Leave file inputs at their native size.
         self.resolution = resolution
+        self.load_setup()
         self.detector = detector
         self.model = model
         self.load_framing()
@@ -213,7 +221,28 @@ class Vision:
                     self.discover_default = False
                     self.preferred = index
 
-    def _switch(self, target):
+    def load_setup(self):
+        """Load capture requests for this source only. Readbacks belong to one open stream."""
+        row = self.db.execute("SELECT value FROM settings WHERE key=?", (f"hardware:{self.camera}",)).fetchone()
+        self.setup = json.loads(row[0]) if row else {"size": "", "controls": {}}
+        self.readback = {}
+        self.rejected = []
+
+    def configure(self, camera_id, size, controls):
+        """Restart the active camera with validated overrides while retaining its power policy."""
+        if size not in ("", *SIZES) or not isinstance(controls, dict):
+            raise ValueError("Invalid resolution or controls.")
+        for name, value in controls.items():
+            if name not in CONTROLS or type(value) not in (int, float) or not -65535 <= value <= 65535:
+                raise ValueError("Invalid camera control or value.")
+        setup = {"size": size, "controls": controls}
+        with self.power_lock:
+            if not self.enabled or self.camera is None or str(self.camera) != camera_id:
+                raise RuntimeError("Camera changed. Start the intended camera and retry.")
+            if setup != self.setup:
+                self._switch(self.camera, setup)
+
+    def _switch(self, target, setup=None):
         """Release before reopening and discard stale geometry, previews and learning frames."""
         self.camera_stop.set()
         if self.thread:
@@ -223,6 +252,14 @@ class Vision:
         with self.frame_lock, self.lock:
             self.thread = None
             self.camera = target
+            if setup is not None:
+                # A changed field of view or exposure invalidates the empty-board comparison.
+                with self.db:
+                    self.db.executemany("INSERT OR REPLACE INTO settings VALUES (?, ?)", [
+                        (f"hardware:{target}", json.dumps(setup)), ("reference_invalid", "true")
+                    ])
+                self.reference_invalid = True
+            self.load_setup()
             self.ready = False
             self.previous = self.capture_board = None
             self.reset_tracking()
@@ -242,18 +279,39 @@ class Vision:
                     self.preferred = self.devices()["preferred"]
                 self._switch(self.preferred if start else None)
 
+    def apply_setup(self, camera):
+        """Request capture properties on the reader thread and report driver refusals and rounding."""
+        size = self.resolution
+        if self.setup["size"]:
+            size = tuple(map(int, self.setup["size"].split("x")))
+        if not size and (isinstance(self.camera, int) or str(self.camera).startswith("/dev/video")):
+            size = (1920, 1080)
+        if size:
+            camera.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            camera.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
+            camera.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
+        values, rejected = {}, []
+        for name, prop in CONTROLS.items():
+            requested = self.setup["controls"].get(name)
+            try:
+                accepted = requested is None or camera.set(prop, requested)
+                actual = camera.get(prop)
+                if math.isfinite(actual):
+                    values[name] = round(actual, 4)
+                if requested is not None and (not accepted or not math.isclose(actual, requested, abs_tol=.0001)):
+                    rejected.append(name)
+            except cv2.error:
+                if requested is not None:
+                    rejected.append(name)
+        with self.lock:
+            self.readback, self.rejected = values, rejected
+
     def run(self):
         """Read server camera frames until switched off, retrying disconnected devices."""
         while not self.camera_stop.is_set():
             camera = cv2.VideoCapture(self.camera)
             try:
-                size = self.resolution
-                if not size and (isinstance(self.camera, int) or str(self.camera).startswith("/dev/video")):
-                    size = (1920, 1080)
-                if size:
-                    camera.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-                    camera.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
-                    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
+                self.apply_setup(camera)
                 while not self.camera_stop.is_set():
                     ok, frame = camera.read()
                     if not ok:
@@ -584,6 +642,8 @@ class Vision:
         return {"boardSource": self.latest.get("boardSource", "none") if self.ready else "none",
                 "landmarksDetected": bool(self.ready and self.latest.get("landmarksDetected")),
                 "resolution": self.frame_size if self.ready else None,
+                "cameraSetup": {**self.setup, "sizes": SIZES, "values": self.readback,
+                                "names": list(CONTROLS), "rejected": self.rejected},
                 "cameraMode": self.mode, "preferredCamera": self.preferred,
                 "cameraReady": self.ready, "cameraId": str(self.camera) if self.camera is not None else None,
                 "referenceReady": self.empty is not None, "calibrationReady": self.empty is not None,
