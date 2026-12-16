@@ -23,7 +23,7 @@
     <a href="./?setup" class="setup-link">Camera setup</a>
     <a href="./" aria-current="page">Live throw</a>
     <a href="./debug">Camera debug</a>
-    <a href="./training">Model training</a>
+    <a href="./training">Detector training</a>
   </nav>
   <main>
     <div class="page-heading">
@@ -64,7 +64,8 @@
         <div id="host-policy" hidden>
           <button type="button" id="rescan" class="button secondary">Refresh cameras</button>
           <label class="overlay-toggle"><input type="checkbox" id="auto-camera">
-            <span class="switch" aria-hidden="true"></span>Auto during games</label>
+            <span class="switch" aria-hidden="true"></span>Start camera for X01 games</label>
+          <small>Turning this on also enables Save visit images in Local learning. The camera waits between games.</small>
           <p id="camera-policy"></p>
         </div>
         <div id="stage" class="stage">

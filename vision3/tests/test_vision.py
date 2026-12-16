@@ -58,6 +58,20 @@ class VisionTest(unittest.TestCase):
         self.vision.capture()
         return self.feed(self.empty)
 
+    def test_guided_setup(self):
+        """Reject stale calibration and preserve the selected device in standby."""
+        v = self.vision
+        self.capture()
+        v.enabled = True
+        v.learning = Mock(base=v.model)
+        revision = v.learning_reference()
+        with self.assertRaises(RuntimeError):
+            v.enable_learning("stale")
+        v.learning.configure.assert_not_called()
+        v.enable_learning(revision)
+        self.assertEqual((v.mode, v.preferred, v.learning_reference()), ("auto", 0, revision))
+        v.learning.configure.assert_called_once_with(dict(collection=True, training=True, review=False))
+
     def test_bundled_model(self):
         """Check the deployed graph's output layout with a synthetic frame."""
         from src.config import load_config

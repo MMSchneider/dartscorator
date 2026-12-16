@@ -14,20 +14,20 @@
     <a href="./?setup" class="setup-link">Camera setup</a>
     <a href="./">Live throw</a>
     <a href="./debug">Camera debug</a>
-    <a href="./training" aria-current="page">Model training</a>
+    <a href="./training" aria-current="page">Detector training</a>
   </nav>
   <main class="vision-page">
-    <header class="page-heading"><div><h1>Model training</h1>
-      <p>Evaluate and manage dart detector models. Local learning handles X01 score combinations separately.</p>
+    <header class="page-heading"><div><h1>Detector training</h1>
+      <p>Optional tools for locating dart tips. For automatic learning from keypad scores, follow the guide in Local learning. No changes are needed here.</p>
       <p id="status" role="status"></p>
     </div></header>
     <div class="vision-views">
       <section class="panel tool-panel">
         <h2>Collection and readiness</h2>
-        <label class="overlay-toggle"><input id="collection" type="checkbox" disabled><span class="switch"></span>Collect training samples</label>
+        <label class="overlay-toggle"><input id="collection" type="checkbox" disabled><span class="switch"></span>Save examples for the dart detector</label>
         <p id="samples"></p>
         <ul id="skips"></ul>
-        <label class="overlay-toggle"><input id="retraining" type="checkbox" disabled><span class="switch"></span>Automatic retraining</label>
+        <label class="overlay-toggle"><input id="retraining" type="checkbox" disabled><span class="switch"></span>Retrain the detector automatically</label>
         <p id="trigger"></p>
         <ul id="readiness"></ul>
       </section>

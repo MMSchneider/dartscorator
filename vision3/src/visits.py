@@ -327,6 +327,10 @@ class Archive:
         if reason and self.options["retention"] == "accepted":
             audit(self.db, "quarantined", game=game, turn=turn, kind=kind, reason=reason)
             return
+        # Apply optional review after quality retention, so good frames can wait
+        # for approval even when the user discards automatic quality rejects.
+        if self.options.get("review") and not reason:
+            reason = "awaiting review"
         sid = uuid.uuid4().hex
         # Split by game to keep adjacent views of the same game together.
         split = "validation" if int(hashlib.sha256(game.encode()).hexdigest(), 16) % 5 == 0 else "train"

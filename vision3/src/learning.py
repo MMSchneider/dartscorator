@@ -17,6 +17,7 @@
 """Bounded Vision 3 ingestion and a cooperative, low-priority residual training worker."""
 
 from collections import Counter
+from contextlib import closing
 import json
 import logging
 import os
@@ -34,6 +35,11 @@ from src import score_head as head
 from src.vision import Vision
 from src.visits import Archive, audit, initialize, log, validate_event
 
+# Keep the setup guide, sampling window and training gates in sync.
+VALIDATION_LIMIT = 256
+MIN_VALIDATION_VISITS = 5
+MIN_VALIDATION_EMPTY = 3
+
 DEFAULTS = dict(
     collection=True,
     training=True,
@@ -43,6 +49,7 @@ DEFAULTS = dict(
     cpu=60,
     storageMB=2048,
     retention="all",
+    review=False,
     minGain=0.01,
     rollback=0.1,
     maxHeadMs=4,
@@ -76,7 +83,7 @@ def validate_settings(changes):
         elif key == "retention" and value in ("all", "accepted"):
             continue
         elif (
-            key not in ("collection", "training", "gpu")
+            key not in ("collection", "training", "gpu", "review")
             or type(value) is not bool
             or (key == "gpu" and value)
         ):
@@ -146,7 +153,7 @@ def balanced(rows, seed):
 
 
 class Learning:
-    """Share immutable head snapshots with inference. Only background threads write samples."""
+    """Share immutable heads with inference and serialize archive edits through SQLite."""
 
     def __init__(self, path, vision):
         self.path = Path(path)
@@ -395,10 +402,105 @@ class Learning:
                     training=self.options["training"], worker=self.status_text,
                     limit=bool(archive and archive.limit), error=bool(self.error))
 
+    def gallery(self, page, group):
+        """List twelve gameplay captures per page, without exposing player IDs, blobs or paths."""
+        conditions = {"all": "1", "review": "reason!=''", "train": "reason='' AND split='train'",
+                      "validation": "reason='' AND split='validation'"}
+        if group not in conditions or not 0 <= page <= 1000000:
+            raise ValueError("Invalid image filter or page.")
+        where = conditions[group] + " AND image IS NOT NULL"
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            count = db.execute("SELECT count(*) FROM visits WHERE " + where).fetchone()[0]
+            page = min(page, max(0, (count - 1) // 12))
+            rows = db.execute(f"""SELECT id, captured, labels, reason, split, revision, trained,
+                json_extract(metadata,'$.model') FROM visits WHERE {where}
+                ORDER BY captured DESC, id DESC LIMIT 12 OFFSET ?""", (page * 12,))
+            items = [dict(id=sid, captured=at, labels=json.loads(labels), reason=reason,
+                          split=split, revision=rev, trained=trained >= rev, compatible=model == self.base)
+                     for sid, at, labels, reason, split, rev, trained, model in rows]
+        return dict(items=items, page=page, total=count, review=self.options["review"])
+
+    def photo(self, sid, thumbnail):
+        """Read a single archive JPEG by visit ID. Decode thumbnails outside the database."""
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT jpeg FROM visits JOIN images ON image=hash WHERE id=?", (sid,)).fetchone()
+        if not row:
+            raise LookupError("Image no longer exists.")
+        if not thumbnail:
+            return row[0]
+        import cv2
+        image = cv2.imdecode(np.frombuffer(row[0], np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
+        if image is None:
+            raise ValueError("Unreadable image.")
+        scale = min(1, 420 / max(image.shape[:2]))
+        if scale < 1:
+            image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 82])[1].tobytes()
+
+    def review_image(self, sid, revision, action):
+        """Change eligibility or delete a gameplay image, retaining its original game split.
+
+        Revision checks protect against concurrent undo, correction and review. A missing
+        member invalidates dependent heads, just like a correction to an existing label.
+        """
+        if (not isinstance(sid, str) or type(revision) is not int or
+                action not in ("approve", "exclude", "delete")):
+            raise ValueError("Invalid review request.")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""SELECT image, reason, revision, kind, game, turn, metadata
+                                FROM visits WHERE id=? AND image IS NOT NULL""", (sid,)).fetchone()
+            if not row or row[2] != revision:
+                raise LookupError("This capture has changed. Refresh the gallery.")
+            digest, reason, _, kind, game, turn, raw = row
+            if action == "delete":
+                db.execute("DELETE FROM visits WHERE id=?", (sid,))
+                db.execute("DELETE FROM images WHERE hash=? AND NOT EXISTS "
+                           "(SELECT 1 FROM visits WHERE image=?)", (digest, digest))
+                event, reason = "deleted", "deleted"
+            else:
+                metadata = json.loads(raw)
+                if reason in ("cancelled", "conflict") or metadata.get("model") != self.base:
+                    raise ValueError("This capture cannot be used with the current labels or detector.")
+                if (action == "approve") != bool(reason):
+                    raise ValueError("The capture already has that review status.")
+                metadata.setdefault("originalQuality", metadata.get("quality", ""))
+                reason = "" if action == "approve" else "excluded"
+                # A subsequent score correction must respect the reviewer's decision.
+                metadata["quality"] = reason
+                db.execute("""UPDATE visits SET reason=?, metadata=?, revision=revision+1, updated=?
+                              WHERE id=?""", (reason, json.dumps(metadata), time.time(), sid))
+                event = "accepted" if not reason else "excluded"
+            audit(db, event, sample=sid, kind=kind, game=game, turn=turn, reason=reason, review=True)
+        if action == "delete" and self.archive:
+            self.archive.limit = False
+        self.last_evaluation = 0
+
+    def readiness(self, db):
+        """Count eligible examples for this detector and the trainer’s bounded validation set."""
+        waiting, visits, empty, held = db.execute("""
+            SELECT count(*) FILTER(WHERE split='train' AND reason='' AND revision>trained),
+                   count(*) FILTER(WHERE split='train' AND reason='' AND kind='manual'),
+                   count(*) FILTER(WHERE split='train' AND reason='' AND kind='empty'),
+                   count(*) FILTER(WHERE reason='awaiting review')
+            FROM visits WHERE json_extract(metadata,'$.model')=?""", (self.base,)).fetchone()
+        checks, clears = db.execute("""
+            SELECT count(*) FILTER(WHERE kind='manual'), count(*) FILTER(WHERE kind='empty')
+            FROM (SELECT kind FROM visits WHERE split='validation' AND reason=''
+                  AND json_extract(metadata,'$.model')=? ORDER BY updated,id LIMIT ?)""",
+            (self.base, VALIDATION_LIMIT)).fetchone()
+        return dict(waiting=waiting, visits=visits, empty=empty, review=held,
+                    validationVisits=checks, validationEmpty=clears,
+                    requiredVisits=MIN_VALIDATION_VISITS, requiredEmpty=MIN_VALIDATION_EMPTY,
+                    compatible=self.vision.model == self.base,
+                    resuming=bool(db.execute("SELECT 1 FROM progress WHERE base=?", (self.base,)).fetchone()))
+
     def status(self):
         """Return counts and measurements only. Images and individual labels remain private."""
         db = self.connect()
         try:
+            db.execute("BEGIN")
             total, manual, empty, waiting, used, quarantine = db.execute("""SELECT count(*),
                 count(*) FILTER(WHERE kind='manual'),count(*) FILTER(WHERE kind='empty'),
                 count(*) FILTER(WHERE reason='' AND split='train' AND revision>trained),
@@ -409,6 +511,7 @@ class Learning:
             image_bytes = db.execute("SELECT coalesce(sum(length(jpeg)),0) FROM images").fetchone()[0]
             return dict(
                 settings=self.options,
+                readiness=self.readiness(db),
                 storageMiB=image_bytes / 1048576,
                 total=total,
                 manual=manual,
@@ -500,7 +603,7 @@ class Learning:
         state = json.loads(prior[0]) if prior else {}
         resume = state.get("rows")
         train = examples(db, self.base, "train", resume=resume)
-        validation = examples(db, self.base, "validation", 256, resume=resume)
+        validation = examples(db, self.base, "validation", VALIDATION_LIMIT, resume=resume)
         if resume:
             records = {(r[0], r[1]): r for r in train + validation}
             if set(map(tuple, resume)) != set(records) or state["parent"] != self.active[0]:
@@ -513,8 +616,8 @@ class Learning:
             not train
             or not any(r[3] == ["EMPTY_BOARD"] for r in train)
             or not any(r[3] != ["EMPTY_BOARD"] for r in train)
-            or sum(r[3] == ["EMPTY_BOARD"] for r in validation) < 3
-            or sum(r[3] != ["EMPTY_BOARD"] for r in validation) < 5
+            or sum(r[3] == ["EMPTY_BOARD"] for r in validation) < MIN_VALIDATION_EMPTY
+            or sum(r[3] != ["EMPTY_BOARD"] for r in validation) < MIN_VALIDATION_VISITS
         ):
             self.status_text = "waiting for replay and validation"
             return True
@@ -610,8 +713,8 @@ class Learning:
         invalid = db.execute(
             """WITH RECURSIVE lineage(id) AS (
                             SELECT ? UNION ALL SELECT parent FROM models JOIN lineage USING(id) WHERE parent IS NOT NULL)
-                            SELECT 1 FROM members m JOIN visits v ON m.sample=v.id
-                            WHERE m.model IN (SELECT id FROM lineage) AND m.revision!=v.revision LIMIT 1""",
+                            SELECT 1 FROM members m LEFT JOIN visits v ON m.sample=v.id
+                            WHERE m.model IN (SELECT id FROM lineage) AND (v.id IS NULL OR m.revision!=v.revision) LIMIT 1""",
             (mid,),
         ).fetchone()
         if self.rollback_request.is_set():

@@ -54,6 +54,8 @@
       } else if (recent && last.saved) {
         text = "✓ Labeled frame saved · " + data.count;
         tone = "saved";
+      } else if (recent && last.reason === "awaiting review") {
+        text = "Image saved · awaiting review";
       } else if (recent) {
         text = last.reason === "cancelled" ? "Label removed · " + count : "Skipped · " + last.reason;
         tone = "warning";

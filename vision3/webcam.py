@@ -87,6 +87,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
         if sequence is not None:
             self.send_header("X-Frame-Sequence", str(sequence))
         self.send_header("Content-Type", media_type)
+        if media_type == "image/jpeg":
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -174,6 +176,22 @@ class WebcamHandler(BaseHTTPRequestHandler):
             return self.send_json(200, {"enabled": self.vision.enabled})
         if not self.vision.enabled:
             return self.send_json(409, {"detail": "Enable Vision 3 in Vision settings first."})
+        if path in ("/api/v1/captures", "/api/v1/captures/image"):
+            if not self.vision.learning:
+                return self.send_json(503, {"error": "Local learning is unavailable."})
+            if not self.same_origin() or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                return self.send_error(403)
+            query = parse_qs(urlsplit(self.path).query)
+            try:
+                if path.endswith("/image"):
+                    image = self.vision.learning.photo(query.get("id", [""])[0], query.get("size") == ["thumb"])
+                    return self.send_content(200, image, "image/jpeg")
+                page = int(query.get("page", ["0"])[0])
+                return self.send_json(200, self.vision.learning.gallery(page, query.get("group", ["all"])[0]))
+            except LookupError as error:
+                return self.send_json(404, {"error": str(error)})
+            except ValueError as error:
+                return self.send_json(400, {"error": str(error)})
         if path == "/api/v1/preview.jpg":
             after = parse_qs(urlsplit(self.path).query).get("after", [None])[0]
             current = self.vision.preview_jpeg(after)
@@ -318,6 +336,7 @@ class WebcamHandler(BaseHTTPRequestHandler):
             if path == "/api/v1/preview":
                 data["region"] = self.vision.manual_region
                 data["zoom"] = self.vision.zoom
+                data["saveVisits"] = bool(self.vision.learning and self.vision.learning.options["collection"])
         self.send_json(200, data)
 
     def vision_post(self, path):
@@ -329,6 +348,20 @@ class WebcamHandler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 raise ValueError("Expected a JSON object.")
+            if path == "/api/v1/learning-setup":
+                try:
+                    self.vision.enable_learning(payload.get("reference"))
+                except RuntimeError as error:
+                    return self.send_json(409, {"error": str(error)})
+                return self.send_json(200, {"saved": True})
+            if path == "/api/v1/captures":
+                if not self.vision.learning:
+                    return self.send_json(503, {"error": "Local learning is unavailable."})
+                try:
+                    self.vision.learning.review_image(payload.get("id"), payload.get("revision"), payload.get("action"))
+                except LookupError as error:
+                    return self.send_json(409, {"error": str(error)})
+                return self.send_json(200, {"saved": True})
             if path == "/api/v1/camera-setup":
                 try:
                     self.vision.configure(payload.get("cameraId"), payload.get("size"), payload.get("controls"))
@@ -337,7 +370,14 @@ class WebcamHandler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"saved": True})
             if path == "/api/v1/cameras":
                 try:
+                    # Only the explicit combined camera/collection switch opts into saving photos.
+                    # Changing a device index alone must preserve a separate collection opt-out.
+                    enable_visits = payload.get("mode") == "auto" and payload.get("saveVisits") is True
+                    if enable_visits and not self.vision.learning:
+                        return self.send_json(503, {"error": "Local learning is unavailable."})
                     self.vision.change_camera(payload.get("mode"), payload.get("index"))
+                    if enable_visits and not self.vision.learning.options["collection"]:
+                        self.vision.learning.configure({"collection": True})
                 except RuntimeError as error:
                     return self.send_json(409, {"error": str(error)})
                 return self.send_json(200, {"mode": self.vision.mode})

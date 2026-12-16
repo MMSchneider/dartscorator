@@ -38,7 +38,7 @@ for (const version of [2, 3]) {
     panel.hidden = on !== true;
     if (panel.hidden) panel.querySelectorAll("iframe").forEach(frame => frame.remove());
     status.textContent = on === null ? name + " is not running on this installation."
-      : on ? (link ? name + " is on. Open its page to choose the camera." : "Vision 3 is on. Choose a tool below.")
+      : on ? (link ? name + " is on. Open its page to choose the camera." : "Vision 3 is on. Start with Local learning below.")
       : name + " is off.";
   }
 
@@ -76,7 +76,7 @@ function setupVision3Tabs(workspace) {
       view.dispatchEvent(new Event("v3-show"));
       return;
     }
-    if (view.firstElementChild) return;
+    if (view.querySelector("iframe")) return;
     const frame = document.createElement("iframe");
     frame.title = selected.textContent;
     frame.src = view.dataset.src;
@@ -103,6 +103,7 @@ function setupVision3Tabs(workspace) {
       document.getElementById(item.getAttribute("aria-controls")).hidden = item !== tab;
     }
     showView();
+    workspace.dispatchEvent(new CustomEvent("v3-tab-change", {detail: tab.id}));
   }
 
   tabs.forEach((tab, index) => {

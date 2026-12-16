@@ -110,6 +110,28 @@ async function change(path, data) {
   }
 }
 
+/** Attach a keyboard-accessible explanation beside a switch, heading or action. */
+function explain(target, id, text) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "training-help";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "i";
+  button.setAttribute("aria-label", "About " + (target.textContent.trim() || "sample counts"));
+  button.setAttribute("aria-controls", id);
+  button.setAttribute("aria-expanded", "false");
+  const description = document.createElement("p");
+  description.id = id;
+  description.hidden = true;
+  description.textContent = text;
+  button.onclick = () => {
+    description.hidden = !description.hidden;
+    button.setAttribute("aria-expanded", String(!description.hidden));
+  };
+  target.before(wrapper);
+  wrapper.append(target, button, description);
+}
+
 if (debug) {
   /** Keep the filter units visible as the user adjusts each preview slider. */
   function showFilters() {
@@ -125,6 +147,20 @@ if (debug) {
   };
   get("show-mask").onchange = renderFrame;
 } else {
+  const topics = {
+    collection: "Saves detector mistakes on empty boards and evidence for confirmed dart positions. This is separate from X01 visit photos. Leave it off if you only want to learn from keypad scores.",
+    retraining: "Runs detector training when the camera is idle, enough examples are ready and the listed training files are installed. Missing files here do not stop Local learning.",
+    activate: "Switches to the approved detector. Check its results first. Models learned from X01 scores are specific to their detector version.",
+    rollback: "Restores the previous dart detector. This does not restore deleted images or change match scores.",
+    boundary: "Delays activation of an approved detector until the worker receives a game boundary event, so the model need not change during play.",
+  };
+  for (const [id, text] of Object.entries(topics)) {
+    const control = get(id);
+    explain(control.closest("label") || control, "about-" + id, text);
+  }
+  explain(get("samples"), "about-samples", "Negatives show empty boards. Positives have confirmed dart labels. Held-out images test accuracy and stay separate from the training set.");
+  explain(get("run").previousElementSibling, "about-run", "Shows the current training step, elapsed time and number of passes through the data. Open the log for technical details if a run fails.");
+  explain(get("evaluation").previousElementSibling, "about-evaluation", "A phantom is a dart reported on an empty board. Fewer phantoms are better. Real-throw checks also measure whether the new detector still recognizes actual darts.");
   get("activate").onclick = () => change("activate-model", {});
   get("rollback").onclick = () => change("rollback-model", {});
   get("boundary").onchange = event => change("boundary-activation", {enabled: event.target.checked});

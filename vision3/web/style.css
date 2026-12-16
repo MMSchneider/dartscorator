@@ -293,3 +293,11 @@ body.in-settings { min-width: 0; background: transparent; --accent: #90c0ff; }
 .hardware-panel[inert], .overlay-toggle:has(input:disabled) { opacity: .6; }
 .in-settings .primary:hover:not(:disabled) { background: #b6d6ff; }
 .camera-controls[hidden] + #host-policy[hidden] + .stage { margin-top: 14px; }
+
+/* Training explanations remain outside switch labels so help never toggles a setting. */
+.training-help { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.training-help > button[aria-expanded] { border-radius: 50%; width: 23px; height: 23px; padding: 0; font: bold 15px Georgia, serif; color: var(--accent); }
+.training-help > button[aria-expanded=true] { background: var(--accent); color: var(--inset); }
+.training-help > p[id^=about-] { grid-column: 1 / -1; border-left: 2px solid var(--accent); padding-left: 12px; }
+#host-policy small { color: var(--muted); line-height: 1.5; font-size: 12px; }
+#camera-policy { color: var(--teal); }

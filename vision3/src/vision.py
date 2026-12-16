@@ -121,7 +121,8 @@ class Vision:
         # Camera power is independent of the lifetime of the training worker.
         self.learning = None
         self.camera_stop = threading.Event()
-        self.power_lock = threading.Lock()
+        # Guided setup checks the reference and then reuses change_camera atomically.
+        self.power_lock = threading.RLock()
         self.enabled = False
         self.thread = None
 
@@ -227,6 +228,41 @@ class Vision:
                     self.db.execute("INSERT OR REPLACE INTO settings VALUES ('game_camera', ?)", (str(index),))
                     self.discover_default = False
                     self.preferred = index
+
+    def learning_reference(self):
+        """Identify a saved calibration for this device even while X01 is in standby.
+
+        The live referenceReady flag is deliberately false when no frames are flowing.
+        A saved revision still has to pass the geometry check on the next live frame.
+        """
+        device = self.camera if self.camera is not None else self.preferred
+        if not self.reference or self.reference_invalid or self.pending is not None:
+            return None
+        record = self.reference[0]
+        if record["geometry"]["cameraId"] != str(device):
+            return None
+        if self.camera is not None and not (self.ready and self.empty is not None):
+            return None
+        return record["revision"]
+
+    def enable_learning(self, revision):
+        """Apply the X01 preset to a calibrated camera without altering detector training.
+
+        Device paths are startup-only sources. Keep them running rather than silently
+        replacing them with a numbered webcam. Existing review decisions are retained.
+        """
+        with self.power_lock:
+            with self.lock:
+                if not self.enabled or not self.learning:
+                    raise RuntimeError("Enable Vision 3 and check the local learning worker.")
+                if not revision or revision != self.learning_reference():
+                    raise RuntimeError("Camera or calibration changed. Check Camera setup and retry.")
+                if self.learning.base != self.model:
+                    raise RuntimeError("Restart Vision 3 to load the current detector for learning.")
+                device = self.camera if self.camera is not None else self.preferred
+            if isinstance(device, int) and self.mode != "auto":
+                self.change_camera("auto", device)
+            self.learning.configure({"collection": True, "training": True, "review": False})
 
     def load_setup(self):
         """Load capture requests for this source only. Readbacks belong to one open stream."""
@@ -686,6 +722,8 @@ class Vision:
                                 "names": list(CONTROLS), "rejected": self.rejected},
                 "cameraMode": self.mode, "preferredCamera": self.preferred,
                 "cameraReady": self.ready, "cameraId": str(self.camera) if self.camera is not None else None,
+                "learningReference": self.learning_reference(),
+                "startupPath": self.mode == "configured" and isinstance(self.camera, str),
                 "referenceReady": self.empty is not None, "calibrationReady": self.empty is not None,
                 "cameraConfigured": self.camera is not None, "visionAvailable": self.ready and self.empty is not None, "state": self.state,
                 "capturePending": self.pending is not None, "modelVersion": self.model,

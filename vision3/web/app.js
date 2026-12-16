@@ -946,13 +946,13 @@ function updateHostButton() {
   setText(byId("camera-action"), stop ? "Stop camera" : running ? "Switch camera" : "Start camera");
 }
 
-/** Only an explicit user action can start or stop the worker's shared camera. */
-async function changeHostCamera(policy) {
+/** Switch the shared camera. Only an explicit X01 opt-in may also enable visit storage. */
+async function changeHostCamera(policy, saveVisits = false) {
   if (switching) return;
   switching = autoCamera.disabled = cameraButton.disabled = camera.disabled = true;
   try {
     const mode = policy ?? (camera.value === hostId ? "off" : camera.value === "configured" ? "configured" : "manual");
-    await updateVision("cameras", {mode, index: Number(camera.value)});
+    await updateVision("cameras", {mode, index: Number(camera.value), saveVisits});
     showNotice();
   } catch (error) {
     showNotice(error.message);
@@ -1062,7 +1062,7 @@ async function watchServerCamera() {
     byId("host-policy").hidden = false;
     applyCrop.hidden = manualCalibration.hidden = false;
     updateSetup = cameraSetup(document.querySelector(".board-panel"), "./api/v1/");
-    autoCamera.onchange = () => changeHostCamera(autoCamera.checked ? "auto" : "off");
+    autoCamera.onchange = () => changeHostCamera(autoCamera.checked ? "auto" : "off", autoCamera.checked);
     byId("rescan").onclick = () => listHostCameras(camera.value).catch(error => showNotice(error.message));
     void listHostCameras(initial.cameraMode === "configured" ? "configured" : String(initial.preferredCamera))
       .catch(error => showNotice(error.message));
@@ -1097,7 +1097,8 @@ async function watchServerCamera() {
         autoCamera.checked = frame.cameraMode === "auto";
         setText(byId("camera-policy"), camera.value !== hostId && hostId !== null ?
           "Switch camera to edit the selected device." : autoCamera.checked ?
-          "Starts with X01 when visit collection is on. Stops after play." :
+          !frame.saveVisits ? "Paused. Enable Save visit images in Local learning to resume." :
+          frame.cameraConfigured ? "X01 game in progress. Camera running." : "Waiting for an X01 game." :
           camera.value === "configured" ? "Select a numbered device for automatic start." :
           frame.cameraConfigured ? "Shared across all tabs until stopped." : "Automatic start is off.");
         updateHostButton();
@@ -1110,7 +1111,13 @@ async function watchServerCamera() {
       capturePhotoButton.disabled = applyCrop.disabled = cropToggle.disabled = digitalZoom.disabled = manualCalibration.disabled = !live;
       const feedStatus = byId("feed-status");
       feedStatus.dataset.live = live;
-      feedStatus.lastChild.nodeValue = live ? "Live" : "Camera off";
+      const waiting = !frame.cameraConfigured && frame.cameraMode === "auto" && frame.saveVisits;
+      feedStatus.lastChild.nodeValue = live ? "Live" : waiting ? "Standby" : "Camera off";
+      if (setupPage) {
+        setText(document.querySelector("#placeholder p"), waiting ?
+          "Starts automatically with X01. Starting manually switches off automatic start." :
+          "Select a camera above to preview the board.");
+      }
       setText(byId("feed-details"), live ? "Host · " + frame.resolution.join(" × ") : "Shared host camera");
       emptyButton.disabled = !live || frame.capturePending;
       byId("reference-status").textContent = !live ? "Start the host camera first." :
@@ -1139,7 +1146,8 @@ async function watchServerCamera() {
       } else if (!frame.landmarksDetected) {
         detail = "Using saved calibration · " + (detail || "Landmarks not visible");
       }
-      boardStatus(frame.referenceReady ? "empty" : "searching", live ? frame.state : "Camera off", detail || "");
+      boardStatus(frame.referenceReady ? "empty" : "searching", live ? frame.state : waiting ? "Standby" : "Camera off",
+        waiting ? "Waiting for an X01 game." : detail || "");
     } catch (error) {
       previewActive = false;
       emptyButton.disabled = true;

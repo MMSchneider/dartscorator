@@ -263,6 +263,16 @@ class LearningTest(unittest.TestCase):
         self.db.commit()
         self.worker.options.update(batch=16, minimum=5, cpu=100)
 
+    def test_setup_progress(self):
+        """Only eligible examples count toward each independent training gate."""
+        self.dataset()
+        self.db.execute("UPDATE visits SET reason='awaiting review' WHERE id='1'")
+        self.db.commit()
+        counts = self.worker.status()["readiness"]
+        self.assertEqual([counts[k] for k in ("waiting", "visits", "empty", "review",
+                                              "validationVisits", "validationEmpty")],
+                         [71, 47, 24, 1, 12, 6])
+
     def test_candidate_resume_rollback(self):
         self.dataset()
         self.worker.busy_until = time.monotonic() + 2
@@ -315,6 +325,62 @@ class LearningTest(unittest.TestCase):
         self.assertTrue(self.worker.paused())
         self.worker.close()
         self.assertFalse(any(t.is_alive() for t in self.worker.threads))
+
+    def test_review_eligibility_and_removal(self):
+        """Hold new photos by choice and retain their original split through review and deletion."""
+        self.worker.archive = self.archive
+        self.worker.configure({"review": True, "retention": "accepted"})
+        self.send("open")
+        self.camera(0)
+        raw = self.camera(3, detected=[1] * 4)
+        self.send("confirm", [18, 5, 6])
+        self.camera(0)
+        self.db.commit()
+        held = self.worker.gallery(0, "review")
+        self.assertEqual(held["total"], 2)
+        item = next(i for i in held["items"] if i["labels"] != ["EMPTY_BOARD"])
+        sid, split = item["id"], item["split"]
+        self.assertEqual(item["reason"], "awaiting review")
+        self.assertFalse(examples(self.db, "base", split))
+        self.assertEqual(self.worker.photo(sid, False), raw)
+        self.assertLess(len(self.worker.photo(sid, True)), len(raw))
+        self.worker.review_image(sid, 1, "approve")
+        self.assertEqual(self.worker.gallery(0, split)["total"], 1)
+        self.assertEqual(examples(self.db, "base", split)[0][3], ["18", "5", "6"])
+        with self.assertRaises(LookupError):
+            self.worker.review_image(sid, 1, "delete")
+        self.worker.review_image(sid, 2, "exclude")
+        self.assertFalse(examples(self.db, "base", split))
+        self.worker.review_image(sid, 3, "delete")
+        self.assertEqual(self.worker.gallery(0, "all")["total"], 1)
+        with self.assertRaises(LookupError):
+            self.worker.photo(sid, False)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM images").fetchone()[0], 1)
+        self.assertEqual(self.worker.feedback("g")["count"], 0)
+
+    def test_review_cannot_resurrect_undo(self):
+        """Only an X01 correction can replace cancelled labels."""
+        self.send("open")
+        self.camera(0)
+        self.camera(3)
+        self.send("confirm", [18, 5, 6])
+        self.send("cancel")
+        self.db.commit()
+        item = self.worker.gallery(0, "all")["items"][0]
+        with self.assertRaises(ValueError):
+            self.worker.review_image(item["id"], item["revision"], "approve")
+        with self.assertRaises(ValueError):
+            self.worker.gallery(0, "unknown")
+
+    def test_deleted_member_invalidates_head(self):
+        """A missing training member has the same rollback semantics as a revised label."""
+        self.dataset()
+        self.assertTrue(self.worker.candidate(self.db))
+        self.assertTrue(self.worker.active[0])
+        with self.db:
+            self.db.execute("DELETE FROM visits WHERE id='3'")
+        self.worker.monitor(self.db)
+        self.assertIsNone(self.worker.active[0])
 
     def test_backup_recovery_export(self):
         from learning_archive import copy_archive, export

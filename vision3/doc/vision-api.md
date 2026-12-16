@@ -49,6 +49,14 @@ candidates can be activated from the training page, which also offers
 rollback. Automatic activation is off by default and requires an
 explicit client game-end event.
 
+## Guided X01 setup
+
+Read `learningReference` from `GET /api/v1/status`. A saved revision can remain available in standby. Live frames must still match its geometry. A null value means setup cannot proceed yet.
+
+Send `POST /api/v1/learning-setup` with `{"reference": <revision>}` using that value. A stale calibration or incompatible detector returns 409. Success returns `{"saved":true}`, enables automatic camera mode for numbered devices, enables X01 collection and training, and disables review for future captures. Existing review decisions, advanced thresholds and detector training settings remain unchanged.
+
+`GET /api/learning` includes `readiness` counts for the current detector. The wizard compares new training revisions with the configured minimum and shows visits and empty boards in the trainer’s bounded validation set separately.
+
 ## HTTP resources
 
 API calls use JSON except for the binary preview and log output. For
@@ -57,6 +65,9 @@ requests and loopback clients share the server's existing local access.
 
 | Method and path | Request | Success |
 | --- | --- | --- |
+| GET `/api/v1/captures` | Optional zero-based `page` and `group` (all, review, train, validation) | 200 with up to 12 X01 sample records, total and review setting |
+| GET `/api/v1/captures/image` | `id` from the gallery and optional `size=thumb` | 200 with an uncached JPEG or 404 |
+| POST `/api/v1/captures` | `id`, `revision` and `action` (approve, exclude, delete) | 200 on success or 409 for stale revisions |
 | GET `/api/v1/status` | None | 200 with camera readiness, reference readiness, board state, collection, and model version |
 | POST `/api/v1/camera-setup` | `{"cameraId":"0","size":"1280x720","controls":{"brightness":64,"contrast":32}}` | 200 after saving the active device's overrides. A changed request restarts capture and invalidates the reference. |
 | GET `/api/v1/observations?after=0` | Optional integer cursor | 200 with up to 200 events and the next cursor |
@@ -73,6 +84,8 @@ requests and loopback clients share the server's existing local access.
 | POST `/api/v1/boundary-activation` | `{"enabled":true}` | 200. Poll the training resource for the updated setting |
 | GET `/api/v1/training-log?run=1` | Numeric job ID | 200 with the last 32 KiB of the worker log |
 | POST `/api/v1/game-events` | Lifecycle or individual score event | 201 on first submission and 200 on an exact retry |
+
+Gallery access requires an enabled worker. PUT `/api/learning` with `{"review":true}` holds future retained images for approval. The camera UI sends `saveVisits:true` with an explicit switch to automatic mode on POST `/api/v1/cameras`. This enables local X01 image collection only. An index change by itself preserves collection preferences.
 
 Status and preview return the requested `cameraSetup.size` and `cameraSetup.controls`.
 Choose a size from `cameraSetup.sizes` or send an empty string for the startup default.
