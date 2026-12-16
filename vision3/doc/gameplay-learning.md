@@ -1,5 +1,14 @@
 # Local gameplay learning
 
+## Compare an angled camera
+
+1. In **Camera setup**, start the intended camera. Save framing that shows the complete double ring, then capture the empty board. If automatic calibration fails, use **Set board landmarks**.
+2. Under **Perspective correction**, compare the two views of the same instant. **Refresh comparison** takes another pair. Look for a round, centered double ring with every segment visible. The main setup preview follows the switch. Turn correction off to edit zoom, crop or landmarks.
+3. Switch correction on between visits. Camera setup, Live throw, change detection, Camera debug and new learning examples use the straightened view. **Capture corrected empty board** saves a lossless reference using the displayed projection and retains the original camera JPEG. After moving the camera, turn correction off and recalibrate first. The camera keeps its own switch and calibration across restarts. Recapture after moving a camera, changing framing or reconnecting devices with different camera indices. If you manually started a camera, restore **Start camera for X01 games** for automatic use.
+4. Play several X01 games in each mode. **Compare camera results** shows matches against your entered fields, counting repeated scores separately and ignoring order. A whole visit matches only when all three scores agree with no extra tips. This compares the detector on different eligible visits, not the learned score model. The same camera number can include multiple positions. Differences in lighting and throws can affect the results.
+
+Correction starts off. It maps the board plane to a square using the four calibrated points. It cannot restore obscured tips or missing image detail. A missing or incompatible reference suspends correction until calibration succeeds. Earlier examples keep their original features and recorded view. The independent detector-training archive continues to use original images with camera-space coordinates.
+
 ## Set up the board
 
 1. Update the worker’s Python environment from the repository root with `python -m pip install -r vision3/requirements-live-opencv.txt` and restart the worker. Managed Linux installations can rerun the native installer with Vision enabled.
@@ -29,7 +38,7 @@ After the last throw, leave the darts in place until the board settles. **Ready 
 
 Start the host camera in **Camera setup**. For an angled or distant board, start with **Digital zoom** at 1× so you can see the full image. Adjust **Crop zoom** to fit the board and drag the square into place, or focus the preview and use the arrow keys. Leave space around the entire double ring. For a centered board you can also turn off **Manual crop** and use digital zoom alone.
 
-Choose **Save zoom and crop** in Camera setup. The worker stores both controls by host camera ID and shares them with Live throw and gameplay learning across restarts. A manual square determines the detector input even when digital zoom magnifies the preview. Without a manual square, the detector uses the centered zoomed rectangle. The archive keeps original images and records the effective crop. Captured images shows that historical detector view by default. Open a photo and select **Show full camera image** to inspect the original. Training uses the features extracted from the detector view at capture time. Browser-only webcam sessions have separate controls.
+Choose **Save zoom and crop** in Camera setup. The worker stores both controls by host camera ID and shares them with Live throw and gameplay learning across restarts. A manual square determines the detector input even when digital zoom magnifies the preview. Without a manual square, the detector uses the centered zoomed rectangle. The X01 archive keeps the original JPEG with the effective crop and, when active, the perspective transform. Training uses the saved feature vectors from that view. No duplicate corrected JPEG is required per visit. Captured images shows that historical detector view by default. Open a photo and select **Show full camera image** to inspect the original. Training uses the features extracted from the detector view at capture time. Browser-only webcam sessions have separate controls.
 
 After changing the detection area, clear the board and capture a fresh empty reference in Vision 3. Use **Reset framing** followed by **Save zoom and crop** to restore the full frame.
 
@@ -45,7 +54,7 @@ Quick removal, occlusion, camera movement or a board that looks unchanged can le
 
 The existing ONNX detector stays frozen. Vision 3 reuses its two confidence maps, projected field counts and image statistics. A small additional model predicts whether each field occurs at least once, twice or three times, plus a separate empty probability. For example, 20, T4, 20 counts two singles and a triple regardless of entry order. The tester displays estimates separately. They never change match scores.
 
-Visit labels cannot identify individual tip coordinates. Improving localization would require separate position supervision, as in the existing localization training workflow. The original detector training corpus is unavailable here.
+Visit labels cannot identify individual tip coordinates. Improving localization would require separate position supervision, as in the existing localization training workflow. The [private detector training pack](../README.md#install-the-private-detector-training-pack) supplies separately labeled D2 images for compatible hosts.
 
 The CPU worker checks for new data every minute by default. It needs 24 new samples by default and held-out examples from separate games including at least five scored visits and three empty frames. It replays up to 1,024 training examples and evaluates up to 256 validation examples. Epoch checkpoints allow interrupted work to resume. Bounded queues can drop frames under load. CPU throttling and pauses after scoring or slow inference are cooperative.
 
@@ -60,6 +69,12 @@ By default, eligible images enter training or validation automatically. Enable *
 Use **Approve**, **Exclude** or **Delete** below a photo without opening it. Tick individual photos or choose **Select this page** for up to twelve. Changing pages or filters clears the selection. The approval count includes only selected photos that can be approved. Each retains its original training or validation assignment. Deletion requires confirmation and applies to all selected photos. A group action stops at the first failed update and reports how many changes were confirmed.
 
 Open a thumbnail to compare the photo with its scores in detail. **Use for training** approves a training example. **Use for validation** keeps evaluation games separate. Cancelled or conflicting scores need correction in X01. Images from a different detector version cannot be approved for the active version. **Exclude from learning** retains the photo for later review. Confirming deletion removes its sample and unshared JPEG from the live archive. Match scores, past backups and audit records remain. The worker checks active score models for changed or deleted samples and rolls affected versions back.
+
+## Reset X01 learning
+
+When your camera position is final, open **Captured images** and choose **Delete all captures** below the gallery. The confirmation shows the whole archive count, including other pages, filters, cameras, empty boards and validation images. Type `DELETE` and confirm to permanently clear the archive, X01 learning history, saved score models and unfinished training. If captures changed during confirmation, review the new count and try again.
+
+The reset preserves match results, settings, camera calibration, separate detector samples, the private pack and external backups. New X01 visits can still be saved immediately. Turn off **Save visit images** in advanced learning settings to pause collection while adjusting the camera. After moving it, recapture an empty board.
 
 ## Preserve the archive
 

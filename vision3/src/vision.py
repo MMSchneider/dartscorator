@@ -33,7 +33,7 @@ import cv2
 import numpy as np
 
 from src.capture import segment_score
-from src.board import R_DOUBLE_OUTER, compute_homography, score_point_mm, warp_points
+from src.board import R_DOUBLE_OUTER, canonical_cal_points_norm, compute_homography, score_point_mm, warp_points
 
 
 # OpenCV uses backend-specific units. Never scale them to a fictitious percentage.
@@ -58,6 +58,9 @@ class Vision:
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
             CREATE TABLE IF NOT EXISTS reference (id INTEGER PRIMARY KEY, metadata TEXT, image BLOB);
+            CREATE TABLE IF NOT EXISTS corrected_reference (
+                camera TEXT PRIMARY KEY, revision TEXT NOT NULL, image BLOB NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS observations (id INTEGER PRIMARY KEY, payload TEXT);
             CREATE TABLE IF NOT EXISTS throws (
                 observation INTEGER PRIMARY KEY, metadata TEXT, before_image BLOB, after_image BLOB
@@ -95,12 +98,14 @@ class Vision:
         self.detector = detector
         self.model = model
         self.load_framing()
-        self.capture_board = None
+        self.capture_board = self.capture_projection = None
         self.session = uuid.uuid4().hex
-        self.reference = None
-        row = self.db.execute("SELECT metadata, image FROM reference").fetchone()
-        if row:
-            self.reference = json.loads(row[0]), row[1]
+        # Older installations have one reference and a global invalidation flag.
+        with self.db:
+            if self.db.execute("SELECT 1 FROM settings WHERE key='reference_invalid' AND value='true'").fetchone():
+                self.db.execute("UPDATE reference SET metadata=json_set(metadata,'$.invalid',1)")
+            self.db.execute("DELETE FROM settings WHERE key='reference_invalid'")
+        self.load_reference()
         self.empty = self.last = self.previous = None
         self.last_image = None
         self.last_timestamp = None
@@ -115,8 +120,6 @@ class Vision:
         self.frame_size = None
         self.state = "Reference needed"
         self.armed = False
-        invalid = self.db.execute("SELECT value FROM settings WHERE key='reference_invalid'").fetchone()
-        self.reference_invalid = bool(invalid and json.loads(invalid[0]))
         self.stop = threading.Event()
         # Camera power is independent of the lifetime of the training worker.
         self.learning = None
@@ -228,15 +231,18 @@ class Vision:
                     self.db.execute("INSERT OR REPLACE INTO settings VALUES ('game_camera', ?)", (str(index),))
                     self.discover_default = False
                     self.preferred = index
+                    if mode == "auto":
+                        self.load_reference()
 
-    def learning_reference(self):
+    def learning_reference(self, *, preview=False):
         """Identify a saved calibration for this device even while X01 is in standby.
 
         The live referenceReady flag is deliberately false when no frames are flowing.
         A saved revision still has to pass the geometry check on the next live frame.
+        Only preview clients can keep using the old projection during a stable recapture.
         """
         device = self.camera if self.camera is not None else self.preferred
-        if not self.reference or self.reference_invalid or self.pending is not None:
+        if not self.reference or self.reference_invalid or (self.pending is not None and not preview):
             return None
         record = self.reference[0]
         if record["geometry"]["cameraId"] != str(device):
@@ -295,13 +301,13 @@ class Vision:
         with self.frame_lock, self.lock:
             self.thread = None
             self.camera = target
+            self.load_reference()
             if setup is not None:
                 # A changed field of view or exposure invalidates the empty-board comparison.
                 with self.db:
-                    self.db.executemany("INSERT OR REPLACE INTO settings VALUES (?, ?)", [
-                        (f"hardware:{target}", json.dumps(setup)), ("reference_invalid", "true")
-                    ])
-                self.reference_invalid = True
+                    self.db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)",
+                                    (f"hardware:{target}", json.dumps(setup)))
+                    self.invalidate_reference()
             self.load_setup()
             self.ready = False
             self.previous = self.capture_board = None
@@ -349,15 +355,42 @@ class Vision:
         with self.lock:
             self.readback, self.rejected = values, rejected
 
-    def preview_jpeg(self, after):
+    def comparison_views(self, revision):
+        """Render both sides from one immutable snapshot without holding the detector lock."""
+        with self.lock:
+            current = self.live_frame
+            correction = self.rectification
+            if (not current or not revision or revision != self.learning_reference(preview=True) or not correction
+                    or self.geometry(current[1]) != self.reference[0]["geometry"]):
+                return None
+        views = {}
+        for key, region in (("original", correction["crop"]), ("corrected", correction)):
+            view = self.framed(current[1], region)[0]
+            scale = min(1, 640 / max(view.shape[:2]))
+            if scale < 1:
+                view = cv2.resize(view, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            views[key] = jpeg(view, 88)
+        return views
+
+    def preview_jpeg(self, after, revision=None):
         """Return (sequence, JPEG) for the latest unseen frame, or None when idle or unchanged."""
         with self.preview_lock:
             current = self.live_frame
             if current is None or str(current[0]) == after:
                 return None
-            if self.live_cache is None or self.live_cache[0] != current[0]:
-                self.live_cache = current[0], jpeg(current[1], quality=85)
-            return self.live_cache
+            # Setup and Live throw request the same revision when displaying a corrected board.
+            correction = None
+            if revision:
+                with self.lock:
+                    if (not self.perspective or not self.rectification or revision != self.learning_reference(preview=True)
+                            or self.geometry(current[1]) != self.reference[0]["geometry"]):
+                        return None
+                    correction = self.rectification
+            key = current[0], revision
+            if self.live_cache is None or self.live_cache[0] != key:
+                view = self.framed(current[1], correction)[0]
+                self.live_cache = key, jpeg(view, quality=85)
+            return current[0], self.live_cache[1]
 
     def analyze_frame(self, frame, timestamp):
         """Keep detection, full-quality capture and learning on the same timestamped frame."""
@@ -416,6 +449,7 @@ class Vision:
             self.camera_stop.wait(2)
 
     def reset_tracking(self):
+        """Discard transient camera comparisons without losing saved reference images."""
         self.empty = self.last = self.previous = None
         self.last_image = self.last_timestamp = None
         self.armed = False
@@ -429,30 +463,129 @@ class Vision:
         self.frame_size = None
         self.state = "Waiting for board to settle" if self.reference else "Reference needed"
 
-    @staticmethod
-    def framed(frame, region):
-        """Return the detector view and pixel origin, retaining the original JPEG for the archive.
+    def reference_gray(self, correction):
+        """Restore the exact corrected baseline, or project a legacy full-size reference once."""
+        metadata, raw = self.reference
+        if correction:
+            row = self.db.execute("""SELECT image FROM corrected_reference
+                WHERE camera=? AND revision=?""", (str(self.camera), metadata["revision"])).fetchone()
+            if row:
+                return self.gray(cv2.imdecode(np.frombuffer(row[0], np.uint8), cv2.IMREAD_COLOR))
+        source = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        return self.gray(self.framed(source, correction)[0])
 
-        Legacy triples scale a square by the short side. Four values scale width and height
-        independently for a centered, aspect-preserving digital zoom.
+    def load_reference(self):
+        """Load the selected device's original empty JPEG, including legacy single-row archives."""
+        device = str(self.camera if self.camera is not None else self.preferred)
+        row = self.db.execute("""SELECT metadata,image FROM reference
+            WHERE json_extract(metadata,'$.geometry.cameraId')=?""", (device,)).fetchone()
+        self.reference = (json.loads(row[0]), row[1]) if row else None
+        self.reference_invalid = bool(row and self.reference[0].get("invalid"))
+        saved = self.db.execute("SELECT value FROM settings WHERE key=?", ("perspective:" + device,)).fetchone()
+        self.perspective = bool(saved and json.loads(saved[0]))
+        self.rectification = self.build_rectification()
+
+    def invalidate_reference(self):
+        """Invalidate only this calibration, leaving other camera positions intact."""
+        self.db.execute("""UPDATE reference SET metadata=json_set(metadata,'$.invalid',1)
+            WHERE json_extract(metadata,'$.geometry.cameraId')=?""", (str(self.camera),))
+        self.reference_invalid = True
+        self.rectification = None
+
+    def build_rectification(self):
+        """Map full-frame normalized landmarks to a square with the double ring at 75% width.
+
+        Reject folded, singular or clipped scoring regions. Store the normalized matrix
+        alongside each visit so a future calibration never changes its archived view.
         """
+        if not self.reference or self.reference_invalid:
+            return None
+        record = self.reference[0]
+        geometry = record["geometry"]
+        anchors = np.asarray(record["board"]["anchors"], dtype=np.float32)
+        matrix = compute_homography(anchors, canonical_cal_points_norm())
+        if matrix is None or not cv2.isContourConvex(anchors[[0, 3, 1, 2]]):
+            return None
+        inverse = np.linalg.inv(matrix)
+        corners = np.array([[0, 0], [1, 0], [1, 1], [0, 1]])
+        depth = corners @ inverse[2, :2] + inverse[2, 2]
+        if depth.min() <= 0 <= depth.max():
+            return None
+        width, height = geometry["resolution"]
+        crop = geometry["crop"]
+        crop = crop if isinstance(crop, list) else None
+        left, top, w, h = self.bounds(width, height, crop)
+        angles = np.linspace(0, 2 * np.pi, 96, endpoint=False)
+        ring = .5 + .375 * np.column_stack((np.cos(angles), np.sin(angles)))
+        pixels = warp_points(ring, inverse) * [width, height] - [left, top]
+        if (not np.isfinite(pixels).all() or np.any(pixels < -1) or
+                np.any(pixels > np.array([w, h]) + 1)):
+            return None
+        return dict(matrix=matrix.tolist(), side=min(w, h, 1080), crop=crop)
+
+    def set_perspective(self, camera, revision, enabled):
+        """Commit a per-device preference between frames and reset only transient comparisons."""
+        if type(enabled) is not bool:
+            raise ValueError("Choose whether to use perspective correction.")
+        if (self.camera is None or camera != str(self.camera) or not self.ready or self.pending is not None
+                or revision != self.learning_reference() or (enabled and not (revision and self.rectification))):
+            raise ValueError("Camera or calibration changed. Check the empty board and try again.")
+        if enabled == self.perspective:
+            return
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)",
+                            ("perspective:" + camera, json.dumps(enabled)))
+        self.perspective = enabled
+        self.reset_tracking()
+        self.ready = False
+        if self.learning:
+            self.learning.disconnect()
+
+    @staticmethod
+    def bounds(width, height, region):
+        """Return source pixel bounds for legacy square crops or centered digital zoom."""
         if region is None:
-            return frame, 0, 0
-        height, width = frame.shape[:2]
+            return 0, 0, width, height
         if len(region) == 3:
             from src.live import square_crop
 
             x, y, scale = region
-            left, top, w, h = square_crop(width, height, x * width, y * height, scale * min(width, height))
-        else:
-            w, h = max(1, round(width * region[2])), max(1, round(height * region[3]))
-            left, top = (width - w) // 2, (height - h) // 2
-        return frame[top:top + h, left:left + w], left, top
+            return square_crop(width, height, x * width, y * height, scale * min(width, height))
+        w, h = max(1, round(width * region[2])), max(1, round(height * region[3]))
+        return (width - w) // 2, (height - h) // 2, w, h
+
+    @staticmethod
+    def framed(frame, region):
+        """Render the saved detector view. Rectified points require inverse projection, not offsets."""
+        height, width = frame.shape[:2]
+        warp = isinstance(region, dict)
+        left, top, w, h = Vision.bounds(width, height, region["crop"] if warp else region)
+        source = frame[top:top + h, left:left + w]
+        if not warp:
+            return source, left, top
+        side = region["side"]
+        normalized = np.array([[1 / width, 0, left / width], [0, 1 / height, top / height], [0, 0, 1]])
+        transform = np.diag([side, side, 1]) @ region["matrix"] @ normalized
+        return cv2.warpPerspective(source, transform, (side, side)), 0, 0
+
 
     def detect(self, frame):
         """Detect within the saved view, then project landmarks and tips into full-frame coordinates."""
-        view, left, top = self.framed(frame, self.region)
+        correction = self.rectification if (self.perspective and self.rectification and
+            self.reference[0]["geometry"] == self.geometry(frame)) else None
+        view, left, top = self.framed(frame, correction or self.region)
         result = self.detector.detect(view, manual=True)
+        if correction:
+            inverse = np.linalg.inv(correction["matrix"])
+            result["_correction"] = correction
+            result["_comparison"] = self.gray(view)
+            if result["board"]:
+                for name in ("anchors", "ring"):
+                    result["board"][name] = warp_points(np.asarray(result["board"][name]), inverse).tolist()
+            for dart in result["darts"]:
+                tip = warp_points(np.array([[dart["x"], dart["y"]]]), inverse)[0]
+                dart["x"], dart["y"] = tip.tolist()
+            return result
         if self.region is None:
             return result
         height, width = frame.shape[:2]
@@ -470,6 +603,7 @@ class Vision:
         return result
 
     def geometry(self, frame):
+        """Identify raw reference compatibility independently of reversible perspective correction."""
         return {"cameraId": str(self.camera), "resolution": list(frame.shape[1::-1]),
                 "rotation": 0, "crop": list(self.region) if self.region else "full camera frame",
                 "preprocessing": "jpeg-bgr-gray256-blur5-v1",
@@ -506,17 +640,29 @@ class Vision:
             self.load_framing()
             if previous == self.region:
                 return
-            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('reference_invalid', 'true')")
+            self.invalidate_reference()
         if self.learning:
             self.learning.disconnect()
-        self.reference_invalid = True
         self.previous = self.capture_board = None
         self.reset_tracking()
 
     def capture(self, anchors=None):
+        """Refresh a corrected baseline without recalibrating against the warped board.
+
+        New landmarks must be entered in camera space with correction off.
+        """
         if not self.ready:
             raise ValueError("The configured camera is unavailable.")
-        self.capture_board = None
+        if self.pending is not None:
+            raise ValueError("An empty-board capture is already in progress.")
+        self.capture_board = self.capture_projection = None
+        if self.perspective and self.rectification:
+            if anchors is not None:
+                raise ValueError("Turn off correction before setting new landmarks.")
+            if not self.learning_reference():
+                raise ValueError("Wait for the corrected preview before capturing.")
+            self.capture_board = self.reference[0]["board"]
+            self.capture_projection = self.rectification
         if anchors is not None:
             if not isinstance(anchors, list) or len(anchors) != 4:
                 raise ValueError("Provide four calibration landmarks.")
@@ -723,6 +869,10 @@ class Vision:
                 "cameraMode": self.mode, "preferredCamera": self.preferred,
                 "cameraReady": self.ready, "cameraId": str(self.camera) if self.camera is not None else None,
                 "learningReference": self.learning_reference(),
+                "perspective": self.perspective,
+                "previewReference": self.learning_reference(preview=True),
+                "perspectiveAvailable": bool(self.rectification and self.learning_reference(preview=True)),
+                "correctedSize": self.rectification["side"] if self.rectification else None,
                 "startupPath": self.mode == "configured" and isinstance(self.camera, str),
                 "referenceReady": self.empty is not None, "calibrationReady": self.empty is not None,
                 "cameraConfigured": self.camera is not None, "visionAvailable": self.ready and self.empty is not None, "state": self.state,
@@ -750,7 +900,15 @@ class Vision:
         Only the current detector response supplies heatmaps and tips. A compatible empty
         reference may supply geometry when an angled view obscures individual landmarks.
         """
-        gray = self.gray(frame)
+        correction = result.get("_correction")
+        # Never compare a rectified mask with a raw one, including during recapture.
+        if correction != getattr(self, "comparison_view", None):
+            self.previous = self.last = self.empty = None
+            self.stable = 0
+            self.darts.clear()
+            self.armed = False
+            self.comparison_view = correction
+        gray = result.pop("_comparison") if correction else self.gray(frame)
         geometry = self.geometry(frame)
         if self.previous is not None and np.mean(self.difference(gray, self.previous)) < 0.001:
             self.stable += 1
@@ -762,21 +920,36 @@ class Vision:
             if time.monotonic() > self.pending:
                 self.pending = None
                 message = "Capture timed out. Check calibration and wait for the board to settle."
+            elif self.capture_projection != correction:
+                self.pending = None
+                message = "Camera geometry changed. Recalibrate before capturing."
             elif self.stable >= 2 and (self.capture_board or result["board"]):
                 metadata = {"geometry": geometry, "board": self.capture_board or result["board"],
                             "revision": uuid.uuid4().hex, "captureTimestamp": timestamp}
+                # Keep the source for camera-space labels and future edits. A lossless
+                # corrected copy restores the exact detector pixels after a restart.
+                corrected = None
+                if correction:
+                    view = self.framed(frame, correction)[0]
+                    corrected = cv2.imencode(".png", view, [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
                 with self.db:
-                    self.db.execute("INSERT OR REPLACE INTO reference VALUES (1, ?, ?)",
+                    self.db.execute("DELETE FROM corrected_reference WHERE camera=?", (str(self.camera),))
+                    if corrected is not None:
+                        self.db.execute("INSERT INTO corrected_reference VALUES (?,?,?)",
+                                        (str(self.camera), metadata["revision"], corrected))
+                    self.db.execute("DELETE FROM reference WHERE json_extract(metadata,'$.geometry.cameraId')=?",
+                                    (str(self.camera),))
+                    self.db.execute("INSERT INTO reference(metadata,image) VALUES (?,?)",
                                     (json.dumps(metadata), encoded))
-                    self.db.execute("DELETE FROM settings WHERE key='reference_invalid'")
                 self.reference = metadata, encoded
                 self.reference_invalid = False
+                self.rectification = self.build_rectification()
                 self.empty = self.last = gray
                 self.last_image = encoded
                 self.last_timestamp = timestamp
                 self.darts.clear()
                 self.pending = None
-                message = "Empty-board reference captured."
+                message = "Corrected empty board saved." if correction else "Empty-board reference captured."
         elif self.latest.get("message"):
             message = self.latest["message"]
 
@@ -797,18 +970,19 @@ class Vision:
                 compatible = np.median(np.linalg.norm(shift, axis=1)) <= 0.045
             if not compatible:
                 with self.db:
-                    self.db.execute("INSERT OR REPLACE INTO settings VALUES ('reference_invalid', 'true')")
-                self.reference_invalid = True
+                    self.invalidate_reference()
         if self.reference and not self.reference_invalid and self.reference[0]["geometry"] == geometry:
             metadata, reference_image = self.reference
             if self.empty is None:
                 self.last_image = reference_image
                 self.last_timestamp = metadata.get("captureTimestamp")
-                self.empty = self.last = self.gray(cv2.imdecode(
-                    np.frombuffer(reference_image, np.uint8), cv2.IMREAD_COLOR))
+                self.empty = self.last = self.reference_gray(correction)
             board = metadata["board"]
             area = np.zeros_like(gray)
-            cv2.fillPoly(area, [np.rint(np.asarray(board["ring"]) * 255).astype(np.int32)], 1)
+            ring = np.asarray(board["ring"])
+            if correction:
+                ring = warp_points(ring, np.asarray(correction["matrix"]))
+            cv2.fillPoly(area, [np.rint(ring * 255).astype(np.int32)], 1)
             empty_mask = self.difference(gray, self.empty) & area
             mask = self.difference(gray, self.last) & area
             comparison = "Last accepted stable board" if self.darts else "Empty board"
@@ -846,7 +1020,10 @@ class Vision:
                 candidates = []
                 old_candidates = self.previous_candidates(darts)
                 for index, dart in enumerate(darts):
-                    x, y = np.clip(np.rint([dart["x"] * 255, dart["y"] * 255]), 0, 255).astype(int)
+                    point = np.array([[dart["x"], dart["y"]]])
+                    if correction:
+                        point = warp_points(point, np.asarray(correction["matrix"]))
+                    x, y = np.clip(np.rint(point[0] * 255), 0, 255).astype(int)
                     if index in old_candidates:
                         dart["reason"] = "Already accepted"
                     elif not near[y, x] or "label" not in dart:
@@ -897,7 +1074,7 @@ class Vision:
         # Hold one snapshot. Only debug clients need two additional full-resolution JPEGs.
         self.debug_frame = (frame, mask, darts)
         # Keep the actual comparison before a newly accepted throw advances self.last.
-        self.debug_context = (gray, area, comparison_gray, self.empty, self.region)
+        self.debug_context = (gray, area, comparison_gray, self.empty, correction or self.region)
         self.images = {"frame": encoded}
         # Preserve the original JPEG for existing JSON preview clients.
         self.preview = encoded
@@ -918,8 +1095,7 @@ class Vision:
     def framed_debug(snapshot, context, threshold, kernel, use_empty):
         """Render a read-only OpenCV experiment on one snapshot outside the scoring lock.
 
-        Subtract in the same 256-pixel space as scoring and apply the saved crop only
-        when displaying results. Keep the active reference and detector untouched.
+        Use the scoring mask directly in rectified mode and crop full-frame masks otherwise.
         """
         frame, live_mask, darts = snapshot
         gray, area, previous, empty, region = context
@@ -932,6 +1108,9 @@ class Vision:
         for dart in darts:
             x = round((dart["x"] * frame.shape[1] - left) * scale)
             y = round((dart["y"] * frame.shape[0] - top) * scale)
+            if isinstance(region, dict):
+                tip = warp_points(np.array([[dart["x"], dart["y"]]]), np.asarray(region["matrix"]))[0]
+                x, y = map(round, tip * size)
             color = (0, 220, 0) if dart["accepted"] else (0, 160, 255)
             cv2.circle(ai, (x, y), 6, color, 2)
             cv2.putText(ai, dart.get("label", "?"), (x+8, y), cv2.FONT_HERSHEY_SIMPLEX, .5, color, 1)
@@ -945,6 +1124,8 @@ class Vision:
 
         def project(source):
             """Map OpenCV pixels into the displayed crop without a full camera-sized allocation."""
+            if isinstance(region, dict):
+                return cv2.resize(source, size, interpolation=cv2.INTER_NEAREST)
             transform = np.array([[256 * w / frame.shape[1] / size[0], 0, left * 256 / frame.shape[1]],
                                   [0, 256 * h / frame.shape[0] / size[1], top * 256 / frame.shape[0]]])
             return cv2.warpAffine(source, transform, size, flags=cv2.WARP_INVERSE_MAP | cv2.INTER_NEAREST)
@@ -963,7 +1144,15 @@ class Vision:
             return dict(self.images)
         frame, mask, darts = self.debug_frame
         overlay = frame.copy()
-        changed_pixels = cv2.resize(mask, frame.shape[1::-1], interpolation=cv2.INTER_NEAREST) != 0
+        # Legacy debug clients display the raw frame, so map corrected changes back to it.
+        region = self.debug_context[-1] if self.debug_context else None
+        if isinstance(region, dict):
+            width, height = frame.shape[1::-1]
+            to_mask = np.diag([256, 256, 1]) @ region["matrix"] @ np.diag([1 / width, 1 / height, 1])
+            changed_pixels = cv2.warpPerspective(mask, to_mask, (width, height),
+                flags=cv2.WARP_INVERSE_MAP | cv2.INTER_NEAREST) != 0
+        else:
+            changed_pixels = cv2.resize(mask, frame.shape[1::-1], interpolation=cv2.INTER_NEAREST) != 0
         overlay[changed_pixels] = (0, 180, 255)
         ai = frame.copy()
         for dart in darts:

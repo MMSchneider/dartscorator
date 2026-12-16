@@ -195,11 +195,23 @@ class WebcamHandler(BaseHTTPRequestHandler):
             except ValueError as error:
                 return self.send_json(400, {"error": str(error)})
         if path == "/api/v1/preview.jpg":
-            after = parse_qs(urlsplit(self.path).query).get("after", [None])[0]
-            current = self.vision.preview_jpeg(after)
+            query = parse_qs(urlsplit(self.path).query)
+            current = self.vision.preview_jpeg(query.get("after", [None])[0], query.get("corrected", [None])[0])
             if current is None:
                 return self.send_content(204, b"", "image/jpeg")
             return self.send_content(200, current[1], "image/jpeg", current[0])
+        if path == "/api/v1/perspective":
+            from base64 import b64encode
+
+            query = parse_qs(urlsplit(self.path).query)
+            views = self.vision.comparison_views(query.get("reference", [None])[0])
+            if not views:
+                return self.send_json(409, {"error": "Capture a matching empty board before comparing views."})
+            return self.send_json(200, {key: b64encode(value).decode() for key, value in views.items()})
+        if path == "/api/v1/camera-accuracy":
+            if not self.vision.learning:
+                return self.send_json(503, {"error": "Learning history is unavailable."})
+            return self.send_json(200, self.vision.learning.camera_accuracy())
         if path == "/api/v1/cameras":
             return self.send_json(200, self.vision.devices())
         if path == "/api/model":
@@ -336,6 +348,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
                 self.send_json(404, {"error": "Unknown endpoint."})
                 return
             if path == "/api/v1/preview":
+                if data["perspective"] and data["perspectiveAvailable"]:
+                    data["projection"] = self.vision.rectification["matrix"]
                 data["region"] = self.vision.manual_region
                 data["zoom"] = self.vision.zoom
                 data["saveVisits"] = bool(self.vision.learning and self.vision.learning.options["collection"])
@@ -360,6 +374,11 @@ class WebcamHandler(BaseHTTPRequestHandler):
                 if not self.vision.learning:
                     return self.send_json(503, {"error": "Local learning is unavailable."})
                 try:
+                    if payload.get("action") == "reset":
+                        if payload.get("confirm") != "DELETE":
+                            raise ValueError("Confirm deletion of all X01 captures.")
+                        deleted = self.vision.learning.reset_archive(payload.get("revision"))
+                        return self.send_json(200, {"deleted": deleted})
                     self.vision.learning.review_image(payload.get("id"), payload.get("revision"), payload.get("action"))
                 except LookupError as error:
                     return self.send_json(409, {"error": str(error)})
@@ -401,6 +420,12 @@ class WebcamHandler(BaseHTTPRequestHandler):
                     return
                 self.send_json(200, model)
                 return
+            if path == "/api/v1/perspective":
+                with self.vision.frame_lock, self.vision.lock:
+                    self.vision.set_perspective(payload.get("cameraId"), payload.get("reference"),
+                                                payload.get("enabled"))
+                    data = self.vision.status()
+                return self.send_json(200, data)
             if path == "/api/v1/framing":
                 region = payload.get("region")
                 if region is not None and (not isinstance(region, list) or len(region) != 3
@@ -421,6 +446,11 @@ class WebcamHandler(BaseHTTPRequestHandler):
                 if path == "/api/v1/reference":
                     if payload.get("cameraId", str(self.vision.camera)) != str(self.vision.camera):
                         return self.send_json(409, {"error": "Camera changed. Check the preview and retry."})
+                    if "corrected" in payload:
+                        active = self.vision.perspective and self.vision.rectification is not None
+                        expected = self.vision.learning_reference() if active else None
+                        if payload["corrected"] != expected:
+                            return self.send_json(409, {"error": "Preview changed. Check the board and retry."})
                     self.vision.capture(payload.get("anchors"))
                 elif path in ("/api/v1/retraining", "/api/v1/boundary-activation"):
                     if type(payload.get("enabled")) is not bool:
@@ -468,7 +498,7 @@ def main():
     """Resolve model paths, start the worker and release resources on a stop request."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cfg", type=Path, default=ROOT / "configs/deepdarts_d2.yaml")
-    parser.add_argument("--weights", type=Path, help="Override the config's best_model.keras checkpoint")
+    parser.add_argument("--weights", type=Path, default=os.environ.get("DEEPDARTS_WEIGHTS"), help="Override the config's best_model.keras checkpoint")
     parser.add_argument("--backend", choices=("tensorflow", "opencv"),
                         default=os.environ.get("DEEPDARTS_BACKEND", "opencv"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("VISION3_PORT", "8000")))

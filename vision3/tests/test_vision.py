@@ -25,7 +25,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from src.board import canonical_cal_points_norm
+from src.board import canonical_cal_points_norm, warp_points
 from src.vision import Vision, jpeg
 from src.training_jobs import TrainingJobs
 from training.replay_validation import replay_real_visits
@@ -71,6 +71,102 @@ class VisionTest(unittest.TestCase):
         v.enable_learning(revision)
         self.assertEqual((v.mode, v.preferred, v.learning_reference()), ("auto", 0, revision))
         v.learning.configure.assert_called_once_with(dict(collection=True, training=True, review=False))
+
+    def test_perspective(self):
+        """Project an oblique board back to the camera and align the mask with its bull."""
+        v = self.vision
+        with self.assertRaises(ValueError):
+            v.set_perspective("0", None, True)
+        skew = np.array([[.7, .05, .09], [.02, .92, .04], [.08, .01, 1.]])
+        v.capture(warp_points(canonical_cal_points_norm(), skew).tolist())
+        self.feed(self.empty)
+        rev = v.learning_reference()
+        self.assertIsNotNone(v.rectification)
+        with self.assertRaises(ValueError):
+            v.set_perspective("1", rev, True)
+        with self.assertRaises(ValueError):
+            v.set_perspective("0", "stale", True)
+        v.set_perspective("0", rev, True)
+        center = warp_points(np.array([[.5, .5]]), skew)[0]
+        detector = Mock(size=None)
+        v.detector = detector
+        def predict(image, manual):
+            """Return a fresh normalized detector response for each frame."""
+            return {"board": dict(self.board), "darts": [{"x": .5, "y": .5}]}
+        detector.detect.side_effect = predict
+        for tick in range(3):
+            v.analyze_frame(self.empty, tick)
+        self.assertTrue(v.armed)
+        np.testing.assert_allclose(v.latest["candidates"][0]["x"], center[0], atol=1e-5)
+        frame = self.empty.copy()
+        cv2.circle(frame, tuple(np.rint(center * 256).astype(int)), 8, (10, 10, 10), -1)
+        for tick in range(3, 7):
+            v.analyze_frame(frame, tick)
+        self.assertEqual(v.darts[0]["score"], 50)
+        images, fraction = v.framed_debug(v.debug_frame, v.debug_context, 18, 3, True)
+        self.assertGreater(fraction, 0)
+        self.assertGreater(cv2.imdecode(np.frombuffer(images["binary"], np.uint8), 0)[128, 128], 200)
+        v.live_frame = 10, frame
+        self.assertEqual(set(v.comparison_views(rev)), {"original", "corrected"})
+        self.assertNotEqual(v.preview_jpeg(None, rev)[1], v.preview_jpeg(None)[1])
+        other = Vision(self.path, 1, None, "test-model")
+        self.addCleanup(other.db.close)
+        self.assertFalse(other.perspective)
+        self.assertIsNone(other.reference)
+        other.ready = True
+        other.capture()
+        for tick in range(3):
+            other.process(self.empty, jpeg(self.empty), dict(board=self.board, darts=[]), tick)
+        restored = Vision(self.path, 0, None, "test-model")
+        self.addCleanup(restored.db.close)
+        self.assertTrue(restored.perspective)
+        self.assertEqual(restored.reference[0]["revision"], rev)
+        v.set_perspective("0", rev, False)
+        self.assertNotIn("_correction", v.detect(frame))
+        v.set_region([.5, .5, .5])
+        self.assertIsNone(v.rectification)
+
+    def test_corrected_empty_capture(self):
+        """Freeze the displayed projection during capture and reload the exact corrected pixels."""
+        v = self.vision
+        source = np.zeros((256, 384, 3), np.uint8)
+        source[:, :, 1] = np.arange(256, dtype=np.uint8)[:, None]
+        anchors = canonical_cal_points_norm() * [.62, .85] + [.17, .08]
+        v.capture(anchors.tolist())
+        self.feed(source)
+        rev = v.learning_reference()
+        v.set_perspective("0", rev, True)
+        v.detector = Mock(size=None)
+        v.detector.detect.return_value = {"board": None, "darts": []}
+        for tick in range(3):
+            v.analyze_frame(source, tick)
+        projection = v.rectification
+        self.assertIsNotNone(projection)
+        v.live_frame = 10, source
+        with self.assertRaises(ValueError):
+            v.capture(anchors.tolist())
+        v.capture()
+        self.assertIsNone(v.learning_reference())
+        self.assertEqual(v.status()["previewReference"], rev)
+        self.assertTrue(v.status()["perspectiveAvailable"])
+        self.assertIsNotNone(v.preview_jpeg(None, rev))
+        for tick in range(3, 6):
+            v.analyze_frame(source, tick)
+        expected = Vision.framed(source, projection)[0]
+        np.testing.assert_array_equal(v.detector.detect.call_args.args[0], expected)
+        self.assertNotEqual(v.learning_reference(), rev)
+        self.assertEqual(v.rectification, projection)
+        self.assertIsNone(v.preview_jpeg(None, rev))
+        restored = Vision(self.path, 0, None, "test-model")
+        self.addCleanup(restored.db.close)
+        self.assertEqual(restored.reference[1], jpeg(source))
+        np.testing.assert_array_equal(restored.reference_gray(projection), Vision.gray(expected))
+        self.assertEqual(restored.reference_gray(None).shape, (256, 256))
+        v.set_perspective("0", v.learning_reference(), False)
+        v.ready = True
+        v.capture(anchors.tolist())
+        self.feed(source)
+        self.assertIsNone(v.db.execute("SELECT image FROM corrected_reference").fetchone())
 
     def test_bundled_model(self):
         """Check the deployed graph's output layout with a synthetic frame."""

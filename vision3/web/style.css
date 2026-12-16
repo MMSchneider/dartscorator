@@ -301,3 +301,40 @@ body.in-settings { min-width: 0; background: transparent; --accent: #90c0ff; }
 .training-help > p[id^=about-] { grid-column: 1 / -1; border-left: 2px solid var(--accent); padding-left: 12px; }
 #host-policy small { color: var(--muted); line-height: 1.5; font-size: 12px; }
 #camera-policy { color: var(--teal); }
+
+/* Compare one captured frame at a time without resizing the main camera viewport. */
+#perspective-panel { display: grid; gap: 12px; padding: 18px; border-top: 1px solid var(--line); }
+.perspective-heading, .perspective-actions, #perspective-results div {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+}
+#perspective-panel p, .perspective-actions, #perspective-results {
+  color: var(--muted); font-size: 13px; line-height: 1.55; margin: 0;
+}
+#perspective-panel #perspective-hint, #perspective-choice { color: var(--teal); }
+#perspective-hint:empty, .perspective-actions:has(span:empty):has(button[hidden]) { display: none; }
+#perspective-panel .overlay-toggle { font-size: 14px; min-height: 32px; }
+#perspective-panel .button { min-height: 34px; font-size: 12px; }
+#perspective-pair { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#perspective-pair figure {
+  margin: 0; border-radius: 10px; overflow: hidden; background: var(--inset);
+  border: 1px solid var(--line); color: var(--muted);
+}
+#perspective-pair img { display: block; width: 100%; aspect-ratio: 1; background: #080b0c; object-fit: contain; }
+#perspective-pair figcaption { font-size: 13px; font-weight: 600; padding: 10px; text-align: center; }
+#perspective-pair figure.active { border-color: var(--accent); color: var(--accent); }
+#perspective-pair figure.active figcaption::before { content: "✓ "; }
+#perspective-history { border-top: 1px solid var(--line); padding-top: 14px; }
+#perspective-history summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+#perspective-history p { margin: 10px 0; }
+#perspective-results div { padding: 8px 0; border-top: 1px solid var(--line); }
+#perspective-results strong { font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* Keep private pack setup separate from everyday detector controls. */
+.pack-panel { margin-bottom: 16px; }
+.pack-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+#pack-state { font-size: 13px; padding: 6px 10px; border-radius: 8px; color: #ffce90; background: var(--inset); }
+#pack-state[data-ready="true"] { color: var(--teal); }
+.pack-panel summary { font-weight: 600; }
+.pack-panel ol { padding-left: 22px; margin: 12px 0 0; }
+.pack-panel li + li { margin-top: 8px; }
+.pack-panel code { color: var(--text); overflow-wrap: anywhere; }

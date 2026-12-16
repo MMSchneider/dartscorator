@@ -33,6 +33,8 @@ Usage: bash install.sh --native [install|open|stop|status|remove] [options]
   --lan              Allow trusted local network devices (install only)
   --local-only       Bind to this machine (install only, the fresh default)
   --vision           Install the camera service (includes private Python)
+                     Optional detector training: put DartScorator-Vision3-Training.zip
+                     beside install.sh before installing. Leave the ZIP unopened.
   --vision-port PORT Set the private Vision port (default 18083)
   --vision-ai        Install the Vision AI runtime (OpenVINO) and the pinned
                      calibration and dart-tip models (includes --vision)

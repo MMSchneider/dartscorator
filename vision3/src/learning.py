@@ -18,6 +18,7 @@
 
 from collections import Counter
 from contextlib import closing
+import hashlib
 import json
 import logging
 import os
@@ -160,6 +161,11 @@ class Learning:
         self.vision = vision
         self.base = vision.model
         self.rollback_request = threading.Event()
+        # A reset fences both background writers while leaving camera inference independent.
+        self.resetting = threading.Event()
+        self.ingest_lock = threading.Lock()
+        self.training_lock = threading.Lock()
+        self.reset_at = 0.0
         self.stop = threading.Event()
         self.events = queue.Queue(128)
         self.frames = queue.Queue(2)
@@ -285,7 +291,7 @@ class Learning:
             activeHead=self.active[0],
             epoch=self.camera_epoch,
             camera="browser" if browser else str(self.vision.camera),
-            crop=None if browser else self.vision.region,
+            crop=None if browser else result.get("_correction") or self.vision.region,
             verifiedEmpty=not browser and self.vision.state == "Empty board",
             reference=None if browser else result.get("referenceRevision"),
         )
@@ -319,39 +325,44 @@ class Learning:
                 if collecting and self.vision.camera is None and now - self.last_browser > 5:
                     self.vision.game_camera(True)
                     self.auto_camera = True
-                if archive.source and archive.source[-1] != self.camera_epoch:
-                    archive.reset()
-                if not collecting:
-                    if self.auto_camera:
-                        self.vision.game_camera(False)
-                        self.auto_camera = False
-                    archive.reset()
-                    archive.game = None
-                while not self.events.empty():
-                    event, at = self.events.get_nowait()
-                    with db:
-                        archive.event(event, at)
-                try:
-                    image, result, at, context = self.frames.get(timeout=0.1)
-                except queue.Empty:
-                    with db:
-                        archive.expire(time.time())
+                if self.resetting.is_set():
+                    self.stop.wait(.025)
                     continue
-                if context["epoch"] != self.camera_epoch:
-                    continue
-                if collecting and time.time() - at < 2:
-                    with db:
-                        archive.frame(image, result, at, context)
-                mid, matrix = self.active
-                self.prediction = None
-                if mid and result.get("board"):
-                    raw = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
-                    view, _, _ = Vision.framed(raw, context.get("crop"))
-                    vector = head.features(result, Vision.gray(view))
-                    if vector:
-                        self.prediction = dict(
-                            head.decode(head.probabilities(*vector, matrix)), version=mid, at=at
-                        )
+                with self.ingest_lock:
+                    if archive.source and archive.source[-1] != self.camera_epoch:
+                        archive.reset()
+                    if not collecting:
+                        if self.auto_camera:
+                            self.vision.game_camera(False)
+                            self.auto_camera = False
+                        archive.reset()
+                        archive.game = None
+                    while not self.events.empty():
+                        event, at = self.events.get_nowait()
+                        if at >= self.reset_at:
+                            with db:
+                                archive.event(event, at)
+                    try:
+                        image, result, at, context = self.frames.get(timeout=0.1)
+                    except queue.Empty:
+                        with db:
+                            archive.expire(time.time())
+                        continue
+                    if context["epoch"] != self.camera_epoch or at < self.reset_at:
+                        continue
+                    if collecting and time.time() - at < 2:
+                        with db:
+                            archive.frame(image, result, at, context)
+                    mid, matrix = self.active
+                    self.prediction = None
+                    if mid and result.get("board"):
+                        raw = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
+                        view, _, _ = Vision.framed(raw, context.get("crop"))
+                        vector = head.features(result, Vision.gray(view))
+                        if vector:
+                            self.prediction = dict(
+                                head.decode(head.probabilities(*vector, matrix)), version=mid, at=at
+                            )
             except Exception as error:
                 self.failure(error)
                 archive.reset()
@@ -402,6 +413,37 @@ class Learning:
                     training=self.options["training"], worker=self.status_text,
                     limit=bool(archive and archive.limit), error=bool(self.error))
 
+    def camera_accuracy(self):
+        """Compare frozen detector field sets with keypad labels on eligible visits only.
+
+        These are observational results from different visits, never an activation gate.
+        Include missing and extra tips as mismatches. Keep raw labels and photos private.
+        """
+        counts = {}
+        with closing(self.connect()) as db:
+            rows = db.execute("""SELECT json_extract(metadata,'$.camera'),
+                json_type(metadata,'$.crop.matrix'), json_extract(metadata,'$.scores'),labels
+                FROM visits WHERE kind='manual' AND reason='' AND json_extract(metadata,'$.model')=?
+                AND json_type(metadata,'$.scores')='array'""", (self.base,))
+            for camera, matrix, scores, labels in rows:
+                if not camera or camera == "browser":
+                    continue
+                key = (camera, matrix == "array")
+                metric = counts.setdefault(key, dict(camera=camera, corrected=key[1], matches=0,
+                                                     total=0, fields=0, entered=0))
+                truth = json.loads(labels)
+                metric["entered"] += len(truth)
+                metric["total"] += 1
+                try:
+                    predicted = sorted(head.normalize(value) for value in json.loads(scores))
+                except ValueError:
+                    continue
+                # Each prediction can satisfy only one entry, including repeated singles.
+                metric["fields"] += sum((Counter(predicted) & Counter(truth)).values())
+                if predicted == sorted(truth):
+                    metric["matches"] += 1
+        return [counts[key] for key in sorted(counts)]
+
     def gallery(self, page, group):
         """List twelve gameplay captures per page, without exposing player IDs, blobs or paths."""
         conditions = {"all": "1", "review": "reason!=''", "train": "reason='' AND split='train'",
@@ -411,16 +453,17 @@ class Learning:
         where = conditions[group] + " AND image IS NOT NULL"
         with closing(self.connect()) as db:
             db.execute("BEGIN")
+            snapshot = self.archive_snapshot(db)
             count = db.execute("SELECT count(*) FROM visits WHERE " + where).fetchone()[0]
             page = min(page, max(0, (count - 1) // 12))
             rows = db.execute(f"""SELECT id, captured, labels, reason, split, revision, trained,
-                json_extract(metadata,'$.model'), json_type(metadata,'$.crop')='array' FROM visits WHERE {where}
+                json_extract(metadata,'$.model'), json_type(metadata,'$.crop') IN ('array','object') FROM visits WHERE {where}
                 ORDER BY captured DESC, id DESC LIMIT 12 OFFSET ?""", (page * 12,))
             items = [dict(id=sid, captured=at, labels=json.loads(labels), reason=reason,
                           split=split, revision=rev, trained=trained >= rev, compatible=model == self.base,
                           framed=bool(framed))
                      for sid, at, labels, reason, split, rev, trained, model, framed in rows]
-        return dict(items=items, page=page, total=count, review=self.options["review"])
+        return dict(items=items, page=page, total=count, review=self.options["review"], archive=snapshot)
 
     def photo(self, sid, thumbnail, framed=False):
         """Return the original JPEG or render the detector view saved with this visit.
@@ -447,6 +490,45 @@ class Learning:
             image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         quality = 82 if thumbnail else 95
         return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes()
+
+    @staticmethod
+    def archive_snapshot(db):
+        """Bind confirmation to all visits and revisions, independent of filters or pagination."""
+        digest = hashlib.sha256()
+        count = 0
+        for sid, revision in db.execute("SELECT id, revision FROM visits ORDER BY id"):
+            digest.update(json.dumps([sid, revision]).encode())
+            count += 1
+        return dict(count=count, revision=digest.hexdigest())
+
+    def reset_archive(self, revision):
+        """Remove the entire X01 training set and derived heads, retaining settings and calibration."""
+        self.resetting.set()
+        try:
+            with self.training_lock, self.ingest_lock, closing(self.connect()) as db:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    snapshot = self.archive_snapshot(db)
+                    if revision != snapshot["revision"]:
+                        raise LookupError("Captures changed. Check the new total and confirm again.")
+                    for table in ("members", "progress", "models", "visits", "images", "audit"):
+                        db.execute("DELETE FROM " + table)
+                    db.execute("DELETE FROM config WHERE key LIKE 'active:%'")
+                    audit(db, "archive reset", count=snapshot["count"])
+                self.reset_at = time.time()
+                self.disconnect()
+                if self.archive:
+                    self.archive.reset()
+                    self.archive.game = self.archive.visit = None
+                    self.archive.limit = False
+                self.rollback_request.clear()
+                self.reload(db)
+                self.error = ""
+                self.rate = self.last_evaluation = self.last_monitor = 0.0
+                self.status_text = "idle"
+                return snapshot["count"]
+        finally:
+            self.resetting.clear()
 
     def review_image(self, sid, revision, action):
         """Change eligibility or delete a gameplay image, retaining its original game split.
@@ -562,7 +644,8 @@ class Learning:
             self.cpu = psutil.cpu_percent()
             self.last_cpu = now
         return (
-            (not monitoring and not self.options["training"])
+            self.resetting.is_set()
+            or (not monitoring and not self.options["training"])
             or now < max(self.busy_until, self.slow_until)
             or self.cpu > self.options["cpu"]
             or self.vision.model != self.base
@@ -580,18 +663,19 @@ class Learning:
         while not self.stop.wait(0.5):
             try:
                 self.memory = process.memory_info().rss / 1048576
-                self.monitor(db)
-                if self.paused():
-                    if self.status_text != "paused":
-                        log("paused")
-                    self.status_text = "paused"
-                    continue
-                if self.status_text == "paused":
-                    log("resumed")
-                    self.status_text = "idle"
-                if time.monotonic() >= self.last_evaluation:
-                    finished = self.candidate(db)
-                    self.last_evaluation = time.monotonic() + (self.options["interval"] if finished else 0)
+                with self.training_lock:
+                    self.monitor(db)
+                    if self.paused():
+                        if self.status_text != "paused":
+                            log("paused")
+                        self.status_text = "paused"
+                        continue
+                    if self.status_text == "paused":
+                        log("resumed")
+                        self.status_text = "idle"
+                    if time.monotonic() >= self.last_evaluation:
+                        finished = self.candidate(db)
+                        self.last_evaluation = time.monotonic() + (self.options["interval"] if finished else 0)
             except Exception as error:
                 db.rollback()
                 self.failure(error)

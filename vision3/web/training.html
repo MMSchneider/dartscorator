@@ -21,15 +21,31 @@
       <p>Optional tools for locating dart tips. For automatic learning from keypad scores, follow the guide in Local learning. No changes are needed here.</p>
       <p id="status" role="status"></p>
     </div></header>
+    <section class="panel tool-panel pack-panel" aria-labelledby="pack-heading">
+      <div class="pack-heading">
+        <h2 id="pack-heading">Detector training pack</h2>
+        <strong id="pack-state">Checking…</strong>
+      </div>
+      <p id="pack-help" role="status"></p>
+      <details id="pack-guide">
+        <summary>How to install the private training pack</summary>
+        <ol>
+          <li>On the Linux computer that runs DartScorator, get <code>DartScorator-Vision3-Training.zip</code> from your installation administrator. It contains private photos. Keep it zipped and out of shared web folders.</li>
+          <li>Extract the latest DartScorator installer. Place the unopened training ZIP in the same folder as <code>install.sh</code>. Allow several GB of free space and an internet connection for Python packages.</li>
+          <li>Between games, open a terminal in that folder and run <code>bash install.sh --native --vision</code> as the user who runs DartScorator. Setup verifies the ZIP, saves a private copy for upgrades and tests the training environment.</li>
+          <li>Return to <strong>Settings → Vision → Vision 3 → Detector training</strong>. Look for <strong>Ready</strong> before enabling automatic detector training. Compatible installations use the trainable D2 checkpoint. On x86-64, TensorFlow requires AVX.</li>
+        </ol>
+      </details>
+      <details id="pack-diagnostics" hidden><summary>Technical requirements</summary><ul id="readiness"></ul></details>
+    </section>
     <div class="vision-views">
       <section class="panel tool-panel">
-        <h2>Collection and readiness</h2>
+        <h2>Detector examples</h2>
         <label class="overlay-toggle"><input id="collection" type="checkbox" disabled><span class="switch"></span>Save examples for the dart detector</label>
         <p id="samples"></p>
         <ul id="skips"></ul>
         <label class="overlay-toggle"><input id="retraining" type="checkbox" disabled><span class="switch"></span>Retrain the detector automatically</label>
         <p id="trigger"></p>
-        <ul id="readiness"></ul>
       </section>
       <section class="panel tool-panel">
         <h2>Current training run</h2>

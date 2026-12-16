@@ -1,5 +1,7 @@
 # Vision 3 webcam tester
 
+[Install the private detector training pack](#install-the-private-detector-training-pack) · [Review or reset X01 captures](doc/gameplay-learning.md#reset-x01-learning)
+
 For automatic X01 learning, open **Settings → Vision → Vision 3 → Local learning**. Follow the three steps to save an empty board, enable automatic learning and play X01. The guide skips completed steps. Leave **Detector training** alone when learning from keypad scores. See [gameplay learning](doc/gameplay-learning.md) for capture and validation details.
 
 Vision 3 runs separately from Vision 1 and Vision 2. Enable **Settings → Vision → Vision 3**. Switch between **Camera setup**, **Live throw**, **Local learning**, **Captured images**, **Camera debug** and **Detector training** directly below the module selector. The standalone URLs remain available. The worker starts disabled in managed mode. Switching on another version disables it. In the scorer, Live throw, Camera debug and Local learning use a single host camera. Start it once in **Camera setup**, or enable **Start camera for X01 games** to save visit images automatically and wait in standby between games. Switching or stopping the device affects all views. The host requests 1920 × 1080 MJPEG by default and displays the actual frame size. Set `DEEPDARTS_CAMERA_RESOLUTION=1280x720` before starting the worker to request a smaller image on slower hardware. Higher resolutions increase preview bandwidth and archive storage.
@@ -144,3 +146,22 @@ python predict.py --cfg configs/deepdarts_d1.yaml --weights runs/deepdarts_d1/be
 ```bash
 python predict.py --cfg configs/deepdarts_d1.yaml --weights runs/deepdarts_d1/best.weights.h5 --image cropped_images/cropped_images/800/d1_03_03_2020/IMG_9644.JPG --save-vis
 ```
+
+## Install the private detector training pack
+
+**For normal X01 learning, skip this installation.** The private pack is for users who want to retrain the detector that locates dart tips.
+
+1. On the Linux scoring computer, extract the updated DartScorator installer. Ask your installation administrator for `DartScorator-Vision3-Training.zip` (about 409 MiB). This separate ZIP includes camera photos and labels. Keep it private.
+2. Place the unopened ZIP **beside** `install.sh`. Keep the exact filename. Allow several GB of free space and internet access for the training packages. Finish any current game.
+3. Open a terminal in that folder as the normal DartScorator user and run the following command.
+
+   ```bash
+   bash install.sh --native --vision
+   ```
+
+4. In **Settings → Vision → Vision 3 → Detector training**, check the status. **Ready** means the trainable D2 checkpoint and training environment are available. Enable example collection and automatic detector retraining there if desired. Detector activation separately requires [independently scored validation recordings](doc/vision-api.md#independent-real-throw-validation-recordings).
+5. If the panel reports **Unsupported CPU**, the processor lacks AVX on x86-64. Reinstalling the pack cannot add it. Use a compatible computer for TensorFlow training. **Setup incomplete** means you should check the terminal output for package or smoke-test failures. OpenCV and local X01 learning stay available with either fallback.
+
+The Linux native installer verifies the ZIP before extraction and caches it in the private data directory for upgrades. A checksum error means the ZIP must be replaced with the matching original. Versions of the installer released before this feature do not recognize it. Compatible hosts with the pack use the trainable D2 weights instead of the bundled ONNX detector. Previous X01 images retain their detector version. The private ZIP is excluded from the public installer.
+
+The expected ZIP SHA-256 is `e4030ff614ca26441a9adf070552b68fab4fcdcb071076f2842e656fd03d9079`.

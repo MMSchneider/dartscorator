@@ -33,6 +33,11 @@
   let selection;
   let request = 0;
   let saving = false;
+  let archive, confirmation;
+  const reset = get("reset");
+  const resetDialog = get("reset-dialog");
+  const typed = get("reset-text");
+  const confirm = get("reset-confirm");
 
   /** Fetch only from the same-origin worker and surface conflicts or disabled services. */
   async function json(url, method = "GET", data) {
@@ -166,12 +171,16 @@
   async function refresh(message = "", keep = false) {
     const token = ++request;
     status.textContent = "Loading captures…";
+    reset.disabled = true;
     gallery.inert = true;
     get("bulk").hidden = true;
     try {
       const result = await json(endpoint + "?" + new URLSearchParams({page, group: filter.value}));
       if (token !== request) return;
       page = result.page;
+      archive = result.archive;
+      reset.disabled = !archive;
+      reset.textContent = archive ? "Delete all captures (" + archive.count + ")…" : "Delete all captures…";
       review.checked = result.review;
       review.disabled = false;
       const previous = new Map([...selected].map(item => [item.id, item.revision]));
@@ -230,6 +239,39 @@
       remove.disabled = eligible.disabled = get("close").disabled = false;
     }
   }
+
+  // Freeze the exact archive shown at confirmation even if another tab refreshes the gallery.
+  reset.onclick = () => {
+    confirmation = archive;
+    typed.value = "";
+    confirm.disabled = true;
+    get("reset-summary").textContent = "Permanently delete all " + confirmation.count +
+      " X01 captures across every page, filter and camera, including empty boards and validation photos. " +
+      "This also clears learned score models and training progress. This cannot be undone.";
+    resetDialog.showModal();
+    typed.focus();
+  };
+  typed.oninput = () => { confirm.disabled = typed.value !== "DELETE"; };
+  get("reset-cancel").onclick = () => resetDialog.close();
+  confirm.onclick = async () => {
+    if (saving || typed.value !== "DELETE") return;
+    saving = panel.inert = true;
+    resetDialog.close();
+    let message;
+    try {
+      const result = await json(endpoint, "POST", {
+        action: "reset", revision: confirmation.revision, confirm: typed.value,
+      });
+      page = 0;
+      filter.value = "all";
+      message = result.deleted + " captures deleted. X01 learning has been reset.";
+    } catch (error) {
+      message = "Could not confirm reset. " + error.message;
+    } finally {
+      await refresh(message);
+      saving = panel.inert = false;
+    }
+  };
 
   review.onchange = async () => {
     review.disabled = true;

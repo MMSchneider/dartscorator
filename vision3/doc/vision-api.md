@@ -8,7 +8,9 @@ closed. Keep the camera in its playing position and use Camera setup at
 
 ## Linux Mint setup
 
-Use Python 3.12 and run these commands from the repository root. OpenCV
+For integrated installations, use the [private training pack guide](../README.md#install-the-private-detector-training-pack). The commands below are for a standalone source installation with the private D2 files already extracted under `vision3`. Run them from that directory.
+
+Use Python 3.12. OpenCV
 uses the host's Linux video device. Prefer a stable
 `/dev/v4l/by-id/…-video-index0` path and ensure the service user can read
 the device. The training dependencies are
@@ -56,6 +58,21 @@ Read `learningReference` from `GET /api/v1/status`. A saved revision can remain 
 Send `POST /api/v1/learning-setup` with `{"reference": <revision>}` using that value. A stale calibration or incompatible detector returns 409. Success returns `{"saved":true}`, enables automatic camera mode for numbered devices, enables X01 collection and training, and disables review for future captures. Existing review decisions, advanced thresholds and detector training settings remain unchanged.
 
 `GET /api/learning` includes `readiness` counts for the current detector. The wizard compares new training revisions with the configured minimum and shows visits and empty boards in the trainer’s bounded validation set separately.
+
+## Per-camera perspective correction
+
+The worker retains original empty-board images by camera ID. Old single-reference databases remain readable. The status fields `perspective`, `perspectiveAvailable` and `correctedSize` describe the saved preference, usable calibration and square output side in pixels. Check `cameraReady` before requesting images. Changing the switch clears transient tracking. Both Camera setup and Live throw use `previewReference` to keep the current transform visible while capture is pending. `learningReference` is unavailable during recapture.
+
+For `POST /api/v1/reference`, the optional `corrected` field identifies the displayed revision, or null for an uncorrected preview. A mismatch returns 409. Corrected capture retains the original calibration and stores a lossless corrected image in `corrected_reference` alongside the camera-space JPEG. Original captures replace both and clear the corrected copy. Turn correction off before supplying new camera-space landmarks.
+
+- `GET /api/v1/perspective?reference=<learningReference>` returns base64 JPEGs named `original` and `corrected` for one camera instant, or 409 for stale calibration.
+- `POST /api/v1/perspective` takes the current string `cameraId`, `reference` revision and boolean `enabled`. Only a matching live calibration allows enabling. Stale or invalid settings return 400.
+- `GET /api/v1/preview.jpg?corrected=<learningReference>` opts into corrected video. The preview JSON includes the 3×3 `projection` mapping normalized source coordinates to normalized corrected coordinates when enabled. The ordinary JPEG, observations and reported tips retain source coordinates.
+- `GET /api/v1/camera-accuracy` groups eligible manual visits by camera and correction mode for the current detector. `fields` and `entered` count matching and entered fields. `matches` and `total` count exact and eligible visits.
+
+## Reset the local X01 archive
+
+`GET /api/v1/captures` returns `archive.count` and `archive.revision` for all visits, regardless of filter. After explicit confirmation, send `POST /api/v1/captures` with `{"action":"reset","confirm":"DELETE","revision":"<archive.revision>"}`. The worker pauses its writers, verifies the archive revision inside a write transaction and clears X01 training state. A stale revision yields HTTP 409. Success returns the number of deleted visits in `deleted`. Camera references and the separate detector database are unchanged.
 
 ## HTTP resources
 

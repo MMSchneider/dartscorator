@@ -307,7 +307,15 @@ function drawOverlay() {
   drawCrop(layout);
   if (!layout) return;
 
-  const toScreen = (x, y) => [layout.left + x * layout.width, layout.top + y * layout.height];
+  // Events stay in normalized camera coordinates. Project the overlay only for corrected video.
+  const toScreen = (x, y) => {
+    if (projection) {
+      const [u, v, depth] = projection.map(row => row[0] * x + row[1] * y + row[2]);
+      x = u / depth;
+      y = v / depth;
+    }
+    return [layout.left + x * layout.width, layout.top + y * layout.height];
+  };
   if (landmarks) {
     ctx.fillStyle = "#d5f780";
     for (const point of landmarks) {
@@ -772,7 +780,7 @@ emptyButton.addEventListener("click", async () => {
   if (!serverCamera) return resetRound(true);
   emptyButton.disabled = true;
   try {
-    await updateVision("reference", {cameraId: framingCamera});
+    await updateVision("reference", {cameraId: framingCamera, corrected: correctedRevision || null});
     showNotice();
     byId("reference-status").textContent = "Waiting for a stable, clear board…";
   } catch (error) {
@@ -924,7 +932,7 @@ viewport.addEventListener("click", async event => {
   landmarks = null;
   manualCalibration.textContent = "Set board landmarks";
   try {
-    await updateVision("reference", {anchors});
+    await updateVision("reference", {anchors, cameraId: framingCamera, corrected: null});
     showNotice("Waiting for the empty board to settle.");
   } catch (error) {
     showNotice(error.message);
@@ -982,6 +990,112 @@ function previewHidden() {
   return document.hidden || (window.frameElement && !window.frameElement.getClientRects().length);
 }
 
+/** Compare the same camera instant on both sides. A new calibration supersedes older requests. */
+function perspectiveSetup() {
+  const panel = byId("perspective-panel");
+  const toggle = byId("perspective");
+  const hint = byId("perspective-hint");
+  const pair = byId("perspective-pair");
+  const refresh = byId("perspective-refresh");
+  let current, revision, saving = false;
+  panel.hidden = false;
+
+  /** Fetch one matched pair on calibration or explicit refresh, never on every status poll. */
+  async function compare() {
+    const requested = revision;
+    if (!requested) return;
+    refresh.disabled = true;
+    setText(hint, "Preparing comparison…");
+    try {
+      const response = await fetch("./api/v1/perspective?reference=" + encodeURIComponent(requested),
+        {cache: "no-store", signal: AbortSignal.timeout(6000)});
+      const views = await response.json();
+      if (requested !== revision) return;
+      if (!response.ok) throw new Error(views.error);
+      for (const name of ["original", "corrected"]) {
+        byId("perspective-" + name).src = "data:image/jpeg;base64," + views[name];
+      }
+      pair.hidden = false;
+      setText(hint, "Check that the corrected double ring is round and fully visible.");
+    } catch (error) {
+      if (requested === revision) setText(hint, "Comparison unavailable. Refresh to try again.");
+    } finally {
+      if (requested === revision) refresh.disabled = false;
+    }
+  }
+
+  refresh.onclick = compare;
+  toggle.onchange = async () => {
+    const before = current;
+    saving = toggle.disabled = true;
+    setText(byId("perspective-state"), "Saving…");
+    try {
+      await updateVision("perspective", {enabled: toggle.checked, cameraId: before.cameraId,
+        reference: before.learningReference});
+      showNotice();
+    } catch (error) {
+      toggle.checked = before.perspective;
+      showNotice(error.message);
+    } finally {
+      saving = false;
+    }
+  };
+
+  byId("perspective-history").ontoggle = async event => {
+    if (!event.target.open) return;
+    const results = byId("perspective-results");
+    setText(results, "Checking saved visits…");
+    try {
+      const response = await fetch("./api/v1/camera-accuracy", {cache: "no-store", signal: AbortSignal.timeout(6000)});
+      if (!response.ok) throw new Error();
+      const metrics = await response.json();
+      results.replaceChildren(...metrics.map(metric => {
+        const row = document.createElement("div");
+        const value = document.createElement("strong");
+        value.textContent = metric.fields + " / " + metric.entered + " darts · " +
+          metric.matches + " / " + metric.total + " visits";
+        row.append("Camera " + metric.camera + (metric.corrected ? " · Corrected" : " · Original"), value);
+        return row;
+      }));
+      if (!metrics.length) setText(results, "Play X01 to see results here.");
+    } catch {
+      setText(results, "Learning history is unavailable.");
+    }
+  };
+
+  return frame => {
+    if (saving) return;
+    if (typeof frame.perspective !== "boolean") {
+      setText(hint, "Restart the updated Vision 3 service to use perspective correction.");
+      return;
+    }
+    current = frame;
+    const next = frame.cameraReady && frame.perspectiveAvailable ? frame.previewReference : null;
+    const active = frame.perspective && Boolean(next);
+    toggle.checked = frame.perspective;
+    toggle.disabled = !frame.cameraReady || frame.capturePending || (!next && !frame.perspective) ||
+      switching || camera.value !== hostId;
+    setText(byId("perspective-state"), active ? "On" : frame.perspective ? "Waiting" : "Off");
+    setText(byId("perspective-choice"), next ?
+      "Camera " + frame.cameraId + " uses the " + (active ? "corrected" : "original") + " view" : "");
+    pair.firstElementChild.classList.toggle("active", !active);
+    pair.lastElementChild.classList.toggle("active", active);
+    if (revision !== next) {
+      revision = next;
+      pair.hidden = true;
+      refresh.hidden = !next;
+      if (next) void compare();
+    }
+    if (!next) setText(hint, !frame.cameraReady ? "Start a camera to compare views." :
+      frame.capturePending ? "Waiting for a stable board…" : frame.learningReference ?
+      "Fit the entire double ring inside the crop, then set the board landmarks again." :
+      "Save your framing and capture an empty board to unlock the comparison.");
+  };
+}
+
+// Use the same projection in Camera setup and Live throw, including during reference capture.
+let correctedRevision = "";
+let projection = null;
 let previewActive = false;
 let previewSequence = "";
 let previewGeneration = 0;
@@ -1004,7 +1118,8 @@ async function previewLoop() {
     const start = performance.now();
     const generation = previewGeneration;
     try {
-      const response = await fetch("./api/v1/preview.jpg?after=" + previewSequence,
+      const correction = correctedRevision ? "&corrected=" + encodeURIComponent(correctedRevision) : "";
+      const response = await fetch("./api/v1/preview.jpg?after=" + previewSequence + correction,
         {cache: "no-store", signal: AbortSignal.timeout(4000)});
       if (!response.ok) throw new Error("Preview unavailable");
       if (response.status === 200) {
@@ -1060,7 +1175,7 @@ async function watchServerCamera() {
   newDartsButton.hidden = true;
   byId("round-feedback").hidden = false;
   byId("round-feedback").textContent = "Remove all darts to begin a new round.";
-  let updateSetup;
+  let updateSetup, updatePerspective;
   document.querySelector(".model").hidden = true;
   document.querySelector(".camera-controls").hidden = !setupPage;
   document.querySelector(".framing-controls").hidden = !setupPage;
@@ -1076,6 +1191,7 @@ async function watchServerCamera() {
     capturePhotoButton.hidden = true;
     byId("host-policy").hidden = false;
     applyCrop.hidden = manualCalibration.hidden = false;
+    updatePerspective = perspectiveSetup();
     updateSetup = cameraSetup(document.querySelector(".board-panel"), "./api/v1/");
     autoCamera.onchange = () => changeHostCamera(autoCamera.checked ? "auto" : "off", autoCamera.checked);
     byId("rescan").onclick = () => listHostCameras(camera.value).catch(error => showNotice(error.message));
@@ -1118,8 +1234,27 @@ async function watchServerCamera() {
           frame.cameraConfigured ? "Shared across all tabs until stopped." : "Automatic start is off.");
         updateHostButton();
         updateSetup(frame);
+        updatePerspective(frame);
       }
-      syncFraming(frame);
+      const corrected = frame.cameraReady && frame.projection ? (frame.previewReference || frame.learningReference) : "";
+      if (correctedRevision !== corrected) {
+        correctedRevision = corrected;
+        if (setupPage) {
+          // A square corrected image is already framed. Never apply zoom a second time
+          // or allow coordinates from it to replace the original camera calibration.
+          landmarks = null;
+          manualCalibration.textContent = "Set board landmarks";
+          manualCalibration.hidden = Boolean(corrected);
+          document.querySelector(".framing-controls").hidden = Boolean(corrected);
+          setText(emptyButton, corrected ? "Capture corrected empty board" : "Capture empty board");
+          setText(byId("perspective-guide"), corrected ?
+            "The preview, empty board and new learning images use the corrected view. Turn correction off to edit zoom, crop or landmarks." :
+            "For angled cameras, straighten the board before detection and learning.");
+        }
+        resetPreview();
+      }
+      projection = corrected ? frame.projection : null;
+      syncFraming(projection ? {...frame, region: null, zoom: 1} : frame);
       // Tolerate a dropped request, but never leave a frozen preview marked live.
       const live = frame.cameraReady && lastPreviewAt > 0 && performance.now() - lastPreviewAt < 5000;
       serverPreview.hidden = viewport.hidden = !live;
@@ -1138,8 +1273,10 @@ async function watchServerCamera() {
           "Starts automatically with X01. Starting manually switches off automatic start." :
           "Select a camera above to preview the board.");
       }
-      setText(byId("feed-details"), live ? "Host · " + frame.resolution.join(" × ") : "Shared host camera");
-      emptyButton.disabled = !live || frame.capturePending;
+      const size = projection ? [frame.correctedSize, frame.correctedSize] : frame.resolution;
+      setText(byId("feed-details"), live ? (projection ? "Corrected · " : "Host · ") +
+        size.join(" × ") : "Shared host camera");
+      emptyButton.disabled = !live || frame.capturePending || switching || (setupPage && camera.value !== hostId);
       byId("reference-status").textContent = !live ? (frame.cameraConfigured ? "Waiting for live video…" : "Start the host camera first.") :
         frame.capturePending ? "Waiting for a stable, clear board…" :
         frame.message || (frame.referenceReady ? "Reference ready" : "No matching reference yet.");

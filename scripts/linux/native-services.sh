@@ -177,6 +177,47 @@ relocate_service_venv() {
   printf 'home = %s\ninclude-system-site-packages = false\n' "$runtime/python/bin" > "$environment/pyvenv.cfg"
 }
 
+# The private ZIP contains a pickle. Only unpack the exact verified distribution into
+# the private worker directory. Keep the ZIP across upgrades, outside the web root.
+stage_vision3_training() {
+  local source=$1 target=$stage/vision3 name=DartScorator-Vision3-Training.zip
+  local checksum=e4030ff614ca26441a9adf070552b68fab4fcdcb071076f2842e656fd03d9079
+  local cache=$data/$name python=$target/venv/bin/python
+  if [[ ! -f $source/$name && ! -f $cache ]]; then
+    printf 'Vision 3 includes X01 learning. For optional detector training place %s next to install.sh and rerun setup.\n' "$name"
+    return 0
+  fi
+  if [[ -f $source/$name ]]; then
+    install -m 600 -- "$source/$name" "$stage/$name"
+  else
+    install -m 600 -- "$cache" "$stage/$name"
+  fi
+  printf '%s  %s\n' "$checksum" "$stage/$name" | sha256sum --check --status ||
+    fail "Vision 3 training pack verification failed. Replace $name with the original private ZIP."
+  "$stage/python/bin/python3" -m zipfile -e "$stage/$name" "$target"
+  mv -f -- "$stage/$name" "$cache"
+  printf 'Vision 3 private training pack verified and installed.\n'
+  if [[ $(uname -m) == x86_64 ]] && ! grep -qw avx /proc/cpuinfo; then
+    printf 'no-avx\n' > "$target/training.status"
+    printf 'Detector training requires AVX on x86-64. Keeping OpenCV and local X01 learning.\n'
+    return 0
+  fi
+  # Probe a separate environment before selecting TensorFlow. The ordinary Vision
+  # interpreter remains usable even on a machine without compatible training wheels.
+  printf 'Installing and checking the Vision 3 detector training environment…\n'
+  if "$stage/python/bin/python3" -m venv "$target/venv" &&
+      "$python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
+        -r "$target/requirements-training-cpu.txt" psutil==7.1.3 &&
+      "$python" -B "$target/training/smoke_training.py"; then
+    relocate_service_venv "$target/venv"
+    printf 'ready\n' > "$target/training.status"
+    printf 'Vision 3 detector training is ready. Enable it from Detector training when needed.\n'
+  else
+    printf 'failed\n' > "$target/training.status"
+    printf 'Detector training setup failed. Keeping OpenCV and local X01 learning. Check the setup output above.\n' >&2
+  fi
+}
+
 # Build selected services before stopping the current app. Keep the system's Python environment out of setup.
 build_services() (
   local source=$1 staged_app=$stage/app
@@ -211,11 +252,15 @@ build_services() (
       cp -- "$source/vision2/models/"*.onnx "$stage/vision2/models/" 2>/dev/null || true
       printf '%s\n' "$vision2_port" > "$stage/vision2/port"
     fi
-    # Stage only inference files. Training data and the camera database stay outside the release.
+    # Ship training code only. Load the optional private data from a verified pack.
     if [[ $vision3_port != 0 ]]; then
       mkdir -p -- "$stage/vision3/models"
       cp -R -- "$source/vision3/"{configs,src,web,predict.py,webcam.py} "$stage/vision3/"
       cp -- "$source/vision3/models/deepdarts_d2.onnx" "$stage/vision3/models/"
+      mkdir -p -- "$stage/vision3/training"
+      cp -- "$source/vision3/training/"*.py "$stage/vision3/training/"
+      cp -- "$source/vision3/requirements-training-cpu.txt" "$stage/vision3/"
+      stage_vision3_training "$source"
       printf '%s\n' "$vision3_port" > "$stage/vision3/port"
     fi
   fi
@@ -265,7 +310,15 @@ start_services() {
       PYTHONUNBUFFERED=1 "VISION2_DATA_DIR=$data/vision2" "VISION2_MODEL_DIR=$runtime/vision2/models" || return 1
   fi
   if [[ $vision3_port != 0 ]]; then
-    start_process vision3 "$runtime/vision/venv/bin/python" "$runtime/vision3/webcam.py" "$runtime/vision3" \
+    local vision3_python=$runtime/vision/venv/bin/python
+    local -a training_env=()
+    if [[ -f $runtime/vision3/training.status && $(< "$runtime/vision3/training.status") == ready ]]; then
+      vision3_python=$runtime/vision3/venv/bin/python
+      training_env=("DEEPDARTS_TRAINING_PYTHON=$vision3_python" DEEPDARTS_BACKEND=tensorflow
+        "DEEPDARTS_WEIGHTS=$runtime/vision3/runs/deepdarts_d2/best.weights.h5")
+    fi
+    start_process vision3 "$vision3_python" "$runtime/vision3/webcam.py" "$runtime/vision3" \
+      "${training_env[@]}" \
       "VISION3_STOP_REQUEST=$runtime/vision3.stop" "VISION3_PORT=$vision3_port" \
       PYTHONUNBUFFERED=1 "VISION3_DATA_DIR=$data/vision3" || return 1
   fi

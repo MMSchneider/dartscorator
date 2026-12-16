@@ -30,12 +30,13 @@ from refine_d2_empty import (
     HeadRefinement, keras, load_config, load_empty_photos, load_labels_dataframe,
     split_dataframe, tf,
 )
-from src.live import LiveDetector, square_crop
+from src.live import LiveDetector
 from src.vision import Vision, jpeg
 from replay_validation import replay_real_visits
 
 
 def main():
+    """Train and evaluate a candidate from the immutable job snapshot."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", type=Path)
     args = parser.parse_args()
@@ -59,12 +60,11 @@ def main():
         crop = sample["geometry"]["crop"]
         if isinstance(crop, list):
             height, width = image.shape[:2]
-            x, y, scale = crop
-            left, top, side, _ = square_crop(width, height, x * width, y * height,
-                                              scale * min(width, height))
-            xy = (xy * [width, height] - [left, top]) / side
+            # Apply the same square crop or four-value digital zoom as the camera.
+            left, top, w, h = Vision.bounds(width, height, crop)
+            xy = (xy * [width, height] - [left, top]) / [w, h]
             path = folder / (sample["id"] + "-input.png")
-            cv2.imwrite(str(path), image[top:top + side, left:left + side])
+            cv2.imwrite(str(path), image[top:top + h, left:left + w])
         if xy.shape not in ((4, 2), (5, 2)) or not np.all((0 < xy) & (xy < 1)):
             continue
         collected.append({"img_path": str(path), "xy": xy})

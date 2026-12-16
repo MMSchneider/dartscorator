@@ -56,3 +56,6 @@ tests/regression/__pycache__/
 
 # Local ESP32 Wi-Fi and firmware upload credentials
 /Arduino ESP32/keypad-secrets.h
+
+# Private Vision 3 detector corpus and home camera photos
+DartScorator-Vision3-Training.zip

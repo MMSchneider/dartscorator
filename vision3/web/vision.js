@@ -169,6 +169,36 @@ if (debug) {
 }
 poll();
 
+/** Distinguish missing data from incompatible hardware and keep installation help accessible. */
+function renderPack(jobs) {
+  const status = get("pack-state");
+  const help = get("pack-help");
+  let label, detail;
+  if (jobs.checking) {
+    label = "Checking";
+    detail = "Checking the training environment…";
+  } else if (!jobs.missing.length) {
+    label = "Ready";
+    detail = "The detector can train when enough examples are available and the board is idle.";
+  } else if (jobs.trainingPack === "no-avx") {
+    label = "Installed · Unsupported CPU";
+    detail = "The pack is installed. This processor lacks AVX, which TensorFlow needs for detector training. Use an AVX-capable computer to train the detector. Local learning from X01 games still works here.";
+  } else if (jobs.trainingPack === "failed" || jobs.trainingPack === "ready") {
+    label = "Installed · Setup incomplete";
+    detail = "The pack is installed. Check the technical requirements and installer output, then rerun setup. Local X01 learning remains available.";
+  } else {
+    label = "Optional · Not installed";
+    detail = "Install the private pack to retrain the dart-tip detector. You can already learn from keypad scores in Local learning.";
+  }
+  if (status.textContent !== label) {
+    status.textContent = label;
+    status.dataset.ready = String(label === "Ready");
+    help.textContent = detail;
+    list(get("readiness"), jobs.missing);
+    get("pack-diagnostics").hidden = !jobs.missing.length;
+  }
+}
+
 /** Show readiness, version history and evaluation results for the current model. */
 async function renderTraining() {
   const response = await fetch("./api/v1/training");
@@ -190,7 +220,7 @@ async function renderTraining() {
   if (!updating) get("retraining").checked = jobs.enabled;
   get("retraining").disabled = updating || jobs.checking || jobs.missing.length > 0;
   get("trigger").textContent = `${jobs.new} of ${jobs.trigger} new eligible training samples`;
-  list(get("readiness"), jobs.missing.map(asset => `Missing · ${asset}`));
+  renderPack(jobs);
   get("run").textContent = run
     ? [run.phase === "Running" ? progress?.phase ?? run.phase : run.phase,
        progress?.device, progress?.datasetSize && `${progress.datasetSize} images`,

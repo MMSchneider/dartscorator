@@ -76,6 +76,8 @@ Hear remarks about big visits, checkouts, streaks and match events alongside the
 
 ## Camera recognition with Vision
 
+Vision 3 on native Linux learns from X01 scores without a training pack. To retrain the dart-tip detector separately, follow the [private detector training pack installation guide](vision3/README.md#install-the-private-detector-training-pack).
+
 Vision 3.1 is an experimental workspace for up to three supported cameras. Linux and Raspberry Pi use V4L2 drivers, and the Windows installer offers DirectShow capture or simulated cameras. Vision brings together camera setup, board calibration, a live scoring test and diagnostics. Compare each camera's guess against the board, then accept, correct or reject proposed hits in the test. The test leaves your match scores untouched. OpenCV runs locally and optional local AI models can assist calibration and tip detection.
 
 ![Vision live scoring test with the combined board and camera review controls in simulation](docs/images/vision.png)

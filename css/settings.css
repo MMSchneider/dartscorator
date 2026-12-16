@@ -1805,3 +1805,13 @@ body {
   #v3-steps { gap: 6px; }
   #v3-steps li { flex-direction: column; font-size: .78rem; text-align: center; }
 }
+
+/* Keep archive-wide removal distinct from the current page’s selection. */
+#v3-reset-dialog {
+  width: min(94vw, 490px); padding: 22px; background: var(--v3-card); color: inherit;
+  border: 1px solid var(--v3-line); border-radius: 14px; line-height: 1.5;
+}
+#v3-reset-dialog::backdrop { background: #050608dc; }
+#v3-reset-dialog h3 { font-size: 1.18rem; margin-bottom: 16px; }
+#v3-reset-dialog label { display: grid; gap: 8px; }
+#v3-reset-dialog .v3-gallery-tools { margin-bottom: 0; justify-content: flex-end; }

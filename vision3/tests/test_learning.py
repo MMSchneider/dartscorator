@@ -326,6 +326,52 @@ class LearningTest(unittest.TestCase):
         self.worker.close()
         self.assertFalse(any(t.is_alive() for t in self.worker.threads))
 
+    def test_reset_archive(self):
+        """Guard against concurrent captures and remove every split and learned state atomically."""
+        self.dataset()
+        self.worker.archive = self.archive
+        self.worker.configure({"review": True})
+        self.worker.candidate(self.db)
+        self.db.execute("INSERT INTO images VALUES('img',?)", (b"example",))
+        self.db.execute("UPDATE visits SET image='img'")
+        self.db.execute("INSERT OR REPLACE INTO progress VALUES('base','{}',NULL)")
+        self.db.commit()
+        snapshot = self.worker.gallery(0, "validation")["archive"]
+        self.assertEqual(snapshot["count"], 90)
+        self.db.execute("UPDATE visits SET revision=revision+1 WHERE id='1'")
+        self.db.commit()
+        with self.assertRaises(LookupError):
+            self.worker.reset_archive(snapshot["revision"])
+        self.assertEqual(self.worker.status()["total"], 90)
+        self.archive.candidate = {"at": 1}
+        self.archive.limit = True
+        snapshot = self.worker.gallery(1, "train")["archive"]
+        self.assertEqual(self.worker.reset_archive(snapshot["revision"]), 90)
+        for table in ("visits", "images", "members", "models", "progress"):
+            self.assertEqual(self.db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0], 0)
+        self.assertIsNone(self.archive.candidate)
+        self.assertFalse(self.archive.limit)
+        self.assertIsNone(self.worker.active[0])
+        self.assertTrue(self.worker.options["review"])
+        self.assertEqual(self.worker.gallery(0, "all")["total"], 0)
+
+    def test_perspective_history(self):
+        """A saved warp survives camera changes, and missing detections count as disagreements."""
+        self.dataset()
+        correction = dict(matrix=np.eye(3).tolist(), side=128, crop=None)
+        raw = cv2.imencode(".jpg", self.base)[1].tobytes()
+        self.db.execute("INSERT INTO images VALUES('pic',?)", (raw,))
+        for sid, crop, scores in [("1", correction, ["T4", "20", "20"]), ("2", None, ["20"])]:
+            meta = dict(model="base", camera="2", crop=crop, scores=scores)
+            self.db.execute("UPDATE visits SET metadata=?, image='pic' WHERE id=?", (json.dumps(meta), sid))
+        self.db.commit()
+        self.assertEqual(self.worker.camera_accuracy(), [
+            dict(camera="2", corrected=False, total=1, matches=0, fields=1, entered=3),
+            dict(camera="2", corrected=True, total=1, matches=1, fields=3, entered=3)])
+        photo = self.worker.photo("1", False, framed=True)
+        self.assertEqual(cv2.imdecode(np.frombuffer(photo, np.uint8), 0).shape, (128, 128))
+        self.assertEqual(self.worker.photo("1", False), raw)
+
     def test_historical_view(self):
         """Both framing modes follow capture metadata and preserve the original bytes."""
         self.send("open")

@@ -112,6 +112,30 @@
           <button id="capture-photo" class="button secondary" type="button" disabled>Capture photo</button>
         </footer>
         <p id="capture-status" class="capture-status" role="status" hidden></p>
+        <section id="perspective-panel" hidden aria-labelledby="perspective-title">
+          <div class="perspective-heading">
+            <h2 id="perspective-title">Perspective correction</h2>
+            <label class="overlay-toggle">
+              <input id="perspective" type="checkbox" role="switch" aria-label="Perspective correction" disabled>
+              <span class="switch" aria-hidden="true"></span><span id="perspective-state">Off</span>
+            </label>
+          </div>
+          <p id="perspective-guide">For angled cameras, straighten the board before detection and learning.</p>
+          <p id="perspective-hint" role="status"></p>
+          <div id="perspective-pair" hidden>
+            <figure><img id="perspective-original" alt="Board with saved framing"><figcaption>Original</figcaption></figure>
+            <figure><img id="perspective-corrected" alt="Board projected straight on"><figcaption>Corrected</figcaption></figure>
+          </div>
+          <div class="perspective-actions">
+            <span id="perspective-choice"></span>
+            <button type="button" class="button secondary" id="perspective-refresh" hidden>Refresh comparison</button>
+          </div>
+          <details id="perspective-history">
+            <summary>Compare camera results</summary>
+            <p>The dart count shows matching keypad entries in any order. A visit matches when all three scores agree with no extra detections. Compare eligible X01 visits from several games with each setting.</p>
+            <div id="perspective-results" role="status"></div>
+          </details>
+        </section>
       </section>
       <aside class="scoreboard" aria-label="Dartboard and scores">
         <section class="panel board-panel" aria-labelledby="board-heading">

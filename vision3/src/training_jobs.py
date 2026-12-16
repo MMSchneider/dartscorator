@@ -28,11 +28,17 @@ from pathlib import Path
 
 
 class TrainingJobs:
+    """Check optional detector training resources and supervise isolated D2 jobs."""
+
     def __init__(self, database, vision, root, interpreter, checkpoint, cfg, threshold, trigger, reduction, real_validation=None):
+        """Resolve the live model and installed pack without launching training at startup."""
         self.database = database
         self.vision = vision
         self.root = root
-        self.interpreter = Path(interpreter).resolve() if interpreter else None
+        # Resolving the venv symlink would launch the base interpreter without packages.
+        self.interpreter = Path(interpreter).absolute() if interpreter else None
+        status_file = root / "training.status"
+        self.pack_status = status_file.read_text().strip() if status_file.is_file() else "absent"
         self.checkpoint = checkpoint.resolve()
         self.original = {"checkpoint": str(self.checkpoint), "runtime": str(self.checkpoint),
                          "version": vision.model}
@@ -51,7 +57,7 @@ class TrainingJobs:
         self.checking = False
         if not self.interpreter or not self.interpreter.is_file():
             self.missing.append("Training Python environment (--training-python)")
-        if self.checkpoint != root / "runs/deepdarts_d2/best.weights.h5":
+        if self.checkpoint != root / "runs/deepdarts_d2/best.weights.h5" or not self.checkpoint.is_file():
             self.missing.append("Active D2 trainable checkpoint runs/deepdarts_d2/best.weights.h5")
         if self.cfg != root / "configs/deepdarts_d2.yaml":
             self.missing.append("D2 configuration configs/deepdarts_d2.yaml")
@@ -174,6 +180,7 @@ class TrainingJobs:
                 self.record_decision("Boundary activation skipped", str(error))
 
     def status(self):
+        """Report detector readiness, private pack provisioning and validation history."""
         db = self.vision.db
         enabled = db.execute("SELECT value FROM settings WHERE key='retraining'").fetchone()
         eligible = db.execute("""
@@ -208,7 +215,7 @@ class TrainingJobs:
         return {"active": self.active["version"], "previous": self.previous["version"] if self.previous else None,
                 "approved": approved, "decisions": decisions,
                 "boundaryActivation": bool(automatic and json.loads(automatic[0])),
-                "checking": self.checking, "enabled": bool(enabled and json.loads(enabled[0])), "missing": self.missing,
+                "trainingPack": self.pack_status, "checking": self.checking, "enabled": bool(enabled and json.loads(enabled[0])), "missing": self.missing,
                 "trigger": self.trigger, "eligible": eligible,
                 "new": max(0, eligible - (rows[0][5] if rows else 0)), "history": history}
 

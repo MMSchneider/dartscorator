@@ -528,6 +528,21 @@
                 <span id="v3-page"></span>
                 <button type="button" id="v3-next" class="btn btn-outline-secondary">Next</button>
               </div>
+              <div class="v3-gallery-tools">
+                <button type="button" class="btn btn-outline-danger" id="v3-reset" disabled>Delete all captures…</button>
+              </div>
+              <dialog id="v3-reset-dialog" aria-labelledby="v3-reset-title">
+                <h3 id="v3-reset-title">Start X01 learning from scratch?</h3>
+                <p id="v3-reset-summary"></p>
+                <p>Match scores, camera calibration, settings and detector training files stay intact. If collection is on, new visits will still be saved.</p>
+                <label>Type <strong>DELETE</strong> to confirm
+                  <input id="v3-reset-text" type="text" autocomplete="off" class="form-control">
+                </label>
+                <div class="v3-gallery-tools">
+                  <button type="button" class="btn btn-outline-secondary" id="v3-reset-cancel">Cancel</button>
+                  <button type="button" class="btn btn-danger" id="v3-reset-confirm" disabled>Delete all and reset learning</button>
+                </div>
+              </dialog>
               <dialog id="v3-photo-dialog" aria-labelledby="v3-photo-title">
                 <h3 id="v3-photo-title"></h3>
                 <img id="v3-photo" alt="Learning view">
