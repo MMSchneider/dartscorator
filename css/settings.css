@@ -1671,22 +1671,22 @@ body {
 .ui-scale-control output { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
 .ui-scale-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 
-/* Show the saved camera policy even while the device is idle between games. */
-#v3-host [data-camera][aria-pressed="true"] {
-  color: #082c20;
-  background: #64e6ac;
-  border-color: #64e6ac;
-  font-weight: 700;
-}
-#v3-host [data-camera][aria-pressed="true"]::before { content: "✓ "; }
-#v3-host [data-camera="off"][aria-pressed="true"] {
-  color: #172338;
-  background: #bdc9dc;
-  border-color: #bdc9dc;
-}
-
-/* Local learning disclosures work with touch, keyboard and mouse. */
-#v3-device { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+/* Local learning mirrors the spacing, surface colors and hierarchy of Live throw. */
+#vision3-panel { --v3-line: #2e3537; --v3-card: #1a1e20; --v3-muted: #a4afaa; --v3-accent: #90c0ff; }
+#vision3-panel .vision31-nav { gap: .3rem; border-color: var(--v3-line); }
+#vision3-panel [role="tab"] { font-size: .92rem; font-weight: 600; }
+#v3-learning { font-size: 14px; color: #f1f3ed; }
+#v3-learning .v3-heading h2 { font-size: 1.5rem; font-weight: 730; letter-spacing: -.02em; }
+#v3-learning .v3-heading p { font-size: 15px; color: var(--v3-muted); margin: 0 0 .45rem; }
+#v3-worker { color: #90e2d1; font-size: 13px; }
+#v3-learning .vision-choices { grid-template-columns: repeat(auto-fit,minmax(min(100%,235px),1fr)); gap: 12px; }
+#v3-summary .vision-choice, #v3-options { border: 1px solid var(--v3-line); border-radius: 14px; background: var(--v3-card); padding: 16px; }
+#v3-summary .vision-choice span { font-size: 13px; line-height: 1.5; color: var(--v3-muted); }
+#v3-options h3 { font-size: 16px; font-weight: 650; margin: 0 0 16px; }
+#v3-options input[type=checkbox] { accent-color: var(--v3-accent); }
+#v3-options :is(.form-control,.form-select) { min-height: 38px; margin-top: 6px; border-radius: 7px; font-size: 13px; background-color: #161a1b; border-color: var(--v3-line); }
+#v3-options .btn { font-size: 13px; font-weight: 650; border-radius: 7px; min-height: 38px; }
+#v3-options .btn-primary { background: var(--v3-accent); color: #10233c; border-color: transparent; }
 #v3-learning .v3-field { position: relative; min-width: 0; }
 #v3-options .v3-field label { display: block; padding-right: 1.9rem; }
 #v3-summary .v3-field strong { padding-right: 1.9rem; }
@@ -1718,15 +1718,6 @@ body {
   font-size: .9rem;
   line-height: 1.45;
 }
-#v3-board-status {
-  border-left: .3rem solid #f6b851;
-  padding: .5rem .85rem;
-  background: var(--surface-2);
-  font-weight: 600;
-}
-#v3-board-status[data-state="ready"] { border-color: #42cf94; }
-#v3-board-status[data-state="detected"] { border-color: #78b9fa; }
-
 /* The worker pages share the settings scroll area and use the module tab styling. */
 #vision3-panel [role="tab"][aria-selected="true"] { color: #fff; border-color: #3484ff; font-weight: 700; }
 #vision3-panel iframe { display: block; width: 100%; border: 0; min-height: 12rem; }

@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Check the server camera and capture an empty-board reference. -->
+<!-- Inspect the saved detector view and preview changes to OpenCV filters. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -11,23 +11,54 @@
 </head>
 <body data-view="debug">
   <nav class="vision-nav topbar-inner" aria-label="Vision 3">
+    <a href="./?setup" class="setup-link">Camera setup</a>
     <a href="./">Live throw</a>
     <a href="./debug" aria-current="page">Camera debug</a>
     <a href="./training">Model training</a>
   </nav>
   <main class="vision-page">
-    <h1>Camera Testing &amp; Debug</h1>
-    <p id="status" role="status"></p>
-    <button id="capture">Capture empty-board reference</button>
-    <label><input id="show-mask" type="checkbox" checked> Show change mask</label>
+    <header class="page-heading">
+      <div><h1>Camera debug</h1><p id="status" role="status"></p></div>
+      <button class="button secondary" id="reset-mask">Reset filters</button>
+    </header>
+    <section class="panel tool-panel">
+      <h2>OpenCV preview</h2>
+      <div class="filter-grid">
+        <label>Compare with
+          <select id="baseline"><option value="empty">Empty board</option><option value="active">Live comparison</option></select>
+        </label>
+        <label>Difference threshold <output for="threshold" id="threshold-value">18</output>
+          <input type="range" min="1" max="100" value="18" id="threshold">
+        </label>
+        <label>Noise filter <output for="kernel" id="kernel-value">3 × 3</output>
+          <input type="range" min="1" max="7" step="2" value="3" id="kernel">
+        </label>
+      </div>
+      <p>Lower the threshold to reveal faint changes. Increase the noise filter to remove small specks. These controls affect only this preview.</p>
+    </section>
     <div class="vision-views">
-      <section><h2>OpenCV</h2><p id="comparison"></p><img id="frame" alt="OpenCV comparison frame"></section>
-      <section><h2>AI candidates</h2><img id="ai" alt="AI detections on the same frame"><ul id="candidates"></ul></section>
+      <section class="panel tool-panel">
+        <h2>Camera feed</h2>
+        <label class="overlay-toggle"><input id="show-mask" type="checkbox" checked><span class="switch"></span>Highlight changed pixels in amber</label>
+        <img id="frame" alt="Framed camera view" hidden>
+      </section>
+      <section class="panel tool-panel">
+        <h2>Change mask</h2>
+        <p id="mask-state" role="status"></p>
+        <img id="binary" alt="White pixels indicate changes inside the board" hidden>
+        <p>White shows changed areas inside the board. Black means unchanged or outside the scoring area.</p>
+      </section>
+      <section class="panel tool-panel">
+        <h2>Comparison image</h2>
+        <p id="comparison"></p>
+        <img id="comparison-image" alt="OpenCV comparison in grayscale" hidden>
+      </section>
+      <section class="panel tool-panel">
+        <h2>AI candidates</h2>
+        <p>Green marks accepted tips. Amber marks rejected tips.</p>
+        <img id="ai" alt="Detector tips on the same frame" hidden><ul id="candidates"></ul>
+      </section>
     </div>
-    <h2>Active comparison frame</h2>
-    <img id="comparison-image" width="200" alt="Active OpenCV comparison reference" hidden>
-    <h2>Captured empty reference</h2>
-    <img id="reference" width="200" alt="Captured empty-board reference" hidden>
   </main>
 </body>
 </html>

@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -70,6 +71,12 @@ class Vision:
         """)
         self.lock = threading.Lock()
         self.frame_lock = threading.Lock()
+        # The reader replaces an immutable (sequence, frame) pair. Preview encoding
+        # never holds the detection lock and is shared by concurrent viewers.
+        self.preview_lock = threading.Lock()
+        self.live_frame = None
+        self.live_sequence = 0
+        self.live_cache = None
         self.game = self.turn = None
         for (payload,) in self.db.execute("SELECT payload FROM context ORDER BY rowid"):
             self.apply_context(json.loads(payload))
@@ -103,7 +110,7 @@ class Vision:
         self.ready = False
         self.latest = {}
         self.images = {}
-        self.debug_frame = None
+        self.debug_frame = self.debug_context = None
         self.preview = None
         self.frame_size = None
         self.state = "Reference needed"
@@ -306,28 +313,59 @@ class Vision:
         with self.lock:
             self.readback, self.rejected = values, rejected
 
+    def preview_jpeg(self, after):
+        """Return (sequence, JPEG) for the latest unseen frame, or None when idle or unchanged."""
+        with self.preview_lock:
+            current = self.live_frame
+            if current is None or str(current[0]) == after:
+                return None
+            if self.live_cache is None or self.live_cache[0] != current[0]:
+                self.live_cache = current[0], jpeg(current[1], quality=85)
+            return self.live_cache
+
+    def analyze_frame(self, frame, timestamp):
+        """Keep detection, full-quality capture and learning on the same timestamped frame."""
+        encoded = jpeg(frame)
+        with self.frame_lock:
+            result = self.detect(frame)
+            with self.lock:
+                self.ready = True
+                result = self.process(frame, encoded, result, timestamp)
+            if self.learning:
+                self.learning.observe(encoded, result, timestamp, time.time() - timestamp)
+
     def run(self):
-        """Read server camera frames until switched off, retrying disconnected devices."""
+        """Drain the device continuously, allowing at most one inference in flight per camera."""
         while not self.camera_stop.is_set():
             camera = cv2.VideoCapture(self.camera)
             try:
                 self.apply_setup(camera)
-                while not self.camera_stop.is_set():
-                    ok, frame = camera.read()
-                    if not ok:
-                        break
-                    timestamp = time.time()
-                    encoded = jpeg(frame)
-                    with self.frame_lock:
-                        result = self.detect(frame)
-                        with self.lock:
-                            self.ready = True
-                            result = self.process(frame, encoded, result, timestamp)
-                        if self.learning:
-                            self.learning.observe(encoded, result, timestamp, time.time()-timestamp)
+                physical = isinstance(self.camera, int) or str(self.camera).startswith("/dev/video")
+                # Join the detector before switching cameras. Never queue a backlog
+                # of old frames, and keep file playback sequential for replay tests.
+                with ThreadPoolExecutor(max_workers=1, thread_name_prefix="vision3-detect") as detector:
+                    pending = None
+                    while not self.camera_stop.is_set():
+                        ok, frame = camera.read()
+                        if not ok:
+                            break
+                        timestamp = time.time()
+                        self.live_sequence += 1
+                        self.live_frame = self.live_sequence, frame
+                        if not physical:
+                            self.analyze_frame(frame, timestamp)
+                        elif pending is None or pending.done():
+                            if pending is not None:
+                                pending.result()
+                            pending = detector.submit(self.analyze_frame, frame, timestamp)
+                    if pending is not None:
+                        pending.result()
             except Exception:
                 logging.exception("Camera processing failed")
             finally:
+                self.live_frame = None
+                with self.preview_lock:
+                    self.live_cache = None
                 camera.release()
                 if self.learning:
                     self.learning.disconnect()
@@ -350,7 +388,7 @@ class Vision:
         self.darts.clear()
         self.latest = {}
         self.images = {}
-        self.debug_frame = None
+        self.debug_frame = self.debug_context = None
         self.preview = None
         self.frame_size = None
         self.state = "Waiting for board to settle" if self.reference else "Reference needed"
@@ -403,13 +441,15 @@ class Vision:
 
     @staticmethod
     def gray(frame):
+        """Reduce a BGR camera frame to the shared, denoised 256 × 256 comparison space."""
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         return cv2.GaussianBlur(cv2.resize(gray, (256, 256)), (5, 5), 0)
 
     @staticmethod
-    def difference(a, b):
-        mask = (cv2.absdiff(a, b) > 18).astype(np.uint8)
-        return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    def difference(a, b, threshold=18, kernel=3):
+        """Return a 0/1 mask. Only debug previews override the gray-level cutoff or opening size."""
+        mask = (cv2.absdiff(a, b) > threshold).astype(np.uint8)
+        return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((kernel, kernel), np.uint8))
 
     def load_framing(self):
         """Restore legacy square crops and the independent viewport zoom for this host camera."""
@@ -704,6 +744,7 @@ class Vision:
 
         state = "Reference needed"
         comparison = None
+        area = comparison_gray = None
         mask = np.zeros_like(gray)
         accepted = None
         comparison_image = None
@@ -733,6 +774,7 @@ class Vision:
             empty_mask = self.difference(gray, self.empty) & area
             mask = self.difference(gray, self.last) & area
             comparison = "Last accepted stable board" if self.darts else "Empty board"
+            comparison_gray = self.last
             comparison_image = self.last_image
             changed = np.count_nonzero(mask) / np.count_nonzero(area)
             transform = compute_homography(np.asarray(board["anchors"]))
@@ -747,6 +789,7 @@ class Vision:
             elif not empty_mask.any():
                 state = "Empty board"
                 comparison, mask = "Empty board", empty_mask
+                comparison_gray = self.empty
                 comparison_image = reference_image
                 self.armed = True
                 self.last = self.empty
@@ -815,8 +858,10 @@ class Vision:
         frame_id = uuid.uuid4().hex
         # Hold one snapshot. Only debug clients need two additional full-resolution JPEGs.
         self.debug_frame = (frame, mask, darts)
+        # Keep the actual comparison before a newly accepted throw advances self.last.
+        self.debug_context = (gray, area, comparison_gray, self.empty, self.region)
         self.images = {"frame": encoded}
-        # Share the original JPEG with every preview. Downscaling here loses detail before zoom.
+        # Preserve the original JPEG for existing JSON preview clients.
         self.preview = encoded
         self.frame_size = list(frame.shape[1::-1])
         if comparison_image is not None:
@@ -830,6 +875,49 @@ class Vision:
         # Never pass accumulated throw history or unprojected tips as current observations.
         return {**result, "board": shared_board, "darts": [d for d in darts if "label" in d],
                 "referenceRevision": self.reference[0]["revision"] if calibration else None}
+
+    @staticmethod
+    def framed_debug(snapshot, context, threshold, kernel, use_empty):
+        """Render a read-only OpenCV experiment on one snapshot outside the scoring lock.
+
+        Subtract in the same 256-pixel space as scoring and apply the saved crop only
+        when displaying results. Keep the active reference and detector untouched.
+        """
+        frame, live_mask, darts = snapshot
+        gray, area, previous, empty, region = context
+        view, left, top = Vision.framed(frame, region)
+        h, w = view.shape[:2]
+        scale = min(1, 900 / max(h, w))
+        size = (max(1, round(w * scale)), max(1, round(h * scale)))
+        raw = cv2.resize(view, size, interpolation=cv2.INTER_AREA)
+        ai = raw.copy()
+        for dart in darts:
+            x = round((dart["x"] * frame.shape[1] - left) * scale)
+            y = round((dart["y"] * frame.shape[0] - top) * scale)
+            color = (0, 220, 0) if dart["accepted"] else (0, 160, 255)
+            cv2.circle(ai, (x, y), 6, color, 2)
+            cv2.putText(ai, dart.get("label", "?"), (x+8, y), cv2.FONT_HERSHEY_SIMPLEX, .5, color, 1)
+        images = {"frame": jpeg(raw, 85), "ai": jpeg(ai, 85)}
+        baseline = empty if use_empty else previous
+        if baseline is None or area is None:
+            return images, None
+        mask = live_mask
+        if use_empty or threshold != 18 or kernel != 3:
+            mask = Vision.difference(gray, baseline, threshold, kernel) & area
+
+        def project(source):
+            """Map OpenCV pixels into the displayed crop without a full camera-sized allocation."""
+            transform = np.array([[256 * w / frame.shape[1] / size[0], 0, left * 256 / frame.shape[1]],
+                                  [0, 256 * h / frame.shape[0] / size[1], top * 256 / frame.shape[0]]])
+            return cv2.warpAffine(source, transform, size, flags=cv2.WARP_INVERSE_MAP | cv2.INTER_NEAREST)
+
+        visible = project(mask) != 0
+        overlay = raw.copy()
+        overlay[visible] = (0, 180, 255)
+        images.update(mask=jpeg(overlay, 85), binary=jpeg(visible.astype(np.uint8) * 255),
+                      comparison=jpeg(project(baseline), 85))
+        fraction = np.count_nonzero(visible) / max(1, np.count_nonzero(project(area)))
+        return images, round(fraction * 100, 3)
 
     def debug_images(self):
         """Under the vision lock, render overlays once per requested frame for all debug clients."""

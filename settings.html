@@ -484,49 +484,26 @@
           </section>
           <section class="panel" id="vision3-panel" aria-label="Vision 3" hidden>
             <div class="vision31-nav" role="tablist" aria-label="Vision 3 tools">
-              <button type="button" role="tab" id="v3-tab-live" aria-controls="v3-live" aria-selected="true">Live throw</button>
+              <button type="button" role="tab" id="v3-tab-camera" aria-controls="v3-camera" aria-selected="true">Camera setup</button>
+              <button type="button" role="tab" id="v3-tab-live" aria-controls="v3-live" aria-selected="false" tabindex="-1">Live throw</button>
               <button type="button" role="tab" id="v3-tab-learning" aria-controls="v3-learning" aria-selected="false" tabindex="-1">Local learning</button>
               <button type="button" role="tab" id="v3-tab-debug" aria-controls="v3-debug" aria-selected="false" tabindex="-1">Camera debug</button>
               <button type="button" role="tab" id="v3-tab-training" aria-controls="v3-training" aria-selected="false" tabindex="-1">Model training</button>
             </div>
-            <div id="v3-live" role="tabpanel" aria-labelledby="v3-tab-live" data-src="vision3/"></div>
+            <div id="v3-camera" role="tabpanel" aria-labelledby="v3-tab-camera" data-src="vision3/?setup"></div>
+            <div id="v3-live" role="tabpanel" aria-labelledby="v3-tab-live" data-src="vision3/" hidden></div>
             <div id="v3-debug" role="tabpanel" aria-labelledby="v3-tab-debug" data-src="vision3/debug" hidden></div>
             <div id="v3-training" role="tabpanel" aria-labelledby="v3-tab-training" data-src="vision3/training" hidden></div>
             <div id="v3-learning" role="tabpanel" aria-labelledby="v3-tab-learning" hidden>
-              <h3 class="h5" id="v3-worker" role="status">Checking worker…</h3>
-              <p class="panel-hint mt-2">While Vision 3 is on, main-board X01 visits can use the host webcam and save full board photos locally. Predictions never enter the match score.</p>
-              <fieldset id="v3-host" class="my-3" disabled>
-                <legend class="h6">Camera on the DartScorator host</legend>
-                <div class="d-flex flex-wrap gap-2 align-items-center">
-                  <select class="form-select w-auto" aria-label="Host camera" id="v3-device"></select>
-                  <button type="button" class="btn btn-outline-secondary" id="v3-rescan">Refresh cameras</button>
-                  <button type="button" class="btn btn-primary" data-camera="manual">Start camera</button>
-                  <button type="button" class="btn btn-outline-secondary" data-camera="off">Stop camera</button>
-                  <button type="button" class="btn btn-outline-secondary" data-camera="auto" aria-pressed="false">Auto during games</button>
-                  <button type="button" class="btn btn-outline-secondary" data-camera="configured" hidden>Use startup camera</button>
-                </div>
-                <p id="v3-policy" class="mt-3 mb-1"></p>
-                <p class="panel-hint" id="v3-camera-status" role="status">Enable Vision 3 to select a camera.</p>
-                <div id="v3-framing" hidden>
-                  <img id="v3-camera-view" alt="" hidden>
-                  <canvas id="v3-board-view" class="img-fluid rounded" style="width: 640px; touch-action: none; cursor: crosshair"
-                    tabindex="0" aria-label="Board framing. Drag or use arrow keys to position the crop."></canvas>
-                  <div class="d-flex flex-wrap gap-3 align-items-center my-2">
-                    <label>Digital zoom <input id="v3-zoom" type="range" min="1" max="4" step="0.05" value="1">
-                      <output for="v3-zoom" id="v3-zoom-value">1×</output></label>
-                    <label><input id="v3-manual" type="checkbox"> Manual crop</label>
-                    <label>Crop zoom <input id="v3-crop" type="range" min="1" max="4" step="0.05" value="1">
-                      <output for="v3-crop" id="v3-crop-value">1×</output></label>
-                  </div>
-                  <p class="panel-hint">Drag the square around the entire double ring. Manual crop sets the detection area. Digital zoom magnifies the preview and sets a centered crop when manual crop is off.</p>
-                  <button type="button" class="btn btn-primary" id="v3-save-frame">Save zoom and crop</button>
-                  <button type="button" class="btn btn-outline-secondary" id="v3-reset-frame">Reset framing</button>
-                  <span id="v3-frame-result" role="status"></span>
-                </div>
-              </fieldset>
+              <header class="v3-heading">
+                <h2>Local learning</h2>
+                <p>Learn score combinations from confirmed X01 visits. Predictions never change match scores.</p>
+                <span id="v3-worker" role="status">Checking worker…</span>
+              </header>
               <div id="v3-summary" class="vision-choices"></div>
               <p id="v3-warning" class="text-warning" role="status"></p>
               <form id="v3-options" hidden>
+                <h3>Collection and training</h3>
                 <div class="d-flex flex-wrap gap-3">
                   <label><input name="collection" type="checkbox"> Save visit images</label>
                   <label><input name="training" type="checkbox"> Train automatically</label>

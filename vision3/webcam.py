@@ -81,8 +81,11 @@ class WebcamHandler(BaseHTTPRequestHandler):
         self.jobs = jobs
         super().__init__(*args, **kwargs)
 
-    def send_content(self, status, content, media_type):
+    def send_content(self, status, content, media_type, sequence=None):
+        """Send uncached bytes and optionally identify the frame for incremental preview requests."""
         self.send_response(status)
+        if sequence is not None:
+            self.send_header("X-Frame-Sequence", str(sequence))
         self.send_header("Content-Type", media_type)
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
@@ -171,6 +174,12 @@ class WebcamHandler(BaseHTTPRequestHandler):
             return self.send_json(200, {"enabled": self.vision.enabled})
         if not self.vision.enabled:
             return self.send_json(409, {"detail": "Enable Vision 3 in Vision settings first."})
+        if path == "/api/v1/preview.jpg":
+            after = parse_qs(urlsplit(self.path).query).get("after", [None])[0]
+            current = self.vision.preview_jpeg(after)
+            if current is None:
+                return self.send_content(204, b"", "image/jpeg")
+            return self.send_content(200, current[1], "image/jpeg", current[0])
         if path == "/api/v1/cameras":
             return self.send_json(200, self.vision.devices())
         if path == "/api/model":
@@ -241,7 +250,32 @@ class WebcamHandler(BaseHTTPRequestHandler):
             logging.exception("Inference failed")
             self.send_json(500, {"error": "Model inference failed. Check the terminal for details."})
 
+    def framed_debug(self, query):
+        """Return aligned, cropped diagnostics without persisting experimental filter values."""
+        from base64 import b64encode
+        try:
+            threshold = int(query.get("threshold", ["18"])[0])
+            kernel = int(query.get("kernel", ["3"])[0])
+            if not 1 <= threshold <= 100 or kernel not in (1, 3, 5, 7):
+                raise ValueError()
+        except ValueError:
+            return self.send_json(400, {"error": "Invalid mask controls."})
+        use_empty = query.get("baseline") == ["empty"]
+        with self.vision.lock:
+            data = {**self.vision.status(), **self.vision.latest, "images": {}, "changePercent": None}
+            snapshot, context = self.vision.debug_frame, self.vision.debug_context
+        if data["cameraReady"] and snapshot:
+            images, percent = self.vision.framed_debug(snapshot, context, threshold, kernel, use_empty)
+            data["images"] = {key: b64encode(value).decode() for key, value in images.items()}
+            data["changePercent"] = percent
+        self.send_json(200, data)
+
     def vision_get(self, path):
+        """Serve the existing status resources and opt-in framed debug view."""
+        if path == "/api/v1/debug":
+            query = parse_qs(urlsplit(self.path).query)
+            if query.get("view") == ["framed"]:
+                return self.framed_debug(query)
         if path == "/api/v1/training-log":
             try:
                 run = int(parse_qs(urlsplit(self.path).query).get("run", ["0"])[0])
@@ -270,8 +304,9 @@ class WebcamHandler(BaseHTTPRequestHandler):
 
                 frames = self.vision.debug_images() if path == "/api/v1/debug" else {}
                 if path == "/api/v1/preview":
-                    after = parse_qs(urlsplit(self.path).query).get("after", [None])[0]
-                    frames = ({"frame": self.vision.preview} if self.vision.preview
+                    query = parse_qs(urlsplit(self.path).query)
+                    after = query.get("after", [None])[0]
+                    frames = ({"frame": self.vision.preview} if self.vision.preview and query.get("images") != ["0"]
                               and after != self.vision.latest.get("frameId") else {})
                 elif self.vision.reference:
                     frames["reference"] = self.vision.reference[1]
@@ -382,7 +417,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": "Could not save the capture. Check the server log."})
 
     def log_request(self, code="-", size="-"):
-        if not self.path.startswith(("/api/detect?", "/api/v1/")) or str(code) != "200":
+        """Keep frequent successful frame and no-change responses out of the worker log."""
+        if not self.path.startswith(("/api/detect?", "/api/v1/")) or str(code) not in ("200", "204"):
             super().log_request(code, size)
 
 

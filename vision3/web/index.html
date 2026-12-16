@@ -20,6 +20,7 @@
     </div>
   </header>
   <nav class="vision-nav topbar-inner" aria-label="Vision 3">
+    <a href="./?setup" class="setup-link">Camera setup</a>
     <a href="./" aria-current="page">Live throw</a>
     <a href="./debug">Camera debug</a>
     <a href="./training">Model training</a>
@@ -59,6 +60,12 @@
           <button id="camera-toggle" disabled class="button primary" type="button">
             <span class="play-icon" aria-hidden="true"></span><span id="camera-action">Start camera</span>
           </button>
+        </div>
+        <div id="host-policy" hidden>
+          <button type="button" id="rescan" class="button secondary">Refresh cameras</button>
+          <label class="overlay-toggle"><input type="checkbox" id="auto-camera">
+            <span class="switch" aria-hidden="true"></span>Auto during games</label>
+          <p id="camera-policy"></p>
         </div>
         <div id="stage" class="stage">
           <div id="viewport" class="viewport" hidden>

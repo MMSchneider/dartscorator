@@ -110,6 +110,73 @@ class VisionTest(unittest.TestCase):
             camera.return_value.release.assert_called_once()
             self.assertFalse(self.vision.stop.is_set())
 
+    def test_preview_does_not_wait_for_detector(self):
+        """One camera can publish a newer JPEG while the first frame is still being analyzed."""
+        import threading
+        started = threading.Event()
+        resume = threading.Event()
+        next_read = threading.Event()
+        calls = 0
+
+        def read():
+            """Publish two frames then block until the test releases the camera."""
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return True, self.empty
+            if calls == 2:
+                started.wait(2)
+                return True, self.empty + 20
+            next_read.set()
+            resume.wait(2)
+            return False, None
+
+        def analyze(frame, timestamp):
+            """Simulate a slow detector without tying the test to host scheduling speed."""
+            started.set()
+            resume.wait(2)
+
+        with patch("src.vision.cv2.VideoCapture") as camera, patch.object(
+            self.vision, "analyze_frame", side_effect=analyze
+        ) as detector:
+            camera.return_value.read.side_effect = read
+            camera.return_value.get.return_value = 0
+            self.vision.start()
+            try:
+                self.assertTrue(next_read.wait(2))
+                sequence, encoded = self.vision.preview_jpeg(None)
+                self.assertEqual(sequence, 2)
+                self.assertIsNone(self.vision.preview_jpeg(str(sequence)))
+                self.assertIs(self.vision.preview_jpeg(None)[1], encoded)
+                self.assertEqual(cv2.imdecode(np.frombuffer(encoded, np.uint8), 0)[0, 0], 140)
+                detector.assert_called_once()
+            finally:
+                resume.set()
+                self.vision.set_enabled(False)
+            self.assertIsNone(self.vision.preview_jpeg(None))
+            camera.return_value.release.assert_called_once()
+
+    def test_debug_mask_follows_framing(self):
+        """Framed diagnostics use the selected baseline and leave live thresholds untouched."""
+        frame = np.full((256, 512, 3), 90, np.uint8)
+        frame[100:120, 375:395] = 150
+        gray = Vision.gray(frame)
+        baseline = np.full_like(gray, 90)
+        area = np.ones_like(gray)
+        live = np.zeros_like(gray)
+        snapshot = (frame, live, [])
+        context = (gray, area, gray, baseline, [.75, .5, .5])
+        images, percent = Vision.framed_debug(snapshot, context, 18, 3, True)
+        self.assertGreater(percent, 0)
+        for encoded in images.values():
+            self.assertEqual(cv2.imdecode(np.frombuffer(encoded, np.uint8), 0).shape, (128, 128))
+        self.assertEqual(Vision.framed_debug(snapshot, context, 100, 3, True)[1], 0)
+        self.assertEqual(Vision.framed_debug(snapshot, context, 18, 3, False)[1], 0)
+        zoomed = (*context[:-1], [.5, .5, .5, .5])
+        images, _ = Vision.framed_debug(snapshot, zoomed, 18, 3, True)
+        self.assertEqual(cv2.imdecode(np.frombuffer(images["ai"], np.uint8), 0).shape, (128, 256))
+        self.assertFalse(live.any())
+
     def test_shared_preview(self):
         """Both clients receive the full camera JPEG and the actual negotiated dimensions."""
         frame = np.full((1080, 1920, 3), 120, np.uint8)

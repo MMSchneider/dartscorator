@@ -3,8 +3,8 @@
 The webcam server listens on loopback. The scoring page, debug page at
 `/debug`, and model page at `/training` share one physical camera in
 server camera mode. Camera access and collection continue with the pages
-closed. Keep the camera in its playing position and use the debug page to
-capture the empty reference.
+closed. Keep the camera in its playing position and use Camera setup at
+`/?setup` to capture the empty reference.
 
 ## Linux Mint setup
 
@@ -21,7 +21,7 @@ python3.12 -m venv .venv-training
 .venv-training/bin/python webcam.py   --camera /dev/video0   --weights runs/deepdarts_d2/best.weights.h5   --training-python .venv-training/bin/python
 ```
 
-Open `http://localhost:8000/debug`. Use `--camera-region X Y SCALE` if
+Open `http://localhost:8000/?setup`. Use `--camera-region X Y SCALE` if
 the full image prevents calibration. X and Y are the crop center divided
 by frame width and height. SCALE is the crop side divided by the shorter
 frame dimension. Capture a fresh reference after changing the setup.
@@ -51,7 +51,7 @@ explicit client game-end event.
 
 ## HTTP resources
 
-All requests and responses use JSON unless fetching a webpage. For
+API calls use JSON except for the binary preview and log output. For
 writes, use `Content-Type: application/json`. Same-origin browser
 requests and loopback clients share the server's existing local access.
 
@@ -61,6 +61,9 @@ requests and loopback clients share the server's existing local access.
 | POST `/api/v1/camera-setup` | `{"cameraId":"0","size":"1280x720","controls":{"brightness":64,"contrast":32}}` | 200 after saving the active device's overrides. A changed request restarts capture and invalidates the reference. |
 | GET `/api/v1/observations?after=0` | Optional integer cursor | 200 with up to 200 events and the next cursor |
 | POST `/api/v1/reference` | `{}` | 202 with pending capture state |
+| GET `/api/v1/preview.jpg` | Optional `after` sequence | 200 JPEG with `X-Frame-Sequence`, or 204 when idle or unchanged |
+| GET `/api/v1/preview?images=0` | None | 200 with detection metadata and framing, omitting JPEG payloads |
+| GET `/api/v1/debug?view=framed` | Optional `baseline=empty` (default active), `threshold` 1–100, `kernel` 1, 3, 5 or 7 | 200 with framed images, binary mask and visible board change percentage when calibrated. Filters only affect this response. |
 | GET `/api/v1/debug` | None | 200 with frame ID, matching JPEGs as Base64, comparison reference, and candidates |
 | POST `/api/v1/collection` | `{"enabled":true}` | 200 with updated collection status |
 | POST `/api/v1/retraining` | `{"enabled":true}` | 200. Poll the training resource for worker status |

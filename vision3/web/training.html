@@ -11,39 +11,51 @@
 </head>
 <body data-view="training">
   <nav class="vision-nav topbar-inner" aria-label="Vision 3">
+    <a href="./?setup" class="setup-link">Camera setup</a>
     <a href="./">Live throw</a>
     <a href="./debug">Camera debug</a>
     <a href="./training" aria-current="page">Model training</a>
   </nav>
   <main class="vision-page">
-    <h1>Training &amp; Model Performance</h1>
-    <p>This page manages detector retraining. Local learning in Vision settings learns score combinations from manual X01 visits. Live throw tests the shared camera without creating match labels.</p>
-    <h2>Collection and readiness</h2>
-    <p id="status" role="status"></p>
-    <label><input id="collection" type="checkbox" disabled> Collect training samples</label>
-    <p id="samples"></p>
-    <ul id="skips"></ul>
-    <label><input id="retraining" type="checkbox" disabled> Automatic retraining</label>
-    <p id="trigger"></p>
-    <ul id="readiness"></ul>
-    <h2>Current training run</h2>
-    <p id="run"></p>
-    <progress id="run-progress" aria-label="Training run progress" hidden></progress>
-    <ul id="epochs"></ul>
-    <details><summary>Diagnostic log</summary><pre id="log"></pre></details>
-    <h2>Active vs. candidate improvement</h2>
-    <p id="evaluation"></p>
-    <p id="accepted-phantoms"></p>
-    <p id="real-throws"></p>
-    <p id="decision"></p>
-    <h2>Models and run history</h2>
-    <p id="model"></p>
-    <p id="staged"></p>
-    <button id="activate" type="button" disabled>Activate approved model</button>
-    <button id="rollback" type="button" disabled>Roll back model</button>
-    <label><input id="boundary" type="checkbox" disabled> Activate at a reported game boundary</label>
-    <ul id="decisions"></ul>
-    <ul id="history"></ul>
+    <header class="page-heading"><div><h1>Model training</h1>
+      <p>Evaluate and manage dart detector models. Local learning handles X01 score combinations separately.</p>
+      <p id="status" role="status"></p>
+    </div></header>
+    <div class="vision-views">
+      <section class="panel tool-panel">
+        <h2>Collection and readiness</h2>
+        <label class="overlay-toggle"><input id="collection" type="checkbox" disabled><span class="switch"></span>Collect training samples</label>
+        <p id="samples"></p>
+        <ul id="skips"></ul>
+        <label class="overlay-toggle"><input id="retraining" type="checkbox" disabled><span class="switch"></span>Automatic retraining</label>
+        <p id="trigger"></p>
+        <ul id="readiness"></ul>
+      </section>
+      <section class="panel tool-panel">
+        <h2>Current training run</h2>
+        <p id="run"></p>
+        <progress id="run-progress" aria-label="Training run progress" hidden></progress>
+        <ul id="epochs"></ul>
+        <details><summary>Diagnostic log</summary><pre id="log"></pre></details>
+      </section>
+      <section class="panel tool-panel">
+        <h2>Model comparison</h2>
+        <p id="evaluation"></p>
+        <p id="accepted-phantoms"></p>
+        <p id="real-throws"></p>
+        <p id="decision"></p>
+      </section>
+      <section class="panel tool-panel">
+        <h2>Models and run history</h2>
+        <p id="model"></p>
+        <p id="staged"></p>
+        <button id="activate" type="button" disabled>Activate approved model</button>
+        <button id="rollback" type="button" disabled>Roll back model</button>
+        <label class="overlay-toggle"><input id="boundary" type="checkbox" disabled><span class="switch"></span>Activate at a reported game boundary</label>
+        <ul id="decisions"></ul>
+        <ul id="history"></ul>
+      </section>
+    </div>
   </main>
 </body>
 </html>

@@ -18,20 +18,65 @@
 
 /** Shared camera editor for the host preview and standalone browser video tracks. */
 
-/** Mount once and return a preview listener. Polling must preserve unsaved edits. */
+/** Pair a convenient slider with an exact driver value. OpenCV reports no portable limits,
+ * so only browser-reported ranges constrain the number field. Blank means no override. */
+function hardwareControl(name, setup) {
+  const title = name[0].toUpperCase() + name.slice(1).replace(/[A-Z]/g, letter => " " + letter.toLowerCase());
+  const row = document.createElement("div");
+  row.className = "hardware-row";
+  const label = document.createElement("label");
+  label.htmlFor = "value-" + name;
+  label.textContent = title;
+  const number = document.createElement("input");
+  Object.assign(number, {id: label.htmlFor, name, type: "number", step: "any", min: -65535, max: 65535,
+    value: setup.controls[name] ?? "", placeholder: String(setup.values[name] ?? "Auto")});
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.setAttribute("aria-label", title + " slider");
+  const actual = setup.values[name] ?? 0;
+  const range = setup.ranges?.[name];
+  if (range) {
+    number.min = range.min;
+    number.max = range.max;
+    number.step = range.step || "any";
+  }
+  const normalized = !Number.isInteger(actual) && Math.abs(actual) <= 1;
+  const low = name === "exposure" ? -15 : name === "brightness" ? -64 : 0;
+  const high = name === "exposure" && actual < 0 ? 0 : name === "gamma" ? 500 : 255;
+  /** Extend the suggested range if the driver or an exact edit falls outside it. */
+  function sync() {
+    const value = number.value === "" ? actual : number.valueAsNumber;
+    if (!Number.isFinite(value)) return;
+    slider.min = range?.min ?? Math.min(normalized ? -1 : low, value);
+    slider.max = range?.max ?? Math.max(normalized ? 1 : high, value);
+    slider.step = range?.step || (normalized ? .01 : 1);
+    slider.value = value;
+    row.classList.toggle("overridden", number.value !== "");
+  }
+  slider.oninput = () => {
+    number.value = slider.value;
+    row.classList.add("overridden");
+  };
+  number.oninput = sync;
+  sync();
+  row.append(label, slider, number);
+  return row;
+}
+
+/** Mount once and return a preview listener. Polling preserves unsaved edits. */
 export function cameraSetup(anchor, api, applyTrack) {
-  const panel = document.createElement("details");
-  panel.style.margin = "12px";
+  const panel = document.createElement("section");
+  panel.className = "panel hardware-panel";
   panel.innerHTML = `
-    <summary style="cursor:pointer">Camera setup</summary>
-    <p style="font-size:small;margin:8px 0" role="status"></p>
-    <fieldset style="border:0;padding:0;min-width:0">
-      <label>Resolution<select class="form-select"></select></label>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:12px 0"></div>
-      <small>Use camera units. Blank fields leave control to the driver. Auto exposure or autofocus may override manual values.</small>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
-        <button type="button" class="button primary btn btn-primary">Apply settings</button>
-        <button type="button" class="button secondary btn btn-outline-secondary">Clear overrides</button>
+    <h2>Camera settings</h2>
+    <p role="status"></p>
+    <fieldset>
+      <label>Resolution<select></select></label>
+      <div class="hardware-grid"></div>
+      <small>Enter an exact value or use the slider. Leave a field blank for camera control. Automatic exposure and focus can override edits.</small>
+      <div class="hardware-actions">
+        <button type="button" class="button primary">Apply settings</button>
+        <button type="button" class="button secondary">Clear overrides</button>
       </div>
     </fieldset>
     <small role="alert"></small>`;
@@ -46,12 +91,15 @@ export function cameraSetup(anchor, api, applyTrack) {
 
   clear.onclick = () => {
     select.value = "";
-    for (const input of grid.querySelectorAll("input")) input.value = "";
+    for (const input of grid.querySelectorAll("input[name]")) {
+      input.value = "";
+      input.oninput();
+    }
     feedback.textContent = "Apply to stop requesting these values. The camera may retain its last settings.";
   };
   apply.onclick = async () => {
     const controls = {};
-    for (const input of grid.querySelectorAll("input")) {
+    for (const input of grid.querySelectorAll("input[name]")) {
       if (!input.reportValidity()) return;
       if (input.value !== "") controls[input.name] = input.valueAsNumber;
     }
@@ -87,8 +135,8 @@ export function cameraSetup(anchor, api, applyTrack) {
       status.textContent = "Start a camera to adjust its settings.";
       return;
     }
-    // Driver readings can change during reconnects without changing the saved request.
-    const next = JSON.stringify([frame.cameraId, setup.size, setup.controls, setup.names]);
+    // Rebuild slider ranges when the driver reports its starting values after a reconnect.
+    const next = JSON.stringify([frame.cameraId, setup.size, setup.controls, setup.names, setup.values]);
     if (next !== key) {
       if (id !== frame.cameraId) feedback.textContent = "";
       id = frame.cameraId;
@@ -96,28 +144,7 @@ export function cameraSetup(anchor, api, applyTrack) {
       select.replaceChildren(new Option("Startup default", ""));
       for (const size of setup.sizes) select.add(new Option(size.replace("x", " × "), size));
       select.value = setup.size;
-      grid.replaceChildren();
-      for (const name of setup.names) {
-        const label = document.createElement("label");
-        label.textContent = name[0].toUpperCase() + name.slice(1).replace(/[A-Z]/g, letter => " " + letter.toLowerCase());
-        const input = document.createElement("input");
-        Object.assign(input, {name, type: "number", step: "any", min: -65535, max: 65535,
-          className: "form-control",
-          value: setup.controls[name] ?? ""});
-        const range = setup.ranges?.[name];
-        if (range) {
-          input.min = range.min;
-          input.max = range.max;
-          input.step = range.step || "any";
-          input.title = range.min + " to " + range.max;
-        }
-        input.style.cssText = "display:block;width:100%;padding:6px;border:1px solid #8888;border-radius:6px;color:inherit;background:transparent";
-        label.append(input);
-        grid.append(label);
-      }
-    }
-    for (const input of grid.querySelectorAll("input")) {
-      input.placeholder = String(setup.values[input.name] ?? "Auto");
+      grid.replaceChildren(...setup.names.map(name => hardwareControl(name, setup)));
     }
     const actual = frame.resolution?.join("x");
     status.textContent = "Camera " + id + " · " + (actual ? actual.replace("x", " × ") +
