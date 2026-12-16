@@ -186,7 +186,7 @@ class WebcamHandler(BaseHTTPRequestHandler):
                 if path.endswith("/image"):
                     image = self.vision.learning.photo(
                         query.get("id", [""])[0], query.get("size") == ["thumb"],
-                        framed=query.get("view") == ["framed"])
+                        framed=query.get("view") == ["framed"], step=int(query.get("step", ["3"])[0]))
                     return self.send_content(200, image, "image/jpeg")
                 page = int(query.get("page", ["0"])[0])
                 return self.send_json(200, self.vision.learning.gallery(page, query.get("group", ["all"])[0]))

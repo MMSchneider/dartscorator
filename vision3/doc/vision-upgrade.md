@@ -2,6 +2,12 @@
 
 The goal is to improve dart-tip detection while players play X01 and enter scores as usual, without asking them to mark dart tips on photos.
 
+## Implementation status
+
+The first Phase 1 increment is available as [experimental individual throw capture](gameplay-learning.md#individual-throw-capture). It saves complete four-frame sequences, proposes tip positions when the detector and change mask agree, and compares projected fields with current X01 labels. The gallery lets players inspect each frame. These proposals stay local and out of detector training.
+
+Still planned are independent accuracy measurements, handling missing detector tips with additional localization methods, the remote trainer and multi-camera support.
+
 ## What learns today
 
 Vision 3 saves eligible X01 visit images and uses confirmed scores to train a small local scoring model. It learns from the existing detector’s output and image statistics. Its estimates appear separately and never change match scores.

@@ -25,6 +25,7 @@ import uuid
 import cv2
 import numpy as np
 
+from src.board import score_from_keypoints, warp_points
 from src.score_head import features, normalize
 from src.vision import Vision
 
@@ -83,6 +84,44 @@ def audit(db, event, **info):
     log(event, **info)
 
 
+def proposed_tip(mask, frame):
+    """Match one confident full-frame detection to an end of an elongated change.
+
+    Geometry and detector coordinates are normalized to the original JPEG. Only
+    the endpoint comparison uses the 256-pixel cropped or rectified mask.
+    These experimental proposals never enter the detector training tables.
+    """
+    points = cv2.findNonZero(mask)
+    if points is None or len(points) < 40:
+        return None
+    center, axes, variance = cv2.PCACompute2(points.reshape(-1, 2).astype(np.float32), mean=None)
+    if variance[0, 0] < 4 * variance[1, 0]:
+        return None
+    distances = (points.reshape(-1, 2) - center) @ axes[0]
+    ends = center + np.array([distances.min(), distances.max()])[:, None] * axes[0]
+    metadata = frame["metadata"]
+    region = metadata.get("crop")
+    width, height = metadata["dimensions"]
+    matches = []
+    for x, y, confidence in frame["tips"]:
+        if confidence < .8 or not (0 <= x <= 1 and 0 <= y <= 1):
+            continue
+        if isinstance(region, dict):
+            view = warp_points(np.array([[x, y]]), np.asarray(region["matrix"]))[0]
+        else:
+            left, top, w, h = Vision.bounds(width, height, region)
+            view = np.array([(x * width - left) / w, (y * height - top) / h])
+        if np.min(np.linalg.norm(ends - view * 256, axis=1)) <= 9:
+            matches.append([x, y, confidence])
+    if len(matches) != 1:
+        return None
+    x, y, confidence = matches[0]
+    _, fields = score_from_keypoints(np.asarray(metadata["anchors"]), np.array([[x, y]]))
+    if not fields:
+        return None
+    return dict(x=x, y=y, confidence=confidence, field=normalize(fields[0][1]))
+
+
 class Archive:
     """Single writer for stable frames, undos and confirmations in arrival order."""
 
@@ -101,6 +140,7 @@ class Archive:
         self.stable = 0
         self.last = self.cleared = -100
         self.cleared_frame = None
+        self.sequence = []
         self.source = None
         self.blocked = False
         self.stage = "Waiting for board"
@@ -176,6 +216,8 @@ class Archive:
         """Consume this board once, even if a different player immediately submits scores."""
         self.visit = None
         self.save(event, frame, "manual")
+        if self.cleared <= frame["at"]:
+            self.sequence = []
         self.removal = event if not frame["quality"] else None
         self.pending = self.candidate = None
         self.blocked = True
@@ -232,6 +274,8 @@ class Archive:
             self.stage = "Waiting for empty board"
             if not darts or context["verifiedEmpty"]:
                 self.baseline = gray
+                if self.options.get("sequence"):
+                    self.sequence = [dict(gray=gray, jpeg=encoded, at=at, shape=image.shape)]
             return
         mask = Vision.difference(gray, self.baseline)
         change = float(mask.mean())
@@ -271,6 +315,10 @@ class Archive:
         )
         if clear:
             self.stage = "Board clear"
+            if self.options.get("sequence") and not quality:
+                self.sequence = [dict(gray=gray, jpeg=encoded, at=at, shape=image.shape)]
+            else:
+                self.sequence = []
             self.cleared = at
             self.cleared_frame = frame
             if self.pending and self.candidate and 0 <= at - self.candidate["at"] <= 12:
@@ -288,9 +336,45 @@ class Archive:
         # The newest stable occupied frame supersedes earlier throws. Only
         # validate_event's three-score confirmation can turn it into a label.
         self.stage = frame["quality"] or "Ready for scores"
+        if self.sequence and self.options.get("sequence"):
+            frame["shape"] = image.shape
+            frame["tips"] = [(float(d["x"]), float(d["y"]), float(d["confidence"])) for d in darts]
+            previous = self.sequence[-1]
+            delta = Vision.difference(gray, previous["gray"])
+            if quality or image.shape != previous["shape"]:
+                self.sequence = []
+            elif delta.mean() >= .001:
+                # Reject removal, extra changes and large obstructions. Never
+                # truncate to three and silently shift the score order.
+                lost = (Vision.difference(previous["gray"], self.baseline) > 0) & (mask == 0)
+                if len(self.sequence) >= 4 or delta.mean() > .04 or lost.mean() >= .001:
+                    self.sequence = []
+                else:
+                    self.sequence.append(frame)
+            if len(self.sequence) == 4:
+                # Preserve the sequence during delayed entry after removal.
+                frame["preceding"] = self.sequence[:3]
         self.candidate = frame
         if self.pending and at >= self.pending[0]:
             self.confirm(self.pending[1], frame)
+
+    def save_sequence(self, frame, remaining):
+        """Store the three preceding JPEGs only if all fit. The visit owns the final JPEG."""
+        steps, missing = [], {}
+        frames = [*frame["preceding"], frame]
+        for item in frames:
+            digest = hashlib.sha256(item["jpeg"]).hexdigest()
+            if not self.db.execute("SELECT 1 FROM images WHERE hash=?", (digest,)).fetchone():
+                missing[digest] = item["jpeg"]
+            steps.append(dict(image=digest, at=item["at"]))
+        if sum(map(len, missing.values())) > remaining:
+            return None
+        # Score the actual saved JPEGs, including the latest settled final frame.
+        for step, before, after in zip(steps[1:], frames, frames[1:]):
+            delta = Vision.difference(after["gray"], before["gray"])
+            step.update(tip=proposed_tip(delta, after), anchors=after["metadata"]["anchors"])
+        self.db.executemany("INSERT INTO images VALUES(?,?)", missing.items())
+        return steps
 
     def save(self, event, frame, kind):
         """Content-address original JPEGs. Quarantine similar images without deleting history."""
@@ -302,11 +386,13 @@ class Archive:
             "SELECT 1 FROM visits WHERE game=? AND turn=? AND kind=?", (game, turn, kind)
         ).fetchone():
             return
-        if self.db.execute("SELECT 1 FROM images WHERE hash=?", (digest,)).fetchone():
+        if self.db.execute("SELECT 1 FROM visits WHERE image=?", (digest,)).fetchone():
             audit(self.db, "quarantined", game=game, turn=turn, kind=kind, reason="duplicate")
             return
         used = self.db.execute("SELECT coalesce(sum(length(jpeg)),0) FROM images").fetchone()[0]
-        if used + len(raw) > self.options["storageMB"] * 1048576:
+        extra = 0 if self.db.execute("SELECT 1 FROM images WHERE hash=?", (digest,)).fetchone() else len(raw)
+        remaining = self.options["storageMB"] * 1048576 - used - extra
+        if remaining < 0:
             self.limit = True
             audit(self.db, "storage limit", game=game, turn=turn, kind=kind)
             return
@@ -341,7 +427,11 @@ class Archive:
             schema=1,
             source="manual" if kind == "manual" else "verified-removal",
         )
-        self.db.execute("INSERT INTO images VALUES(?,?)", (digest, raw))
+        self.db.execute("INSERT OR IGNORE INTO images VALUES(?,?)", (digest, raw))
+        if kind == "manual" and self.options.get("sequence") and frame.get("preceding"):
+            steps = self.save_sequence(frame, remaining)
+            if steps:
+                metadata["sequence"] = steps
         self.db.execute(
             """INSERT INTO visits(id,game,turn,player,kind,captured,image,metadata,original,labels,
             reason,split,vector,base,fingerprint,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",

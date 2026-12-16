@@ -590,6 +590,7 @@ window.DartScoratorGerman = Object.freeze({
   "Captured images": "Aufnahmen",
   "Use startup camera": "Startkamera verwenden",
   "Local learning": "Lokales Lernen",
+  "Save individual throws (experimental)": "Einzelwürfe speichern (experimentell)",
   "Save visit images": "Aufnahmen der Runden speichern",
   "Train automatically": "Automatisch trainieren",
   "Restore previous model": "Vorheriges Modell wiederherstellen",

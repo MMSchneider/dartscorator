@@ -43,6 +43,7 @@ MIN_VALIDATION_EMPTY = 3
 
 DEFAULTS = dict(
     collection=True,
+    sequence=False,
     training=True,
     minimum=24,
     batch=8,
@@ -84,7 +85,7 @@ def validate_settings(changes):
         elif key == "retention" and value in ("all", "accepted"):
             continue
         elif (
-            key not in ("collection", "training", "gpu", "review")
+            key not in ("collection", "training", "gpu", "review", "sequence")
             or type(value) is not bool
             or (key == "gpu" and value)
         ):
@@ -457,23 +458,36 @@ class Learning:
             count = db.execute("SELECT count(*) FROM visits WHERE " + where).fetchone()[0]
             page = min(page, max(0, (count - 1) // 12))
             rows = db.execute(f"""SELECT id, captured, labels, reason, split, revision, trained,
-                json_extract(metadata,'$.model'), json_type(metadata,'$.crop') IN ('array','object') FROM visits WHERE {where}
+                json_extract(metadata,'$.model'), json_type(metadata,'$.crop') IN ('array','object'),
+                json_extract(metadata,'$.sequence') FROM visits WHERE {where}
                 ORDER BY captured DESC, id DESC LIMIT 12 OFFSET ?""", (page * 12,))
             items = [dict(id=sid, captured=at, labels=json.loads(labels), reason=reason,
                           split=split, revision=rev, trained=trained >= rev, compatible=model == self.base,
-                          framed=bool(framed))
-                     for sid, at, labels, reason, split, rev, trained, model, framed in rows]
+                          framed=bool(framed), sequence=self.sequence_status(steps, labels, reason))
+                     for sid, at, labels, reason, split, rev, trained, model, framed, steps in rows]
         return dict(items=items, page=page, total=count, review=self.options["review"], archive=snapshot)
 
-    def photo(self, sid, thumbnail, framed=False):
+    @staticmethod
+    def sequence_status(steps, labels, reason):
+        """Compare proposals with current ordered labels so corrections never leave stale matches."""
+        if not steps:
+            return []
+        return [bool(not reason and step["tip"] and step["tip"]["field"] == label and label != "0")
+                for step, label in zip(json.loads(steps)[1:], json.loads(labels))]
+
+    def photo(self, sid, thumbnail, framed=False, step=3):
         """Return the original JPEG or render the detector view saved with this visit.
 
         Decode at native resolution before applying the historical crop so that even
         small off-center views match inference. Never use the current camera settings.
         """
+        if step not in range(4):
+            raise ValueError("Invalid throw number.")
         with closing(self.connect()) as db:
             row = db.execute("""SELECT jpeg, json_extract(metadata,'$.crop')
-                                FROM visits JOIN images ON image=hash WHERE id=?""", (sid,)).fetchone()
+                FROM visits JOIN images ON hash=CASE WHEN ?=3 THEN image
+                ELSE json_extract(metadata,?) END WHERE id=?""",
+                (step, f"$.sequence[{step}].image", sid)).fetchone()
         if not row:
             raise LookupError("Image no longer exists.")
         region = json.loads(row[1]) if framed and row[1] else None
@@ -548,8 +562,13 @@ class Learning:
             digest, reason, _, kind, game, turn, raw = row
             if action == "delete":
                 db.execute("DELETE FROM visits WHERE id=?", (sid,))
-                db.execute("DELETE FROM images WHERE hash=? AND NOT EXISTS "
-                           "(SELECT 1 FROM visits WHERE image=?)", (digest, digest))
+                # Empty boards and earlier throws may also belong to other visits.
+                hashes = {digest, *(step["image"] for step in json.loads(raw).get("sequence", []))}
+                db.executemany("""DELETE FROM images WHERE hash=?
+                    AND NOT EXISTS (SELECT 1 FROM visits WHERE image=images.hash)
+                    AND NOT EXISTS (SELECT 1 FROM visits, json_each(metadata,'$.sequence') AS step
+                                    WHERE json_extract(step.value,'$.image')=images.hash)""",
+                    [(key,) for key in hashes])
                 event, reason = "deleted", "deleted"
             else:
                 metadata = json.loads(raw)

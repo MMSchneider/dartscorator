@@ -547,6 +547,14 @@
                 <h3 id="v3-photo-title"></h3>
                 <img id="v3-photo" alt="Learning view">
                 <label id="v3-original-option" hidden><input type="checkbox" id="v3-original"> Show full camera image</label>
+                <div id="v3-sequence" hidden>
+                  <label>Visit frame <select id="v3-step" class="form-select">
+                    <option value="0">Empty board</option><option value="1">After dart 1</option>
+                    <option value="2">After dart 2</option><option value="3">Final board</option>
+                  </select></label>
+                  <small id="v3-tip-status"></small>
+                  <p>Review and deletion apply to the entire visit.</p>
+                </div>
                 <p id="v3-photo-detail"></p>
                 <p id="v3-photo-warning" role="alert"></p>
                 <div class="v3-gallery-tools">
@@ -601,6 +609,7 @@
                 <h3>Collection and training</h3>
                 <div class="d-flex flex-wrap gap-3">
                   <label><input name="collection" type="checkbox"> Save visit images</label>
+                  <label><input name="sequence" type="checkbox"> Save individual throws (experimental)</label>
                   <label><input name="training" type="checkbox"> Train automatically</label>
                   <label><input name="gpu" type="checkbox" disabled> GPU unavailable · CPU only</label>
                 </div>

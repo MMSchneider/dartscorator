@@ -27,6 +27,7 @@
   const endpoint = "/vision3/api/learning";
   /** Explain the control next to its label, including the units of fractional thresholds. */
   const help = {
+    sequence: "With visit saving on, keep up to three extra photos per visit. Enter scores in throwing order. Inspect complete sequences in Captured images. No detector training or uploads.",
     collection: "Save full camera images with confirmed three-dart X01 scores and verified empty boards locally. Turning this off keeps existing images.",
     training: "Train on saved examples when enough data and CPU time are available. You can keep collecting images while training is off.",
     gpu: "This learning model runs on the CPU. GPU training is unavailable.",
@@ -92,7 +93,7 @@
   let reading = false;
   let initialized = false;
   const edited = new Set();
-  for (const name of ["collection", "training"]) {
+  for (const name of ["collection", "training", "sequence"]) {
     form.elements.namedItem(name).addEventListener("change", () => edited.add(name));
   }
 
@@ -217,7 +218,7 @@
       " · training " + (data.settings.training ? "on" : "off");
     rollback.disabled = !data.active;
     const values = data.settings;
-    for (const name of ["collection", "training"]) {
+    for (const name of ["collection", "training", "sequence"]) {
       if (!edited.has(name)) form.elements.namedItem(name).checked = values[name];
     }
     if (!initialized) {

@@ -34,6 +34,16 @@ In the main X01 header a pulsing green dot means the worker is receiving the gam
 
 After the last throw, leave the darts in place until the board settles. **Ready for scores** means the camera has a stable view of a changed board. It can appear after the first throw. Only confirming all three scores labels the latest settled image. A checkmark confirms a committed labeled frame. The count covers accepted manual visits in this game, including validation examples. It excludes empty images, quarantined samples and cancelled visits. Undo removes a saved label from the count. A skipped visit shows a reason, such as a moving board or no visible change from the empty board. Keep scoring normally if a frame is skipped.
 
+## Individual throw capture
+
+Under **Vision 3 → Local learning → Advanced learning settings**, enable **Save visit images** and **Save individual throws (experimental)**, then choose **Save learning settings**. Individual throw capture defaults to off. Enter the three scores in throwing order. You can enter them together after throwing.
+
+Look for **4 frames** in **Captured images**. Open the visit and use **Visit frame** to inspect the starting board, first two throws and final board. The starting frame is an estimated empty board. Three stable changes can sometimes include motion or shadows. A proposed tip matches when a confident detector point lies near the end of an elongated change and projects into the entered field. This is a consistency check, not a verified position. Missing tips do not prevent capture. Review, exclusion and deletion apply to the entire visit.
+
+The archive can store up to three additional full-resolution JPEGs per visit. If a change is missed, extra changes occur or space is limited, normal final-image capture can still proceed. The original framing is applied when viewing each frame. These images stay on the host unless exported. No automatic uploads or detector training use these proposals.
+
+The exported visit metadata includes an optional four-entry `sequence` array. Each step identifies a JPEG by SHA-256 hash and records its capture time in Unix seconds. Occupied steps include board anchors and a nullable `tip` proposal with normalized original-image coordinates, detector confidence and projected field. Read current scores and review state from the parent visit because corrections can change them.
+
 ## Share framing with Live throw
 
 Start the host camera in **Camera setup**. For an angled or distant board, start with **Digital zoom** at 1× so you can see the full image. Adjust **Crop zoom** to fit the board and drag the square into place, or focus the preview and use the arrow keys. Leave space around the entire double ring. For a centered board you can also turn off **Manual crop** and use digital zoom alone.

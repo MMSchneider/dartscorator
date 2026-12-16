@@ -59,13 +59,20 @@
   function showPhoto() {
     const original = get("original").checked;
     get("photo").alt = original ? "Full camera image" : "Learning view";
-    get("photo").src = imageURL(selection, original);
+    const step = Number(get("step").value);
+    get("photo").src = imageURL(selection, original) + "&step=" + step;
+    get("tip-status").textContent = !step ? "Starting frame" : selection.sequence?.[step - 1]
+      ? "Proposed tip matches the entered field"
+      : "Tip unverified";
   }
   get("original").onchange = showPhoto;
+  get("step").onchange = showPhoto;
 
   /** Reset the view and pending delete confirmation when opening a different visit. */
   function inspect(item) {
     selection = item;
+    get("sequence").hidden = !item.sequence?.length;
+    get("step").value = "3";
     delete remove.dataset.confirm;
     get("photo-title").textContent = title(item);
     get("photo-detail").textContent = date(item) + " · " + state(item);
@@ -131,7 +138,7 @@
     label.textContent = state(item);
     label.className = item.reason || !item.compatible ? "held" : "";
     const time = document.createElement("small");
-    time.textContent = date(item);
+    time.textContent = date(item) + (item.sequence?.length ? " · 4 frames" : "");
     open.append(photo, scores, label, time);
     open.onclick = () => inspect(item);
 

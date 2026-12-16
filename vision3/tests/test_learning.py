@@ -117,6 +117,73 @@ class LearningTest(unittest.TestCase):
         self.db.commit()
         self.assertTrue(self.worker.feedback("g")["outcome"]["saved"])
 
+    def test_individual_throws(self):
+        """Keep consecutive stable images even with missed tips and delayed confirmation."""
+        self.worker.configure({"sequence": True})
+        self.archive.options = self.worker.options
+        self.send("open")
+        frames = [self.camera(n, detected=[0] * 4) for n in range(4)]
+        self.camera(0)
+        self.send("confirm", [20, 20, "D25"])
+        self.db.commit()
+        item = next(i for i in self.worker.gallery(0, "all")["items"] if len(i["labels"]) == 3)
+        self.assertEqual(item["sequence"], [False] * 3)
+        for index, raw in enumerate(frames):
+            self.assertEqual(self.worker.photo(item["id"], False, step=index), raw)
+        with self.assertRaises(ValueError):
+            self.worker.photo(item["id"], False, step=4)
+        self.worker.review_image(item["id"], item["revision"], "delete")
+        self.assertEqual(self.db.execute("SELECT jpeg FROM images").fetchall(), [(frames[0],)])
+
+    def test_sequence_correction(self):
+        """Match current scores dynamically and suppress revoked or conflicting proposals."""
+        self.worker.options["sequence"] = True
+        self.send("open")
+        for n in range(4):
+            self.camera(n)
+        self.send("confirm", [1, 2, 3])
+        steps = json.loads(self.db.execute("SELECT metadata FROM visits").fetchone()[0])["sequence"]
+        self.assertTrue(all(step["tip"] for step in steps[1:]))
+        self.send("cancel")
+        self.db.commit()
+        self.assertEqual(self.worker.gallery(0, "all")["items"][0]["sequence"], [False] * 3)
+        self.send("confirm", [step["tip"]["field"] for step in steps[1:]])
+        self.db.commit()
+        self.assertEqual(self.worker.gallery(0, "all")["items"][0]["sequence"], [True] * 3)
+
+    def test_sequence_storage_limit(self):
+        """An archive with room for one photo still keeps the confirmed visit."""
+        self.worker.options.update(sequence=True, storageMB=1)
+        self.send("open")
+        for n in range(4):
+            raw = self.camera(n)
+        self.db.execute("INSERT INTO images VALUES('existing', zeroblob(?))", (1048576 - len(raw),))
+        self.send("confirm", [1, 2, 3])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM images").fetchone()[0], 2)
+        self.assertNotIn("sequence", json.loads(self.db.execute("SELECT metadata FROM visits").fetchone()[0]))
+
+    def test_sequence_final_evidence(self):
+        """An earlier detection must not become a proposed tip for a later JPEG."""
+        self.worker.options["sequence"] = True
+        self.send("open")
+        for n in range(4):
+            self.camera(n)
+        self.camera(3, detected=[0] * 4)
+        self.send("confirm", [1, 2, 3])
+        steps = json.loads(self.db.execute("SELECT metadata FROM visits").fetchone()[0])["sequence"]
+        self.assertIsNone(steps[-1]["tip"])
+
+    def test_missing_step(self):
+        """A missing intermediate frame cannot prevent normal X01 learning or shift labels."""
+        self.worker.options["sequence"] = True
+        self.send("open")
+        for n in (0, 1, 3):
+            self.camera(n)
+        self.send("confirm", [1, 2, 3])
+        self.db.commit()
+        self.assertEqual(self.worker.gallery(0, "all")["items"][0]["sequence"], [])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM images").fetchone()[0], 1)
+
     def test_visit_and_correction(self):
         self.send("open")
         self.camera(0)
