@@ -380,6 +380,50 @@ class VisionTest(unittest.TestCase):
             self.assertEqual(vision.setup["controls"], {})
             vision.set_enabled(False)
 
+    def test_managed_restart(self):
+        """Shutdown preserves explicit selection, hardware and framing. Deselecting persists too."""
+        def reopen():
+            """Create a managed worker using only the existing SQLite database."""
+            worker = Vision(self.path, None, None, "test-model")
+            self.addCleanup(worker.db.close)
+            worker.start(managed=True)
+            return worker
+
+        with patch.object(Vision, "run") as reader:
+            first = reopen()
+            self.assertFalse(first.enabled)
+            first.set_enabled(True)
+            first.change_camera("manual", 2)
+            first.configure("2", "1280x720", {"brightness": 12})
+            first.set_region([.5, .5, .6], 1.65)
+            first.set_enabled(False, persist=False)
+            reader.reset_mock()
+            restored = reopen()
+            self.assertTrue(restored.enabled)
+            self.assertEqual((restored.mode, restored.camera), ("manual", 2))
+            self.assertEqual(restored.setup, {"size": "1280x720", "controls": {"brightness": 12}})
+            self.assertEqual(restored.zoom, 1.65)
+            self.assertEqual(restored.manual_region, [.5, .5, .6])
+            restored.set_enabled(False)
+            reader.assert_called_once()
+            self.assertFalse(reopen().enabled)
+            reader.assert_called_once()
+
+    def test_usb_reordering(self):
+        """A missing camera must never be replaced by another using its old number."""
+        with patch("src.vision.sys.platform", "linux"), patch.object(
+            Vision, "linux_ids", return_value={"a": 2, "b": 4}
+        ) as ids, patch.object(Vision, "linux_devices", return_value=({2: "B", 4: "A"}, [])):
+            first = Vision(self.path, 2, None, "test-model")
+            self.addCleanup(first.db.close)
+            ids.return_value = {"b": 2, "a": 4}
+            restored = Vision(self.path, 2, None, "test-model")
+            self.addCleanup(restored.db.close)
+            self.assertEqual(restored.devices()["devices"], {2: "A", 4: "B"})
+            self.assertEqual(restored.capture_source(), 4)
+            ids.return_value = {"b": 2}
+            self.assertIsNone(restored.capture_source())
+
     def test_game_camera_selection(self):
         """A heartbeat cannot release a manually selected device or defeat Stop."""
         vision = Vision(self.path, None, None, "test-model")

@@ -609,9 +609,7 @@ def main():
     handler = partial(WebcamHandler, checkpoints=checkpoints, capture_dir=args.capture_dir,
                       vision=vision, jobs=jobs)
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
-        # Standalone use retains its immediate start. Managed installs wait for Settings.
-        if "VISION3_PORT" not in os.environ:
-            vision.start()
+        vision.start(managed="VISION3_PORT" in os.environ)
         jobs.start()
         print(f"DeepDarts is ready at http://localhost:{server.server_port}", flush=True)
         try:
@@ -625,7 +623,7 @@ def main():
             vision.stop.set()
             if vision.learning:
                 vision.learning.close()
-            vision.set_enabled(False)
+            vision.set_enabled(False, persist=False)
             jobs.thread.join()
 
 

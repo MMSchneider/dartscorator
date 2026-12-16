@@ -88,10 +88,14 @@ class Vision:
         saved = self.db.execute("SELECT value FROM settings WHERE key='game_camera'").fetchone()
         self.discover_default = saved is None and camera is None and sys.platform == "linux"
         self.preferred = int(saved[0]) if saved else (camera if isinstance(camera, int) else 0)
-        # Remember explicit Stop and Auto across restarts without powering up a manual preview.
+        # Keep calibration keys stable when Linux enumerates USB cameras in a different order.
+        slots = self.db.execute("SELECT value FROM settings WHERE key='linux_camera_slots'").fetchone()
+        self.linux_slots = json.loads(slots[0]) if slots else {}
+        if sys.platform == "linux":
+            self.remember_devices()
         policy = self.db.execute("SELECT value FROM settings WHERE key='camera_policy'").fetchone()
         self.mode = policy[0] if policy else ("configured" if camera is not None else "auto")
-        self.camera = camera if self.mode == "configured" else None
+        self.camera = self.preferred if self.mode == "manual" else camera if self.mode == "configured" else None
         # Request Full HD for physical devices. Leave file inputs at their native size.
         self.resolution = resolution
         self.load_setup()
@@ -129,12 +133,13 @@ class Vision:
         self.enabled = False
         self.thread = None
 
-    def start(self):
-        """Start the standalone worker with the camera enabled."""
-        self.set_enabled(True)
+    def start(self, *, managed=False):
+        """Restore the user's choice. Only a fresh standalone worker defaults to enabled."""
+        row = self.db.execute("SELECT value FROM settings WHERE key='vision_enabled'").fetchone()
+        self.set_enabled(json.loads(row[0]) if row else not managed, persist=False)
 
-    def set_enabled(self, enabled):
-        """Serialize camera changes and confirm release before another service starts."""
+    def set_enabled(self, enabled, *, persist=True):
+        """Serialize power changes. Startup and shutdown must leave the user's choice intact."""
         with self.power_lock:
             if enabled and not self.enabled:
                 self.camera_stop.clear()
@@ -149,6 +154,10 @@ class Vision:
                 self.thread = None
                 if self.mode == "auto":
                     self.camera = None
+            if persist:
+                with self.lock, self.db:
+                    self.db.execute("INSERT OR REPLACE INTO settings VALUES ('vision_enabled', ?)",
+                                    (json.dumps(enabled),))
             self.enabled = enabled
             return enabled
 
@@ -178,13 +187,56 @@ class Vision:
                 devices[index] += " · permission denied"
         return devices, blocked
 
+    @staticmethod
+    def linux_ids(root=Path("/dev/v4l/by-id")):
+        """Map stable V4L capture links to current numeric indices, tolerating hot unplug."""
+        result = {}
+        for link in root.glob("*-video-index0"):
+            try:
+                node = link.resolve(strict=True).name
+            except OSError:
+                continue
+            if node.startswith("video") and node[5:].isdecimal():
+                result[link.name] = int(node[5:])
+        return result
+
+    def remember_devices(self):
+        """Reserve logical camera IDs for USB devices, including temporarily absent ones."""
+        current = self.linux_ids()
+        with self.lock, self.db:
+            slots = self.linux_slots.copy()
+            for name, index in sorted(current.items()):
+                if name in slots:
+                    continue
+                if index in slots.values():
+                    index = max([*slots.values(), *current.values()]) + 1
+                slots[name] = index
+            if slots != self.linux_slots:
+                self.db.execute("INSERT OR REPLACE INTO settings VALUES ('linux_camera_slots', ?)",
+                                (json.dumps(slots),))
+                self.linux_slots = slots
+
+    def capture_source(self):
+        """Resolve the saved profile on each open. Wait if its USB device is missing."""
+        if sys.platform == "linux" and isinstance(self.camera, int):
+            for name, slot in self.linux_slots.items():
+                if slot == self.camera:
+                    return self.linux_ids().get(name)
+        return self.camera
+
     def devices(self):
         """List local capture devices without opening streams. Keep manual indices available."""
         devices = {}
         preferred = self.preferred
         try:
             if sys.platform == "linux":
+                self.remember_devices()
                 devices, blocked = self.linux_devices()
+                ids = self.linux_ids()
+                profiles = {ids[name]: slot for name, slot in self.linux_slots.items() if name in ids}
+                devices = {profiles.get(i, i): label for i, label in devices.items()
+                           if i in profiles or i not in self.linux_slots.values()}
+                blocked = [profiles.get(i, i) for i in blocked]
                 if self.discover_default:
                     preferred = min(devices.keys() - set(blocked), default=preferred)
             elif sys.platform == "darwin":
@@ -223,7 +275,7 @@ class Vision:
                 self._switch(target)
             self.mode = mode
             with self.lock, self.db:
-                if mode in ("off", "auto"):
+                if mode in ("off", "auto", "manual"):
                     self.db.execute("INSERT OR REPLACE INTO settings VALUES ('camera_policy', ?)", (mode,))
                 else:
                     self.db.execute("DELETE FROM settings WHERE key='camera_policy'")
@@ -231,8 +283,10 @@ class Vision:
                     self.db.execute("INSERT OR REPLACE INTO settings VALUES ('game_camera', ?)", (str(index),))
                     self.discover_default = False
                     self.preferred = index
-                    if mode == "auto":
-                        self.load_reference()
+                if self.camera is None:
+                    self.load_setup()
+                    self.load_framing()
+                    self.load_reference()
 
     def learning_reference(self, *, preview=False):
         """Identify a saved calibration for this device even while X01 is in standby.
@@ -272,7 +326,8 @@ class Vision:
 
     def load_setup(self):
         """Load capture requests for this source only. Readbacks belong to one open stream."""
-        row = self.db.execute("SELECT value FROM settings WHERE key=?", (f"hardware:{self.camera}",)).fetchone()
+        device = self.camera if self.camera is not None else self.preferred
+        row = self.db.execute("SELECT value FROM settings WHERE key=?", (f"hardware:{device}",)).fetchone()
         self.setup = json.loads(row[0]) if row else {"size": "", "controls": {}}
         self.readback = {}
         self.rejected = []
@@ -406,7 +461,11 @@ class Vision:
     def run(self):
         """Drain the device continuously, allowing at most one inference in flight per camera."""
         while not self.camera_stop.is_set():
-            camera = cv2.VideoCapture(self.camera)
+            source = self.capture_source()
+            if source is None:
+                self.camera_stop.wait(1)
+                continue
+            camera = cv2.VideoCapture(source)
             try:
                 self.apply_setup(camera)
                 physical = isinstance(self.camera, int) or str(self.camera).startswith("/dev/video")
@@ -623,9 +682,10 @@ class Vision:
 
     def load_framing(self):
         """Restore legacy square crops and the independent viewport zoom for this host camera."""
-        row = self.db.execute("SELECT value FROM settings WHERE key=?", (f"crop:{self.camera}",)).fetchone()
+        device = self.camera if self.camera is not None else self.preferred
+        row = self.db.execute("SELECT value FROM settings WHERE key=?", (f"crop:{device}",)).fetchone()
         self.manual_region = json.loads(row[0]) if row else self.default_region
-        zoom = self.db.execute("SELECT value FROM settings WHERE key=?", (f"zoom:{self.camera}",)).fetchone()
+        zoom = self.db.execute("SELECT value FROM settings WHERE key=?", (f"zoom:{device}",)).fetchone()
         self.zoom = float(zoom[0]) if zoom else 1
         # An explicit square takes precedence over the centered digital zoom, as in cameraView().
         self.region = self.manual_region or ([0.5, 0.5, 1 / self.zoom, 1 / self.zoom] if self.zoom > 1 else None)
