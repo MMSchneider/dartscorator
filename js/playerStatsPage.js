@@ -241,8 +241,10 @@
   }).observe($("trend"));
 
   // Comparison ----------------------------------------------------------------
+  /** Compare each rule independently, leaving missing samples unranked. */
   function renderCompare() {
     const P = data.profiles;
+    const rules = [["single", "Single out"], ["double", "Double out"]];
     const sections = [
       ["Results", [
         ["Rank", (p) => p.rank, (v, p) => `#${v} of ${p.players_total}`, "min"],
@@ -254,6 +256,7 @@
       ]],
       ["Averages", [
         ["3-dart average", (p) => (p.darts ? p.average : null), (v) => num(v, 1), "max"],
+        ...rules.map(([key, label]) => [label + " average", (p) => p.by_out?.[key].average, (v) => num(v, 1), "max"]),
         ["Last 5 games", (p) => p.recent_avg, (v) => num(v, 1), "max"],
         ["Best game", (p) => (p.best_avg ? p.best_avg : null), (v) => num(v, 1), "max"],
         ["Darts per leg", (p) => p.darts_per_leg, (v) => num(v, 1), "min"],
@@ -269,6 +272,13 @@
       ]],
       ["Checkouts and legs", [
         ["Checkout rate", (p) => (p.co_opps ? p.co_rate : null), (v, p) => `${num(v, 0)}% <small class="text-muted">(${p.co_hits}/${p.co_opps})</small>`, "max"],
+        ...rules.map(([key, label]) => [
+          label + " checkout rate", (p) => p.by_out?.[key].co_rate,
+          (v, p) => {
+            const stats = p.by_out[key];
+            return `${num(v, 0)}% <small class="text-muted">(${stats.co_hits}/${stats.co_opps})</small>`;
+          }, "max",
+        ]),
         ["Legs won - lost", (p) => p.legs_won - p.legs_lost, (v, p) => `${p.legs_won} - ${p.legs_lost}`, "max"],
         ["Sets won - lost", (p) => (p.sets_won + p.sets_lost ? p.sets_won - p.sets_lost : null), (v, p) => `${p.sets_won} - ${p.sets_lost}`, "max"],
       ]],

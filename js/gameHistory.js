@@ -89,6 +89,14 @@
       .join("");
   }
 
+  /** Keep each rule's average and checkout rate together on narrow screens. */
+  function outCell(stats) {
+    const avg = stats?.average == null ? "-" : num(stats.average, 1);
+    const rate = stats ? pct(stats.co_hits, stats.co_opps) : "-";
+    return `<td class="num">${avg}<br><small class="text-muted">${rate}</small></td>`;
+  }
+
+  /** Render the overall rankings with separate X01 finishing rules. */
   function renderStandings() {
     els.standingsPanel.hidden = !data.standings.length;
     if (!data.standings.length) {
@@ -100,12 +108,16 @@
         const form = p.form.map((r) => `<span class="form-box ${r === "W" ? "w" : ""}">${r}</span>`).join("");
         return `<tr><td class="name"><div class="nm"><span class="rank">${i + 1}.</span><span>${escapeHtml(p.name)}</span></div></td>
           <td class="num hide-sm">${p.games}</td><td class="num">${p.wins}</td><td class="num">${num(p.win_rate, 0)}%</td>
-          <td class="num">${p.average ? num(p.average, 1) : "-"}</td><td class="num hide-sm">${p.best_avg ? num(p.best_avg, 1) : "-"}</td>
+          <td class="num">${p.average ? num(p.average, 1) : "-"}</td>
+          ${outCell(p.by_out?.single)}${outCell(p.by_out?.double)}
+          <td class="num hide-sm">${p.best_avg ? num(p.best_avg, 1) : "-"}</td>
           <td class="num hide-sm">${p.n180}</td><td class="num hide-sm">${p.highest || "-"}</td><td class="hide-sm"><span class="form-boxes">${form}</span></td></tr>`;
       })
       .join("");
     els.standings.innerHTML = `<div class="table-wrap" style="overflow-x:auto"><table class="stat-table">
       <thead><tr><th>Player</th><th class="num hide-sm">Games</th><th class="num">Wins</th><th class="num">Win %</th><th class="num">Avg</th>
+      <th class="num">Single out<br><small>Avg / CO%</small></th>
+      <th class="num">Double out<br><small>Avg / CO%</small></th>
       <th class="num hide-sm">Best avg</th><th class="num hide-sm">180s</th><th class="num hide-sm">High</th><th class="hide-sm">Form</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 

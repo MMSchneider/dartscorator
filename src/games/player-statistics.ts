@@ -16,13 +16,14 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Build period-filtered player profiles and comparisons from game history. */
 import type { DatabaseSync } from "node:sqlite";
 import { readTransaction } from "../database/transaction.js";
 import { legacyIntCast, legacyRound } from "../services/legacy-scalars.js";
 import { tournamentPlayerRecords } from "../tournaments/player-records.js";
 import { reportDecimal } from "./game-report-insights.js";
 import {
-  addPlayerResult, leaderboard, minDartsForBestAverage, playerTotals, ratio, scoredGamesReader,
+  addPlayerResult, leaderboard, outStatistics, minDartsForBestAverage, playerTotals, ratio, scoredGamesReader,
   type GamePlayer, type PlayerAggregate, type ScoredGame,
 } from "./game-statistics.js";
 import { headToHead, pairFor, type GamePair } from "./head-to-head.js";
@@ -219,11 +220,12 @@ export function playerStatsReader(db: DatabaseSync) {
       if (activityMonth) activityMonth.games++;
       for (const player of game.players) appearances.get(player.id)?.push({ game, player, month });
     }
+    const byOut = outStatistics(games);
     const ranked = new Map(leaderboard(aggregate.values()).map((player, index) => [player.id, { player, rank: index + 1 }]));
     const profiles = selection.filter(id => shown.has(id)).map(id => {
       const { player, rank } = ranked.get(id)!;
       const profile = buildProfile(player, rank, aggregate.size, appearances.get(id)!, calendar.months, opponentsFor(id, aggregate, pairs));
-      return { ...profile, insights: profileInsights(profile) };
+      return { ...profile, by_out: byOut(id), insights: profileInsights(profile) };
     });
 
     return {
