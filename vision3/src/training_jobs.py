@@ -28,7 +28,8 @@ import threading
 import time
 from pathlib import Path
 
-from src.remote import BASE, Delivery, atomic, computer_name, digest, encode, profiles, redeem
+from src.remote import (BASE, Delivery, atomic, computer_name, digest, encode, profiles, redeem,
+                        tip_consent, tip_examples, tip_image)
 
 
 class TrainingJobs:
@@ -97,6 +98,11 @@ class TrainingJobs:
                 )
             """)
             vision.db.execute("""
+                CREATE TABLE IF NOT EXISTS training_job_tips (
+                    job INTEGER, destination TEXT, evidence TEXT, PRIMARY KEY(job)
+                )
+            """)
+            vision.db.execute("""
                 CREATE TABLE IF NOT EXISTS model_decisions (
                     id INTEGER PRIMARY KEY, timestamp REAL, action TEXT, detail TEXT
                 )
@@ -104,6 +110,23 @@ class TrainingJobs:
             vision.db.execute("""
                 UPDATE training_jobs SET phase='Interrupted', updated=? WHERE phase='Running'
             """, (time.time(),))
+
+    @staticmethod
+    def tips_current(db, destination, model, expected):
+        """Compare a candidate's frozen annotation hashes to the live, eligible training split."""
+        if not expected:
+            return True
+        live = tip_examples(db, destination, model)
+        return all(key in live and digest(live[key][0].encode()) == sha for key, sha in expected.items())
+
+    def check_tip_jobs(self, db):
+        """Withdraw staged approvals when a reviewer revokes evidence or upload consent."""
+        rows = db.execute("""SELECT job,destination,base,evidence FROM training_job_tips
+                            JOIN training_jobs ON job=id WHERE phase='Approved'""").fetchall()
+        for job, target, base, raw in rows:
+            if not self.tips_current(db, target, base, json.loads(raw)):
+                with db:
+                    db.execute("UPDATE training_jobs SET phase='Evidence invalidated' WHERE id=?", (job,))
 
     def configure_computer(self, payload):
         """Select, name, forget or pair a trainer. Serialize changes without blocking camera I/O."""
@@ -138,7 +161,8 @@ class TrainingJobs:
                 if changed:
                     with self.vision.db:
                         for setting in {"retraining", *(r.setting for r in (remote, self.remote) if r)}:
-                            self.vision.db.execute("INSERT OR REPLACE INTO settings VALUES (?, 'false')", (setting,))
+                            self.vision.db.executemany("INSERT OR REPLACE INTO settings VALUES (?, 'false')",
+                                                       [(setting,), ("x01:" + setting,)])
                 atomic(self.output.parent / "trainer.json", encode(registry))
                 self.registry, self.paired, self.remote = registry, selected != "local", remote
 
@@ -204,6 +228,7 @@ class TrainingJobs:
                 if boundary and self.vision.game is not None:
                     raise ValueError("The next game has already started.")
                 if action == "activate":
+                    self.check_tip_jobs(self.vision.db)
                     current = self.vision.db.execute("SELECT phase FROM training_jobs WHERE id=?",
                                                      (run,)).fetchone()
                     if not current or current[0] != "Approved":
@@ -235,12 +260,17 @@ class TrainingJobs:
     def status(self):
         """Report detector readiness, private pack provisioning and validation history."""
         db = self.vision.db
+        self.check_tip_jobs(db)
+        target = self.remote.setting if self.remote else "retraining"
+        include_tips = tip_consent(db, target)
+        tips = len(tip_examples(db, target, self.vision.model))
         enabled = db.execute("SELECT value FROM settings WHERE key='retraining'").fetchone()
         eligible = db.execute("""
             SELECT
                 (SELECT count(*) FROM samples WHERE json_extract(metadata, '$.split')='training') +
                 (SELECT count(*) FROM confirmed_labels WHERE json_extract(metadata, '$.split')='training')
         """).fetchone()[0]
+        eligible += tips
         rows = db.execute("""
             SELECT id, phase, base, started, updated, eligible, detail
             FROM training_jobs ORDER BY id DESC LIMIT 20
@@ -272,12 +302,12 @@ class TrainingJobs:
                       "progress": self.remote.progress if self.remote else None,
                       "result": self.remote.job.get("result") if self.remote else None}
             enabled = db.execute("SELECT value FROM settings WHERE key=?", (self.remote.setting,)).fetchone() if self.remote else None
-            eligible = self.remote_count(db)
+            eligible = self.remote_count(db) + tips
         used = self.remote.job.get("count", 0) if self.remote else (rows[0][5] if rows else 0)
         # No tokens or one-time codes leave the worker. Pins are public TLS identities.
         computers = [dict(id=key, name=entry["name"], host=entry["host"])
                      for key, entry in self.registry["computers"].items()]
-        return {"computers": computers, "selectedComputer": self.registry["selected"], "remote": remote, "active": self.active["version"], "previous": self.previous["version"] if self.previous else None,
+        return {"includeTips": include_tips, "tipCount": tips, "computers": computers, "selectedComputer": self.registry["selected"], "remote": remote, "active": self.active["version"], "previous": self.previous["version"] if self.previous else None,
                 "approved": approved, "decisions": decisions,
                 "boundaryActivation": bool(automatic and json.loads(automatic[0])),
                 "trainingPack": self.pack_status, "checking": self.checking, "enabled": bool(enabled and json.loads(enabled[0])), "missing": self.missing,
@@ -363,11 +393,16 @@ class TrainingJobs:
                                      (observation,)).fetchone()
                     if not row or digest(row[0].encode()) != checksum:
                         raise ValueError("Detector evidence changed during training")
+                tips = job.get("tips", {})
+                if not self.tips_current(db, remote.setting, BASE, tips):
+                    raise ValueError("First-dart evidence changed during training")
                 now = time.time()
                 number = db.execute("INSERT INTO training_jobs VALUES(NULL,'Approved',?,?,?,?,?)",
                                     (BASE, now, now, job["count"], identity)).lastrowid
                 db.executemany("INSERT INTO training_job_labels VALUES(?,?)",
                                [(number, int(key)) for key in job["labels"]])
+                if tips:
+                    db.execute("INSERT INTO training_job_tips VALUES(?,?,?)", (number, remote.setting, json.dumps(tips)))
                 target = self.output / str(number)
                 target.mkdir()
                 for path in folder.iterdir():
@@ -405,12 +440,15 @@ class TrainingJobs:
                     continue
                 if self.vision.model != BASE:
                     remote.status = "Requires the bundled D2 detector"
+                elif remote.job.get("started") and not self.tips_current(db, remote.setting, BASE, remote.job.get("tips")):
+                    remote.job = dict(done=True, count=0, result=dict(phase="Evidence invalidated"))
+                    remote.save()
                 elif remote.job.get("started"):
                     # Query a submitted run during play without transferring new images.
                     remote.advance(db, paused, self.threshold, self.reduction, self.trigger, self.stage_remote)
                     idle_since = None
                 elif (not remote.job or remote.job.get("done")) and (
-                        self.remote_count(db) - remote.job.get("count", 0) < self.trigger):
+                        self.remote_count(db) + len(tip_examples(db, remote.setting, BASE)) - remote.job.get("count", 0) < self.trigger):
                     remote.status = "Connected · waiting for more examples"
                     idle_since = None
                 elif paused():
@@ -421,7 +459,7 @@ class TrainingJobs:
                     if time.monotonic() - idle_since < 60:
                         remote.status = "Connected · waiting for an idle board"
                     elif (remote.job and not remote.job.get("done")) or (
-                            self.remote_count(db) - remote.job.get("count", 0) >= self.trigger):
+                            self.remote_count(db) + len(tip_examples(db, remote.setting, BASE)) - remote.job.get("count", 0) >= self.trigger):
                         remote.advance(db, paused, self.threshold, self.reduction, self.trigger, self.stage_remote)
                     else:
                         remote.status = "Connected · waiting for more examples"
@@ -467,11 +505,13 @@ class TrainingJobs:
                     idle_since = None
 
     def batch(self, db):
+        """Freeze local training inputs and recheck any reviewed first darts before approval."""
         started = time.time()
         with self.vision.lock:
             checkpoint, base = self.checkpoint, self.vision.model
         with db:
             db.execute("BEGIN IMMEDIATE")
+            tips = tip_examples(db, "retraining", base)
             negatives = db.execute("""
                 SELECT id, metadata FROM samples WHERE json_extract(metadata, '$.split')='training'
                 ORDER BY rowid
@@ -482,11 +522,15 @@ class TrainingJobs:
             """).fetchall()
             number = db.execute("INSERT INTO training_jobs VALUES (NULL, ?, ?, ?, ?, ?, ?)",
                                 ("Running", base, started, started,
-                                 len(negatives) + len(positives), "")).lastrowid
+                                 len(negatives) + len(positives) + len(tips), "")).lastrowid
+            evidence = {key: digest(raw.encode()) for key, (raw, _) in tips.items()}
+            if tips:
+                db.execute("INSERT INTO training_job_tips VALUES(?,?,?)", (number, "retraining", json.dumps(evidence)))
             db.executemany("INSERT INTO training_job_labels VALUES (?, ?)",
                            [(number, observation) for observation, _ in positives])
         folder = self.output / str(number)
         phase, detail = "Failed", ""
+        temporary_photos = []
         try:
             folder.mkdir(parents=True)
             shutil.copyfile(checkpoint, folder / "base.weights.h5")
@@ -501,6 +545,14 @@ class TrainingJobs:
             if self.real_validation:
                 shutil.copytree(self.real_validation, folder / "real-validation")
             samples = []
+            for sid, (raw, _) in tips.items():
+                image = tip_image(db, "retraining", base, sid, raw)
+                if image is None:
+                    raise ValueError("First-dart evidence changed during export")
+                key = "tip-" + digest(image)
+                temporary_photos.extend([folder / f"{key}.jpg", folder / f"{key}-input.png"])
+                samples.append({"id": key, **json.loads(raw)})
+                (folder / f"{key}.jpg").write_bytes(image)
             for key, metadata in negatives:
                 samples.append({"id": key, **json.loads(metadata)})
                 image = db.execute("SELECT image FROM samples WHERE id=?", (key,)).fetchone()[0]
@@ -535,6 +587,14 @@ class TrainingJobs:
             detail = str(error)
         finally:
             self.worker = None
+            # Keep source images in the gameplay archive only after local training.
+            for photo in temporary_photos:
+                try:
+                    photo.unlink(missing_ok=True)
+                except OSError as error:
+                    phase, detail = "Failed", f"Could not remove temporary photo: {error}"
+            if phase == "Approved" and not self.tips_current(db, "retraining", base, evidence):
+                phase = "Evidence invalidated"
             with db:
                 db.execute("UPDATE training_jobs SET phase=?, updated=?, detail=? WHERE id=? AND phase='Running'",
                            (phase, time.time(), detail, number))

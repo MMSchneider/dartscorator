@@ -22,7 +22,12 @@
       <button class="button secondary" id="reset-mask">Reset filters</button>
     </header>
     <section class="panel tool-panel">
-      <h2>OpenCV preview</h2>
+      <div class="pack-heading">
+        <h2>OpenCV preview</h2>
+        <button class="button primary" id="auto-mask" disabled>Auto-adjust on empty board</button>
+      </div>
+      <p id="filter-live"></p>
+      <p id="filter-status" role="status"></p>
       <div class="filter-grid">
         <label>Compare with
           <select id="baseline"><option value="empty">Empty board</option><option value="active">Live comparison</option></select>
@@ -34,7 +39,7 @@
           <input type="range" min="1" max="7" step="2" value="3" id="kernel">
         </label>
       </div>
-      <p>Lower the threshold to reveal faint changes. Increase the noise filter to remove small specks. These controls affect only this preview.</p>
+      <p>Manual changes are saved for this camera and affect the preview only. Auto-adjust also filters small specks in Live throw. Recalibrate after changing the reference or perspective.</p>
     </section>
     <div class="vision-views">
       <section class="panel tool-panel">
@@ -55,7 +60,7 @@
       </section>
       <section class="panel tool-panel">
         <h2>AI candidates</h2>
-        <p>Green marks accepted tips. Amber marks rejected tips.</p>
+        <p id="ai-note">Green marks accepted tips. Amber marks rejected tips.</p>
         <img id="ai" alt="Detector tips on the same frame" hidden><ul id="candidates"></ul>
       </section>
     </div>

@@ -306,7 +306,7 @@ class WebcamHandler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": "Model inference failed. Check the terminal for details."})
 
     def framed_debug(self, query):
-        """Return aligned, cropped diagnostics without persisting experimental filter values."""
+        """Return aligned diagnostics and the saved controls for the selected camera."""
         from base64 import b64encode
         try:
             threshold = int(query.get("threshold", ["18"])[0])
@@ -318,6 +318,11 @@ class WebcamHandler(BaseHTTPRequestHandler):
         use_empty = query.get("baseline") == ["empty"]
         with self.vision.lock:
             data = {**self.vision.status(), **self.vision.latest, "images": {}, "changePercent": None}
+            data.update(filters=self.vision.filters, filterCamera=self.vision.debug_device(),
+                        filterContext=self.vision.filter_context(), stableFrames=len(self.vision.noise_frames))
+            if query.get("saved") == ["1"]:
+                threshold, kernel = data["filters"]["threshold"], data["filters"]["kernel"]
+                use_empty = data["filters"]["baseline"] == "empty"
             snapshot, context = self.vision.debug_frame, self.vision.debug_context
         if data["cameraReady"] and snapshot:
             images, percent = self.vision.framed_debug(snapshot, context, threshold, kernel, use_empty)
@@ -410,6 +415,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
                 if not self.vision.learning:
                     return self.send_json(503, {"error": "Local learning is unavailable."})
                 try:
+                    if payload.get("action") == "tip":
+                        return self.send_json(200, self.vision.learning.review_tip(payload))
                     if payload.get("action") == "reset":
                         if payload.get("confirm") != "DELETE":
                             raise ValueError("Confirm deletion of all X01 captures.")
@@ -479,6 +486,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
                 self.send_json(200, data)
                 return
             with self.vision.lock:
+                if path == "/api/v1/debug-filters":
+                    return self.send_json(200, self.vision.save_filters(payload))
                 if path == "/api/v1/reference":
                     if payload.get("cameraId", str(self.vision.camera)) != str(self.vision.camera):
                         return self.send_json(409, {"error": "Camera changed. Check the preview and retry."})
@@ -495,6 +504,13 @@ class WebcamHandler(BaseHTTPRequestHandler):
                     if setting == "retraining" and payload.get("computer", self.jobs.registry["selected"]) != self.jobs.registry["selected"]:
                         return self.send_json(409, {"error": "Training computer changed. Check the selection and retry."})
                     self.jobs.enable(payload["enabled"], setting)
+                elif path == "/api/v1/x01-tips":
+                    if type(payload.get("enabled")) is not bool:
+                        raise ValueError("Choose whether to include first-dart photos.")
+                    if payload.get("computer") != self.jobs.registry["selected"]:
+                        return self.send_json(409, {"error": "Training computer changed. Check the selection."})
+                    target = self.jobs.remote.setting if self.jobs.remote else "retraining"
+                    self.jobs.enable(payload["enabled"], "x01:" + target)
                 elif path == "/api/v1/collection":
                     if type(payload.get("enabled")) is not bool:
                         raise ValueError("Required boolean: enabled.")

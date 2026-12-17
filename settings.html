@@ -509,6 +509,7 @@
                 <label><input id="v3-review" type="checkbox" disabled> Review new captures before learning</label>
                 <select id="v3-filter" aria-label="Filter captured images" class="form-select w-auto">
                   <option value="all">All images</option>
+                  <option value="tips">Individual throws · Tip review</option>
                   <option value="review">Needs review or excluded</option>
                   <option value="train">Training</option>
                   <option value="validation">Validation</option>
@@ -546,8 +547,10 @@
               <dialog id="v3-photo-dialog" aria-labelledby="v3-photo-title">
                 <h3 id="v3-photo-title"></h3>
                 <div class="v3-photo-stage">
-                  <img id="v3-photo" alt="Learning view">
-                  <span id="v3-tip-marker" aria-hidden="true" hidden></span>
+                  <div class="v3-tip-layer">
+                    <img id="v3-photo" alt="Learning view">
+                    <span id="v3-tip-marker" aria-hidden="true" hidden></span>
+                  </div>
                 </div>
                 <label id="v3-original-option" hidden><input type="checkbox" id="v3-original"> Show full camera image</label>
                 <div id="v3-sequence" hidden>
@@ -560,7 +563,14 @@
                     <label id="v3-marker-option"><input id="v3-show-marker" type="checkbox" checked> Show proposed tip</label>
                   </div>
                   <small id="v3-tip-note"></small>
-                  <p>Review and deletion apply to the entire visit.</p>
+                  <div class="v3-gallery-tools" id="v3-tip-tools" hidden>
+                    <label>Zoom <select id="v3-tip-zoom" class="form-select"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+                    <button type="button" class="btn btn-outline-secondary" id="v3-tip-move">Place tip</button>
+                    <button type="button" class="btn btn-primary" id="v3-tip-confirm">Confirm tip</button>
+                    <button type="button" class="btn btn-outline-danger" id="v3-tip-reject">Reject tip</button>
+                  </div>
+                  <p id="v3-tip-eligibility" role="status"></p>
+                  <p>Tip decisions apply to this frame. Learning approval and deletion below apply to the whole visit.</p>
                 </div>
                 <p id="v3-photo-detail"></p>
                 <p id="v3-photo-warning" role="alert"></p>
@@ -607,7 +617,7 @@
                 <summary>Which tools do I need?</summary>
                 <p><strong>Camera setup</strong> is for the first setup and after moving the camera or changing the framing. <strong>Live throw</strong> tests recognition without saving X01 labels.</p>
                 <p><strong>Captured images</strong> lets you check or exclude photos. Review is optional. <strong>Camera debug</strong> helps diagnose missed changes.</p>
-                <p><strong>Detector training</strong> is a separate, optional tool for locating dart tips. Keypad scores label a whole visit, so leave those switches off for X01 learning.</p>
+                <p><strong>Detector training</strong> is a separate, optional tool for locating dart tips. To improve the detector, save individual throws, review uncertain tips in Captured images and opt in to first-dart photos under Detector training. Local score learning works independently.</p>
               </details>
               <details class="v3-disclosure" id="v3-advanced">
                 <summary>Advanced learning settings</summary>

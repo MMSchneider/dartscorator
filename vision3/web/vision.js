@@ -38,7 +38,7 @@ async function saveTrainer(path, data, message) {
   const feedback = get("trainer-feedback");
   feedback.dataset.error = "false";
   feedback.textContent = "Saving…";
-  const controls = ["trainer-target", "trainer-manage", "trainer-connect", "trainer-forget", "retraining"];
+  const controls = ["trainer-target", "trainer-manage", "trainer-connect", "trainer-forget", "retraining", "x01-tips"];
   controls.forEach(id => get(id).disabled = true);
   try {
     const response = await fetch("./api/v1/" + path, {
@@ -120,7 +120,9 @@ function renderFrame() {
 async function poll() {
   try {
     if (document.hidden || (window.frameElement && !window.frameElement.getClientRects().length)) return;
-    const query = debug && new URLSearchParams({view: "framed", baseline: get("baseline").value,
+    // Render the first mask with the saved settings, before this client knows the camera.
+    const query = debug && new URLSearchParams(filterCamera === undefined ? {view: "framed", saved: "1"} :
+      {view: "framed", baseline: get("baseline").value,
       threshold: get("threshold").value, kernel: get("kernel").value});
     const response = await fetch(debug ? "./api/v1/debug?" + query : "./api/v1/status",
       {signal: AbortSignal.timeout(6000)});
@@ -130,7 +132,19 @@ async function poll() {
       ? [snapshot.resolution?.join(" × "), snapshot.state, snapshot.capturePending ? "Waiting for stable board…" : snapshot.message].filter(Boolean).join(" · ")
       : "Start the shared camera in Camera setup.";
     if (debug) {
-      const empty = query.get("baseline") === "empty";
+      if (!savingFilters && filterCamera !== snapshot.filterCamera) {
+        displayFilters(snapshot.filters);
+        filterCamera = snapshot.filterCamera;
+      }
+      const calibrated = snapshot.filters.measured &&
+        JSON.stringify(snapshot.filters.context) === JSON.stringify(snapshot.filterContext);
+      get("auto-mask").disabled = savingFilters || !snapshot.cameraReady || !snapshot.referenceReady ||
+        snapshot.capturePending || snapshot.stableFrames < 8;
+      get("filter-live").textContent = (calibrated ?
+        "Live speck filter · Threshold " + snapshot.filters.measured[0] + " · Kernel " + snapshot.filters.measured[1] :
+        "Live throw uses default filters.") + (snapshot.stableFrames < 8 ?
+        " Clear the board and wait for stable frames (" + snapshot.stableFrames + "/8)." : "");
+      const empty = get("baseline").value === "empty";
       const available = snapshot.changePercent != null;
       get("mask-state").textContent = available ? snapshot.changePercent + "% of the visible board changed" :
         snapshot.cameraReady ? "Capture an empty board in Camera setup to see the mask." : "Waiting for camera";
@@ -141,6 +155,9 @@ async function poll() {
       image("ai", snapshot.images.ai);
       image("binary", snapshot.images.binary);
       image("comparison-image", snapshot.images.comparison);
+      get("ai-note").textContent = snapshot.state === "Empty board"
+        ? "Empty board · No darts accepted. Amber circles show rejected AI predictions."
+        : "Green marks accepted tips. Amber marks rejected predictions.";
       list(get("candidates"), (snapshot.candidates ?? []).map(dart =>
         `${dart.label ?? "Unscored"} · ${Math.round(dart.confidence * 100)}% · ${dart.accepted ? "Accepted" : "Rejected"} · ${dart.reason}`));
     } else {
@@ -198,20 +215,65 @@ function explain(target, id, text) {
   wrapper.append(target, button, description);
 }
 
-if (debug) {
-  /** Keep the filter units visible as the user adjusts each preview slider. */
-  function showFilters() {
-    get("threshold-value").textContent = get("threshold").value;
-    const size = get("kernel").value;
-    get("kernel-value").textContent = size === "1" ? "Off" : size + " × " + size;
+let filterCamera;
+let savingFilters = false;
+
+/** Restore per-camera controls, keeping filter units and live calibration distinct. */
+function displayFilters(settings) {
+  get("baseline").value = settings.baseline;
+  get("threshold").value = settings.threshold;
+  get("kernel").value = settings.kernel;
+  get("show-mask").checked = settings.highlight;
+  showFilters();
+}
+
+/** Show slider values immediately during a drag. Persist the final value on change. */
+function showFilters() {
+  get("threshold-value").textContent = get("threshold").value;
+  const size = get("kernel").value;
+  get("kernel-value").textContent = size === "1" ? "Off" : size + " × " + size;
+}
+
+/** Save a camera-bound preview or explicitly measure the current clear board. */
+async function saveFilters(action) {
+  if (savingFilters || !snapshot) return;
+  if (action === "auto" && !window.confirm("Is the board empty and unobstructed? Vision 3 will measure noise and use the result to filter small specks in Live throw.")) return;
+  savingFilters = true;
+  const status = get("filter-status");
+  status.textContent = "Saving…";
+  const controls = ["threshold", "kernel", "baseline", "show-mask", "reset-mask", "auto-mask"];
+  controls.forEach(id => get(id).disabled = true);
+  try {
+    const response = await fetch("./api/v1/debug-filters", {method: "POST", keepalive: true,
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({
+        cameraId: filterCamera, context: snapshot.filterContext, auto: action === "auto", reset: action === "reset",
+        baseline: get("baseline").value, highlight: get("show-mask").checked,
+        threshold: Number(get("threshold").value), kernel: Number(get("kernel").value),
+      })});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Could not save filters.");
+    displayFilters(result);
+    status.textContent = action === "auto" ? "Calibrated using eight stable frames." :
+      action === "reset" ? "Defaults restored. Live noise calibration cleared." : "Preview saved for this camera.";
+  } catch (error) {
+    status.textContent = error.message;
+    filterCamera = undefined;
+  } finally {
+    savingFilters = false;
+    controls.forEach(id => get(id).disabled = false);
   }
+}
+
+if (debug) {
   get("threshold").oninput = get("kernel").oninput = showFilters;
-  get("reset-mask").onclick = () => {
-    get("threshold").value = 18;
-    get("kernel").value = 3;
-    showFilters();
-  };
-  get("show-mask").onchange = renderFrame;
+  for (const id of ["kernel", "threshold", "baseline", "show-mask"]) {
+    get(id).onchange = () => {
+      if (id === "show-mask") renderFrame();
+      saveFilters("preview");
+    };
+  }
+  get("reset-mask").onclick = () => saveFilters("reset");
+  get("auto-mask").onclick = () => saveFilters("auto");
 } else {
   const topics = {
     collection: "Saves detector mistakes on empty boards and evidence for confirmed dart positions. This is separate from X01 visit photos. Leave it off if you only want to learn from keypad scores.",
@@ -272,6 +334,9 @@ if (debug) {
       get("trainer-feedback").textContent = "Choose the small Connect Vision 3.txt file created by the launcher.";
     }
   };
+  get("x01-tips").onchange = event => saveTrainer("x01-tips",
+    {computer: selectedComputer, enabled: event.target.checked},
+    event.target.checked ? "Eligible first-dart photos included." : "X01 photos excluded from new training jobs.");
   get("collection").onchange = event => change("collection", {enabled: event.target.checked});
 }
 poll();
@@ -326,6 +391,10 @@ async function renderTraining() {
   const jobs = await response.json();
   if (updating || revision !== trainingRevision) return;
   renderComputers(jobs);
+  get("x01-tips").disabled = false;
+  get("x01-tips").checked = jobs.includeTips;
+  get("x01-count").textContent = jobs.includeTips ? jobs.tipCount + " eligible first-dart " + (jobs.tipCount === 1 ? "photo" : "photos") + " included in the sample total." :
+    "Off · X01 photos stay in Local learning.";
   get("model").textContent = jobs.previous
     ? `Active · ${jobs.active} · Previous · ${jobs.previous}`
     : `Active · ${jobs.active}`;

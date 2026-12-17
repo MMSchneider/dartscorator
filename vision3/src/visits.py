@@ -25,9 +25,9 @@ import uuid
 import cv2
 import numpy as np
 
-from src.board import score_from_keypoints, warp_points
+from src.board import compute_homography, score_from_keypoints, score_point_mm, warp_points
 from src.score_head import features, normalize
-from src.vision import Vision
+from src.vision import Vision, change_shape
 
 
 # Keep the setup guide, sampling window and training gates in sync.
@@ -82,6 +82,9 @@ def initialize(db):
             PRIMARY KEY(model,sample));
         CREATE TABLE IF NOT EXISTS progress(base TEXT PRIMARY KEY, state TEXT, weights BLOB);
         CREATE INDEX IF NOT EXISTS visit_state ON visits(reason,split,updated);
+        CREATE INDEX IF NOT EXISTS tip_examples ON visits(json_extract(metadata,'$.model'),id)
+            WHERE kind='manual' AND reason='' AND split='train'
+            AND json_extract(metadata,'$.detectorExample') IS NOT NULL;
         CREATE INDEX IF NOT EXISTS audit_game ON audit(json_extract(details,'$.game'), seq);
         PRAGMA user_version=1;
     """)
@@ -128,34 +131,9 @@ def tip_view(x, y, metadata):
     return np.array([(x * width - left) / w, (y * height - top) / h])
 
 
-def shaft_tip(points, axis, distances, metadata):
-    """Estimate the point beyond a tapered shaft in 256-pixel comparison space.
-
-    The flight occupies more pixels than the point. Infer direction from the
-    two outer thirds, independently of camera rotation and entered scores.
-    """
-    span = float(np.ptp(distances))
-    if not 22 <= span <= 100:
-        return None
-    along = (distances - distances.min()) / span
-    if np.count_nonzero(along < .3) < np.count_nonzero(along > .7):
-        along = 1 - along
-        axis = -axis
-    flight, shaft = points[along < .3], points[along > .7]
-    if len(shaft) < 12 or len(flight) < 1.6 * len(shaft):
-        return None
-    # Ignore broken reflections on the barrel, but reject distant specks,
-    # wide shadows and changes with two similarly broad ends.
-    across = np.array([-axis[1], axis[0]])
-    width = np.std(shaft @ across)
-    if (width > 3 or np.std(flight @ across) < max(2.5, 1.5 * width)
-            or np.diff(np.sort(along)).max() > .35):
-        return None
-    # Opening the mask erases the thin metal point. Extend the visible
-    # barrel by roughly one diameter, bounded to avoid long extrapolations.
-    end = points[along >= .93].mean(axis=0)
-    view = (end + axis * np.clip(3 * width, 2, 6) + .5) / 256
-    if not np.all((view > 0) & (view < 1)):
+def shaft_tip(view, metadata):
+    """Project a tapered change endpoint back to the original normalized camera space."""
+    if view is None:
         return None
     region = metadata.get("crop")
     if isinstance(region, dict):
@@ -178,16 +156,11 @@ def proposed_tip(mask, frame):
 
     Geometry and detector coordinates are normalized to the original JPEG. Only
     the endpoint comparison uses the 256-pixel cropped or rectified mask.
-    These experimental proposals never enter the detector training tables.
+    Shaft estimates alone cannot qualify a frame for automatic training.
     """
-    points = cv2.findNonZero(mask)
-    if points is None or len(points) < 40:
+    ends, endpoint = change_shape(mask)
+    if ends is None:
         return None
-    center, axes, variance = cv2.PCACompute2(points.reshape(-1, 2).astype(np.float32), mean=None)
-    if variance[0, 0] < 4 * variance[1, 0]:
-        return None
-    distances = (points.reshape(-1, 2) - center) @ axes[0]
-    ends = center + np.array([distances.min(), distances.max()])[:, None] * axes[0]
     metadata = frame["metadata"]
     matches = []
     for x, y, confidence in frame["tips"]:
@@ -198,15 +171,92 @@ def proposed_tip(mask, frame):
             matches.append([x, y, confidence])
     if len(matches) > 1:
         return None
-    candidate = matches[0] if matches else shaft_tip(points.reshape(-1, 2), axes[0], distances, metadata)
+    shaft = shaft_tip(endpoint, metadata)
+    # A confident detector sometimes lands on the flight. Preserve a shape
+    # estimate for review, but never let that disagreement qualify automatically.
+    if matches and endpoint is not None and np.linalg.norm(
+            tip_view(*matches[0][:2], metadata) - endpoint) * 256 > 10:
+        matches = []
+    candidate = matches[0] if matches else shaft
     if candidate is None:
         return None
     x, y, confidence = candidate
     _, fields = score_from_keypoints(np.asarray(metadata["anchors"]), np.array([[x, y]]))
     if not fields:
         return None
-    return dict(x=x, y=y, confidence=confidence, field=normalize(fields[0][1]),
-                source="detector" if matches else "shaft")
+    tip = dict(x=x, y=y, confidence=confidence, field=normalize(fields[0][1]),
+               source="detector" if matches else "shaft")
+    if matches and shaft and confidence >= .95 and tip["field"] != "0":
+        # Compare in board millimetres so zoom and camera angle do not alter
+        # the tolerance. Require a 3 mm neighbourhood clear of scoring wires.
+        matrix = compute_homography(np.asarray(metadata["anchors"]))
+        point, estimate = warp_points(np.array([[x, y], shaft[:2]]), matrix)
+        ring = np.arange(16) * np.pi / 8
+        nearby = point + 3 * np.column_stack((np.cos(ring), np.sin(ring)))
+        tip["corroborated"] = bool(np.linalg.norm(point - estimate) <= 3 and
+            all(normalize(score_point_mm(*p)[1]) == tip["field"] for p in nearby))
+    return tip
+
+
+def review_position(point, framed, metadata, anchors):
+    """Convert a click in the archived photo to normalized camera coordinates and score it."""
+    if (not isinstance(point, list) or len(point) != 2 or type(framed) is not bool
+            or any(type(v) not in (float, int) or not 0 < v < 1 for v in point)):
+        raise ValueError("Choose a point inside the board image.")
+    x, y = point
+    region = metadata.get("crop")
+    if framed and isinstance(region, dict):
+        try:
+            inverse = np.linalg.inv(np.asarray(region["matrix"]))
+        except np.linalg.LinAlgError as error:
+            raise ValueError("This capture has no usable calibration.") from error
+        x, y = map(float, warp_points(np.array([point]), inverse)[0])
+    elif framed:
+        w, h = metadata["dimensions"]
+        left, top, cw, ch = Vision.bounds(w, h, region)
+        x, y = (left + x * cw) / w, (top + y * ch) / h
+    if not (0 < x < 1 and 0 < y < 1):
+        raise ValueError("Choose a point inside the original photo.")
+    _, fields = score_from_keypoints(np.asarray(anchors), np.array([[x, y]]))
+    if not fields:
+        raise ValueError("This capture has no usable calibration.")
+    return dict(x=x, y=y, field=normalize(fields[0][1]), source="manual", confidence=None)
+
+
+def detector_example(metadata):
+    """Index a complete one-dart image only. Eligibility is rechecked against live visit labels.
+
+    The D2 trainer accepts exactly four anchors and one point. Frames two and
+    three contain other darts and cannot be trained as single-dart images.
+    """
+    metadata.pop("detectorExample", None)
+    steps = metadata["sequence"]
+    first = steps[1]
+    tip = first.get("tip")
+    if not tip or tip["field"] == "0" or first.get("review") == "reject":
+        return
+    manual = first.get("review") == "confirm"
+    if not manual and not (steps[0].get("verifiedEmpty") and first.get("singleDetection")
+                           and tip.get("corroborated") and not metadata.get("originalQuality")
+                           and not metadata.get("quality")):
+        return
+    points = np.asarray([*first["anchors"], [tip["x"], tip["y"]]], dtype=float)
+    if points.shape != (5, 2) or not np.all((points > 0) & (points < 1)):
+        return
+    # The trainer takes a camera crop, never rectified coordinates. Keep the
+    # original frame when a saved zoom would clip a landmark or the point.
+    crop = metadata.get("crop")
+    if isinstance(crop, dict):
+        crop = crop.get("crop")
+    if crop:
+        w, h = metadata["dimensions"]
+        left, top, cw, ch = Vision.bounds(w, h, crop)
+        view = (points * [w, h] - [left, top]) / [cw, ch]
+        if not np.all((view > 0) & (view < 1)):
+            crop = None
+    metadata["detectorExample"] = dict(image=first["image"], field=tip["field"],
+        xy=points.tolist(), geometry=dict(crop=crop or "full camera frame"),
+        split="training", modelVersion=metadata["model"], method="confirmed" if manual else "automatic")
 
 
 def revisit_sequence(db):
@@ -391,7 +441,7 @@ class Archive:
             if not darts or context["verifiedEmpty"]:
                 self.baseline = gray
                 if self.options.get("sequence"):
-                    self.sequence = [dict(gray=gray, jpeg=encoded, at=at, shape=image.shape)]
+                    self.sequence = [dict(gray=gray, jpeg=encoded, at=at, shape=image.shape, verifiedEmpty=context["verifiedEmpty"])]
             return
         mask = Vision.difference(gray, self.baseline)
         change = float(mask.mean())
@@ -432,7 +482,7 @@ class Archive:
         if clear:
             self.stage = "Board clear"
             if self.options.get("sequence") and not quality:
-                self.sequence = [dict(gray=gray, jpeg=encoded, at=at, shape=image.shape)]
+                self.sequence = [dict(gray=gray, jpeg=encoded, at=at, shape=image.shape, verifiedEmpty=context["verifiedEmpty"])]
             else:
                 self.sequence = []
             self.cleared = at
@@ -485,10 +535,12 @@ class Archive:
             steps.append(dict(image=digest, at=item["at"]))
         if sum(map(len, missing.values())) > remaining:
             return None
+        steps[0]["verifiedEmpty"] = frames[0].get("verifiedEmpty", False)
         # Score the actual saved JPEGs, including the latest settled final frame.
         for step, before, after in zip(steps[1:], frames, frames[1:]):
             delta = Vision.difference(after["gray"], before["gray"])
-            step.update(tip=proposed_tip(delta, after), anchors=after["metadata"]["anchors"])
+            step.update(tip=proposed_tip(delta, after), anchors=after["metadata"]["anchors"],
+                        singleDetection=len(after["tips"]) == 1)
         self.db.executemany("INSERT INTO images VALUES(?,?)", missing.items())
         return steps
 
@@ -562,6 +614,7 @@ class Archive:
             if steps:
                 metadata["sequence"] = steps
                 metadata["tipVersion"] = 1
+                detector_example(metadata)
         self.db.execute(
             """INSERT INTO visits(id,game,turn,player,kind,captured,image,metadata,original,labels,
             reason,split,vector,base,fingerprint,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",

@@ -37,7 +37,8 @@ from src import score_head as head
 from src.vision import Vision
 from src.visits import (
     Archive, MIN_VALIDATION_EMPTY, MIN_VALIDATION_VISITS, VALIDATION_LIMIT,
-    audit, initialize, log, needs_validation, revisit_sequence, sample_counts, tip_view, validate_event,
+    audit, detector_example, initialize, log, needs_validation, review_position, revisit_sequence,
+    sample_counts, tip_view, validate_event,
 )
 
 DEFAULTS = dict(
@@ -445,7 +446,8 @@ class Learning:
 
     def gallery(self, page, group):
         """List twelve gameplay captures per page, without exposing player IDs, blobs or paths."""
-        conditions = {"all": "1", "review": "reason!=''", "train": "reason='' AND split='train'",
+        conditions = {"all": "1", "tips": "json_array_length(metadata, '$.sequence')=4",
+                      "review": "reason!=''", "train": "reason='' AND split='train'",
                       "validation": "reason='' AND split='validation'"}
         if group not in conditions or not 0 <= page <= 1000000:
             raise ValueError("Invalid image filter or page.")
@@ -464,7 +466,7 @@ class Learning:
                 metadata = json.loads(raw)
                 items.append(dict(id=sid, captured=at, labels=json.loads(labels), reason=reason,
                                   split=split, revision=rev, trained=trained >= rev, compatible=model == self.base,
-                                  framed=bool(framed), tips=self.tip_diagnostics(metadata),
+                                  framed=bool(framed), **self.tip_details(metadata, json.loads(labels), reason),
                                   sequence=self.sequence_status(metadata.get("sequence"), labels, reason)))
         return dict(items=items, page=page, total=count, review=self.options["review"], archive=snapshot)
 
@@ -484,7 +486,7 @@ class Learning:
         """Compare proposals with current ordered labels so corrections never leave stale matches."""
         if not steps:
             return []
-        return [bool(not reason and step["tip"] and step["tip"]["field"] == label and label != "0")
+        return [bool(not reason and step.get("review") != "reject" and step["tip"] and step["tip"]["field"] == label and label != "0")
                 for step, label in zip(steps[1:], json.loads(labels))]
 
     def photo(self, sid, thumbnail, framed=False, step=3):
@@ -521,8 +523,9 @@ class Learning:
         """Bind confirmation to all visits and revisions, independent of filters or pagination."""
         digest = hashlib.sha256()
         count = 0
-        for sid, revision in db.execute("SELECT id, revision FROM visits ORDER BY id"):
-            digest.update(json.dumps([sid, revision]).encode())
+        for sid, revision, tip_rev in db.execute(
+                "SELECT id, revision, json_extract(metadata,'$.tipRevision') FROM visits ORDER BY id"):
+            digest.update(json.dumps([sid, revision, tip_rev]).encode())
             count += 1
         return dict(count=count, revision=digest.hexdigest())
 
@@ -554,6 +557,50 @@ class Learning:
                 return snapshot["count"]
         finally:
             self.resetting.clear()
+
+    def review_tip(self, payload):
+        """Confirm, move or reject one archived tip without changing X01 score-model revisions."""
+        sid, index, decision = payload.get("id"), payload.get("step"), payload.get("decision")
+        if (not isinstance(sid, str) or type(index) is not int or index not in (1, 2, 3)
+                or decision not in ("confirm", "reject") or type(payload.get("revision")) is not int
+                or type(payload.get("tipRevision")) is not int):
+            raise ValueError("Invalid tip review.")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT metadata,labels,revision,reason FROM visits WHERE id=?", (sid,)).fetchone()
+            if not row or row[2] != payload["revision"]:
+                raise LookupError("Capture changed. Reopen it before reviewing.")
+            metadata, labels = json.loads(row[0]), json.loads(row[1])
+            if metadata.get("tipRevision", 0) != payload["tipRevision"]:
+                raise LookupError("Another review was saved. Reopen this capture.")
+            if (len(metadata.get("sequence", [])) != 4 or row[3] in ("cancelled", "conflict")
+                    or metadata["model"] != self.base):
+                raise ValueError("This capture cannot be reviewed.")
+            step = metadata["sequence"][index]
+            tip = step.get("tip")
+            if decision == "confirm":
+                if payload.get("point") is not None:
+                    tip = review_position(payload["point"], payload.get("framed"), metadata, step["anchors"])
+                if not tip or tip["field"] == "0" or tip["field"] != labels[index - 1]:
+                    raise ValueError("The point must match the entered field. Check the tip or reject it.")
+                if index == 1 and payload.get("singleDart") is not True:
+                    raise ValueError("Verify that exactly one dart is visible.")
+                step.setdefault("proposal", step.get("tip"))
+                step["tip"] = tip
+            step["review"] = decision
+            metadata["tipRevision"] = payload["tipRevision"] + 1
+            detector_example(metadata)
+            db.execute("UPDATE visits SET metadata=? WHERE id=?", (json.dumps(metadata), sid))
+            audit(db, "tip review", sample=sid, step=index, decision=decision)
+            return self.tip_details(metadata, labels, row[3])
+
+    @staticmethod
+    def tip_details(metadata, labels, reason):
+        """Describe independent detector review and current score agreement to the gallery."""
+        example = metadata.get("detectorExample")
+        return dict(tips=Learning.tip_diagnostics(metadata), tipRevision=metadata.get("tipRevision", 0),
+                    reviews=[step.get("review") for step in metadata.get("sequence", [])[1:]],
+                    detectorMethod=example["method"] if example and example["field"] == labels[0] and not reason else None)
 
     def review_image(self, sid, revision, action):
         """Change eligibility or delete a gameplay image, retaining its original game split.

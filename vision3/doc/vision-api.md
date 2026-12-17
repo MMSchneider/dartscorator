@@ -82,16 +82,19 @@ requests and loopback clients share the server's existing local access.
 
 | Method and path | Request | Success |
 | --- | --- | --- |
-| GET `/api/v1/captures` | Optional zero-based `page` and `group` (all, review, train, validation) | 200 with up to 12 X01 sample records, total and review setting |
+| GET `/api/v1/captures` | Optional zero-based `page` and `group` (all, review, train, validation, tips) | 200 with up to 12 X01 sample records, total and review setting |
 | GET `/api/v1/captures/image` | `id` from the gallery and optional `size=thumb` and `view=framed` for the saved detector view | 200 with an uncached JPEG or 404 |
 | POST `/api/v1/captures` | `id`, `revision` and `action` (approve, exclude, delete) | 200 on success or 409 for stale revisions |
+| POST `/api/v1/captures` | `action=tip`, `id`, `revision`, `tipRevision`, `step` (1–3), `decision` (confirm or reject). An optional normalized `point` needs a boolean `framed`. First-dart confirmation requires `singleDart=true`. | 200 with updated tip details, 409 for stale revisions |
+| POST `/api/v1/x01-tips` | `computer` from training status and boolean `enabled` | 200. Training status reports `includeTips` and `tipCount`. |
 | GET `/api/v1/status` | None | 200 with camera readiness, reference readiness, board state, collection, and model version |
 | POST `/api/v1/camera-setup` | `{"cameraId":"0","size":"1280x720","controls":{"brightness":64,"contrast":32}}` | 200 after saving the active device's overrides. A changed request restarts capture and invalidates the reference. |
 | GET `/api/v1/observations?after=0` | Optional integer cursor | 200 with up to 200 events and the next cursor |
 | POST `/api/v1/reference` | `{}` | 202 with pending capture state |
 | GET `/api/v1/preview.jpg` | Optional `after` sequence | 200 JPEG with `X-Frame-Sequence`, or 204 when idle or unchanged |
 | GET `/api/v1/preview?images=0` | None | 200 with detection metadata and framing, omitting JPEG payloads |
-| GET `/api/v1/debug?view=framed` | Optional `baseline=empty` (default active), `threshold` 1–100, `kernel` 1, 3, 5 or 7 | 200 with framed images, binary mask and visible board change percentage when calibrated. Filters only affect this response. |
+| GET `/api/v1/debug?view=framed` | Use `saved=1` for persisted settings or pass optional `baseline=empty` (default active), `threshold` 1–100, `kernel` 1, 3, 5 or 7 | 200 with framed images, binary mask and visible board change percentage when calibrated. Query parameters affect this response only. Includes saved controls, filterCamera, filterContext and stableFrames. |
+| POST `/api/v1/debug-filters` | `cameraId` from filterCamera plus threshold, kernel, baseline and boolean highlight. Alternatively use `reset=true` or `auto=true` with `context` from filterContext. | 200 with saved controls. Auto requires eight stable frames, a matching calibration and a clear board. |
 | GET `/api/v1/debug` | None | 200 with frame ID, matching JPEGs as Base64, comparison reference, and candidates |
 | POST `/api/v1/collection` | `{"enabled":true}` | 200 with updated collection status |
 | POST `/api/v1/retraining` | `{"enabled":true}` | 200. Poll the training resource for worker status |

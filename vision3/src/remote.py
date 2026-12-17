@@ -17,6 +17,7 @@
 """Pair a private Vision 3 trainer and deliver confirmed detector samples over pinned HTTPS."""
 
 import argparse
+from contextlib import closing
 import getpass
 import hashlib
 import hmac
@@ -26,6 +27,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import sqlite3
 import ssl
 import time
 
@@ -161,6 +163,43 @@ def pair(folder, host, code, port=PORT, name=None):
     atomic(folder / "trainer.json", encode(registry))
 
 
+def tip_consent(db, destination):
+    """Require independent permission for first-dart photos per paired credential or local worker."""
+    return db.execute("SELECT 1 FROM settings WHERE key=? AND value='true'",
+                      ("x01:" + destination,)).fetchone() is not None
+
+
+def tip_examples(db, destination, model, key=None):
+    """Read live eligible metadata, optionally with one JPEG. Never copy the gameplay archive.
+
+    Cancellation, exclusion, a changed score and held-out games remove eligibility
+    directly in this query. The immutable image hash identifies the exact review.
+    """
+    if not destination or not tip_consent(db, destination):
+        return {}
+    database = db.execute("PRAGMA database_list").fetchone()[2]
+    path = Path(database).with_name("gameplay.sqlite3") if database else None
+    if not path or not path.is_file():
+        return {}
+    image = "(SELECT jpeg FROM images WHERE hash=json_extract(v.metadata,'$.detectorExample.image'))" if key else "NULL"
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.25)) as archive:
+        rows = archive.execute(f"""SELECT id,json_extract(metadata,'$.detectorExample'),{image}
+            FROM visits v WHERE kind='manual' AND reason='' AND split='train'
+            AND json_extract(metadata,'$.model')=? AND json_extract(metadata,'$.detectorExample.field')
+                =json_extract(labels,'$[0]') AND json_extract(labels,'$[0]')!='0'
+            AND json_extract(metadata,'$.detectorExample') IS NOT NULL
+            {"AND id=?" if key else ""} ORDER BY id""", (model, key) if key else (model,))
+        return {sid: (raw, jpeg) for sid, raw, jpeg in rows}
+
+
+def tip_image(db, destination, model, key, raw):
+    """Revalidate the score, permission and image identity immediately before use."""
+    current, jpeg = tip_examples(db, destination, model, key).get(key, (None, None))
+    if current == raw and jpeg and digest(jpeg) == json.loads(raw)["image"]:
+        return jpeg
+    return None
+
+
 class Delivery:
     """Persist one resumable job per host without duplicating private JPEGs on disk."""
 
@@ -188,8 +227,8 @@ class Delivery:
         return self.ready
 
     @staticmethod
-    def snapshot(db, threshold, reduction):
-        """Select only training-split detector evidence. Never include player, game or X01 data."""
+    def snapshot(db, threshold, reduction, destination=None):
+        """Select only training-split detector evidence. Only opted-in single-dart photos leave X01."""
         samples, sources = [], {}
         for kind, key, raw in db.execute("""
             SELECT * FROM (
@@ -205,14 +244,22 @@ class Delivery:
             sha = digest(image)
             sources[sha] = [kind, key, raw]
             samples.append(dict(sha=sha, xy=meta["xy"], crop=meta["geometry"]["crop"]))
+        for key, (raw, _) in tip_examples(db, destination, BASE).items():
+            meta = json.loads(raw)
+            sha = meta["image"]
+            if sha not in sources:
+                sources[sha] = ["tip", key, raw]
+                samples.append(dict(sha=sha, xy=meta["xy"], crop=meta["geometry"]["crop"]))
         if len(samples) > MAX_SAMPLES:
             raise ValueError("Detector archive exceeds trainer limit")
         return dict(base=BASE, scoreThreshold=threshold, minimumReduction=reduction,
                     samples=samples), sources
 
     @staticmethod
-    def image(db, kind, key, raw):
+    def image(db, kind, key, raw, destination=None):
         """Recheck the original label before transferring a queued JPEG."""
+        if kind == "tip":
+            return tip_image(db, destination, BASE, key, raw)
         if kind == "empty":
             row = db.execute("SELECT image FROM samples WHERE id=? AND metadata=?", (key, raw)).fetchone()
         else:
@@ -227,7 +274,7 @@ class Delivery:
     def advance(self, db, stop, threshold, reduction, trigger, stage=None):
         """Register an immutable job, resume by hash and start once. Poll existing runs by ID."""
         if not self.job or self.job.get("done"):
-            manifest, sources = self.snapshot(db, threshold, reduction)
+            manifest, sources = self.snapshot(db, threshold, reduction, self.setting)
             count = len(manifest["samples"])
             if count - self.job.get("count", 0) < trigger:
                 self.status = f"Waiting for examples · {max(0, count - self.job.get('count', 0))} of {trigger}"
@@ -245,7 +292,7 @@ class Delivery:
             for index, (sha, source) in enumerate(job["sources"].items()):
                 if stop():
                     return
-                image = self.image(db, *source)
+                image = self.image(db, *source, destination=self.setting)
                 if image is None or digest(image) != sha:
                     self.client.request("DELETE", path)
                     self.job = {}
@@ -260,7 +307,8 @@ class Delivery:
         if not job.get("started"):
             labels = {str(key): digest(raw.encode()) for kind, key, raw in job["sources"].values()
                       if kind == "throw"}
-            self.job = dict(id=job["id"], count=job["count"], started=True, labels=labels)
+            tips = {key: digest(raw.encode()) for kind, key, raw in job["sources"].values() if kind == "tip"}
+            self.job = dict(id=job["id"], count=job["count"], started=True, labels=labels, tips=tips)
             self.save()
         self.progress = result.get("progress")
         self.status = (self.progress or {}).get("phase") or result["phase"]

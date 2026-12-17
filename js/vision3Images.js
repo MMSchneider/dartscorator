@@ -61,6 +61,87 @@
     return item.trained ? "Used for training" : "Approved for training";
   }
 
+  let proposed = null;
+  let dragging = null;
+
+  /** Measure the fitted photo including CSS zoom, excluding the black letterbox. */
+  function photoBounds() {
+    const photo = get("photo");
+    const box = photo.getBoundingClientRect();
+    const scale = Math.min(box.width / photo.naturalWidth, box.height / photo.naturalHeight);
+    const width = photo.naturalWidth * scale, height = photo.naturalHeight * scale;
+    return {width, height, left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2};
+  }
+
+  /** Zoom about the marked point without changing the saved camera framing. */
+  function zoomTip() {
+    const photo = get("photo");
+    const tip = selection.tips[Number(get("step").value) - 1];
+    const [x, y] = proposed || (get("original").checked ? tip?.original : tip?.framed) || [.5, .5];
+    const scale = Math.min(photo.clientWidth / photo.naturalWidth, photo.clientHeight / photo.naturalHeight);
+    const layer = photo.parentElement;
+    layer.style.transformOrigin = (photo.clientWidth / 2 + (x - .5) * photo.naturalWidth * scale) + "px " +
+      (photo.clientHeight / 2 + (y - .5) * photo.naturalHeight * scale) + "px";
+    get("tip-marker").style.transform = "translate(-50%, -50%) scale(" + (1 / Number(get("tip-zoom").value)) + ")";
+    layer.style.transform = "scale(" + get("tip-zoom").value + ")";
+  }
+  get("tip-zoom").onchange = zoomTip;
+
+  /** Move a draft point with a mouse or finger. A separate confirmation saves it. */
+  function moveTip(event) {
+    if (dragging !== event.pointerId) return;
+    const box = photoBounds();
+    const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
+    if (!(x > 0 && x < 1 && y > 0 && y < 1)) return;
+    proposed = [x, y];
+    get("marker-option").hidden = false;
+    get("show-marker").checked = true;
+    get("tip-status").textContent = "Unsaved position · Entered " + selection.labels[Number(get("step").value) - 1];
+    get("tip-confirm").disabled = selection.labels[Number(get("step").value) - 1] === "0";
+    positionTip();
+  }
+  get("photo").ondragstart = () => false;
+  get("photo").onpointerdown = event => {
+    if (!event.currentTarget.classList.contains("placing") || !event.currentTarget.naturalWidth) return;
+    dragging = event.pointerId;
+    event.currentTarget.setPointerCapture(dragging);
+    moveTip(event);
+  };
+  get("photo").onpointermove = moveTip;
+  get("photo").onlostpointercapture = () => dragging = null;
+  get("tip-move").onclick = () => {
+    if (get("photo").classList.toggle("placing")) {
+      get("tip-move").textContent = "Cancel move";
+      get("tip-note").textContent = "Tap or drag to the point where the dart enters the board. Zoom in to refine it.";
+    } else showPhoto();
+  };
+
+  /** Save against both the score revision and the independent tip-review revision. */
+  async function reviewTip(decision) {
+    if (saving) return;
+    const step = Number(get("step").value);
+    const singleDart = step === 1 && decision === "confirm";
+    if (singleDart && !window.confirm("Is exactly one dart visible, with the marker at its entry point? This can make the photo eligible for detector training.")) return;
+    saving = true;
+    dialog.inert = true;
+    try {
+      const result = await json(endpoint, "POST", {action: "tip", id: selection.id, step, decision,
+        revision: selection.revision, tipRevision: selection.tipRevision, singleDart,
+        point: proposed, framed: !get("original").checked});
+      Object.assign(selection, result);
+      warning.textContent = "";
+      showPhoto();
+      await refresh("Tip review saved.", true);
+    } catch (error) {
+      warning.textContent = error.message;
+    } finally {
+      dialog.inert = false;
+      saving = false;
+    }
+  }
+  get("tip-confirm").onclick = () => reviewTip("confirm");
+  get("tip-reject").onclick = () => reviewTip("reject");
+
   /** Follow the displayed image through resizing, letterboxing and full-camera toggles. */
   function positionTip() {
     const photo = get("photo");
@@ -68,13 +149,14 @@
     const index = Number(get("step").value) - 1;
     const tip = selection?.tips?.[index];
     marker.hidden = true;
-    if (!tip || !get("show-marker").checked || !photo.complete || !photo.naturalWidth) return;
-    const [x, y] = get("original").checked ? tip.original : tip.framed;
+    if ((!tip && !proposed) || !get("show-marker").checked || !photo.complete || !photo.naturalWidth) return;
+    const [x, y] = proposed || (get("original").checked ? tip.original : tip.framed);
     if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
     const scale = Math.min(photo.clientWidth / photo.naturalWidth, photo.clientHeight / photo.naturalHeight);
     marker.style.left = (photo.clientWidth / 2 + (x - .5) * photo.naturalWidth * scale) + "px";
     marker.style.top = (photo.clientHeight / 2 + (y - .5) * photo.naturalHeight * scale) + "px";
-    marker.classList.toggle("disagree", tip.field !== selection.labels[index]);
+    marker.classList.toggle("draft", Boolean(proposed));
+    marker.classList.toggle("disagree", tip?.field !== selection.labels[index]);
     marker.hidden = false;
   }
   get("photo").onload = positionTip;
@@ -83,18 +165,38 @@
 
   /** Use the saved detector view by default and request the full archive only on demand. */
   function showPhoto() {
+    proposed = dragging = null;
+    get("photo").classList.remove("placing");
+    get("photo").parentElement.style.transform = "";
+    get("tip-marker").style.transform = "";
+    get("tip-zoom").value = "1";
     const original = get("original").checked;
     get("photo").alt = original ? "Full camera image" : "Learning view";
     const step = Number(get("step").value);
     get("photo").src = imageURL(selection, original) + "&step=" + step;
     const tip = selection.tips?.[step - 1];
     const label = selection.labels[step - 1];
+    const reviewed = selection.reviews?.[step - 1];
+    get("tip-tools").hidden = !step || !editable(selection) || !selection.sequence?.length;
+    get("tip-move").textContent = tip ? "Move tip" : "Place tip";
+    get("tip-confirm").disabled = !tip || tip.field !== label || label === "0";
+    get("tip-reject").disabled = reviewed === "reject";
+    get("tip-eligibility").textContent = !step ? "Verify that the starting board is empty." :
+      reviewed === "reject" ? "Rejected · Excluded from detector training." :
+      !selection.compatible ? "Different detector version · Review unavailable." :
+      selection.split === "validation" ? "Validation only · Never used for training." :
+      selection.reason ? "Visit excluded or awaiting approval." :
+      step !== 1 ? "Review only · The detector trains on single-dart photos." :
+      selection.detectorMethod ? "Eligible · " + (selection.detectorMethod === "confirmed" ? "Tip confirmed" : "Detector and shaft agree") +
+        ". Enable X01 photos in Detector training to include it." :
+      label === "0" ? "Miss · Excluded from detector training." : "Needs review · Check the entry point before confirming.";
     get("marker-option").hidden = !tip;
     get("tip-status").textContent = !step ? "Starting board" : !tip
       ? "No reliable proposal · Entered " + label
       : (tip.field === label ? "Field matches" : "Different field") +
         " · Proposed " + tip.field + " · Entered " + label;
-    get("tip-note").textContent = tip
+    if (reviewed === "confirm" && tip?.field === label) get("tip-status").textContent = "Confirmed · " + get("tip-status").textContent;
+    get("tip-note").textContent = tip?.source === "manual" ? "Position set manually" : tip
       ? (tip.source === "shaft" ? "Estimated from the change between throws" :
         "Detector confidence " + Math.round(tip.confidence * 100) + "%") +
         " · A field match does not verify the exact tip position."
@@ -108,7 +210,7 @@
   function inspect(item) {
     selection = item;
     get("sequence").hidden = !item.sequence?.length;
-    get("step").value = "3";
+    get("step").value = item.sequence?.length && filter.value === "tips" ? "1" : "3";
     delete remove.dataset.confirm;
     get("photo-title").textContent = title(item);
     get("photo-detail").textContent = date(item) + " · " + state(item);
@@ -212,6 +314,12 @@
       else actionButton("Exclude", "exclude", "secondary");
     }
     actionButton("Delete", "delete", "danger");
+    if (item.sequence?.length && item.split === "train" && !item.reason && item.compatible) {
+      const note = document.createElement("small");
+      note.textContent = item.detectorMethod ? "First dart · Eligible" :
+        item.reviews?.[0] === "reject" || item.labels[0] === "0" ? "First dart · Excluded" : "First dart · Review tip";
+      open.append(note);
+    }
     card.append(open, actions);
     return card;
   }

@@ -27,7 +27,7 @@
   const endpoint = "/vision3/api/learning";
   /** Explain the control next to its label, including the units of fractional thresholds. */
   const help = {
-    sequence: "With visit saving on, keep up to three extra photos per visit. Enter scores in throwing order. Inspect complete sequences in Captured images. No detector training or uploads.",
+    sequence: "With visit saving on, keep up to three extra photos per visit. Enter scores in throwing order. Check tip positions in Captured images. First-dart photos stay local unless you opt in under Detector training.",
     collection: "Save full camera images with confirmed three-dart X01 scores and verified empty boards locally. Turning this off keeps existing images.",
     training: "Train on saved examples when enough data and CPU time are available. You can keep collecting images while training is off.",
     gpu: "This learning model runs on the CPU. GPU training is unavailable.",

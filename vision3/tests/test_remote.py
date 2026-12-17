@@ -170,6 +170,40 @@ class RemoteTest(unittest.TestCase):
         self.delivery.advance(self.db, lambda: False, .25, .1, 2)
         self.assertFalse(list(self.root.glob("job-*")))
 
+    def test_x01_opt_in(self):
+        """Check consent, trainer payload and candidate invalidation through actual loopback TLS."""
+        import sqlite3
+        from src.visits import initialize
+        archive = sqlite3.connect(self.host / "gameplay.sqlite3")
+        self.addCleanup(archive.close)
+        initialize(archive)
+        photo = cv2.imencode(".jpg", np.full((32, 32, 3), 77, np.uint8))[1].tobytes()
+        sha = digest(photo)
+        example = dict(image=sha, field="20", xy=[[.4, .4]] * 5, geometry=dict(crop="full camera frame"))
+        archive.execute("INSERT INTO images VALUES (?,?)", (sha, photo))
+        archive.execute("""INSERT INTO visits(id,kind,reason,split,metadata,labels)
+                           VALUES('private-visit','manual','','train',?,?)""",
+                        (json.dumps(dict(model=BASE, detectorExample=example)), '["20","1","5"]'))
+        archive.commit()
+        jobs = TrainingJobs(self.host / "vision.sqlite3", self.vision, self.root, None,
+                            self.root / "base.onnx", self.root / "config.yaml", .25, 3, .1)
+        self.assertEqual(jobs.status()["tipCount"], 0)
+        jobs.enable(True, "x01:" + self.delivery.setting)
+        self.assertEqual(jobs.status()["tipCount"], 1)
+        self.delivery.advance(self.db, lambda: False, .25, .1, 3)
+        folder = self.root / ("job-" + self.delivery.job["id"])
+        self.assertEqual((folder / (sha + ".jpg")).read_bytes(), photo)
+        self.assertNotIn("private-visit", (folder / "input.json").read_text())
+        self.db.execute("INSERT INTO training_jobs VALUES(1,'Approved',?,1,1,3,'')", (BASE,))
+        self.db.execute("INSERT INTO training_job_tips VALUES(1,?,?)",
+                        (self.delivery.setting, json.dumps(self.delivery.job["tips"])))
+        self.db.commit()
+        self.assertEqual(jobs.status()["approved"], 1)
+        archive.execute("UPDATE visits SET labels='[\"1\",\"1\",\"5\"]'")
+        archive.commit()
+        self.assertIsNone(jobs.status()["approved"])
+        self.assertEqual(jobs.status()["tipCount"], 0)
+
     def test_confirmed_throw(self):
         """Transfer only the labelled after-image, excluding names, game IDs and stale labels."""
         before, after = [r[0] for r in self.db.execute("SELECT image FROM samples ORDER BY id LIMIT 2")]

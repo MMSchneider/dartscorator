@@ -4,13 +4,21 @@ The goal is to improve dart-tip detection while players play X01 and enter score
 
 ## Implementation status
 
-The first Phase 1 increment is available as [experimental individual throw capture](gameplay-learning.md#individual-throw-capture). It saves complete four-frame sequences, proposes tip positions from detector endpoints or the taper of the changed silhouette, and compares projected fields with current X01 labels. The gallery lets players inspect each frame. These proposals stay local and out of detector training.
+The first Phase 1 increment is available as [experimental individual throw capture](gameplay-learning.md#individual-throw-capture). It saves complete four-frame sequences, proposes tip positions from detector endpoints or the taper of the changed silhouette, and compares projected fields with current X01 labels. The gallery lets players inspect each frame. The first-dart training path is opt-in. Confirmed or corroborated points on eligible single-dart photos can enter local and remote detector jobs. Other sequence photos remain local.
 
-Captured images now shows a marker, detector confidence and a comparison with the entered field in both the original and historical detector views. These diagnostics also work for sequences collected before the update.
+Captured images supports zoom, placement, confirmation and rejection in the original and saved detector views. A separate review revision preserves local score training. A score match alone never qualifies an example. The scorer rechecks archived evidence before transfer and model activation.
 
 The [experimental remote trainer](../README.md#pair-a-remote-trainer) implements the first Phase 2 transport and training path for the bundled D2 detector. It offers a downloadable Docker setup kit, named computers, a single selected destination and explicit upload consent. Switching computers pauses transfers. Pairing uses a single-use connection file on the scoring computer or the console, UDP discovery or a supplied host, pinned HTTPS, file-backed jobs and a private pack mounted on the trainer. The scoring host sends confirmed detector examples and empty boards only after separate opt-in. The trainer returns progress and evaluation results. The trainer exports an ONNX candidate using the frozen D2 graph, checks numerical agreement with Keras and evaluates separate labelled D2 sessions. Approved candidates can be downloaded, checked and staged for optional activation at a game boundary. Failed candidates remain on the trainer.
 
 The following sections describe the target design. Independent evaluation of automatically proposed X01 tips, incremental training from an activated remote model, automatic regression rollback and simultaneous multi-camera capture remain open.
+
+## Next experiment for hidden tips
+
+The [DeepDarts paper](https://openaccess.thecvf.com/content/CVPR2021W/CVSports/papers/McNally_DeepDarts_Modeling_Keypoints_as_Objects_for_Automatic_Scorekeeping_in_Darts_CVPRW_2021_paper.pdf) describes self-occlusion and occlusion by other darts during annotation. A bounding box can establish that a dart exists but cannot uniquely determine its board entry point. A line through the shaft constrains direction in the image. Projecting it onto the calibrated board does not recover depth above the board.
+
+Evaluate a small second model on paired before/after crops. Predict visible barrel and flight keypoints, a board-contact heatmap and visibility. Compare with the current detector plus the change-mask endpoint on separate games. Retain previously observed darts across occlusions. Abstain when the tip is ambiguous, particularly near a wire. For completely hidden new darts use a synchronized second view or manual scoring.
+
+Use independently marked entry points, including a second view for hidden contacts. Include empty boards, lighting changes, fingers, overlapping darts and different flight styles. Report distance in board millimetres, false positives per empty frame, covered throws, incorrect accepted scores and CPU latency on DartMac. Keep the second model in evaluation until it improves this comparison. Never train it against its own uncertain projections.
 
 ## What learns today
 

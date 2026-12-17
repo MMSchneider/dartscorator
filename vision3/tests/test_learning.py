@@ -181,6 +181,77 @@ class LearningTest(unittest.TestCase):
         self.assertEqual(steps[1], meta["sequence"][1])
         self.assertEqual(steps[2]["tip"]["source"], "shaft")
 
+    def test_tip_review_and_delivery(self):
+        """Only opted-in single-dart photos can leave training games. Recheck on every read."""
+        from src.remote import BASE, Delivery, digest
+        from src.training_jobs import TrainingJobs
+        from src.vision import Vision
+        self.worker.options["sequence"] = True
+        self.send("open")
+        frames = [self.camera(n) for n in range(4)]
+        self.send("confirm", [1, 2, 3])
+        self.db.commit()
+        raw = json.loads(self.db.execute("SELECT metadata FROM visits").fetchone()[0])
+        raw["model"] = self.worker.base = BASE
+        first = raw["sequence"][1]["tip"]
+        self.db.execute("UPDATE visits SET metadata=?,labels=?,split='train'",
+                        (json.dumps(raw), json.dumps([first["field"], "2", "3"])))
+        self.db.commit()
+        item = self.worker.gallery(0, "tips")["items"][0]
+        request = dict(id=item["id"], revision=item["revision"], step=1,
+                       tipRevision=0, decision="confirm", singleDart=True)
+        for edits in [dict(singleDart=False), dict(point=[2, .5], framed=False), dict(step=0)]:
+            with self.assertRaises(ValueError):
+                self.worker.review_tip(dict(request, **edits))
+        result = self.worker.review_tip(dict(request, framed=True, point=[first["x"], first["y"]]))
+        self.assertEqual(result["detectorMethod"], "confirmed")
+        with self.assertRaises(LookupError):
+            self.worker.review_tip(request)
+        v = Vision(self.path.with_name("vision.sqlite3"), None, None, BASE)
+        self.addCleanup(v.db.close)
+        db = v.db
+        self.assertFalse(Delivery.snapshot(db, .25, .1, "test")[1])
+        db.execute("INSERT INTO settings VALUES ('x01:test','true')")
+        db.commit()
+        manifest, sources = Delivery.snapshot(db, .25, .1, "test")
+        self.assertEqual(set(sources), {digest(frames[1])})
+        self.assertEqual(set(manifest["samples"][0]), {"sha", "xy", "crop"})
+        source = sources[digest(frames[1])]
+        self.assertEqual(Delivery.image(db, *source, destination="test"), frames[1])
+        evidence = {item["id"]: digest(source[2].encode())}
+        self.assertTrue(TrainingJobs.tips_current(db, "test", BASE, evidence))
+        self.db.execute("UPDATE visits SET split='validation'")
+        self.db.commit()
+        self.assertFalse(Delivery.snapshot(db, .25, .1, "test")[1])
+        self.db.execute("UPDATE visits SET split='train'")
+        self.db.commit()
+        self.worker.review_tip(dict(request, tipRevision=1, decision="reject"))
+        self.assertFalse(TrainingJobs.tips_current(db, "test", BASE, evidence))
+        self.assertIsNone(Delivery.image(db, *source, destination="test"))
+        self.assertEqual(self.worker.gallery(0, "all")["items"][0]["revision"], item["revision"])
+
+    def test_automatic_example(self):
+        """Require one detector hit, independent shape agreement, field margin and a clear baseline."""
+        from src.board import canonical_cal_points_norm
+        from src.visits import detector_example
+        mask = np.zeros((256, 256), np.uint8)
+        cv2.rectangle(mask, (68, 71), (83, 85), 1, -1)
+        cv2.line(mask, (83, 78), (123, 78), 1, 3)
+        anchors = canonical_cal_points_norm().tolist()
+        meta = dict(anchors=anchors, model="base", dimensions=[256, 256])
+        tip = proposed_tip(mask, dict(metadata=meta, tips=[(.5, 78/256, .99)]))
+        self.assertTrue(tip.get("corroborated"))
+        first = dict(image="example", tip=tip, anchors=anchors, singleDetection=True)
+        meta["sequence"] = [{}, first, {}, {}]
+        detector_example(meta)
+        self.assertNotIn("detectorExample", meta)
+        meta["sequence"][0]["verifiedEmpty"] = True
+        detector_example(meta)
+        self.assertEqual(meta["detectorExample"]["method"], "automatic")
+        first["singleDetection"] = False
+        detector_example(meta)
+        self.assertNotIn("detectorExample", meta)
+
     def test_tip_diagnostics(self):
         """Report marker coordinates for the original, zoomed and perspective-corrected views."""
         tip = dict(x=.375, y=.625, confidence=.92, field="D12")

@@ -457,6 +457,64 @@ class VisionTest(unittest.TestCase):
         self.assertEqual(reopened.preferred, 3)
         self.assertEqual(reopened.mode, "auto")
 
+    def test_noise_calibration(self):
+        """Suppress measured specks, retain real darts and bind the profile to one camera/reference."""
+        v = self.vision
+        self.capture()
+        with self.assertRaises(ValueError):
+            v.save_filters(dict(auto=True, cameraId="0", context=v.filter_context()))
+        noisy = self.empty.copy()
+        noisy[125:130, 125:130] += 28
+        self.feed(noisy, count=10)
+        self.assertFalse(v.darts)
+        self.assertTrue(v.debug_frame[1].any())
+        profile = v.save_filters(dict(auto=True, cameraId="0", context=v.filter_context()))
+        self.assertNotEqual(profile["measured"], [18, 3])
+        self.feed(noisy)
+        self.assertEqual(v.state, "Empty board")
+        v.save_filters(dict(cameraId="0", threshold=100, kernel=7, highlight=False, baseline="active"))
+        reopened = Vision(self.path, 0, None, "test-model")
+        self.addCleanup(reopened.db.close)
+        self.assertEqual(reopened.filters, v.filters)
+        self.assertFalse(reopened.filters["highlight"])
+        with self.assertRaises(ValueError):
+            v.save_filters(dict(cameraId="1", reset=True))
+        with self.assertRaises(ValueError):
+            v.save_filters(dict(cameraId="0", threshold=0, kernel=2, baseline="active", highlight=True))
+        real = noisy.copy()
+        cv2.line(real, (128, 128), (150, 160), (10, 10, 10), 8)
+        self.feed(real)
+        self.assertEqual(len(v.darts), 1)
+        with self.assertRaises(ValueError):
+            Vision.measure_noise([v.gray(real)] * 8, v.empty, v.debug_context[1])
+        self.assertNotIn("measured", v.save_filters(dict(cameraId="0", reset=True)))
+
+    def test_three_false_predictions(self):
+        """Show raw empty-board mistakes for diagnosis without scoring them as throws."""
+        self.capture()
+        result = dict(board=self.board, darts=[dict(x=x, y=.5, confidence=.99) for x in (.4, .5, .6)])
+        self.vision.process(self.empty, jpeg(self.empty), result, 10)
+        self.assertEqual(self.vision.state, "Empty board")
+        self.assertEqual(self.vision.latest["acceptedDarts"], [])
+        self.assertEqual(len(self.vision.latest["candidates"]), 3)
+        self.assertTrue(all(d["reason"] == "Rejected on empty board" for d in self.vision.latest["candidates"]))
+        frame = self.empty.copy()
+        cv2.line(frame, (95, 128), (152, 128), (0, 0, 0), 5)
+        self.feed(frame, (.5, .5))
+        self.assertFalse(self.vision.darts)
+
+    def test_shaft_rejection(self):
+        """Do not accept a prediction halfway down an unambiguous tapered change."""
+        self.capture()
+        frame = self.empty.copy()
+        cv2.rectangle(frame, (80, 95), (95, 109), (0, 0, 0), -1)
+        cv2.line(frame, (95, 102), (135, 102), (0, 0, 0), 3)
+        self.feed(frame, (109 / 256, 102 / 256))
+        self.assertFalse(self.vision.darts)
+        self.assertIn("shaft", self.vision.latest["candidates"][0]["reason"])
+        self.feed(frame, (137 / 256, 102 / 256))
+        self.assertEqual(len(self.vision.darts), 1)
+
     def test_exact_negative_and_reopen(self):
         self.vision.set_collection(True)
         encoded = self.capture()

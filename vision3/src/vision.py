@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -40,6 +41,56 @@ from src.board import R_DOUBLE_OUTER, canonical_cal_points_norm, compute_homogra
 CONTROLS = {name: getattr(cv2, "CAP_PROP_" + name.upper()) for name in
             ("brightness", "contrast", "saturation", "sharpness", "gamma", "gain", "exposure", "focus")}
 SIZES = ("640x480", "800x600", "1280x720", "1280x960", "1920x1080", "2560x1440", "3840x2160")
+
+
+def shaft_endpoint(points, axis, distances):
+    """Estimate the point beyond a tapered shaft in 256-pixel comparison space.
+
+    The flight occupies more pixels than the point. Infer direction from the
+    two outer thirds, independently of camera rotation and entered scores.
+    """
+    span = float(np.ptp(distances))
+    if not 22 <= span <= 100:
+        return None
+    along = (distances - distances.min()) / span
+    if np.count_nonzero(along < .3) < np.count_nonzero(along > .7):
+        along = 1 - along
+        axis = -axis
+    flight, shaft = points[along < .3], points[along > .7]
+    if len(shaft) < 12 or len(flight) < 1.6 * len(shaft):
+        return None
+    # Ignore broken reflections on the barrel, but reject distant specks,
+    # wide shadows and changes with two similarly broad ends.
+    across = np.array([-axis[1], axis[0]])
+    width = np.std(shaft @ across)
+    if (width > 3 or np.std(flight @ across) < max(2.5, 1.5 * width)
+            or np.diff(np.sort(along)).max() > .35):
+        return None
+    # Opening the mask erases the thin metal point. Extend the visible
+    # barrel by roughly one diameter, bounded to avoid long extrapolations.
+    end = points[along >= .93].mean(axis=0)
+    view = (end + axis * np.clip(3 * width, 2, 6) + .5) / 256
+    if not np.all((view > 0) & (view < 1)):
+        return None
+    return view
+
+
+def change_shape(mask):
+    """Return principal-axis ends in comparison pixels and an optional normalized tip.
+
+    The same orientation test guards live scoring and individual X01 review.
+    A symmetric or partially hidden change cannot determine the tip direction.
+    """
+    points = cv2.findNonZero(mask)
+    if points is None or len(points) < 40:
+        return None, None
+    points = points.reshape(-1, 2).astype(np.float32)
+    center, axes, variance = cv2.PCACompute2(points, mean=None)
+    if variance[0, 0] < 4 * variance[1, 0]:
+        return None, None
+    distances = (points - center) @ axes[0]
+    ends = center + np.array([distances.min(), distances.max()])[:, None] * axes[0]
+    return ends, shaft_endpoint(points, axes[0], distances)
 
 
 def jpeg(frame, quality=95):
@@ -517,6 +568,7 @@ class Vision:
         self.darts.clear()
         self.latest = {}
         self.images = {}
+        self.noise_frames.clear()
         self.debug_frame = self.debug_context = None
         self.preview = None
         self.frame_size = None
@@ -676,13 +728,93 @@ class Vision:
 
     @staticmethod
     def difference(a, b, threshold=18, kernel=3):
-        """Return a 0/1 mask. Only debug previews override the gray-level cutoff or opening size."""
+        """Return a 0/1 mask. Threshold is in gray levels and kernel is an odd pixel width."""
         mask = (cv2.absdiff(a, b) > threshold).astype(np.uint8)
         return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((kernel, kernel), np.uint8))
+
+    def debug_device(self):
+        """Use the same per-camera key during standby and active capture."""
+        return str(self.camera if self.camera is not None else self.preferred)
+
+    def filter_context(self):
+        """Bind automatic noise suppression to this reference and projection only."""
+        return [self.learning_reference(), bool(getattr(self, "comparison_view", None))] if self.empty is not None else None
+
+    def save_filters(self, payload):
+        """Persist preview controls. Only measured filters can affect small live changes."""
+        if payload.get("cameraId") != self.debug_device():
+            raise ValueError("Camera changed. Refresh Camera debug.")
+        settings = self.filters.copy()
+        if payload.get("auto") is True:
+            if (not self.ready or self.pending is not None or self.darts or self.empty is None
+                    or self.reference_invalid or not self.filter_context()[0]
+                    or payload.get("context") != self.filter_context() or len(self.noise_frames) < 8):
+                raise ValueError("Clear the board and wait for eight stable frames with a saved reference.")
+            area = self.debug_context[1]
+            threshold, kernel = self.measure_noise(self.noise_frames, self.empty, area)
+            settings.update(threshold=threshold, kernel=kernel, baseline="empty",
+                            measured=[threshold, kernel], context=self.filter_context())
+        elif payload.get("reset") is True:
+            settings = dict(threshold=18, kernel=3, baseline="empty", highlight=True)
+        else:
+            threshold, kernel = payload.get("threshold"), payload.get("kernel")
+            if (type(threshold) is not int or not 1 <= threshold <= 100
+                    or type(kernel) is not int or kernel not in (1, 3, 5, 7)
+                    or payload.get("baseline") not in ("active", "empty")
+                    or type(payload.get("highlight")) is not bool):
+                raise ValueError("Invalid mask controls.")
+            settings.update(threshold=threshold, kernel=kernel, baseline=payload["baseline"],
+                            highlight=payload["highlight"])
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)",
+                            ("debug:" + self.debug_device(), json.dumps(settings)))
+        self.filters = settings
+        return settings
+
+    @staticmethod
+    def measure_noise(frames, baseline, area):
+        """Find the least aggressive bounded opening that clears all eight stable masks.
+
+        Reject coherent changes instead of learning a stationary dart or a shifted board.
+        A grayscale opening followed by thresholding equals opening each binary mask.
+        """
+        if area is None or not area.any() or len(frames) < 8:
+            raise ValueError("Wait for a stable, calibrated board.")
+        peaks = {3: 18, 5: 18}
+        for frame in frames:
+            delta = cv2.absdiff(frame, baseline)
+            if not Vision.specks(Vision.difference(frame, baseline) & area):
+                raise ValueError("Large change detected. Remove darts or recapture the empty board in Camera setup.")
+            for size in peaks:
+                opened = cv2.morphologyEx(delta, cv2.MORPH_OPEN, np.ones((size, size), np.uint8))
+                peaks[size] = max(peaks[size], int(opened[area != 0].max()) + 2)
+        choices = [(value, size) for size, value in peaks.items() if value <= 36]
+        if not choices:
+            raise ValueError("Too much variation. Check lighting and capture a fresh empty board.")
+        return min(choices, key=lambda pair: pair[0] + 3 * (pair[1] - 3))
+
+    @staticmethod
+    def specks(mask):
+        """Limit live suppression to sparse islands smaller than a plausible dart silhouette."""
+        if np.count_nonzero(mask) >= 100:
+            return False
+        return all(size < 40 for size in cv2.connectedComponentsWithStats(mask)[2][1:, 4])
+
+    def live_mask(self, raw, gray, baseline, area):
+        """Suppress calibrated specks only. Never erase a coherent change with preview sliders."""
+        if (raw.any() and self.filters.get("measured") and self.filters.get("context") == self.filter_context()
+                and self.specks(raw)):
+            return self.difference(gray, baseline, *self.filters["measured"]) & area
+        return raw
 
     def load_framing(self):
         """Restore legacy square crops and the independent viewport zoom for this host camera."""
         device = self.camera if self.camera is not None else self.preferred
+        saved = self.db.execute("SELECT value FROM settings WHERE key=?", ("debug:" + str(device),)).fetchone()
+        self.filters = json.loads(saved[0]) if saved else dict(threshold=18, kernel=3, baseline="empty", highlight=True)
+        # Retain grayscale frames only, bounded to 512 KiB per active camera.
+        self.noise_frames = deque(maxlen=8)
+        self.noise_context = None
         row = self.db.execute("SELECT value FROM settings WHERE key=?", (f"crop:{device}",)).fetchone()
         self.manual_region = json.loads(row[0]) if row else self.default_region
         zoom = self.db.execute("SELECT value FROM settings WHERE key=?", (f"zoom:{device}",)).fetchone()
@@ -1043,8 +1175,16 @@ class Vision:
             if correction:
                 ring = warp_points(ring, np.asarray(correction["matrix"]))
             cv2.fillPoly(area, [np.rint(ring * 255).astype(np.int32)], 1)
-            empty_mask = self.difference(gray, self.empty) & area
-            mask = self.difference(gray, self.last) & area
+            identity = self.filter_context()
+            if self.stable < 2 or self.pending is not None or identity != self.noise_context:
+                self.noise_frames.clear()
+                self.noise_context = identity
+            if self.stable >= 2 and self.pending is None:
+                self.noise_frames.append(gray)
+            raw_empty = self.difference(gray, self.empty) & area
+            empty_mask = self.live_mask(raw_empty, gray, self.empty, area)
+            mask = empty_mask if self.last is self.empty else self.live_mask(
+                self.difference(gray, self.last) & area, gray, self.last, area)
             comparison = "Last accepted stable board" if self.darts else "Empty board"
             comparison_gray = self.last
             comparison_image = self.last_image
@@ -1068,7 +1208,10 @@ class Vision:
                 self.last_image = encoded
                 self.last_timestamp = timestamp
                 self.darts.clear()
-                if darts and self.collecting():
+                for dart in darts:
+                    dart["reason"] = "Rejected on empty board"
+                # A suppressed change is never evidence for a negative detector label.
+                if darts and not raw_empty.any() and self.collecting():
                     self.collect(gray, encoded, darts, timestamp, geometry)
             elif not self.armed:
                 state = "Inconclusive"
@@ -1076,7 +1219,12 @@ class Vision:
                 state = "Occupied and unchanged"
             else:
                 state = "New change detected"
-                near = cv2.dilate(mask, np.ones((13, 13), np.uint8))
+                # Require a coherent patch near a tip. Several isolated bright
+                # specks should never vote together for a stationary false positive.
+                _, regions, stats, _ = cv2.connectedComponentsWithStats(mask)
+                coherent = ((stats[:, 4] >= 40)[regions] & (mask != 0)).astype(np.uint8)
+                near = cv2.dilate(coherent, np.ones((13, 13), np.uint8))
+                ends, endpoint = change_shape(mask)
                 candidates = []
                 old_candidates = self.previous_candidates(darts)
                 for index, dart in enumerate(darts):
@@ -1086,6 +1234,11 @@ class Vision:
                     x, y = np.clip(np.rint(point[0] * 255), 0, 255).astype(int)
                     if index in old_candidates:
                         dart["reason"] = "Already accepted"
+                    elif endpoint is not None and np.linalg.norm(point[0] - endpoint) * 256 > 10:
+                        dart["reason"] = "Prediction is away from the narrow end of the shaft"
+                    elif ends is not None and endpoint is None and np.min(
+                            np.linalg.norm(ends - point[0] * 256, axis=1)) > 10:
+                        dart["reason"] = "Prediction is in the middle of the shaft"
                     elif not near[y, x] or "label" not in dart:
                         dart["reason"] = "Outside localized change or missing projection"
                     else:
@@ -1155,9 +1308,9 @@ class Vision:
     def framed_debug(snapshot, context, threshold, kernel, use_empty):
         """Render a read-only OpenCV experiment on one snapshot outside the scoring lock.
 
-        Use the scoring mask directly in rectified mode and crop full-frame masks otherwise.
+        Recompute the requested comparison in its saved space, then crop raw masks for display.
         """
-        frame, live_mask, darts = snapshot
+        frame, _, darts = snapshot
         gray, area, previous, empty, region = context
         view, left, top = Vision.framed(frame, region)
         h, w = view.shape[:2]
@@ -1178,9 +1331,7 @@ class Vision:
         baseline = empty if use_empty else previous
         if baseline is None or area is None:
             return images, None
-        mask = live_mask
-        if use_empty or threshold != 18 or kernel != 3:
-            mask = Vision.difference(gray, baseline, threshold, kernel) & area
+        mask = Vision.difference(gray, baseline, threshold, kernel) & area
 
         def project(source):
             """Map OpenCV pixels into the displayed crop without a full camera-sized allocation."""

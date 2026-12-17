@@ -41,7 +41,7 @@
         <label class="overlay-toggle"><input id="retraining" type="checkbox" disabled><span class="switch"></span><span id="trainer-switch-label">Retrain automatically</span></label>
         <p id="trigger"></p>
       </div>
-      <p id="trainer-privacy" hidden>Enabling remote training sends eligible full camera images, calibration points and detector labels to this computer. X01 visit sequences stay local. Switching computers turns transfers off. Submitted jobs can finish.</p>
+      <p id="trainer-privacy" hidden>Enabling remote training sends eligible full camera images, calibration points and detector labels to this computer. Only opted-in first-dart photos can leave the X01 archive. Switching computers turns transfers off. Submitted jobs can finish.</p>
       <p id="trainer-feedback" role="status"></p>
       <div id="trainer-guide" hidden>
         <h3>Set up another computer</h3>
@@ -92,6 +92,9 @@
         <h2>Detector examples</h2>
         <label class="overlay-toggle"><input id="collection" type="checkbox" disabled><span class="switch"></span>Save examples for the dart detector</label>
         <p id="samples"></p>
+        <label class="overlay-toggle"><input id="x01-tips" type="checkbox" disabled><span class="switch"></span>Include eligible X01 first-dart photos</label>
+        <p id="x01-count"></p>
+        <p>Enable individual throws in Local learning. Check uncertain tips in Captured images → Individual throws. Only confirmed tips or close detector and shaft matches qualify. A remote trainer receives the full first-dart photo and coordinates. Validation games stay local.</p>
         <ul id="skips"></ul>
       </section>
       <section class="panel tool-panel">
