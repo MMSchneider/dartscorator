@@ -4,9 +4,13 @@ The goal is to improve dart-tip detection while players play X01 and enter score
 
 ## Implementation status
 
-The first Phase 1 increment is available as [experimental individual throw capture](gameplay-learning.md#individual-throw-capture). It saves complete four-frame sequences, proposes tip positions when the detector and change mask agree, and compares projected fields with current X01 labels. The gallery lets players inspect each frame. These proposals stay local and out of detector training.
+The first Phase 1 increment is available as [experimental individual throw capture](gameplay-learning.md#individual-throw-capture). It saves complete four-frame sequences, proposes tip positions from detector endpoints or the taper of the changed silhouette, and compares projected fields with current X01 labels. The gallery lets players inspect each frame. These proposals stay local and out of detector training.
 
-Still planned are independent accuracy measurements, handling missing detector tips with additional localization methods, the remote trainer and multi-camera support.
+Captured images now shows a marker, detector confidence and a comparison with the entered field in both the original and historical detector views. These diagnostics also work for sequences collected before the update.
+
+The [experimental remote trainer](../README.md#pair-a-remote-trainer) implements the first Phase 2 transport and training path for the bundled D2 detector. It offers a downloadable Docker setup kit, named computers, a single selected destination and explicit upload consent. Switching computers pauses transfers. Pairing uses a single-use connection file on the scoring computer or the console, UDP discovery or a supplied host, pinned HTTPS, file-backed jobs and a private pack mounted on the trainer. The scoring host sends confirmed detector examples and empty boards only after separate opt-in. The trainer returns progress and evaluation results. The trainer exports an ONNX candidate using the frozen D2 graph, checks numerical agreement with Keras and evaluates separate labelled D2 sessions. Approved candidates can be downloaded, checked and staged for optional activation at a game boundary. Failed candidates remain on the trainer.
+
+The following sections describe the target design. Independent evaluation of automatically proposed X01 tips, incremental training from an activated remote model, automatic regression rollback and simultaneous multi-camera capture remain open.
 
 ## What learns today
 
@@ -69,7 +73,7 @@ DartMac initiates every connection, including progress checks and downloads. The
 
 1. **Start the trainer.** Provide a Docker Compose file with a versioned image, a persistent volume for jobs and models, and a restart policy. Package the existing [training worker](../training/vision_worker.py), pinned TensorFlow dependencies, validation tools and ONNX exporter. Start with a CPU image. Offer GPU acceleration separately after testing it on supported hosts.
 2. **Check compatibility.** On startup, run a small training, export and OpenCV inference test. Report the result and supported model versions. Docker cannot add missing CPU instructions. Verify the target Mac’s processor architecture and runtime before assuming acceleration is available.
-3. **Pair once.** In **Vision 3 → Detector training**, choose **Connect training computer**. Find trainers on the local network using mDNS, with a manual HTTPS address for networks where discovery fails. Show the computer name and require a one-time pairing code from the trainer. Bind the connection to its verified certificate and issue a revocable device credential. Discovery alone never authorizes image transfer.
+3. **Pair once.** In **Vision 3 → Detector training**, choose **Add computer**. Find trainers on the local network using UDP discovery, with a manual host for networks where discovery fails. Show the computer name and require a one-time pairing code from the trainer. Bind the connection to its verified certificate and issue a revocable device credential. Discovery alone never authorizes image transfer.
 4. **Prepare the private data.** Show which images and labels will leave DartMac, including any full camera frames. With consent, transfer the verified [private training pack](../README.md#install-the-private-detector-training-pack) once if the trainer lacks it. Alternatively, mount the pack read-only on the trainer. Keep private photos and checkpoints out of the Docker image.
 5. **Enable automatic retraining.** Explain that qualified examples will be transferred automatically and passing models activated between games. Save the choice and paired trainer across reboots. Keep local X01 score learning independent.
 

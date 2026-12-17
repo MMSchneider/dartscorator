@@ -29,17 +29,16 @@ import threading
 import time
 import uuid
 
+import cv2
 import numpy as np
 import psutil
 
 from src import score_head as head
 from src.vision import Vision
-from src.visits import Archive, audit, initialize, log, validate_event
-
-# Keep the setup guide, sampling window and training gates in sync.
-VALIDATION_LIMIT = 256
-MIN_VALIDATION_VISITS = 5
-MIN_VALIDATION_EMPTY = 3
+from src.visits import (
+    Archive, MIN_VALIDATION_EMPTY, MIN_VALIDATION_VISITS, VALIDATION_LIMIT,
+    audit, initialize, log, needs_validation, revisit_sequence, sample_counts, tip_view, validate_event,
+)
 
 DEFAULTS = dict(
     collection=True,
@@ -310,7 +309,6 @@ class Learning:
 
     def ingest(self):
         """Bind visits to recent frames and release the automatic camera after game heartbeats stop."""
-        import cv2
 
         db = self.connect()
         archive = self.archive = Archive(db, self.options)
@@ -459,13 +457,27 @@ class Learning:
             page = min(page, max(0, (count - 1) // 12))
             rows = db.execute(f"""SELECT id, captured, labels, reason, split, revision, trained,
                 json_extract(metadata,'$.model'), json_type(metadata,'$.crop') IN ('array','object'),
-                json_extract(metadata,'$.sequence') FROM visits WHERE {where}
+                metadata FROM visits WHERE {where}
                 ORDER BY captured DESC, id DESC LIMIT 12 OFFSET ?""", (page * 12,))
-            items = [dict(id=sid, captured=at, labels=json.loads(labels), reason=reason,
-                          split=split, revision=rev, trained=trained >= rev, compatible=model == self.base,
-                          framed=bool(framed), sequence=self.sequence_status(steps, labels, reason))
-                     for sid, at, labels, reason, split, rev, trained, model, framed, steps in rows]
+            items = []
+            for sid, at, labels, reason, split, rev, trained, model, framed, raw in rows:
+                metadata = json.loads(raw)
+                items.append(dict(id=sid, captured=at, labels=json.loads(labels), reason=reason,
+                                  split=split, revision=rev, trained=trained >= rev, compatible=model == self.base,
+                                  framed=bool(framed), tips=self.tip_diagnostics(metadata),
+                                  sequence=self.sequence_status(metadata.get("sequence"), labels, reason)))
         return dict(items=items, page=page, total=count, review=self.options["review"], archive=snapshot)
+
+    @staticmethod
+    def tip_diagnostics(metadata):
+        """Expose only proposed tip diagnostics, without player information or image hashes."""
+        tips = []
+        for step in metadata.get("sequence", [])[1:]:
+            tip = step.get("tip")
+            tips.append(dict(field=tip["field"], confidence=tip["confidence"], source=tip.get("source", "detector"),
+                             original=[tip["x"], tip["y"]],
+                             framed=tip_view(tip["x"], tip["y"], metadata).tolist()) if tip else None)
+        return tips
 
     @staticmethod
     def sequence_status(steps, labels, reason):
@@ -473,7 +485,7 @@ class Learning:
         if not steps:
             return []
         return [bool(not reason and step["tip"] and step["tip"]["field"] == label and label != "0")
-                for step, label in zip(json.loads(steps)[1:], json.loads(labels))]
+                for step, label in zip(steps[1:], json.loads(labels))]
 
     def photo(self, sid, thumbnail, framed=False, step=3):
         """Return the original JPEG or render the detector view saved with this visit.
@@ -493,7 +505,6 @@ class Learning:
         region = json.loads(row[1]) if framed and row[1] else None
         if not thumbnail and not region:
             return row[0]
-        import cv2
         mode = cv2.IMREAD_REDUCED_COLOR_2 if thumbnail and not region else cv2.IMREAD_COLOR
         image = cv2.imdecode(np.frombuffer(row[0], np.uint8), mode)
         if image is None:
@@ -525,7 +536,7 @@ class Learning:
                     snapshot = self.archive_snapshot(db)
                     if revision != snapshot["revision"]:
                         raise LookupError("Captures changed. Check the new total and confirm again.")
-                    for table in ("members", "progress", "models", "visits", "images", "audit"):
+                    for table in ("members", "progress", "models", "visits", "game_splits", "images", "audit"):
                         db.execute("DELETE FROM " + table)
                     db.execute("DELETE FROM config WHERE key LIKE 'active:%'")
                     audit(db, "archive reset", count=snapshot["count"])
@@ -590,20 +601,11 @@ class Learning:
 
     def readiness(self, db):
         """Count eligible examples for this detector and the trainer’s bounded validation set."""
-        waiting, visits, empty, held = db.execute("""
-            SELECT count(*) FILTER(WHERE split='train' AND reason='' AND revision>trained),
-                   count(*) FILTER(WHERE split='train' AND reason='' AND kind='manual'),
-                   count(*) FILTER(WHERE split='train' AND reason='' AND kind='empty'),
-                   count(*) FILTER(WHERE reason='awaiting review')
-            FROM visits WHERE json_extract(metadata,'$.model')=?""", (self.base,)).fetchone()
-        checks, clears = db.execute("""
-            SELECT count(*) FILTER(WHERE kind='manual'), count(*) FILTER(WHERE kind='empty')
-            FROM (SELECT kind FROM visits WHERE split='validation' AND reason=''
-                  AND json_extract(metadata,'$.model')=? ORDER BY updated,id LIMIT ?)""",
-            (self.base, VALIDATION_LIMIT)).fetchone()
-        return dict(waiting=waiting, visits=visits, empty=empty, review=held,
-                    validationVisits=checks, validationEmpty=clears,
-                    requiredVisits=MIN_VALIDATION_VISITS, requiredEmpty=MIN_VALIDATION_EMPTY,
+        counts = sample_counts(db, self.base)
+        game = self.archive.game if self.archive and time.monotonic() - self.last_game < 35 else None
+        row = db.execute("SELECT split FROM game_splits WHERE game=?", (game,)).fetchone() if game else None
+        return dict(**counts, currentSplit=row[0] if row else None,
+                    prioritizeValidation=needs_validation(counts, self.options["minimum"]),
                     compatible=self.vision.model == self.base,
                     resuming=bool(db.execute("SELECT 1 FROM progress WHERE base=?", (self.base,)).fetchone()))
 
@@ -679,6 +681,7 @@ class Learning:
                 pass
         db = self.connect()
         process = psutil.Process()
+        historical = True
         while not self.stop.wait(0.5):
             try:
                 self.memory = process.memory_info().rss / 1048576
@@ -692,6 +695,13 @@ class Learning:
                     if self.status_text == "paused":
                         log("resumed")
                         self.status_text = "idle"
+                    if historical and self.options["sequence"]:
+                        # A damaged legacy image must never block normal score learning.
+                        try:
+                            historical = revisit_sequence(db)
+                        except (cv2.error, ValueError, TypeError, KeyError, IndexError):
+                            historical = False
+                            log("sequence replay skipped", reason="invalid archive data")
                     if time.monotonic() >= self.last_evaluation:
                         finished = self.candidate(db)
                         self.last_evaluation = time.monotonic() + (self.options["interval"] if finished else 0)

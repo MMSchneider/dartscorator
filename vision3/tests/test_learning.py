@@ -23,13 +23,14 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
 from src import score_head as head
 from src.learning import Learning, examples
-from src.visits import Archive, validate_event
+from src.visits import Archive, initialize, proposed_tip, revisit_sequence, tip_view, validate_event
 
 
 class LearningTest(unittest.TestCase):
@@ -134,6 +135,63 @@ class LearningTest(unittest.TestCase):
             self.worker.photo(item["id"], False, step=4)
         self.worker.review_image(item["id"], item["revision"], "delete")
         self.assertEqual(self.db.execute("SELECT jpeg FROM images").fetchall(), [(frames[0],)])
+
+    def test_shaft_localization(self):
+        """Locate either direction without scores and invert zoom or perspective for storage."""
+        mask = np.zeros((256, 256), np.uint8)
+        cv2.rectangle(mask, (80, 95), (95, 109), 1, -1)
+        cv2.line(mask, (95, 102), (135, 102), 1, 3)
+        anchors = [[.5, .1], [.5, .9], [.1, .5], [.9, .5]]
+        for crop in ([.5, .5, .6, .6], dict(matrix=[[1, 0, .1], [0, 1, 0], [.1, 0, 1]])):
+            meta = dict(anchors=anchors, crop=crop, dimensions=[1280, 720])
+            for rotation in range(4):
+                tip = proposed_tip(np.rot90(mask, rotation).copy(), dict(metadata=meta, tips=[]))
+                self.assertEqual(tip["source"], "shaft")
+                self.assertIsNone(tip["confidence"])
+                point = tip_view(tip["x"], tip["y"], meta) * 256
+                expected = np.array([140, 102])
+                for _ in range(rotation):
+                    expected = np.array([expected[1], 255 - expected[0]])
+                np.testing.assert_allclose(point, expected, atol=3)
+        # Multiple detector matches cannot be disambiguated by the fallback.
+        meta["crop"] = None
+        self.assertIsNone(proposed_tip(mask, dict(metadata=meta, tips=[(x/256, 102/256, .9) for x in (80, 135)])))
+        for invalid in (np.zeros_like(mask), np.ones_like(mask), np.maximum(mask, mask[:, ::-1])):
+            self.assertIsNone(proposed_tip(invalid, dict(metadata=meta, tips=[])))
+
+    def test_replay_sequence(self):
+        """Fill only absent proposals once, without revising scores or existing detector points."""
+        self.worker.options["sequence"] = True
+        self.send("open")
+        for n in range(4):
+            self.camera(n)
+        self.send("confirm", [1, 2, 3])
+        raw, labels = self.db.execute("SELECT metadata,labels FROM visits").fetchone()
+        meta = json.loads(raw)
+        del meta["tipVersion"]
+        meta["sequence"][2]["tip"] = None
+        self.db.execute("UPDATE visits SET metadata=?", (json.dumps(meta),))
+        with patch("src.visits.proposed_tip", return_value={"source": "shaft"}) as locate:
+            self.assertTrue(revisit_sequence(self.db))
+            self.assertFalse(revisit_sequence(self.db))
+            locate.assert_called_once()
+        raw, current = self.db.execute("SELECT metadata,labels FROM visits").fetchone()
+        self.assertEqual(current, labels)
+        steps = json.loads(raw)["sequence"]
+        self.assertEqual(steps[1], meta["sequence"][1])
+        self.assertEqual(steps[2]["tip"]["source"], "shaft")
+
+    def test_tip_diagnostics(self):
+        """Report marker coordinates for the original, zoomed and perspective-corrected views."""
+        tip = dict(x=.375, y=.625, confidence=.92, field="D12")
+        metadata = dict(dimensions=[1024, 512], crop=[.5, .5, .5, .5],
+                        sequence=[{}, {"tip": tip}, {"tip": None}, {"tip": None}])
+        first, second, _ = Learning.tip_diagnostics(metadata)
+        self.assertIsNone(second)
+        self.assertEqual(first["original"], [.375, .625])
+        self.assertEqual(first["framed"], [.25, .75])
+        metadata["crop"] = dict(matrix=[[1, 0, .125], [0, 1, -.125], [0, 0, 1]])
+        self.assertEqual(Learning.tip_diagnostics(metadata)[0]["framed"], [.5, .5])
 
     def test_sequence_correction(self):
         """Match current scores dynamically and suppress revoked or conflicting proposals."""
@@ -330,6 +388,47 @@ class LearningTest(unittest.TestCase):
         self.db.commit()
         self.worker.options.update(batch=16, minimum=5, cpu=100)
 
+    def test_priority_validation(self):
+        """Upgrade a training-only archive, reserve new games and keep their assignments stable."""
+        self.dataset()
+        self.db.execute("DELETE FROM visits WHERE CAST(id AS INTEGER)>=40")
+        self.db.execute("UPDATE visits SET fingerprint=zeroblob(4096),kind=CASE WHEN CAST(id AS INTEGER)<11 THEN 'empty' ELSE 'manual' END")
+        self.db.execute("DROP TABLE game_splits")
+        initialize(self.db)
+        self.worker.options["minimum"] = 24
+        stats = self.worker.readiness(self.db)
+        self.assertEqual((stats["waiting"], stats["visits"], stats["empty"]), (40, 29, 11))
+        self.assertTrue(stats["prioritizeValidation"])
+        self.assertEqual(self.archive.game_split("0", "base"), "train")
+        games = [g for g in ("alpha", "beta", "gamma", "delta", "epsilon", "zeta")
+                 if int(hashlib.sha256(g.encode()).hexdigest(), 16) % 5]
+        self.event["game"] = games[0]
+        self.send("open")
+        self.camera(0)
+        self.camera(3)
+        self.send("confirm", [20, 20, 20])
+        self.camera(0)
+        self.worker.archive = self.archive
+        self.worker.last_game = time.monotonic()
+        stats = self.worker.readiness(self.db)
+        self.assertEqual((stats["currentSplit"], stats["validationVisits"], stats["validationEmpty"]),
+                         ("validation", 1, 1))
+        self.assertEqual(self.archive.game_split(games[1], "base"), "validation")
+        for i in range(6):
+            self.db.execute("""INSERT INTO visits(id,game,turn,kind,reason,metadata,split,updated)
+                VALUES(?,?,?,?,?,?,'validation',?)""",
+                ("v" + str(i), games[1], str(i), "manual" if i < 4 else "empty",
+                 "awaiting review" if i == 5 else "", '{"model":"base"}', i))
+        self.assertTrue(self.worker.readiness(self.db)["prioritizeValidation"])
+        self.db.execute("UPDATE visits SET reason='' WHERE id='v5'")
+        self.assertFalse(self.worker.readiness(self.db)["prioritizeValidation"])
+        self.db.commit()
+        initialize(self.db)
+        reopened = Archive(self.db, self.worker.options)
+        self.assertEqual(reopened.game_split(games[0], "base"), "validation")
+        self.assertEqual(reopened.game_split(games[2], "base"), "train")
+        self.assertEqual(self.worker.readiness(self.db)["waiting"], 40)
+
     def test_setup_progress(self):
         """Only eligible examples count toward each independent training gate."""
         self.dataset()
@@ -414,7 +513,7 @@ class LearningTest(unittest.TestCase):
         self.archive.limit = True
         snapshot = self.worker.gallery(1, "train")["archive"]
         self.assertEqual(self.worker.reset_archive(snapshot["revision"]), 90)
-        for table in ("visits", "images", "members", "models", "progress"):
+        for table in ("visits", "game_splits", "images", "members", "models", "progress"):
             self.assertEqual(self.db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0], 0)
         self.assertIsNone(self.archive.candidate)
         self.assertFalse(self.archive.limit)

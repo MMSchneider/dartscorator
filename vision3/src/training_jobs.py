@@ -18,13 +18,17 @@
 
 from contextlib import closing
 import hashlib
+import http.client
 import json
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
+
+from src.remote import BASE, Delivery, atomic, computer_name, digest, encode, profiles, redeem
 
 
 class TrainingJobs:
@@ -53,6 +57,18 @@ class TrainingJobs:
         self.output = database.resolve().parent / "vision-jobs"
         self.worker = None
         self.thread = None
+        self.remote = None
+        self.registry = dict(selected="local", computers={})
+        self.paired = False
+        self.setup_lock = threading.Lock()
+        try:
+            self.registry = profiles(self.output.parent)
+            self.paired = self.registry["selected"] != "local"
+            if self.paired:
+                self.remote = Delivery(self.output.parent, self.registry["computers"][self.registry["selected"]])
+        except (OSError, ValueError, TypeError, KeyError):
+            # A broken pairing file must not start local retraining or interrupt scoring.
+            self.paired = True
         self.missing = []
         self.checking = False
         if not self.interpreter or not self.interpreter.is_file():
@@ -88,6 +104,43 @@ class TrainingJobs:
             vision.db.execute("""
                 UPDATE training_jobs SET phase='Interrupted', updated=? WHERE phase='Running'
             """, (time.time(),))
+
+    def configure_computer(self, payload):
+        """Select, name, forget or pair a trainer. Serialize changes without blocking camera I/O."""
+        with self.setup_lock:
+            action = payload.get("action")
+            selected = self.registry["selected"]
+            machines = self.registry["computers"].copy()
+            key = payload.get("id")
+            if action == "pair":
+                entry = redeem(payload.get("host", ""), payload.get("code"), payload.get("name"))
+                selected = entry["pin"]
+                machines[selected] = entry
+            elif action == "select" and (key == "local" or key in machines):
+                if selected == key:
+                    return
+                selected = key
+            elif action == "rename" and key in machines:
+                machines[key] = dict(machines[key], name=computer_name(payload.get("name")))
+            elif action == "forget" and key in machines:
+                del machines[key]
+                if key == selected:
+                    selected = "local"
+            else:
+                raise ValueError("Choose a saved computer.")
+            changed = selected != self.registry["selected"] or action == "pair"
+            remote = self.remote
+            if changed:
+                remote = Delivery(self.output.parent, machines[selected]) if selected != "local" else None
+            registry = dict(selected=selected, computers=machines)
+            with self.vision.lock:
+                # A switch always stops uploads. Never inherit consent from another destination.
+                if changed:
+                    with self.vision.db:
+                        for setting in {"retraining", *(r.setting for r in (remote, self.remote) if r)}:
+                            self.vision.db.execute("INSERT OR REPLACE INTO settings VALUES (?, 'false')", (setting,))
+                atomic(self.output.parent / "trainer.json", encode(registry))
+                self.registry, self.paired, self.remote = registry, selected != "local", remote
 
     def selections(self):
         value = self.vision.db.execute("SELECT value FROM settings WHERE key='model_selection'").fetchone()
@@ -138,13 +191,13 @@ class TrainingJobs:
                         raise ValueError("No approved candidate matches the active base model.")
                     run = approved[0]
                     folder = self.output / str(run)
-                    runtime = folder / "candidate.keras"
                     progress = json.loads((folder / "progress.json").read_text())
+                    runtime = folder / ("candidate.onnx" if progress.get("remoteJob") else "candidate.keras")
                     digest = progress.get("artifactSha256")
                     if progress.get("phase") != "Approved" or not digest:
                         raise ValueError("Candidate approval evidence is unavailable.")
                     entry = {"checkpoint": str(folder / "candidate.weights.h5"),
-                             "runtime": str(runtime), "version": "candidate.keras@" + digest[:12],
+                             "runtime": str(runtime), "version": runtime.name + "@" + digest[:12],
                              "sha256": digest}
             detector = self.load_model(entry)
             with self.vision.frame_lock, self.vision.lock:
@@ -212,19 +265,37 @@ class TrainingJobs:
         decisions = db.execute(
             "SELECT timestamp, action, detail FROM model_decisions ORDER BY id DESC LIMIT 20"
         ).fetchall()
-        return {"active": self.active["version"], "previous": self.previous["version"] if self.previous else None,
+        remote = None
+        if self.paired:
+            remote = {"state": self.remote.status if self.remote else "Pairing file invalid",
+                      "ready": bool(self.remote and self.remote.ready),
+                      "progress": self.remote.progress if self.remote else None,
+                      "result": self.remote.job.get("result") if self.remote else None}
+            enabled = db.execute("SELECT value FROM settings WHERE key=?", (self.remote.setting,)).fetchone() if self.remote else None
+            eligible = self.remote_count(db)
+        used = self.remote.job.get("count", 0) if self.remote else (rows[0][5] if rows else 0)
+        # No tokens or one-time codes leave the worker. Pins are public TLS identities.
+        computers = [dict(id=key, name=entry["name"], host=entry["host"])
+                     for key, entry in self.registry["computers"].items()]
+        return {"computers": computers, "selectedComputer": self.registry["selected"], "remote": remote, "active": self.active["version"], "previous": self.previous["version"] if self.previous else None,
                 "approved": approved, "decisions": decisions,
                 "boundaryActivation": bool(automatic and json.loads(automatic[0])),
                 "trainingPack": self.pack_status, "checking": self.checking, "enabled": bool(enabled and json.loads(enabled[0])), "missing": self.missing,
                 "trigger": self.trigger, "eligible": eligible,
-                "new": max(0, eligible - (rows[0][5] if rows else 0)), "history": history}
+                "new": max(0, eligible - used), "history": history}
 
     def enable(self, enabled, setting="retraining"):
+        """Require separate opt-in for private uploads, even if local training was enabled."""
+        if self.paired and setting == "retraining":
+            if not self.remote:
+                raise ValueError("Trainer pairing is invalid.")
+            setting = self.remote.setting
         with self.vision.db:
             self.vision.db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)",
                                    (setting, json.dumps(enabled)))
 
     def start(self):
+        """Start the background scheduler without blocking startup on network availability."""
         self.checking = not self.missing
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
@@ -246,22 +317,152 @@ class TrainingJobs:
             self.missing.extend(missing)
             self.checking = False
 
+    @staticmethod
+    def remote_count(db):
+        """Count compatible detector examples without reading any image blobs."""
+        return db.execute("""SELECT count(*) FROM (
+            SELECT metadata FROM samples UNION ALL SELECT metadata FROM confirmed_labels
+        ) WHERE json_extract(metadata,'$.split')='training'
+          AND json_extract(metadata,'$.modelVersion')=?""", (BASE,)).fetchone()[0]
+
+    def stage_remote(self, db, remote, progress):
+        """Check approval, hashes and current labels before exposing a remote model for activation."""
+        job = remote.job
+        metrics = progress["evaluation"]
+        real = metrics.get("realThrows")
+        if (progress["phase"] != "Approved" or not metrics.get("d2", {}).get("passed")
+                or not real or not real["throws"] or not metrics["emptyFrames"]
+                or not metrics["acceptedPhantoms"] or metrics["acceptedPhantoms"][1]
+                or any(real["candidate"][k] > real["active"][k] for k in ("wrong", "missed", "extra"))
+                or (metrics["activeRawPhantoms"] - metrics["candidateRawPhantoms"])
+                / metrics["emptyFrames"] < self.reduction):
+            raise ValueError("Remote approval lacks independent validation")
+        identity = "Remote D2 " + job["id"]
+        if db.execute("SELECT 1 FROM training_jobs WHERE detail=?", (identity,)).fetchone():
+            return  # The host may have restarted after committing but before acknowledging.
+        self.output.mkdir(exist_ok=True, parents=True)
+        with tempfile.TemporaryDirectory(dir=self.output) as work:
+            folder = Path(work)
+            expected = {"candidate.onnx": progress["onnx"]["sha256"],
+                        "candidate.weights.h5": progress["weightsSha256"]}
+            for name, checksum in expected.items():
+                data = remote.client.request("GET", "jobs/" + job["id"] + "/artifacts/" + name)
+                if digest(data) != checksum:
+                    raise ValueError("Trainer download checksum mismatch")
+                (folder / name).write_bytes(data)
+            # LiveDetector runs one OpenCV inference in its constructor, outside the DB lock.
+            self.load_model(dict(runtime=str(folder / "candidate.onnx")))
+            report = dict(progress, remoteJob=job["id"], artifactSha256=expected["candidate.onnx"])
+            (folder / "progress.json").write_bytes(encode(report))
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if self.vision.model != BASE:
+                    raise ValueError("Detector changed during training")
+                for observation, checksum in job["labels"].items():
+                    row = db.execute("SELECT metadata FROM confirmed_labels WHERE observation=?",
+                                     (observation,)).fetchone()
+                    if not row or digest(row[0].encode()) != checksum:
+                        raise ValueError("Detector evidence changed during training")
+                now = time.time()
+                number = db.execute("INSERT INTO training_jobs VALUES(NULL,'Approved',?,?,?,?,?)",
+                                    (BASE, now, now, job["count"], identity)).lastrowid
+                db.executemany("INSERT INTO training_job_labels VALUES(?,?)",
+                               [(number, int(key)) for key in job["labels"]])
+                target = self.output / str(number)
+                target.mkdir()
+                for path in folder.iterdir():
+                    path.replace(target / path.name)
+
+    def run_remote(self, db, remote):
+        """Reconnect automatically. Wait for 60 idle seconds before new image transfers."""
+        idle_since = None
+        delay = 0
+
+        def paused():
+            """Observe consent and game state between uploads without holding the camera lock."""
+            row = db.execute("SELECT value FROM settings WHERE key=?", (remote.setting,)).fetchone()
+            return (self.remote is not remote or self.vision.stop.is_set() or not row or not json.loads(row[0])
+                    or self.vision.model != BASE or self.vision.game is not None
+                    or (self.vision.ready and self.vision.state != "Empty board"))
+
+        while self.remote is remote and not self.vision.stop.is_set():
+            try:
+                # Re-read the consent gate while waiting, including during network backoff.
+                row = db.execute("SELECT value FROM settings WHERE key=?", (remote.setting,)).fetchone()
+                if not row or not json.loads(row[0]):
+                    remote.status = "Remote training is off"
+                    remote.ready = False
+                    idle_since = None
+                    delay = 0
+                    self.vision.stop.wait(1)
+                    continue
+                if delay > 0:
+                    delay -= 1
+                    self.vision.stop.wait(1)
+                    continue
+                delay = 5
+                if not remote.check():
+                    continue
+                if self.vision.model != BASE:
+                    remote.status = "Requires the bundled D2 detector"
+                elif remote.job.get("started"):
+                    # Query a submitted run during play without transferring new images.
+                    remote.advance(db, paused, self.threshold, self.reduction, self.trigger, self.stage_remote)
+                    idle_since = None
+                elif (not remote.job or remote.job.get("done")) and (
+                        self.remote_count(db) - remote.job.get("count", 0) < self.trigger):
+                    remote.status = "Connected · waiting for more examples"
+                    idle_since = None
+                elif paused():
+                    remote.status = "Connected · waiting for an idle board"
+                    idle_since = None
+                else:
+                    idle_since = idle_since or time.monotonic()
+                    if time.monotonic() - idle_since < 60:
+                        remote.status = "Connected · waiting for an idle board"
+                    elif (remote.job and not remote.job.get("done")) or (
+                            self.remote_count(db) - remote.job.get("count", 0) >= self.trigger):
+                        remote.advance(db, paused, self.threshold, self.reduction, self.trigger, self.stage_remote)
+                    else:
+                        remote.status = "Connected · waiting for more examples"
+            except PermissionError:
+                remote.ready = False
+                remote.status = "Pairing revoked · pair again"
+                delay = 30
+            except (OSError, http.client.HTTPException):
+                remote.ready = False
+                remote.status = "Trainer offline · reconnecting automatically"
+                idle_since = None
+                delay = 15
+            except (ValueError, KeyError, TypeError, sqlite3.Error):
+                remote.ready = False
+                remote.status = "Check trainer configuration and job data"
+                delay = 30
+
     def run(self):
+        """Use a paired trainer exclusively, otherwise preserve standalone scheduling."""
         if self.checking:
             self.probe()
-        if self.missing:
-            return
         idle_since = None
         with closing(sqlite3.connect(self.database)) as db:
-            while not self.vision.stop.wait(2):
+            while not self.vision.stop.wait(1):
+                remote = self.remote
+                if remote:
+                    self.run_remote(db, remote)
+                    idle_since = None
+                    continue
+                if self.missing or self.paired:
+                    continue
                 with self.vision.lock:
+                    if self.paired:
+                        continue
                     status = self.status()
                     idle = self.vision.game is None and (
                         not self.vision.ready or self.vision.state == "Empty board"
                     )
                 now = time.monotonic()
                 idle_since = (idle_since or now) if idle else None
-                if status["enabled"] and status["new"] >= self.trigger and idle_since and now - idle_since >= 60:
+                if not self.paired and status["enabled"] and status["new"] >= self.trigger and idle_since and now - idle_since >= 60:
                     self.batch(db)
                     idle_since = None
 

@@ -23,10 +23,59 @@
     </div></header>
     <section class="panel tool-panel pack-panel" aria-labelledby="pack-heading">
       <div class="pack-heading">
-        <h2 id="pack-heading">Detector training pack</h2>
+        <h2 id="pack-heading">Training computer</h2>
         <strong id="pack-state">Checking…</strong>
       </div>
       <p id="pack-help" role="status"></p>
+      <div class="trainer-picker">
+        <label>Run training on<select id="trainer-target" disabled><option>Checking computers…</option></select></label>
+        <button id="trainer-add" type="button" aria-controls="trainer-guide" aria-expanded="false">+ Add computer</button>
+        <button id="trainer-manage" type="button" hidden>Manage</button>
+      </div>
+      <form id="trainer-edit" class="trainer-controls" hidden>
+        <label>Computer name<input id="trainer-alias" required maxlength="48"></label>
+        <button>Save name</button>
+        <button id="trainer-forget" type="button">Forget computer</button>
+      </form>
+      <div class="trainer-permission">
+        <label class="overlay-toggle"><input id="retraining" type="checkbox" disabled><span class="switch"></span><span id="trainer-switch-label">Retrain automatically</span></label>
+        <p id="trigger"></p>
+      </div>
+      <p id="trainer-privacy" hidden>Enabling remote training sends eligible full camera images, calibration points and detector labels to this computer. X01 visit sequences stay local. Switching computers turns transfers off. Submitted jobs can finish.</p>
+      <p id="trainer-feedback" role="status"></p>
+      <div id="trainer-guide" hidden>
+        <h3>Set up another computer</h3>
+        <p>Use a trusted computer on the same home network. Repeat these steps for each computer you want to add.</p>
+        <ol class="trainer-steps">
+          <li><strong>Prepare the training computer</strong>
+            <p>Install <a href="https://www.docker.com/products/docker-desktop/" target="_blank" rel="noopener noreferrer">Docker Desktop</a> for Mac or Windows. Open it and wait until the engine is running. On Linux, install Docker Engine with Compose. Intel and AMD processors need AVX. Allow several GB of free space.</p>
+            <a class="trainer-download" download="Vision3-Trainer.zip" href="./api/v1/Vision3-Trainer.zip">Download trainer setup</a>
+            <p>Download on the training computer or copy the ZIP there. Extract it. Put the separate, unopened <code>DartScorator-Vision3-Training.zip</code> from your administrator next to the Start Trainer files.</p>
+          </li>
+          <li><strong>Start the trainer</strong>
+            <p>Double-click <b>Start Trainer - Mac.command</b> or <b>Start Trainer - Windows.cmd</b>. On Linux, run <b>Start Trainer - Linux.sh</b> in a terminal. The first run downloads the software and tests a training step.</p>
+            <p>When you see <b>Ready</b>, copy <code>Connect Vision 3.txt</code> to the scoring computer, for example on a USB stick. It works once for ten minutes. Leave Docker running.</p>
+          </li>
+          <li><strong>Connect on the scoring computer</strong>
+            <p id="trainer-admin-note"></p>
+            <form id="trainer-pair" hidden>
+              <div class="trainer-controls">
+                <label>Name for this computer<input id="trainer-name" placeholder="Office Mac" required maxlength="48"></label>
+                <label>Connect Vision 3.txt<input id="trainer-file" type="file" accept=".txt" required></label>
+                <label>IP address or host<input id="trainer-address" placeholder="Find automatically" maxlength="253"></label>
+                <button id="trainer-connect">Connect</button>
+              </div>
+              <small>Leave the address blank for discovery. If needed, use the address printed by the launcher.</small>
+            </form>
+            <p>Choose the saved computer above. Turn on remote training to allow uploads. Enable <b>Save examples for the dart detector</b> to collect new examples.</p>
+          </li>
+        </ol>
+        <details><summary>Connection and setup problems</summary>
+          <p>Keep both computers awake. Check that Docker is running, both devices use the same network and the firewall allows TCP 18443. Discovery also uses UDP 18443. If the address changes, run the launcher again and use the fresh file.</p>
+          <p>If setup stops, check that the original private ZIP is beside the launcher, still zipped and readable. On macOS, if a trusted launcher is blocked, review it in Privacy &amp; Security. On Windows, use Linux containers in Docker Desktop.</p>
+          <p>Turning training off keeps your connection. Forgetting removes the saved credentials from this scorer. It does not erase existing jobs or models on the training computer.</p>
+        </details>
+      </div>
       <details id="pack-guide">
         <summary>How to install the private training pack</summary>
         <ol>
@@ -44,8 +93,6 @@
         <label class="overlay-toggle"><input id="collection" type="checkbox" disabled><span class="switch"></span>Save examples for the dart detector</label>
         <p id="samples"></p>
         <ul id="skips"></ul>
-        <label class="overlay-toggle"><input id="retraining" type="checkbox" disabled><span class="switch"></span>Retrain the detector automatically</label>
-        <p id="trigger"></p>
       </section>
       <section class="panel tool-panel">
         <h2>Current training run</h2>
@@ -58,6 +105,7 @@
         <h2>Model comparison</h2>
         <p id="evaluation"></p>
         <p id="accepted-phantoms"></p>
+        <p id="d2-comparison" hidden></p>
         <p id="real-throws"></p>
         <p id="decision"></p>
       </section>

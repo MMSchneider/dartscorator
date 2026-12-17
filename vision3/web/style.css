@@ -338,3 +338,32 @@ body.in-settings { min-width: 0; background: transparent; --accent: #90c0ff; }
 .pack-panel ol { padding-left: 22px; margin: 12px 0 0; }
 .pack-panel li + li { margin-top: 8px; }
 .pack-panel code { color: var(--text); overflow-wrap: anywhere; }
+
+/* Training destination and private pairing wizard share the camera setup controls. */
+.trainer-picker, .trainer-controls, .trainer-permission {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px;
+}
+.trainer-picker label, .trainer-controls label {
+  display: grid; gap: 6px; flex: 1 1 190px; min-width: 0; color: var(--muted); font-size: 13px;
+}
+.trainer-picker select, .trainer-controls input {
+  width: 100%; min-width: 0; padding: 10px 12px; background: var(--inset);
+  border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit;
+}
+.trainer-controls input:focus-visible { outline: 2px solid var(--accent); }
+.trainer-picker button, .trainer-controls button { min-height: 40px; }
+.trainer-permission { align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--line); }
+#trainer-add, #trainer-connect, #trainer-guide .trainer-download {
+  display: inline-flex; align-items: center; color: var(--inset); background: var(--accent);
+  border-radius: 8px; font-size: 14px; font-weight: 650; padding: 10px 14px; text-decoration: none;
+}
+#trainer-forget, #trainer-feedback[data-error=true] { color: #ffb59d; }
+#trainer-feedback, #trainer-guide a:not(.trainer-download) { color: var(--teal); }
+#trainer-guide { padding: clamp(12px, 2vw, 22px); background: var(--inset); border-radius: 12px; }
+#trainer-guide h3 { margin: 0 0 6px; }
+#trainer-guide p, #trainer-guide small { font-size: 14px; line-height: 1.55; margin: 8px 0; }
+#trainer-guide strong { font-size: 15px; color: var(--text); }
+#trainer-guide li { padding: 10px 0; }
+#trainer-guide li::marker { color: var(--accent); font-weight: 700; }
+#trainer-guide details { margin-top: 12px; }
+#trainer-guide .trainer-controls input { background: var(--panel); }

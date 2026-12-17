@@ -171,7 +171,11 @@
       (s.minimum - r.waiting) + " more eligible training images.";
     else if (!r.visits || !r.empty) next = "Training needs both scored visits and clear boards. Leave the board clear between visits.";
     else if (r.validationVisits < r.requiredVisits || r.validationEmpty < r.requiredEmpty)
-      next = "Play more X01 games. Only games reserved for validation fill the last two bars.";
+      next = r.currentSplit === "validation"
+        ? "This game counts toward validation. Keep playing and clear the board between visits."
+        : r.prioritizeValidation
+          ? "Training images are ready. Start a new X01 game to collect validation photos."
+          : "Play more X01 games. Only games reserved for validation fill the last two bars.";
     ui("progress-detail").textContent = next + (r.review ? " Awaiting approval in Captured images · " + r.review : "");
     ui("result").textContent = (data.active ? "Local score model active" : "Original detector active") +
       (data.last ? " · Last run " + new Date(data.last * 1000).toLocaleString() + " · " + data.decision : "");

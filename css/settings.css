@@ -1751,7 +1751,20 @@ body {
 #v3-gallery .held, #v3-photo-warning { color: #ffcd8a; }
 #v3-photo-dialog { width: min(94vw, 980px); padding: 18px; max-height: 94dvh; }
 #v3-photo-dialog::backdrop { background: #050608dc; }
-#v3-photo { width: 100%; max-height: 60dvh; object-fit: contain; margin-block: 8px; background: #080b0c; }
+/* The marker is positioned inside the visible image, excluding letterboxing. */
+.v3-photo-stage { position: relative; margin-block: 8px; background: #080b0c; overflow: hidden; }
+#v3-photo { display: block; width: 100%; max-height: 54dvh; object-fit: contain; }
+#v3-tip-marker {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  width: 22px; height: 22px; border: 3px solid #54f3dc; border-radius: 50%;
+  box-shadow: 0 0 0 2px #09111b, inset 0 0 0 1px #09111b;
+}
+#v3-tip-marker.disagree { border-color: #ffb74d; }
+#v3-sequence { padding: 12px; border-radius: 10px; border: 1px solid var(--v3-line); margin-block: 10px; }
+#v3-sequence > label, .v3-tip-readout { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+#v3-step { width: auto; }
+.v3-tip-readout { justify-content: space-between; margin-block: 10px 4px; }
+#v3-sequence p { margin: 4px 0 0; color: var(--v3-muted); font-size: .86rem; }
 
 /* The X01 guide shares the camera tab with the embedded live controls. */
 .v3-guide, #v3-progress, #v3-camera-guide, .v3-disclosure {

@@ -17,6 +17,7 @@
 """Run an isolated D2 candidate job from a frozen collection manifest."""
 
 import argparse
+import os
 import hashlib
 import json
 import sqlite3
@@ -50,7 +51,8 @@ def main():
     device = "GPU" if tf.config.list_physical_devices("GPU") else "CPU"
     corpus = folder / "corpus"
     original = load_labels_dataframe(corpus / "labels.pkl", corpus / "d2 images", subset="d2")
-    positive = split_dataframe(original, cfg.data.val_folders, cfg.data.test_folders)["train"]
+    splits = split_dataframe(original, cfg.data.val_folders, cfg.data.test_folders)
+    positive = splits["train"]
     older = load_empty_photos(corpus / "empty-board")
     collected = []
     for sample in settings["samples"]:
@@ -98,8 +100,22 @@ def main():
     candidate = folder / "candidate.keras"
     run.model.save(candidate)
     run.model.save_weights(folder / "candidate.weights.h5")
-    active = LiveDetector(checkpoint, cfg)
-    refined = LiveDetector(candidate, cfg)
+    comparison = None
+    if os.environ.get("VISION3_EXPORT_ONNX") == "1":
+        from export_d2 import compare_validation, export_heads
+        template = Path(__file__).resolve().parents[1] / "models/deepdarts_d2.onnx"
+        progress["onnx"] = export_heads(run.model, template, folder / "candidate.onnx",
+                                        cv2.imread(collected[0]["img_path"]))
+        with (folder / "candidate.weights.h5").open("rb") as weights:
+            progress["weightsSha256"] = hashlib.file_digest(weights, "sha256").hexdigest()
+        report("Checking ONNX tip accuracy on held-out D2 images")
+        comparison = compare_validation(splits["val"], template, folder / "candidate.onnx", cfg)
+        # Compare the same exports that the OpenCV scoring host would actually run.
+        active = LiveDetector(template, cfg)
+        refined = LiveDetector(folder / "candidate.onnx", cfg)
+    else:
+        active = LiveDetector(checkpoint, cfg)
+        refined = LiveDetector(candidate, cfg)
     dataset_dir = corpus / "holdout"
     description = json.loads((dataset_dir / "evaluation.json").read_text())
     paths = sorted(dataset_dir.glob("empty-*.jpg"))
@@ -154,6 +170,9 @@ def main():
     elif accepted_counts and accepted_counts[1]:
         phase = "Rejected"
         decision = "The candidate accepted a phantom on the held-out empty photo replay."
+    elif comparison and not comparison["passed"]:
+        phase = "Rejected"
+        decision = "Held-out D2 scoring or tip localization regressed."
     elif not real or accepted_counts is None:
         phase = "Awaiting real-throw validation"
         decision = "Independently scored real-throw and calibrated empty recordings are required."
@@ -169,7 +188,7 @@ def main():
         "set": "holdout-dartmac-empty/20261212-181004", "version": digest.hexdigest()[:12], "emptyFrames": len(paths),
         "activeRawPhantoms": raw_counts[0], "candidateRawPhantoms": raw_counts[1],
         "acceptedPhantoms": accepted_counts, "emptyReplayFrames": replayed,
-        "emptyMatches": empty_matches, "realThrows": real,
+        "emptyMatches": empty_matches, "realThrows": real, "d2": comparison,
         "decision": decision, "minimumReduction": minimum,
     })
     worker_lock.close()

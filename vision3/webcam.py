@@ -19,6 +19,8 @@
 from __future__ import annotations
 
 import argparse
+import http.client
+import ipaddress
 import json
 import logging
 import math
@@ -105,6 +107,20 @@ class WebcamHandler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         host = self.headers.get("X-Forwarded-Host", self.headers.get("Host"))
         return not origin or urlsplit(origin).netloc == host
+
+    def local_trainer_admin(self):
+        """Trust only the scoring host for new upload destinations and credential removal.
+
+        The core proxy replaces incoming forwarded headers with the actual client address.
+        Restrict the host too so an unrelated web origin cannot pair via DNS rebinding.
+        """
+        try:
+            address = ipaddress.ip_address(self.headers.get("X-Forwarded-For", self.client_address[0]))
+            address = getattr(address, "ipv4_mapped", None) or address
+            host = self.headers.get("X-Forwarded-Host", self.headers.get("Host", ""))
+            return address.is_loopback and urlsplit("//" + host).hostname in ("localhost", "127.0.0.1", "::1")
+        except ValueError:
+            return False
 
     def learning_request(self, visit=False):
         """Accept small same-origin JSON messages separately from camera frame uploads."""
@@ -208,6 +224,13 @@ class WebcamHandler(BaseHTTPRequestHandler):
             if not views:
                 return self.send_json(409, {"error": "Capture a matching empty board before comparing views."})
             return self.send_json(200, {key: b64encode(value).decode() for key, value in views.items()})
+        if path == "/api/v1/Vision3-Trainer.zip":
+            from src.trainer_kit import trainer_kit
+            try:
+                content = trainer_kit(ROOT)
+            except (OSError, ValueError):
+                return self.send_json(503, {"error": "Update the scoring installation to include the trainer kit."})
+            return self.send_content(200, content, "application/zip")
         if path == "/api/v1/camera-accuracy":
             if not self.vision.learning:
                 return self.send_json(503, {"error": "Learning history is unavailable."})
@@ -320,6 +343,7 @@ class WebcamHandler(BaseHTTPRequestHandler):
         with self.vision.lock:
             if path == "/api/v1/training":
                 data = self.jobs.status()
+                data["computerAdmin"] = self.local_trainer_admin()
             elif path == "/api/v1/status":
                 data = self.vision.status()
             elif path == "/api/v1/observations":
@@ -364,6 +388,18 @@ class WebcamHandler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 raise ValueError("Expected a JSON object.")
+            if path == "/api/v1/training-computer":
+                if payload.get("action") != "select" and not self.local_trainer_admin():
+                    return self.send_json(403, {"error": "Manage pairings on the scoring computer via localhost."})
+                if not isinstance(payload.get("id", ""), str):
+                    raise ValueError("Invalid training computer.")
+                try:
+                    self.jobs.configure_computer(payload)
+                except PermissionError:
+                    return self.send_json(403, {"error": "Connection file expired or already used. Run the launcher again."})
+                except (OSError, http.client.HTTPException):
+                    return self.send_json(503, {"error": "Could not connect. Check Docker and enter the trainer IP address."})
+                return self.send_json(200, {"saved": True})
             if path == "/api/v1/learning-setup":
                 try:
                     self.vision.enable_learning(payload.get("reference"))
@@ -456,6 +492,8 @@ class WebcamHandler(BaseHTTPRequestHandler):
                     if type(payload.get("enabled")) is not bool:
                         raise ValueError("Required boolean: enabled.")
                     setting = "retraining" if path.endswith("/retraining") else "boundary_activation"
+                    if setting == "retraining" and payload.get("computer", self.jobs.registry["selected"]) != self.jobs.registry["selected"]:
+                        return self.send_json(409, {"error": "Training computer changed. Check the selection and retry."})
                     self.jobs.enable(payload["enabled"], setting)
                 elif path == "/api/v1/collection":
                     if type(payload.get("enabled")) is not bool:

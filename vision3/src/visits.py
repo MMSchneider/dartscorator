@@ -30,6 +30,11 @@ from src.score_head import features, normalize
 from src.vision import Vision
 
 
+# Keep the setup guide, sampling window and training gates in sync.
+VALIDATION_LIMIT = 256
+MIN_VALIDATION_VISITS = 5
+MIN_VALIDATION_EMPTY = 3
+
 def log(event, **fields):
     """Emit machine-readable diagnostics without image data or player names."""
     logging.getLogger("vision3.learning").info(json.dumps(dict(at=time.time(), event=event, **fields)))
@@ -65,6 +70,10 @@ def initialize(db):
             reason TEXT, split TEXT, vector BLOB, base BLOB, fingerprint BLOB,
             revision INTEGER DEFAULT 1, trained INTEGER DEFAULT 0, updated REAL,
             UNIQUE(game,turn,kind));
+        CREATE TABLE IF NOT EXISTS game_splits(
+            game TEXT PRIMARY KEY, split TEXT NOT NULL CHECK(split IN ('train','validation')));
+        INSERT OR IGNORE INTO game_splits(game,split)
+            SELECT DISTINCT game,split FROM visits WHERE game IS NOT NULL;
         CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY, at REAL, event TEXT, details TEXT);
         CREATE TABLE IF NOT EXISTS config(key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS models(id TEXT PRIMARY KEY, parent TEXT, created REAL,
@@ -78,14 +87,94 @@ def initialize(db):
     """)
 
 
+def sample_counts(db, base):
+    """Count eligible examples using the same model and validation window as training."""
+    waiting, visits, empty, held = db.execute("""
+        SELECT count(*) FILTER(WHERE split='train' AND reason='' AND revision>trained),
+               count(*) FILTER(WHERE split='train' AND reason='' AND kind='manual'),
+               count(*) FILTER(WHERE split='train' AND reason='' AND kind='empty'),
+               count(*) FILTER(WHERE reason='awaiting review')
+        FROM visits WHERE json_extract(metadata,'$.model')=?""", (base,)).fetchone()
+    checks, clears = db.execute("""
+        SELECT count(*) FILTER(WHERE kind='manual'), count(*) FILTER(WHERE kind='empty')
+        FROM (SELECT kind FROM visits WHERE split='validation' AND reason=''
+              AND json_extract(metadata,'$.model')=? ORDER BY updated,id LIMIT ?)""",
+        (base, VALIDATION_LIMIT)).fetchone()
+    return dict(waiting=waiting, visits=visits, empty=empty, review=held,
+                validationVisits=checks, validationEmpty=clears,
+                requiredVisits=MIN_VALIDATION_VISITS, requiredEmpty=MIN_VALIDATION_EMPTY)
+
+
+def needs_validation(counts, minimum):
+    """Prioritize held-out games only when both kinds of training evidence are ready."""
+    return (counts["waiting"] >= minimum and counts["visits"] > 0 and counts["empty"] > 0
+            and (counts["validationVisits"] < counts["requiredVisits"]
+                 or counts["validationEmpty"] < counts["requiredEmpty"]))
+
+
 def audit(db, event, **info):
     """Persist label changes and model decisions in the same transaction as the update."""
     db.execute("INSERT INTO audit(at,event,details) VALUES(?,?,?)", (time.time(), event, json.dumps(info)))
     log(event, **info)
 
 
+def tip_view(x, y, metadata):
+    """Project a normalized camera point into the visit's historical detector view."""
+    region = metadata.get("crop")
+    if isinstance(region, dict):
+        return warp_points(np.array([[x, y]]), np.asarray(region["matrix"]))[0]
+    width, height = metadata["dimensions"]
+    left, top, w, h = Vision.bounds(width, height, region)
+    return np.array([(x * width - left) / w, (y * height - top) / h])
+
+
+def shaft_tip(points, axis, distances, metadata):
+    """Estimate the point beyond a tapered shaft in 256-pixel comparison space.
+
+    The flight occupies more pixels than the point. Infer direction from the
+    two outer thirds, independently of camera rotation and entered scores.
+    """
+    span = float(np.ptp(distances))
+    if not 22 <= span <= 100:
+        return None
+    along = (distances - distances.min()) / span
+    if np.count_nonzero(along < .3) < np.count_nonzero(along > .7):
+        along = 1 - along
+        axis = -axis
+    flight, shaft = points[along < .3], points[along > .7]
+    if len(shaft) < 12 or len(flight) < 1.6 * len(shaft):
+        return None
+    # Ignore broken reflections on the barrel, but reject distant specks,
+    # wide shadows and changes with two similarly broad ends.
+    across = np.array([-axis[1], axis[0]])
+    width = np.std(shaft @ across)
+    if (width > 3 or np.std(flight @ across) < max(2.5, 1.5 * width)
+            or np.diff(np.sort(along)).max() > .35):
+        return None
+    # Opening the mask erases the thin metal point. Extend the visible
+    # barrel by roughly one diameter, bounded to avoid long extrapolations.
+    end = points[along >= .93].mean(axis=0)
+    view = (end + axis * np.clip(3 * width, 2, 6) + .5) / 256
+    if not np.all((view > 0) & (view < 1)):
+        return None
+    region = metadata.get("crop")
+    if isinstance(region, dict):
+        try:
+            inverse = np.linalg.inv(np.asarray(region["matrix"]))
+        except np.linalg.LinAlgError:
+            return None
+        x, y = warp_points(view[None, :], inverse)[0]
+    else:
+        w, h = metadata["dimensions"]
+        left, top, cw, ch = Vision.bounds(w, h, region)
+        x, y = (left + view[0] * cw) / w, (top + view[1] * ch) / h
+    if 0 < x < 1 and 0 < y < 1:
+        return float(x), float(y), None
+    return None
+
+
 def proposed_tip(mask, frame):
-    """Match one confident full-frame detection to an end of an elongated change.
+    """Prefer one confident endpoint detection, otherwise try a tapered change.
 
     Geometry and detector coordinates are normalized to the original JPEG. Only
     the endpoint comparison uses the 256-pixel cropped or rectified mask.
@@ -100,26 +189,53 @@ def proposed_tip(mask, frame):
     distances = (points.reshape(-1, 2) - center) @ axes[0]
     ends = center + np.array([distances.min(), distances.max()])[:, None] * axes[0]
     metadata = frame["metadata"]
-    region = metadata.get("crop")
-    width, height = metadata["dimensions"]
     matches = []
     for x, y, confidence in frame["tips"]:
         if confidence < .8 or not (0 <= x <= 1 and 0 <= y <= 1):
             continue
-        if isinstance(region, dict):
-            view = warp_points(np.array([[x, y]]), np.asarray(region["matrix"]))[0]
-        else:
-            left, top, w, h = Vision.bounds(width, height, region)
-            view = np.array([(x * width - left) / w, (y * height - top) / h])
+        view = tip_view(x, y, metadata)
         if np.min(np.linalg.norm(ends - view * 256, axis=1)) <= 9:
             matches.append([x, y, confidence])
-    if len(matches) != 1:
+    if len(matches) > 1:
         return None
-    x, y, confidence = matches[0]
+    candidate = matches[0] if matches else shaft_tip(points.reshape(-1, 2), axes[0], distances, metadata)
+    if candidate is None:
+        return None
+    x, y, confidence = candidate
     _, fields = score_from_keypoints(np.asarray(metadata["anchors"]), np.array([[x, y]]))
     if not fields:
         return None
-    return dict(x=x, y=y, confidence=confidence, field=normalize(fields[0][1]))
+    return dict(x=x, y=y, confidence=confidence, field=normalize(fields[0][1]),
+                source="detector" if matches else "shaft")
+
+
+def revisit_sequence(db):
+    """Reprocess one historical sequence while idle, preserving labels and detector evidence.
+
+    Compare the original metadata on write so concurrent edits and deletions win.
+    Read only archived photos, never a later calibration or current game labels.
+    """
+    row = db.execute("""SELECT id,metadata FROM visits WHERE json_array_length(metadata,'$.sequence')=4
+                        AND json_extract(metadata,'$.tipVersion') IS NULL LIMIT 1""").fetchone()
+    if not row:
+        return False
+    sid, raw = row
+    metadata = json.loads(raw)
+    previous = None
+    for step in metadata["sequence"]:
+        photo = db.execute("SELECT jpeg FROM images WHERE hash=?", (step["image"],)).fetchone()
+        image = cv2.imdecode(np.frombuffer(photo[0], np.uint8), 1) if photo and photo[0] else None
+        if image is None or list(image.shape[1::-1]) != metadata["dimensions"]:
+            break
+        gray = Vision.gray(Vision.framed(image, metadata.get("crop"))[0])
+        if previous is not None and not step.get("tip") and step.get("anchors"):
+            frame = dict(tips=[], metadata=dict(metadata, anchors=step["anchors"]))
+            step["tip"] = proposed_tip(Vision.difference(gray, previous), frame)
+        previous = gray
+    metadata["tipVersion"] = 1
+    with db:
+        db.execute("UPDATE visits SET metadata=? WHERE id=? AND metadata=?", (json.dumps(metadata), sid, raw))
+    return True
 
 
 class Archive:
@@ -376,6 +492,19 @@ class Archive:
         self.db.executemany("INSERT INTO images VALUES(?,?)", missing.items())
         return steps
 
+    def game_split(self, game, model):
+        """Assign once with the first saved frame. Preserve the split across deletions and restarts."""
+        row = self.db.execute("SELECT split FROM game_splits WHERE game=?", (game,)).fetchone()
+        if row:
+            return row[0]
+        # Never move existing evidence between training and independent evaluation.
+        # Keep the usual one-in-five assignment once validation has enough examples.
+        reserve = needs_validation(sample_counts(self.db, model), self.options["minimum"])
+        sampled = int(hashlib.sha256(game.encode()).hexdigest(), 16) % 5 == 0
+        split = "validation" if reserve or sampled else "train"
+        self.db.execute("INSERT INTO game_splits VALUES (?,?)", (game, split))
+        return split
+
     def save(self, event, frame, kind):
         """Content-address original JPEGs. Quarantine similar images without deleting history."""
         raw = frame["jpeg"]
@@ -419,7 +548,7 @@ class Archive:
             reason = "awaiting review"
         sid = uuid.uuid4().hex
         # Split by game to keep adjacent views of the same game together.
-        split = "validation" if int(hashlib.sha256(game.encode()).hexdigest(), 16) % 5 == 0 else "train"
+        split = self.game_split(game, frame["metadata"]["model"])
         x, base = frame["vector"]
         metadata = dict(
             frame["metadata"],
@@ -432,6 +561,7 @@ class Archive:
             steps = self.save_sequence(frame, remaining)
             if steps:
                 metadata["sequence"] = steps
+                metadata["tipVersion"] = 1
         self.db.execute(
             """INSERT INTO visits(id,game,turn,player,kind,captured,image,metadata,original,labels,
             reason,split,vector,base,fingerprint,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",

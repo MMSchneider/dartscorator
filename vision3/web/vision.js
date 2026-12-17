@@ -26,6 +26,72 @@ if (location.pathname.startsWith("/vision3/")) {
 }
 const debug = document.body.dataset.view === "debug";
 let snapshot;
+let selectedComputer;
+let computers = [];
+let trainingRevision = 0;
+
+/** Serialize destination changes and refresh the switch even when a request fails. */
+async function saveTrainer(path, data, message) {
+  if (updating) return;
+  updating = true;
+  trainingRevision++;
+  const feedback = get("trainer-feedback");
+  feedback.dataset.error = "false";
+  feedback.textContent = "Saving…";
+  const controls = ["trainer-target", "trainer-manage", "trainer-connect", "trainer-forget", "retraining"];
+  controls.forEach(id => get(id).disabled = true);
+  try {
+    const response = await fetch("./api/v1/" + path, {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error((await response.json()).error);
+    if (data.action === "pair") {
+      get("trainer-pair").reset();
+      if (!get("trainer-guide").hidden) get("trainer-add").click();
+    }
+    get("trainer-edit").hidden = true;
+    feedback.textContent = message;
+  } catch (error) {
+    feedback.dataset.error = "true";
+    feedback.textContent = error.message;
+    feedback.scrollIntoView({block: "nearest"});
+  } finally {
+    updating = false;
+    trainingRevision++;
+    try {
+      await renderTraining();
+    } catch {
+      feedback.textContent = "Could not confirm settings. Check the scoring computer connection.";
+    }
+  }
+}
+
+/** Update trusted destinations without replacing options while a user is choosing one. */
+function renderComputers(jobs) {
+  const target = get("trainer-target");
+  if (selectedComputer !== jobs.selectedComputer) get("trainer-edit").hidden = true;
+  selectedComputer = jobs.selectedComputer;
+  computers = jobs.computers;
+  const signature = JSON.stringify(computers);
+  if (target.dataset.options !== signature) {
+    target.replaceChildren(new Option("This computer", "local"),
+      ...computers.map(item => new Option(
+        item.name === item.host ? item.host : item.name + " · " + (item.host || "Auto-detect"), item.id)));
+    target.dataset.options = signature;
+  }
+  target.value = selectedComputer;
+  target.disabled = !computers.length;
+  get("trainer-manage").hidden = !jobs.computerAdmin || selectedComputer === "local";
+  for (const id of ["trainer-connect", "trainer-manage", "trainer-forget"]) get(id).disabled = false;
+  get("trainer-pair").hidden = !jobs.computerAdmin;
+  get("trainer-admin-note").textContent = jobs.computerAdmin
+    ? "Name the computer, choose the connection file and click Connect. Then enable remote training above."
+    : "To add or manage computers, open " + location.protocol + "//localhost" +
+      (location.port ? ":" + location.port : "") + "/settings.html on the scoring computer. Choose Vision 3 → Detector training → Add computer.";
+  get("trainer-switch-label").textContent = jobs.remote ? "Enable remote training" : "Retrain automatically";
+  get("trainer-privacy").hidden = !jobs.remote;
+}
+
 let updating = false;
 
 /** Replace status rows using plain text from the worker. */
@@ -149,7 +215,7 @@ if (debug) {
 } else {
   const topics = {
     collection: "Saves detector mistakes on empty boards and evidence for confirmed dart positions. This is separate from X01 visit photos. Leave it off if you only want to learn from keypad scores.",
-    retraining: "Runs detector training when the camera is idle, enough examples are ready and the listed training files are installed. Missing files here do not stop Local learning.",
+    retraining: "Starts training after enough new examples are ready and the board is idle. Remote training uploads images to the selected computer. Turning it off pauses transfers and keeps the pairing.",
     activate: "Switches to the approved detector. Check its results first. Models learned from X01 scores are specific to their detector version.",
     rollback: "Restores the previous dart detector. This does not restore deleted images or change match scores.",
     boundary: "Delays activation of an approved detector until the worker receives a game boundary event, so the model need not change during play.",
@@ -164,7 +230,48 @@ if (debug) {
   get("activate").onclick = () => change("activate-model", {});
   get("rollback").onclick = () => change("rollback-model", {});
   get("boundary").onchange = event => change("boundary-activation", {enabled: event.target.checked});
-  get("retraining").onchange = event => change("retraining", {enabled: event.target.checked});
+  get("retraining").onchange = event => saveTrainer("retraining",
+    {enabled: event.target.checked, computer: selectedComputer},
+    event.target.checked ? "Automatic training enabled." : "Automatic training paused.");
+  get("trainer-add").onclick = event => {
+    const guide = get("trainer-guide");
+    guide.hidden = !guide.hidden;
+    event.currentTarget.setAttribute("aria-expanded", String(!guide.hidden));
+    event.currentTarget.textContent = guide.hidden ? "+ Add computer" : "Close setup";
+  };
+  get("trainer-target").onchange = event => saveTrainer("training-computer",
+    {action: "select", id: event.target.value}, "Computer changed. Enable automatic training when ready.");
+  get("trainer-manage").onclick = () => {
+    get("trainer-alias").value = computers.find(item => item.id === selectedComputer).name;
+    get("trainer-edit").hidden = !get("trainer-edit").hidden;
+  };
+  get("trainer-edit").onsubmit = event => {
+    event.preventDefault();
+    saveTrainer("training-computer", {action: "rename", id: selectedComputer,
+      name: get("trainer-alias").value}, "Name saved.");
+  };
+  get("trainer-forget").onclick = () => {
+    if (confirm("Forget this computer? To use it again you’ll need a new connection file. Uploaded images will remain on that computer."))
+      saveTrainer("training-computer", {action: "forget", id: selectedComputer}, "Computer forgotten. Training paused.");
+  };
+  get("trainer-file").onchange = async event => {
+    const file = event.target.files[0];
+    const host = file && file.size <= 1024 ? (await file.text()).split(/\r?\n/)[1]?.trim() : "";
+    get("trainer-address").value = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ? host : "";
+  };
+  get("trainer-pair").onsubmit = async event => {
+    event.preventDefault();
+    const file = get("trainer-file").files[0];
+    try {
+      if (!file || file.size > 1024) throw new Error();
+      const code = (await file.text()).split(/\r?\n/)[0].trim();
+      await saveTrainer("training-computer", {action: "pair", code,
+        host: get("trainer-address").value.trim(), name: get("trainer-name").value},
+        "Connected. Delete the connection file and enable remote training when ready.");
+    } catch {
+      get("trainer-feedback").textContent = "Choose the small Connect Vision 3.txt file created by the launcher.";
+    }
+  };
   get("collection").onchange = event => change("collection", {enabled: event.target.checked});
 }
 poll();
@@ -173,16 +280,28 @@ poll();
 function renderPack(jobs) {
   const status = get("pack-state");
   const help = get("pack-help");
+  const unsupported = ["no-avx", "unsupported-cpu"].includes(jobs.trainingPack);
   let label, detail;
+  get("pack-heading").textContent = jobs.remote ? "Paired training computer" : "Detector training pack";
+  get("pack-guide").hidden = Boolean(jobs.remote) || unsupported;
+  if (jobs.remote) {
+    status.textContent = jobs.enabled ? jobs.remote.state : "Remote training off";
+    status.dataset.ready = String(jobs.enabled && jobs.remote.ready);
+    help.textContent = jobs.enabled
+      ? "Keep Docker running on the selected computer. Training starts automatically once enough samples are ready and the board is idle."
+      : "Enable remote training to connect to the selected computer. Local X01 learning works independently.";
+    get("pack-diagnostics").hidden = true;
+    return;
+  }
   if (jobs.checking) {
     label = "Checking";
     detail = "Checking the training environment…";
   } else if (!jobs.missing.length) {
     label = "Ready";
     detail = "The detector can train when enough examples are available and the board is idle.";
-  } else if (jobs.trainingPack === "no-avx") {
-    label = "Installed · Unsupported CPU";
-    detail = "The pack is installed. This processor lacks AVX, which TensorFlow needs for detector training. Use an AVX-capable computer to train the detector. Local learning from X01 games still works here.";
+  } else if (unsupported) {
+    label = "Local training unavailable";
+    detail = "This processor lacks AVX, which TensorFlow needs for detector training. Choose Add computer to set up Docker training elsewhere, or select a paired computer. Local learning from X01 games still works here.";
   } else if (jobs.trainingPack === "failed" || jobs.trainingPack === "ready") {
     label = "Installed · Setup incomplete";
     detail = "The pack is installed. Check the technical requirements and installer output, then rerun setup. Local X01 learning remains available.";
@@ -195,15 +314,18 @@ function renderPack(jobs) {
     status.dataset.ready = String(label === "Ready");
     help.textContent = detail;
     list(get("readiness"), jobs.missing);
-    get("pack-diagnostics").hidden = !jobs.missing.length;
+    get("pack-diagnostics").hidden = !jobs.missing.length || unsupported;
   }
 }
 
 /** Show readiness, version history and evaluation results for the current model. */
 async function renderTraining() {
+  const revision = trainingRevision;
   const response = await fetch("./api/v1/training");
   if (!response.ok) throw new Error("Training status unavailable.");
   const jobs = await response.json();
+  if (updating || revision !== trainingRevision) return;
+  renderComputers(jobs);
   get("model").textContent = jobs.previous
     ? `Active · ${jobs.active} · Previous · ${jobs.previous}`
     : `Active · ${jobs.active}`;
@@ -214,20 +336,38 @@ async function renderTraining() {
   get("boundary").disabled = updating;
   list(get("decisions"), jobs.decisions.map(([date, action, detail]) =>
     `${new Date(date * 1000).toLocaleString()} · ${action} · ${detail}`));
-  const run = jobs.history[0];
-  const progress = run?.progress;
+  const run = jobs.remote ? jobs.remote.result : jobs.history[0];
+  const progress = jobs.remote?.progress || run?.progress;
   const metrics = progress?.evaluation;
   if (!updating) get("retraining").checked = jobs.enabled;
-  get("retraining").disabled = updating || jobs.checking || jobs.missing.length > 0;
+  get("retraining").disabled = !jobs.remote && !jobs.enabled && (jobs.checking || jobs.missing.length > 0);
   get("trigger").textContent = `${jobs.new} of ${jobs.trigger} new eligible training samples`;
   renderPack(jobs);
-  get("run").textContent = run
+  get("log").parentElement.hidden = Boolean(jobs.remote);
+  get("run").textContent = jobs.remote
+    ? [jobs.enabled ? jobs.remote.state : "Remote training off", run && "Last result · " + (progress?.phase ?? run.phase),
+       progress?.datasetSize && progress.datasetSize + " images"].filter(Boolean).join(" · ")
+    : run
     ? [run.phase === "Running" ? progress?.phase ?? run.phase : run.phase,
        progress?.device, progress?.datasetSize && `${progress.datasetSize} images`,
        run.elapsed && `${Math.floor(run.elapsed)} s elapsed`, run.base,
        `Updated ${new Date(run.updated * 1000).toLocaleString()}`, run.detail].filter(Boolean).join(" · ")
     : jobs.enabled ? "Waiting for eligible samples and idle time." : "No runs recorded.";
-  get("run-progress").hidden = run?.phase !== "Running";
+  get("run-progress").hidden = jobs.remote ? !jobs.remote.progress || Boolean(run) : run?.phase !== "Running";
+  const comparison = metrics?.d2;
+  const summary = get("d2-comparison");
+  summary.hidden = !comparison;
+  if (comparison) {
+    const {active, candidate} = comparison;
+    summary.textContent = [
+      "D2 validation · " + comparison.images + " images · Active → candidate",
+      "Correct totals " + active.correct + " → " + candidate.correct,
+      "Missed tips " + active.missed + " → " + candidate.missed,
+      "Extra tips " + active.extra + " → " + candidate.extra,
+      "Mean tip error " + (active.meanErrorPixels?.toFixed(2) ?? "—") + " → " +
+        (candidate.meanErrorPixels?.toFixed(2) ?? "—") + " px",
+    ].join(" · ");
+  }
   get("real-throws").textContent = metrics && !metrics.realThrows
     ? "Real-throw validation coverage · 0 independently scored recordings"
     : metrics?.realThrows
@@ -250,7 +390,7 @@ async function renderTraining() {
   get("decision").textContent = metrics?.decision ?? "";
   list(get("history"), jobs.history.map(item =>
     `${new Date(item.started * 1000).toLocaleString()} · ${item.phase} · ${item.eligible} collected examples`));
-  if (run && get("log").parentElement.open) {
+  if (!jobs.remote && run && get("log").parentElement.open) {
     const log = await fetch(`./api/v1/training-log?run=${run.id}`);
     if (log.ok) get("log").textContent = (await log.json()).log;
   }

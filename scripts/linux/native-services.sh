@@ -184,6 +184,11 @@ stage_vision3_training() {
   local checksum=e4030ff614ca26441a9adf070552b68fab4fcdcb071076f2842e656fd03d9079
   local cache=$data/$name python=$target/venv/bin/python
   if [[ ! -f $source/$name && ! -f $cache ]]; then
+    if [[ $(uname -m) == x86_64 ]] && ! grep -qw avx /proc/cpuinfo; then
+      printf 'unsupported-cpu\n' > "$target/training.status"
+      printf 'Local X01 learning is available. For detector training choose Add computer in Vision 3 > Detector training.\n'
+      return 0
+    fi
     printf 'Vision 3 includes X01 learning. For optional detector training place %s next to install.sh and rerun setup.\n' "$name"
     return 0
   fi
@@ -259,7 +264,9 @@ build_services() (
       cp -- "$source/vision3/models/deepdarts_d2.onnx" "$stage/vision3/models/"
       mkdir -p -- "$stage/vision3/training"
       cp -- "$source/vision3/training/"*.py "$stage/vision3/training/"
-      cp -- "$source/vision3/requirements-training-cpu.txt" "$stage/vision3/"
+      # Include the public trainer kit only. The private pack stays outside the download.
+      cp -- "$source/vision3/"{requirements-training-cpu.txt,Dockerfile,.dockerignore,compose.yaml} "$stage/vision3/"
+      cp -R -- "$source/vision3/setup" "$stage/vision3/"
       stage_vision3_training "$source"
       printf '%s\n' "$vision3_port" > "$stage/vision3/port"
     fi

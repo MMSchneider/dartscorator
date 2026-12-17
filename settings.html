@@ -545,14 +545,21 @@
               </dialog>
               <dialog id="v3-photo-dialog" aria-labelledby="v3-photo-title">
                 <h3 id="v3-photo-title"></h3>
-                <img id="v3-photo" alt="Learning view">
+                <div class="v3-photo-stage">
+                  <img id="v3-photo" alt="Learning view">
+                  <span id="v3-tip-marker" aria-hidden="true" hidden></span>
+                </div>
                 <label id="v3-original-option" hidden><input type="checkbox" id="v3-original"> Show full camera image</label>
                 <div id="v3-sequence" hidden>
                   <label>Visit frame <select id="v3-step" class="form-select">
                     <option value="0">Empty board</option><option value="1">After dart 1</option>
                     <option value="2">After dart 2</option><option value="3">Final board</option>
                   </select></label>
-                  <small id="v3-tip-status"></small>
+                  <div class="v3-tip-readout">
+                    <strong id="v3-tip-status" aria-live="polite"></strong>
+                    <label id="v3-marker-option"><input id="v3-show-marker" type="checkbox" checked> Show proposed tip</label>
+                  </div>
+                  <small id="v3-tip-note"></small>
                   <p>Review and deletion apply to the entire visit.</p>
                 </div>
                 <p id="v3-photo-detail"></p>

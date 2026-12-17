@@ -52,8 +52,34 @@
     (original ? "" : "&view=framed");
   const title = item => item.labels[0] === "EMPTY_BOARD" ? "Empty board" : item.labels.join(" · ");
   const date = item => new Date(item.captured * 1000).toLocaleString();
-  const state = item => !item.compatible ? "Different detector version" : item.reason ||
-    (item.split === "validation" ? "Validation" : item.trained ? "Used for training" : "Ready for training");
+  /** Distinguish eligibility from whether training has run yet. */
+  function state(item) {
+    if (!item.compatible) return "Different detector version";
+    if (item.reason === "near duplicate") return "Needs review · Near duplicate";
+    if (item.reason) return item.reason;
+    if (item.split === "validation") return "Approved for validation";
+    return item.trained ? "Used for training" : "Approved for training";
+  }
+
+  /** Follow the displayed image through resizing, letterboxing and full-camera toggles. */
+  function positionTip() {
+    const photo = get("photo");
+    const marker = get("tip-marker");
+    const index = Number(get("step").value) - 1;
+    const tip = selection?.tips?.[index];
+    marker.hidden = true;
+    if (!tip || !get("show-marker").checked || !photo.complete || !photo.naturalWidth) return;
+    const [x, y] = get("original").checked ? tip.original : tip.framed;
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
+    const scale = Math.min(photo.clientWidth / photo.naturalWidth, photo.clientHeight / photo.naturalHeight);
+    marker.style.left = (photo.clientWidth / 2 + (x - .5) * photo.naturalWidth * scale) + "px";
+    marker.style.top = (photo.clientHeight / 2 + (y - .5) * photo.naturalHeight * scale) + "px";
+    marker.classList.toggle("disagree", tip.field !== selection.labels[index]);
+    marker.hidden = false;
+  }
+  get("photo").onload = positionTip;
+  get("show-marker").onchange = positionTip;
+  new ResizeObserver(positionTip).observe(get("photo"));
 
   /** Use the saved detector view by default and request the full archive only on demand. */
   function showPhoto() {
@@ -61,9 +87,19 @@
     get("photo").alt = original ? "Full camera image" : "Learning view";
     const step = Number(get("step").value);
     get("photo").src = imageURL(selection, original) + "&step=" + step;
-    get("tip-status").textContent = !step ? "Starting frame" : selection.sequence?.[step - 1]
-      ? "Proposed tip matches the entered field"
-      : "Tip unverified";
+    const tip = selection.tips?.[step - 1];
+    const label = selection.labels[step - 1];
+    get("marker-option").hidden = !tip;
+    get("tip-status").textContent = !step ? "Starting board" : !tip
+      ? "No reliable proposal · Entered " + label
+      : (tip.field === label ? "Field matches" : "Different field") +
+        " · Proposed " + tip.field + " · Entered " + label;
+    get("tip-note").textContent = tip
+      ? (tip.source === "shaft" ? "Estimated from the change between throws" :
+        "Detector confidence " + Math.round(tip.confidence * 100) + "%") +
+        " · A field match does not verify the exact tip position."
+      : step ? "This frame is saved without a tip label." : "Check that the board is clear.";
+    positionTip();
   }
   get("original").onchange = showPhoto;
   get("step").onchange = showPhoto;
@@ -103,9 +139,15 @@
     const available = pending().length;
     selectPage.checked = count > 0 && count === items.length;
     selectPage.indeterminate = count > 0 && count < items.length;
-    get("count").textContent = count + " selected";
+    const approved = [...selected].filter(item => editable(item) && !item.reason).length;
+    const blocked = count - available - approved;
+    const details = [count + " selected"];
+    if (approved) details.push(approved + " already approved");
+    if (blocked) details.push(blocked + " unavailable due to labels or detector version");
+    get("count").textContent = details.join(" · ");
     approve.disabled = !available;
-    approve.textContent = available ? "Approve (" + available + ")" : "Approve selected";
+    approve.textContent = available ? "Approve (" + available + ")" :
+      !count ? "Approve selected" : approved === count ? "Already approved" : "Cannot approve";
     discard.disabled = !count;
     items.forEach((item, index) => {
       const card = gallery.children[index];
@@ -200,7 +242,9 @@
       syncSelection();
       get("bulk").hidden = !items.length;
       status.textContent = message || (result.total ? result.total + (result.total === 1 ? " image" : " images") +
-        " · Check photos for group actions or open a photo to inspect it." : filter.value === "all" ?
+        (result.review ? " · New captures wait for approval." : " · Eligible captures are approved automatically.") +
+        (filter.value === "review" ? " Check for duplicates before approving." :
+          " Choose “Needs review or excluded” to find photos you can approve.") : filter.value === "all" ?
         "No images yet. Enable Save visit images in Local learning and play X01." : "No images match this filter.");
       get("pages").hidden = result.total <= 12;
       get("prev").disabled = page === 0;

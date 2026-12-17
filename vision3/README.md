@@ -1,6 +1,6 @@
 # Vision 3 webcam tester
 
-[Install the private detector training pack](#install-the-private-detector-training-pack) · [Review or reset X01 captures](doc/gameplay-learning.md#reset-x01-learning)
+[Pair a remote trainer](#pair-a-remote-trainer) · [Install the private detector training pack](#install-the-private-detector-training-pack) · [Review or reset X01 captures](doc/gameplay-learning.md#reset-x01-learning)
 
 For automatic X01 learning, open **Settings → Vision → Vision 3 → Local learning**. Follow the three steps to save an empty board, enable automatic learning and play X01. The guide skips completed steps. Leave **Detector training** alone when learning from keypad scores. See [gameplay learning](doc/gameplay-learning.md) for capture and validation details.
 
@@ -146,6 +146,62 @@ python predict.py --cfg configs/deepdarts_d1.yaml --weights runs/deepdarts_d1/be
 ```bash
 python predict.py --cfg configs/deepdarts_d1.yaml --weights runs/deepdarts_d1/best.weights.h5 --image cropped_images/cropped_images/800/d1_03_03_2020/IMG_9644.JPG --save-vis
 ```
+
+## Pair a remote trainer
+
+**Experimental, for the bundled OpenCV D2 detector.** Docker runs only on the training computer. The scorer can keep using the OpenCV worker on a CPU without AVX. Existing local training settings do not authorize photo uploads.
+
+### Guided setup without a terminal on Mac or Windows
+
+1. Open **Settings → Vision 3 → Detector training → Add computer**. Download the trainer setup on a trusted computer on the same network. Use an AVX-capable Intel or AMD machine or Apple silicon. Install and start [Docker Desktop](https://www.docker.com/products/docker-desktop/) or use Docker Engine with Compose on Linux.
+2. Extract the downloaded ZIP. Copy the original, unopened private `DartScorator-Vision3-Training.zip` beside the **Start Trainer** launchers. Keep this folder in place. The download excludes private training data. On Linux the launcher grants UID 10001 read access to your pack when ACL tools are available.
+3. Double-click **Start Trainer - Mac.command** or **Start Trainer - Windows.cmd**. On Linux run `sh "Start Trainer - Linux.sh"` in the extracted folder. Allow several GB of space and time for downloads and the first model test. Leave Docker running.
+4. Copy **Connect Vision 3.txt** privately to the scoring computer within ten minutes. Open Settings there via **localhost** on the usual app port. Under **Add computer**, enter a friendly name, choose the file and press **Connect**. Delete both copies after use. Rerun the launcher to replace an expired file. Clear the address for automatic discovery or type the trainer’s IP if discovery fails.
+5. Check **Run training on**, then turn on **Enable remote training**. Enable **Save examples for the dart detector** for new examples. The trainer waits for enough eligible samples and an idle board. Local X01 learning works independently. Model activation remains separate.
+
+Repeat for each computer. Only the selected trainer receives new uploads. There is no automatic failover. Switching pauses transfers until you opt in again. Turning remote training off retains the pairing. Submitted jobs may finish. Use **Manage** on localhost to rename or forget the selected computer. Forgetting it leaves previously transferred files on the trainer. Use only a trusted LAN and keep port 18443 off the public internet.
+
+### Manual setup on the training computer
+
+1. Use a trusted LAN and a machine with Docker Compose and a compatible CPU. Use an AVX-capable processor on x86-64. The image selects the native TensorFlow package on Linux ARM64. No GPU is required.
+2. Place the unopened private `DartScorator-Vision3-Training.zip` beside `install.sh`. The build context excludes the private pack. Compose mounts the file read-only at runtime. On Linux, ensure container UID 10001 can read the ZIP. With standard Docker UID mapping and ACL support, `setfacl -m u:10001:r DartScorator-Vision3-Training.zip` grants access to that account without making the file public.
+3. From the repository root, start the service and check the log.
+
+```sh
+docker compose -f vision3/compose.yaml up -d --build
+docker compose -f vision3/compose.yaml logs -f trainer
+```
+
+Wait for **Vision 3 trainer ready**. Startup verifies and unpacks the private archive on first use, then runs a training step and reloads a Keras export. Allow TCP 18443 from the scorer and optionally UDP 18443 for discovery. Do not expose the service to the internet. Generate a single-use code in a second terminal.
+
+```sh
+docker compose -f vision3/compose.yaml exec trainer python -m training.trainer pair
+```
+
+### On the scoring computer
+
+Install the matching Vision 3 update first. Within ten minutes, run the following as the scorer account on a native Linux installation. Paste the code into the hidden prompt. Pairing is deliberately a local administrative action so a browser cannot choose where to send photos.
+
+```sh
+cd ~/.local/share/dartscorator-native/runtime/vision3
+python3 -m src.remote ../../data/vision3
+```
+
+On other installations, run from the Vision 3 source directory and substitute the private folder containing `vision.sqlite3`. If UDP discovery cannot cross the Docker network, append `--host 192.168.1.25` using the real trainer address or hostname. TLS checks the certificate fingerprint in the code before sending credentials. A new pairing replaces the previous scorer.
+
+Restart Vision 3 between games. In **Settings → Vision → Vision 3 → Detector training**, check **Paired training computer**. Enable **Save examples for the dart detector** to collect detector evidence. Enable **Retrain the detector automatically** to authorize transfers. The default trigger is 20 new eligible examples and 60 seconds with no active game and an idle camera. A new run uses the eligible training set, up to 4,096 examples and 16 MiB per photo.
+
+### What gets transferred
+
+The trainer receives original JPEGs, crop parameters, board anchors and confirmed tip coordinates or empty-board labels. Full photos may include the room. Held-out detector images, player identifiers, X01 visit photos and experimental sequence proposals stay on the scorer. Collecting X01 sequences alone does not populate this queue.
+
+The scorer reconnects and resumes missing JPEGs by hash. The trainer restarts interrupted runs from the frozen inputs. It removes uploaded photos after a run and expires abandoned transfers after seven days. The private pack, model files, evaluation reports and logs persist in the Docker volume. Keep the volume and the scorer’s private data folder secure.
+
+Check **Current training run** for progress and the last result. The trainer exports the two updated detection heads into the bundled ONNX graph and compares the raw OpenCV and Keras outputs. **Model comparison** shows performance on separate D2 validation sessions, including correct totals, misses, extra tips and mean matched-tip error. Each prediction can match only one labelled tip within 2% of the square input width. Empty-board replay and independently scored real throws are separate gates.
+
+For [independent real-throw validation](doc/vision-api.md#independent-real-throw-validation-recordings), put the recording directory in the trainer volume at `/state/real-validation` before submitting a new job. Without those recordings the candidate remains inactive. Rejected candidates stay on the trainer. For approved results, the scorer verifies SHA-256 checksums, runs an OpenCV inference and checks for corrected labels before staging the ONNX model and its trainable weights. **Activate at a reported game boundary** is off by default. Keep the previous detector available for manual rollback. Remote training currently starts from the bundled D2 version only. Activating a different version pauses new remote jobs.
+
+Turn automatic training off to pause further transfers. Submitted jobs can finish. Revoke the scorer with `docker compose -f vision3/compose.yaml exec trainer python -m training.trainer revoke`. To return to local training, choose **This computer** in **Run training on**. For trainer errors check the container log and the matching `/state/job-*/worker.log` inside the container.
 
 ## Install the private detector training pack
 
