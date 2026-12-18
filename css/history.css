@@ -596,3 +596,13 @@
     grid-area: players;
   }
 }
+
+/* Names remain distinct from the separate control that expands a result. */
+.player-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: .2em;
+}
+.player-link:hover, .player-link:focus-visible { color: var(--accent); }
+button.chev { background: transparent; border: 0; padding: .5rem 0; }

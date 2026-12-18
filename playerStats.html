@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="./css/history.css" />
     <link rel="stylesheet" href="./css/playerstats.css" />
   </head>
+  <!-- Compare X01 results, signature visits and opponents for the selected period. -->
   <body class="dark-mode">
     <header class="app-header">
       <div class="app-header-inner">
@@ -98,9 +99,14 @@
           <div id="scoring"></div>
         </section>
 
+        <section class="panel">
+          <div class="panel-head"><h2 class="panel-title">Signature visits</h2><span class="panel-hint-inline">Three darts in any order, including checkouts</span></div>
+          <div id="signature-visits" class="card-grid"></div>
+        </section>
+
         <div class="two-col">
           <section class="panel">
-            <div class="panel-head"><h2 class="panel-title">By game</h2></div>
+            <div class="panel-head"><h2 class="panel-title">By game</h2><span class="panel-hint-inline">Games, win rate and 3-dart average by starting score</span></div>
             <div id="by-type" class="card-grid"></div>
           </section>
           <section class="panel">

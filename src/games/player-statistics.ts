@@ -42,11 +42,13 @@ interface Appearance {
   month: string;
 }
 
+/** A record and its opponents in display order, with stable IDs for profile links. */
 interface PersonalRecord {
   value: number;
   ts: number;
   game_id: string;
   opponents: string[];
+  opponent_ids: number[];
 }
 
 function addToSummary(summary: Summary, player: GamePlayer) {
@@ -87,8 +89,10 @@ function buildProfile(totals: RankedPlayer, rank: number, playersTotal: number, 
     if (monthSummary) addToSummary(monthSummary, player);
     seconds += game.duration;
 
+    const others = game.players.filter(other => other.id !== player.id);
     const context = {
-      ts: game.end_ts, game_id: game.id, opponents: game.players.filter(other => other.id !== player.id).map(other => other.name),
+      ts: game.end_ts, game_id: game.id, opponents: others.map(other => other.name),
+      opponent_ids: others.map(other => other.id),
     };
     const consider = (key: string, value: number) => {
       if (!records[key] || value > records[key].value) records[key] = { value, ...context };
@@ -127,9 +131,11 @@ function buildProfile(totals: RankedPlayer, rank: number, playersTotal: number, 
   };
 }
 
+/** Include opponent identity on head-to-head notes while retaining plain text for mail. */
 function profileInsights(player: ReturnType<typeof buildProfile>) {
-  const insights: { icon: string; text: string }[] = [];
-  const add = (icon: string, text: string) => insights.push({ icon, text });
+  const insights: { icon: string; text: string; opponent?: { id: number; name: string } }[] = [];
+  const add = (icon: string, text: string, opponent?: { id: number; name: string }) =>
+    insights.push(opponent ? { icon, text, opponent: { id: opponent.id, name: opponent.name } } : { icon, text });
   const one = (value: number) => reportDecimal(value, 1);
   const percent = (value: number) => `${reportDecimal(value, 0)}%`;
   const { trend, recent_avg, streak, best_streak, average: allTime } = player;
@@ -151,8 +157,8 @@ function profileInsights(player: ReturnType<typeof buildProfile>) {
   if (eligible.length >= 2) {
     const best = eligible[0];
     const worst = eligible[eligible.length - 1];
-    add("versus", `Best record against ${best.name}: ${best.wins}-${best.losses} (${percent(best.win_rate)}).`);
-    add("versus", `Toughest opponent: ${worst.name}, ${worst.wins}-${worst.losses} (${percent(worst.win_rate)}).`);
+    add("versus", `Best record against ${best.name}: ${best.wins}-${best.losses} (${percent(best.win_rate)}).`, best);
+    add("versus", `Toughest opponent: ${worst.name}, ${worst.wins}-${worst.losses} (${percent(worst.win_rate)}).`, worst);
   }
 
   const types = player.by_type.filter(type => type.games >= 3).sort((a, b) => b.win_rate - a.win_rate);
@@ -181,8 +187,17 @@ function recentGames(games: ScoredGame[]) {
   }));
 }
 
+/** Read profile totals and tracking coverage from the same period and database snapshot. */
 export function playerStatsReader(db: DatabaseSync) {
   const scoredGames = scoredGamesReader(db);
+  const visits = db.prepare(`
+    SELECT s.player_id, COUNT(*) AS tracked, SUM(v.classic) AS classic, SUM(v.shanghai) AS shanghai,
+           SUM(v.champagne) AS champagne, SUM(v.big_fish) AS big_fish
+    FROM signature_visits v JOIN game_player_stats s ON s.id = v.result_id
+    JOIN game_history g ON g.game_id = s.game_id
+    WHERE COALESCE(unixepoch(g.game_end_datetime), 0) >= ?
+    GROUP BY s.player_id
+  `);
   const players = db.prepare("SELECT id, name FROM players ORDER BY id");
   const roster = db.prepare("SELECT player_id FROM selected_players ORDER BY position, id");
   const tournamentRecords = tournamentPlayerRecords(db);
@@ -191,7 +206,7 @@ export function playerStatsReader(db: DatabaseSync) {
     const period = normalizeStatsPeriod(periodQuery);
     const calendar = statsCalendar(period, now);
     const requested = [...new Set(playersQuery.split(",").map(legacyIntCast).filter(Boolean))];
-    const { games, aggregate, allPlayers, selection, source, shown, tournaments } = readTransaction(db, () => {
+    const { games, aggregate, allPlayers, selection, source, shown, tournaments, signatures } = readTransaction(db, () => {
       const games = scoredGames().filter(game => game.is_x01 && (calendar.since === null || game.end_ts >= calendar.since));
       const aggregate = new Map<number, PlayerAggregate>();
       for (const { players } of games) {
@@ -207,7 +222,8 @@ export function playerStatsReader(db: DatabaseSync) {
       const known = new Set(allPlayers.map(player => player.id));
       const selection = ids.filter(id => known.has(id));
       const shown = new Set(selection.filter(id => aggregate.has(id)));
-      return { games, aggregate, allPlayers, selection, source, shown, tournaments: tournamentRecords(shown) };
+      const signatures = new Map(visits.all(calendar.since ?? Number.MIN_SAFE_INTEGER).map(row => [Number(row.player_id), row]));
+      return { games, aggregate, allPlayers, selection, source, shown, signatures, tournaments: tournamentRecords(shown) };
     });
 
     const pairs = headToHead(games, (a, b) => shown.has(a) || shown.has(b));
@@ -225,7 +241,7 @@ export function playerStatsReader(db: DatabaseSync) {
     const profiles = selection.filter(id => shown.has(id)).map(id => {
       const { player, rank } = ranked.get(id)!;
       const profile = buildProfile(player, rank, aggregate.size, appearances.get(id)!, calendar.months, opponentsFor(id, aggregate, pairs));
-      return { ...profile, by_out: byOut(id), insights: profileInsights(profile) };
+      return { ...profile, signature_visits: signatures.get(id) ?? null, by_out: byOut(id), insights: profileInsights(profile) };
     });
 
     return {

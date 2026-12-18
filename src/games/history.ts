@@ -27,11 +27,14 @@ import {
   type PlayerAggregate, type ScoredGame,
 } from "./game-statistics.js";
 
+/** A record links to the player even when several names match. */
 interface HistoryRecord {
+  id: number;
   value: number;
   name: string;
 }
 
+/** Aggregate X01 standings and return all history rows in descending time order. */
 function summarizeHistory(games: ScoredGame[]) {
   const standings = new Map<number, PlayerAggregate>();
   const totals = {
@@ -55,10 +58,10 @@ function summarizeHistory(games: ScoredGame[]) {
       totals.n180 += player.n180;
       totals.highest = Math.max(totals.highest, player.highest);
       if (player.darts >= minDartsForBestAverage && (!bestAverage || player.average > bestAverage.value)) {
-        bestAverage = { value: player.average, name: player.name };
+        bestAverage = { id: player.id, value: player.average, name: player.name };
       }
       if (player.highest > 0 && (!highestRound || player.highest > highestRound.value)) {
-        highestRound = { value: player.highest, name: player.name };
+        highestRound = { id: player.id, value: player.highest, name: player.name };
       }
     }
   }
@@ -77,7 +80,7 @@ function summarizeHistory(games: ScoredGame[]) {
     })),
     totals,
     records: {
-      best_average: bestAverage && { value: legacyRound(bestAverage.value, 10), name: bestAverage.name },
+      best_average: bestAverage && { ...bestAverage, value: legacyRound(bestAverage.value, 10) },
       highest_round: highestRound,
     },
   };

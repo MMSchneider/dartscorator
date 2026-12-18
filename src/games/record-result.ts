@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Persist game results, mode-specific details and career counters together. */
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { jsonObject } from "../api/request-json.js";
 import { writeTransaction } from "../database/transaction.js";
@@ -23,6 +24,15 @@ import { HttpError } from "../server/http-error.js";
 import { legacyRound as rounded, legacyText } from "../services/legacy-scalars.js";
 import { careerCounters, gameAverageScale, nonCareerGameTypes } from "./career-statistics.js";
 
+/** Validate optional per-game combinations without rejecting results from older scorers. */
+function signatureCounts(fields: Record<string, unknown>, darts: number): number[] | null {
+  const values = jsonObject(fields.signatureVisits);
+  const counts = ["classic", "shanghai", "champagne", "big_fish"].map(key => values[key]);
+  if (!counts.every((n): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)) return null;
+  return counts.reduce((sum, n) => sum + n, 0) * 3 <= darts ? counts : null;
+}
+
+/** Map persisted counters to the field names sent by the scorer. */
 const statFields = {
   total_game_points: "currentTotalGamePoints",
   highest_total: "currentHighestTotal",
@@ -125,6 +135,7 @@ function careers(old: Record<string, SQLOutputValue>, row: GameStats, fields: Re
   ];
 }
 
+/** Record each game and all dependent player rows once in the same transaction. */
 export function resultRecorder(db: DatabaseSync) {
   const existing = db.prepare("SELECT 1 FROM game_history WHERE game_id = ?");
   const history = db.prepare(`
@@ -138,6 +149,7 @@ export function resultRecorder(db: DatabaseSync) {
     INSERT INTO game_player_stats (game_id, player_id, ${gameColumns.join(", ")})
     VALUES (?, ?, ${gameColumns.map(() => "?").join(", ")})
   `);
+  const signatures = db.prepare("INSERT INTO signature_visits (result_id, classic, shanghai, champagne, big_fish) VALUES (?, ?, ?, ?, ?)");
   const cricket = db.prepare("INSERT INTO cricket_player_stats VALUES (?, ?, ?, ?)");
   const royale = db.prepare("INSERT INTO royale_player_stats VALUES (?, ?, ?, ?)");
   const minigames = db.prepare("INSERT INTO royale_minigame_records VALUES (?, ?)");
@@ -186,7 +198,11 @@ export function resultRecorder(db: DatabaseSync) {
         if (!current) continue;
         const fields = jsonObject(row.playerStats);
         const values = gameStats(fields);
-        stats.run(id, playerId, ...Object.values(values));
+        const result = stats.run(id, playerId, ...Object.values(values));
+        if (!nonCareerGameTypes.includes(gameType)) {
+          const counts = signatureCounts(fields, values.game_throws);
+          if (counts) signatures.run(result.lastInsertRowid, ...counts);
+        }
         if (gameType === "cricket") {
           cricket.run(id, playerId, Math.max(0, rounded(numberField(row.cricketMarks))), JSON.stringify(targets(row.cricketTargetHits)));
         }

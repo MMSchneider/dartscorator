@@ -31,6 +31,20 @@
 
   const escapeHtml = (text) =>
     String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  /** Keep the comparison period when opening an individual profile. */
+  function playerLink(p) {
+    if (!p.id || (data.selected.length === 1 && data.selected[0] === p.id)) return escapeHtml(p.name);
+    return `<a class="player-link" href="playerStats.html?playerId=${encodeURIComponent(p.id)}&amp;period=${period}">${escapeHtml(p.name)}</a>`;
+  }
+
+  /** Escape the surrounding note and link only the named opponent. */
+  function insightText(note) {
+    const other = note.opponent;
+    const start = other ? note.text.lastIndexOf(other.name) : -1;
+    if (start < 0) return escapeHtml(note.text);
+    return escapeHtml(note.text.slice(0, start)) + playerLink(other) + escapeHtml(note.text.slice(start + other.name.length));
+  }
+
   const num = (n, d = 0) => Number(n).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
   const pad = (n) => String(n).padStart(2, "0");
   const fmtDate = (ts) => new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -81,6 +95,7 @@
     renderTrend();
     renderCompare();
     renderScoring();
+    renderSignatures();
     renderByType();
     renderActivity();
     renderH2H();
@@ -123,7 +138,7 @@
         const streak = p.streak.type === "W" && p.streak.length >= 2 ? `<span class="badge-streak"><i class="fas fa-fire me-1"></i>${p.streak.length} wins in a row</span>` : "";
         return `<article class="hero" style="--pc:${colorOf(p.id)}">
           <div class="hero-top"><div class="avatar">${escapeHtml(initials(p.name))}</div>
-            <div style="min-width:0"><div class="hero-name">${escapeHtml(p.name)}</div>
+            <div style="min-width:0"><div class="hero-name">${playerLink(p)}</div>
             <div class="hero-sub">#${p.rank} of ${p.players_total} &middot; ${p.games} game${p.games === 1 ? "" : "s"}</div></div></div>
           <div class="hero-stats">
             <div><b>${p.darts ? num(p.average, 1) : "-"}${trend}</b><span>3-dart avg</span></div>
@@ -141,9 +156,9 @@
     $("highlights").innerHTML = data.profiles
       .map((p) => {
         const items = p.insights.length
-          ? p.insights.map((i) => `<div class="insight">${icon(i.icon)}<span>${escapeHtml(i.text)}</span></div>`).join("")
+          ? p.insights.map((i) => `<div class="insight">${icon(i.icon)}<span>${insightText(i)}</span></div>`).join("")
           : '<div class="muted-note">Play a few more games to see highlights.</div>';
-        return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${escapeHtml(p.name)}</div>${items}</div>`;
+        return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${playerLink(p)}</div>${items}</div>`;
       })
       .join("");
   }
@@ -153,7 +168,7 @@
     const box = $("trend");
     const windowN = Number($("trend-window").value);
     const series = data.profiles.map((p) => ({ p, color: colorOf(p.id), pts: p.series.slice(-windowN) })).filter((s) => s.pts.length);
-    $("trend-legend").innerHTML = data.profiles.map((p) => `<span style="--pc:${colorOf(p.id)}"><i class="swatch"></i>${escapeHtml(p.name)}</span>`).join("");
+    $("trend-legend").innerHTML = data.profiles.map((p) => `<span style="--pc:${colorOf(p.id)}"><i class="swatch"></i>${playerLink(p)}</span>`).join("");
     if (!series.length) {
       box.innerHTML = '<div class="muted-note">Not enough games yet.</div>';
       return;
@@ -283,7 +298,7 @@
         ["Sets won - lost", (p) => (p.sets_won + p.sets_lost ? p.sets_won - p.sets_lost : null), (v, p) => `${p.sets_won} - ${p.sets_lost}`, "max"],
       ]],
     ];
-    const head = `<tr><th>&nbsp;</th>${P.map((p) => `<th class="num" style="--pc:${colorOf(p.id)}"><span class="swatch"></span>${escapeHtml(p.name)}</th>`).join("")}</tr>`;
+    const head = `<tr><th>&nbsp;</th>${P.map((p) => `<th class="num" style="--pc:${colorOf(p.id)}"><span class="swatch"></span>${playerLink(p)}</th>`).join("")}</tr>`;
     const body = sections
       .map(([title, rows]) => {
         const html = rows
@@ -313,7 +328,7 @@
         const d = p.distribution;
         const total = Math.max(1, d.rounds);
         const seg = (cls, value, label) => `<i class="${cls}" style="width:${(value / total) * 100}%" title="${label}: ${value} (${num((value / total) * 100, 1)}%)"></i>`;
-        return `<div class="stack-row"><div class="stack-name" style="color:${colorOf(p.id)}">${escapeHtml(p.name)}</div>
+        return `<div class="stack-row"><div class="stack-name" style="color:${colorOf(p.id)}">${playerLink(p)}</div>
           <div class="stack">${seg("s180", d.r180, "180")}${seg("s100", d.r100, "100-179")}${seg("s60", d.r60, "60-99")}${seg("srest", d.rest, "Under 60")}</div>
           <div class="stack-figures"><span><b>${d.r180}</b> x 180</span><span><b>${d.r100}</b> x 100-179</span><span><b>${d.r60}</b> x 60-99</span><span><b>${d.rest}</b> under 60</span><span>of <b>${num(d.rounds)}</b> rounds</span></div></div>`;
       })
@@ -322,6 +337,26 @@
   }
 
   // By game, activity ---------------------------------------------------------
+  /** Distinguish untracked combinations from zero hits. Total scores include older games. */
+  function renderSignatures() {
+    $("signature-visits").innerHTML = data.profiles.map(p => {
+      const v = p.signature_visits;
+      const rows = [
+        ["Classic (26)", "5 · 20 · 1", v?.classic],
+        ["Shanghai", "20 · D20 · T20", v?.shanghai],
+        ["Champagne", "Bull · Bull · D16", v?.champagne],
+        ["Big Fish", "T20 · T20 · Bull", v?.big_fish],
+      ].map(([label, darts, count]) => `<tr><td><b>${label}</b></td><td>${darts}</td><td><b>${count ?? "—"}</b></td></tr>`).join("");
+      return `<div class="subcard" style="--pc:${colorOf(p.id)}">
+        <div class="subcard-title"><span class="swatch"></span>${playerLink(p)}</div>
+        <table class="mini-table"><tbody>${rows}</tbody></table>
+        <div class="muted-note"><span>Games with combination tracking</span> ${v?.tracked ?? 0} / ${p.games}</div>
+        <div class="mt-2"><span>All games in period</span> · <b>${p.n140}</b> × 140 · <b>${p.n180}</b> × 180</div>
+      </div>`;
+    }).join("");
+  }
+
+  /** Group X01 results by starting score for each player. */
   function renderByType() {
     $("by-type").innerHTML = data.profiles
       .map((p) => {
@@ -329,7 +364,7 @@
           .map((t) => `<tr><td><b>${escapeHtml(t.type)}</b></td><td>${t.games} game${t.games === 1 ? "" : "s"}</td>
             <td><span class="rate-bar"><i style="width:${t.win_rate}%"></i></span>${num(t.win_rate, 0)}%</td><td>${t.darts ? num(t.average, 1) : "-"}</td></tr>`)
           .join("");
-        return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${escapeHtml(p.name)}</div>
+        return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${playerLink(p)}</div>
           <table class="mini-table"><tbody>${rows}</tbody></table></div>`;
       })
       .join("");
@@ -350,7 +385,7 @@
     const P = data.profiles;
     if (P.length > 1) {
       const find = (a, b) => data.pairs.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
-      const head = `<tr><th>&nbsp;</th>${P.map((p) => `<th class="num" style="--pc:${colorOf(p.id)}"><span style="color:${colorOf(p.id)}">${escapeHtml(p.name)}</span></th>`).join("")}</tr>`;
+      const head = `<tr><th>&nbsp;</th>${P.map((p) => `<th class="num" style="--pc:${colorOf(p.id)}"><span style="color:${colorOf(p.id)}">${playerLink(p)}</span></th>`).join("")}</tr>`;
       const rows = P.map((a) => {
         const cells = P.map((b) => {
           if (a.id === b.id) return '<td class="num text-muted">-</td>';
@@ -360,7 +395,7 @@
           const losses = pair.a === a.id ? pair.b_wins : pair.a_wins;
           return `<td class="num ${wins > losses ? "h2h-win" : ""}">${wins} - ${losses}</td>`;
         }).join("");
-        return `<tr><td class="name" style="color:${colorOf(a.id)}">${escapeHtml(a.name)}</td>${cells}</tr>`;
+        return `<tr><td class="name" style="color:${colorOf(a.id)}">${playerLink(a)}</td>${cells}</tr>`;
       }).join("");
       $("h2h-matrix").innerHTML = `<div class="muted-note" style="margin-bottom:.6rem">Wins - losses of the player in the row against the player in the column.</div><div class="compare-wrap"><table class="stat-table"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
     } else {
@@ -368,9 +403,9 @@
     }
     $("opponents").innerHTML = P.map((p) => {
       const rows = p.opponents.slice(0, 6)
-        .map((o) => `<tr><td><b>${escapeHtml(o.name)}</b></td><td>${o.wins} - ${o.losses}</td><td><span class="rate-bar"><i style="width:${o.win_rate}%"></i></span>${num(o.win_rate, 0)}%</td></tr>`)
+        .map((o) => `<tr><td><b>${playerLink(o)}</b></td><td>${o.wins} - ${o.losses}</td><td><span class="rate-bar"><i style="width:${o.win_rate}%"></i></span>${num(o.win_rate, 0)}%</td></tr>`)
         .join("");
-      return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${escapeHtml(p.name)} against</div>
+      return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${playerLink(p)} against</div>
         ${rows ? `<table class="mini-table"><tbody>${rows}</tbody></table>` : '<div class="muted-note">No games against other players yet.</div>'}</div>`;
     }).join("");
   }
@@ -381,11 +416,11 @@
         const r = p.records;
         const line = (ic, label, rec, format) => {
           if (!rec) return "";
-          const sub = `${fmtDate(rec.ts)}${rec.opponents && rec.opponents.length ? " &middot; vs " + escapeHtml(rec.opponents.join(", ")) : ""}`;
+          const sub = `${fmtDate(rec.ts)}${rec.opponents && rec.opponents.length ? " &middot; vs " + rec.opponents.map((name, i) => playerLink({ name, id: rec.opponent_ids?.[i] })).join(", ") : ""}`;
           return `<div class="record"><i class="fas ${ic}"></i><div class="record-label">${label}<small>${sub}</small></div><div class="record-value">${format(rec.value)}</div></div>`;
         };
         const streak = p.best_streak >= 2 ? `<div class="record"><i class="fas fa-fire"></i><div class="record-label">Longest winning streak</div><div class="record-value">${p.best_streak}</div></div>` : "";
-        return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${escapeHtml(p.name)}</div>
+        return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${playerLink(p)}</div>
           ${line("fa-star", "Best game average", r.best_average, (v) => num(v, 1))}
           ${line("fa-bullseye", "Highest round", r.highest_round, (v) => v)}
           ${line("fa-crosshairs", "Most 180s in a game", r.most_180s, (v) => v)}
@@ -406,7 +441,7 @@
         const recent = r.recent
           .map((t) => `<a class="record" href="tournament.html?id=${t.id}"><i class="fas ${t.rank === 1 ? "fa-trophy" : "fa-medal"}"></i><div class="record-label">${escapeHtml(t.name)}<small>${fmtDate(Date.parse(String(t.finished_at).replace(" ", "T")) / 1000)} &middot; ${t.players} players</small></div><div class="record-value">${place(t.rank)}</div></a>`)
           .join("");
-        return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${escapeHtml(p.name)}</div>
+        return `<div class="subcard" style="--pc:${colorOf(p.id)}"><div class="subcard-title"><span class="swatch"></span>${playerLink(p)}</div>
           <div class="hero-stats">
             <div><b>${r.titles}</b><span>Titles</span></div>
             <div><b>${r.finals}</b><span>Finals</span></div>
@@ -428,7 +463,7 @@
             const chips = g.players
               .map((p) => {
                 const mine = data.selected.includes(p.id);
-                return `<span class="chip ${p.won ? "winner" : ""}" ${mine ? `style="border-color:${colorOf(p.id)}"` : ""}>${p.won ? '<i class="fas fa-trophy"></i>' : ""}<span class="chip-name">${escapeHtml(p.name)}</span><span class="chip-score">${p.score}</span></span>`;
+                return `<span class="chip ${p.won ? "winner" : ""}" ${mine ? `style="border-color:${colorOf(p.id)}"` : ""}>${p.won ? '<i class="fas fa-trophy"></i>' : ""}<span class="chip-name">${playerLink(p)}</span><span class="chip-score">${p.score}</span></span>`;
               })
               .join("");
             return `<div class="recent-row"><div class="g-date"><b>${fmtDate(g.end_ts)}</b><small>${fmtDuration(g.duration)} min</small></div>

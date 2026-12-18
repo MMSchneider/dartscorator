@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Check fresh SQLite files, migration paths, integrity and backup recovery. */
 const assert = require("node:assert/strict");
 const { mkdtemp, readdir, rm, stat, writeFile } = require("node:fs/promises");
 const { homedir, tmpdir } = require("node:os");
@@ -75,7 +76,7 @@ test("a fresh file installs the complete schema and opens every connection with 
     .all().map(({ name }) => name);
   assert.deepEqual(tables, [
     "active_games", "cricket_player_stats", "game_history", "game_player_stats", "game_settings",
-    "player_averages", "player_name_audio", "players", "remote_key_queues", "remote_key_receipts", "royale_minigame_records", "royale_player_stats", "selected_players",
+    "player_averages", "player_name_audio", "players", "remote_key_queues", "remote_key_receipts", "royale_minigame_records", "royale_player_stats", "selected_players", "signature_visits",
     "tournament_board_clients", "tournament_board_publishers", "tournament_matches", "tournament_players",
     "tournament_token_key", "tournaments",
   ]);
@@ -125,6 +126,7 @@ test("the receipt migration preserves the version 4 keypad queue and cursor", as
   const old = open(file);
   old.exec(`
     DROP TRIGGER touch_game_settings;
+    DROP TABLE signature_visits;
     DROP TABLE royale_minigame_records;
     DROP TABLE royale_player_stats;
     ALTER TABLE game_settings DROP COLUMN royale_config;
@@ -151,6 +153,7 @@ test("the display migration preserves the newest running claim on each already a
   const old = open(file);
   old.exec(`
     DROP TRIGGER touch_game_settings;
+    DROP TABLE signature_visits;
     DROP TABLE royale_minigame_records;
     DROP TABLE royale_player_stats;
     ALTER TABLE game_settings DROP COLUMN royale_config;

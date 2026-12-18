@@ -152,7 +152,48 @@ class GameData {
         ],
     };
   }
-  //m7p4m3zy
+  /** A fresh set of counters distinguishes a tracked game from a legacy result. */
+  emptySignatureVisits() {
+    return { classic: 0, shanghai: 0, champagne: 0, big_fish: 0 };
+  }
+
+  /** Create independent per-game counters for a roster member, leaving career totals intact. */
+  newGameStats(player) {
+    return {
+      currentGamePlayedAgainst: this.players.filter(other => other !== player).map(other => other.name),
+      currentGameThrows: 0,
+      signatureVisits: this.emptySignatureVisits(),
+      currentTotalGamePoints: 0,
+      currentNumberOf180s: 0,
+      currentNumberOf140s: 0,
+      currentNumberOf100plus: 0,
+      currentNumberOf60plus: 0,
+      currentHighestTotal: 0,
+      currentLegAverage: 0,
+      currentGameAverage: 0,
+
+      currentNumberOfLegsWon: 0,
+      currentNumberOfLegsPlayed: 0,
+      currentNumberOfLegsLost: 0,
+
+      currentNumberOfSetsWon: 0,
+      currentNumberOfSetsPlayed: 0,
+      currentNumberOfSetsLost: 0,
+
+      currentNumberOfGamesWon: 0,
+      currentNumberOfGamesLost: 0,
+      currentNumberOfGamesPlayed: 0,
+
+      currentGameWonAgainst: [],
+      currentGameLostAgainst: [],
+
+      currentCheckoutQuote: 0,
+      currentCheckoutOpportunities: 0,
+      currentSuccessfulCheckouts: 0,
+    };
+  }
+
+  /** Initialize the selected roster and first game, retaining any loaded career statistics. */
   gameInit(initialScore = parseInt(this.gameType)) {
     this.initialScore = initialScore;
 
@@ -240,43 +281,7 @@ class GameData {
         allTime60plus:
           player.playerStats?.allTime60plus || player.allTime60plus || 0,
 
-        // gamePlayedAgainst: player.playerStats?.gamePlayedAgainst || [],
-        // gameWonAgainst: player.playerStats?.gameWonAgainst || [],
-        // gameLostAgainst: player.playerStats?.gameLostAgainst || [],
-
-        // throwStats: player.playerStats?.throwStats || [],
-        // setThrowStats: player.playerStats?.setThrowStats || [],
-        currentGamePlayedAgainst: [],
-        currentGameThrows: 0,
-        currentTotalGamePoints: 0,
-        currentNumberOf180s: 0,
-        currentNumberOf140s: 0,
-        currentNumberOf100plus: 0,
-        currentNumberOf60plus: 0,
-        currentHighestTotal: 0,
-        currentLegAverage: 0,
-        currentGameAverage: 0,
-
-        currentNumberOfLegsWon: 0,
-        currentNumberOfLegsPlayed: 0,
-        currentNumberOfLegsLost: 0,
-
-        currentNumberOfSetsWon: 0,
-        currentNumberOfSetsPlayed: 0,
-        currentNumberOfSetsLost: 0,
-
-        currentNumberOfGamesWon: 0,
-        currentNumberOfGamesLost: 0,
-        currentNumberOfGamesPlayed: 0,
-
-        currentGameWonAgainst: [],
-        currentGameLostAgainst: [],
-
-        currentCheckoutQuote: 0,
-        currentCheckoutOpportunities: 0,
-        currentSuccessfulCheckouts: 0,
-
-        //Use global gameStartDateTime
+        ...this.newGameStats(player),
       },
 
       LegPoints: player.LegPoints || 0,
@@ -351,15 +356,6 @@ class GameData {
       //   .map(() => Array(3).fill(0));
     });
 
-    //Add all player names to the gamePlayedAgainst array
-    this.players.forEach((player) => {
-      this.players.forEach((opponent) => {
-        if (player.name !== opponent.name) {
-          player.playerStats.currentGamePlayedAgainst.push(opponent.name);
-        }
-      });
-    });
-
     this.createSnapshot();
     updatePlayerCards(); // Add this line to ensure cards are shown
     if (this.keyserverConnected) welcomeKeyserver();
@@ -394,13 +390,9 @@ class GameData {
   // Games with a leg state of their own put the first player of the new order on turn (X01 has nothing to do)
   restartLegForFirstPlayer() {}
 
-  // Throw Handling
+  /** Apply a keypad dart, rejecting busts before recording combinations and snapshots. */
   handleThrow(value) {
     if (this.interceptThrow(value)) return;
-    // Example usage:
-    const stats = gameData.getThrowStats(0, 10); // Get player 0's stats for number 20
-    //console.log("Stats: ", stats); // { single: 5, double: 2, triple: 1 }
-
     //Reset blinking for Undo
     if (this.undoActive) blinkingOff();
     this.undoActive = false;
@@ -556,6 +548,13 @@ class GameData {
     // Calculate averages
     this.calculateAverages(this.currentPlayer);
 
+    // Count before a winning dart submits the result. Busts returned before throwListText changed.
+    // Old checkpoints without tracking stay untracked unless this is the player's first visit.
+    const stats = this.currentPlayer.playerStats;
+    if (!stats.signatureVisits && stats.currentGameThrows === 1) stats.signatureVisits = this.emptySignatureVisits();
+    const signature = this.signatureVisit();
+    if (signature && stats.signatureVisits) stats.signatureVisits[signature]++;
+
     // Check for win or bust conditions
     if (this.checkLegWin()) {
       window.DartScoratorVisits?.record(visitBeforeBust, "cancel");
@@ -567,7 +566,7 @@ class GameData {
       clearGameAudio();
       const score = this.currentPlayer.roundPoints;
       if (score === 0) showStatus(`${this.currentPlayer.name}: No score`, "{player}: No score", { player: this.currentPlayer.name });
-      else this.checkForCoolMessages();
+      else this.checkForCoolMessages(signature);
       announce(score, {
         playerId: this.currentPlayer.id,
         playerName: this.currentPlayer.name,
@@ -698,53 +697,27 @@ class GameData {
     debouncedDisplayGameDataOnKeyserver();
   }
 
-  checkForCoolMessages() {
+  /** Match actual fields in any order. For example, D10 does not count as S20. */
+  signatureVisit() {
+    if (this.throwListText.length !== 3) return null;
+    switch ([...this.throwListText].map(String).sort().join(",")) {
+      case "1,20,5": return "classic";
+      case "20,D20,T20": return "shanghai";
+      case "D16,D25,D25": return "champagne";
+      case "D25,T20,T20": return "big_fish";
+      default: return null;
+    }
+  }
+
+  /** Announce a regular completed visit using the same classification saved for statistics. */
+  checkForCoolMessages(signature) {
     if (this.currentPlayer.throws === 3) {
-      const throwList = [...this.throwList]; // Get array of current throws
-
-      // Klassiker (5, 20, 1 in any order)
-      if (
-        throwList.includes(5) &&
-        throwList.includes(20) &&
-        throwList.includes(1)
-      ) {
-        this.coolMessage = this.currentPlayer.name + this.messageKlassiker;
+      if (signature) {
+        const messages = { classic: this.messageKlassiker, shanghai: this.messageShanghai,
+          champagne: this.messageChampagne, big_fish: this.messageBigFish };
+        this.coolMessage = this.currentPlayer.name + messages[signature];
         showStatus(this.coolMessage);
-        playEventSound("classical");
-        return;
-      }
-
-      // Big Fish (T20, T20, Bull)
-      if (
-        throwList.filter((t) => t === 60).length >= 2 &&
-        throwList.includes(50)
-      ) {
-        this.coolMessage = this.currentPlayer.name + this.messageBigFish;
-        showStatus(this.coolMessage);
-        playEventSound("big_fish");
-        return;
-      }
-
-      // Champagne (Bull, Bull, D16)
-      if (
-        throwList.filter((t) => t === 50).length >= 2 &&
-        throwList.includes(32)
-      ) {
-        this.coolMessage = this.currentPlayer.name + this.messageChampagne;
-        showStatus(this.coolMessage);
-        playEventSound("champagne");
-        return;
-      }
-
-      // Shanghai (T20, 20, D20)
-      if (
-        throwList.includes(60) &&
-        throwList.includes(20) &&
-        throwList.includes(40)
-      ) {
-        this.coolMessage = this.currentPlayer.name + this.messageShanghai;
-        showStatus(this.coolMessage);
-        playEventSound("shanghai");
+        playEventSound(signature === "classic" ? "classical" : signature);
         return;
       }
 
@@ -1203,6 +1176,7 @@ class GameData {
     updatePlayerCards();
   }
 
+  /** Record the completed X01 game even if OK starts a rematch while the save is pending. */
   async handleGameWin() {
     // The game is over from this moment, not only after it was saved on the server: no more darts, no undo (the saved
     // game is final)
@@ -1256,7 +1230,11 @@ class GameData {
     updatePlayersAllTimeStats();
 
     // One call records the game and all statistics on the server; it is kept and re-sent until the server has it
+    const finishedId = this.gameId;
     const gameSaved = await finishGameOnServer();
+    if (this.emailSummary && gameSaved) sendGameStatEmail(finishedId);
+    // A late response must never finish the rematch or advance its starting player.
+    if (this.gameId !== finishedId) return;
     if (!gameSaved) {
       showStatus("Game not saved yet - it will be sent again automatically");
     }
@@ -1287,14 +1265,6 @@ class GameData {
     //   this.currentPlayer.playerStats.allTimeAverage
     // );
 
-    // Disable further throws
-    this.gameFinished = true;
-    if (this.emailSummary && gameSaved) {
-      console.log("---------------------> Sending GameStat Email:", this.gameFinished);
-      sendGameStatEmail(this.gameId);
-    } else {
-      console.log("E-mail summary is switched off in the game settings");
-    }
     updatePlayerCards();
     this.createSnapshot();
     this.nextPlayerLegSet();
@@ -1542,6 +1512,7 @@ class GameData {
     return (previous + 1) % count;
   }
 
+  /** Start a separate history entry with the same settings, rotating the first throw. */
   resetGame() {
     // Reset game state variables
     console.log("Resetting game state...");
@@ -1580,6 +1551,11 @@ class GameData {
 
     // Reset players
     this.players.forEach((player, index) => {
+      // The finish payload reads both the winner flag and the nested per-game statistics.
+      player.playerStats = { ...player.playerStats, ...this.newGameStats(player) };
+      player.numberOfGamesWon = 0;
+      player.numberOf60plus = 0;
+      player.roundThrows = 0;
       player.score = this.initialScore;
       player.throwList = [];
       player.throwListText = [];
@@ -1587,10 +1563,8 @@ class GameData {
       player.throws = 0;
       player.legThrows = 0;
       player.gameThrows = 0;
-      //player.playerStats.gameThrows = 0;
       player.totalLegPoints = 0;
       player.totalGamePoints = 0;
-      // player.playerStats.totalGamePoints = 0;
       player.busted = false;
       player.checkedIn = false;
       player.playerCard = [];
@@ -1599,14 +1573,11 @@ class GameData {
       player.currentThrows = [];
       player.currentThrowsText = [];
       player.highestTotal = 0; // Reset highest total for new game
-      // player.playerStats.highestTotal = 0; // Reset highest total for new game
       // Reset statistics
       player.legAverage = 0;
       player.gameAverage = 0;
-      // player.playerStats.gameAverage = 0;
       player.checkoutPossible = 0;
       player.checkoutOpportunities = 0;
-      // player.playerStats.checkoutOpportunities = 0;
       player.checkoutQuote = 0;
       player.successfulCheckouts = 0;
       player.numberOf180s = 0;
@@ -1614,11 +1585,6 @@ class GameData {
       player.numberOf100plus = 0;
       player.numberOfLegsWon = 0;
       player.numberOfSetsWon = 0;
-      //player.playerStats.numberOf180s = 0;
-      // player.playerStats.numberOf140s = 0;
-      // player.playerStats.numberOf100plus = 0;
-      //  player.playerStats.numberOfLegsWon = 0;
-      //  player.playerStats.numberOfSetsWon = 0;
 
       player.setThrows = 0;
       player.totalSetPoints = 0;
@@ -1628,15 +1594,9 @@ class GameData {
       this.throwStats[index] = Array(26)
         .fill(0)
         .map(() => Array(3).fill(0));
-      // player.playerStats.throwStats = this.throwStats[index] = Array(26)
-      //   .fill(0)
-      //   .map(() => Array(3).fill(0));
       this.setThrowStats[index] = Array(26)
         .fill(0)
         .map(() => Array(3).fill(0));
-      // player.playerStats.setThrowStats = this.setThrowStats[index] = Array(26)
-      //   .fill(0)
-      //   .map(() => Array(3).fill(0));
     });
     clearLastDisplayedCards(); // Add this line
     this.recordGameState = true;

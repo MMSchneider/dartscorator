@@ -1,0 +1,92 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/** Verify X01 rematch payloads and isolate a delayed result from the next game. */
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+/** Delay the first save until the next starter has thrown, then check both finish payloads. */
+async function checkRematch() {
+  const submitted = [];
+  let confirm;
+  const context = vm.createContext({
+    window: {
+      location: {},
+      DartScoratorFinish: {
+        send(payload) {
+          submitted.push(payload);
+          return new Promise(resolve => { confirm = resolve; });
+        },
+      },
+    },
+    console: { log() {} },
+    DartScoratorResult: { build() {}, render() {}, setSave() {} },
+    clearLastDisplayedCards() {}, updatePlayerCards() {}, showStatus() {}, playEventSound() {},
+  });
+  for (const file of ["GameData", "playerStats"]) {
+    vm.runInContext(fs.readFileSync(require.resolve("../../js/" + file + ".js"), "utf8"), context);
+  }
+  const game = context.gameData = new context.window.GameData();
+  game.createSnapshot = () => {};
+  game.players = [{ id: 1, name: "Alpha" }, { id: 2, name: "Bravo" }];
+  game.gameInit(501);
+  game.gameId = "first";
+  game.currentPlayer = game.players[0];
+  Object.assign(game.currentPlayer.playerStats, {
+    currentTotalGamePoints: 1002, currentGameThrows: 74, currentNumberOfLegsWon: 2,
+    currentNumberOfSetsWon: 1, currentSuccessfulCheckouts: 2, currentNumberOf60plus: 5,
+  });
+  const saving = game.handleGameWin();
+  game.resetGame();
+  assert.notEqual(game.gameId, "first");
+  assert.equal(game.currentPlayerIndex, 1);
+  assert.equal(game.players[0].playerStats.allTimeTotalGamePoints, 1002);
+  for (const player of game.players) {
+    assert.equal(player.numberOfGamesWon, 0);
+    for (const [key, value] of Object.entries(player.playerStats)) {
+      if (!key.startsWith("current")) continue;
+      if (key === "currentGamePlayedAgainst") assert.equal(value.length, 1);
+      else assert.equal(Array.isArray(value) ? value.length : value, 0, key);
+    }
+  }
+  game.currentPlayer.score -= 20;
+  confirm(true);
+  await saving;
+  assert.equal(game.gameFinished, false);
+  assert.equal(game.currentPlayer.score, 481);
+  assert.equal(submitted[0].players[0].playerStats.currentTotalGamePoints, 1002);
+  game.currentPlayer.numberOfGamesWon = 1;
+  const second = context.buildFinishPayload();
+  assert.equal(second.gameInfo.gameId, game.gameId);
+  assert.equal(second.gameInfo.winnerId, 2);
+  assert.equal(submitted[0].gameInfo.winnerId, 1);
+}
+
+checkRematch().catch(error => { console.error(error); process.exitCode = 1; });
+
+/** Match the exact three fields in any order, including bullseyes and rejected lookalikes. */
+function checkSignatures() {
+  const GameData = require("../../js/GameData.js");
+  for (const [darts, expected] of [
+    [[1, 5, 20], "classic"], [[5, "D10", 1], null], [[20, "T20", "D20"], "shanghai"],
+    [["D25", "D16", "D25"], "champagne"], [["D25", "T20", "T20"], "big_fish"],
+    [["T20", "T20"], null], [[20, 1, 5, 0], null],
+  ]) assert.equal(GameData.prototype.signatureVisit.call({ throwListText: darts }), expected);
+}
+checkSignatures();

@@ -23,7 +23,7 @@ import type { DatabaseSync } from "node:sqlite";
 /** Prepare a snapshot query for public summaries, ordered by status, newest creation time and descending ID. */
 export function tournamentListReader(db: DatabaseSync) {
   const tournaments = db.prepare(`
-    SELECT t.id, t.name, t.format, t.status, t.boards, t.created_at, winner.name AS winner,
+    SELECT t.id, t.name, t.format, t.status, t.boards, t.created_at, t.winner_id, winner.name AS winner,
            (SELECT COUNT(*) FROM tournament_players WHERE tournament_id = t.id) AS players,
            (SELECT COUNT(*) FROM tournament_matches WHERE tournament_id = t.id AND status = 'finished') AS done,
            (SELECT COUNT(*) FROM tournament_matches WHERE tournament_id = t.id AND status <> 'bye'

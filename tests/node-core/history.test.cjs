@@ -71,7 +71,7 @@ test("history preserves empty summaries and keeps target games out of the X01 to
   assert.deepEqual(totals, {
     games: 1, players: 2, seconds: 61, darts: 15, average: 66, n180: 1, highest: 180, first_ts: end, last_ts: end,
   });
-  assert.deepEqual(records, { best_average: { name: "Bravo", value: 60.1 }, highest_round: { name: "Alpha", value: 180 } });
+  assert.deepEqual(records, { best_average: { id: 20, name: "Bravo", value: 60.1 }, highest_round: { id: 19, name: "Alpha", value: 180 } });
 });
 
 test("deleting a result reverses career totals and preserves imported history gaps", (t) => {
@@ -346,4 +346,31 @@ test("standings and profiles pool darts and checkout opportunities by X01 out ru
   };
   assert.deepEqual(historyReader(db)().standings[0].by_out, expected);
   assert.deepEqual(playerStatsReader(db)("19", "all").profiles[0].by_out, expected);
+});
+
+test("signature visits follow game dates, retries and deletes, with no invented legacy counts", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  db.exec("INSERT INTO players (id, name, email) VALUES (19, 'Alpha', '')");
+  const record = resultRecorder(db);
+  const read = playerStatsReader(db);
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  const info = { gameId: "tracked", gameType: "501", gameFormat: "First to", winnerId: 19,
+    checkinRule: "Straight", checkoutRule: "Double", numSets: 1, numLegs: 1, gameEndDateTime: "2026-01-01T10:00:00Z" };
+  const counts = { classic: 1, shanghai: 2, champagne: 0, big_fish: 1 };
+  const rows = [{ id: 19, playerStats: { currentGameThrows: 15, signatureVisits: counts } }];
+  record(info, rows);
+  record(info, rows);
+  record({ ...info, gameId: "legacy" }, [{ id: 19, playerStats: { currentGameThrows: 6 } }]);
+  record({ ...info, gameId: "invalid" }, [{ id: 19, playerStats: { currentGameThrows: 3, signatureVisits: counts } }]);
+  record({ ...info, gameId: "new", gameEndDateTime: "2026-12-15T10:00:00Z" },
+    [{ id: 19, playerStats: { currentGameThrows: 12, signatureVisits: { ...counts, classic: 0 } } }]);
+  assert.equal(read("19", "30d", now).profiles[0].signature_visits.classic, 0);
+  assert.deepEqual({ ...read("19", "all", now).profiles[0].signature_visits },
+    { player_id: 19, tracked: 2, classic: 1, shanghai: 4, champagne: 0, big_fish: 2 });
+  resultDeleter(db)("tracked");
+  resultDeleter(db)("new");
+  assert.equal(read("19", "all", now).profiles[0].signature_visits, null);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM signature_visits").get().n, 0);
 });

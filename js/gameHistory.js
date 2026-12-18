@@ -20,7 +20,8 @@
 // Data: php/gameHistory.php. A game can be e-mailed from its details (php/emailGameStats.php) and deleted (php/deleteGame.php);
 // a game of a tournament can only be deleted together with its tournament.
 (function () {
-  const PAGE_SIZE = 15;
+  const PAGE_SIZE = 10;
+  const standingsToggle = document.getElementById("toggle-standings");
   const WEEKDAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
   const $ = (id) => document.getElementById(id);
   const els = {
@@ -40,6 +41,10 @@
 
   const escapeHtml = (text) =>
     String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  /** Link by stable ID and keep names from older responses readable. */
+  const playerLink = (p) => p.id
+    ? `<a class="player-link" href="playerStats.html?playerId=${encodeURIComponent(p.id)}">${escapeHtml(p.name)}</a>`
+    : escapeHtml(p.name);
   const pad = (n) => String(n).padStart(2, "0");
   const num = (n, d = 0) => Number(n).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
   const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) + "%" : "-");
@@ -82,10 +87,10 @@
       [fmtTotalTime(t.seconds), "Time at the board", ""],
       [num(t.darts), "X01 darts thrown", `Average ${num(t.average, 1)}`],
       [t.n180, "180s", t.highest ? `Highest round ${t.highest}` : ""],
-      [r.best_average ? num(r.best_average.value, 1) : "-", "Best game average", r.best_average ? r.best_average.name : ""],
+      [r.best_average ? num(r.best_average.value, 1) : "-", "Best game average", r.best_average],
     ];
     els.kpis.innerHTML = tiles
-      .map(([value, label, sub]) => `<div class="kpi"><div class="kpi-value">${escapeHtml(value)}</div><div class="kpi-label">${label}</div>${sub ? `<div class="kpi-sub">${escapeHtml(sub)}</div>` : ""}</div>`)
+      .map(([value, label, sub]) => `<div class="kpi"><div class="kpi-value">${escapeHtml(value)}</div><div class="kpi-label">${label}</div>${sub ? `<div class="kpi-sub">${typeof sub === "object" ? playerLink(sub) : escapeHtml(sub)}</div>` : ""}</div>`)
       .join("");
   }
 
@@ -103,10 +108,13 @@
       els.standings.innerHTML = "";
       return;
     }
-    const rows = data.standings
+    standingsToggle.hidden = data.standings.length <= 10;
+    const expanded = standingsToggle.getAttribute("aria-expanded") === "true";
+    standingsToggle.textContent = expanded ? "Show top 10" : "Show all players";
+    const rows = data.standings.slice(0, expanded ? data.standings.length : 10)
       .map((p, i) => {
         const form = p.form.map((r) => `<span class="form-box ${r === "W" ? "w" : ""}">${r}</span>`).join("");
-        return `<tr><td class="name"><div class="nm"><span class="rank">${i + 1}.</span><span>${escapeHtml(p.name)}</span></div></td>
+        return `<tr><td class="name"><div class="nm"><span class="rank">${i + 1}.</span><span>${playerLink(p)}</span></div></td>
           <td class="num hide-sm">${p.games}</td><td class="num">${p.wins}</td><td class="num">${num(p.win_rate, 0)}%</td>
           <td class="num">${p.average ? num(p.average, 1) : "-"}</td>
           ${outCell(p.by_out?.single)}${outCell(p.by_out?.double)}
@@ -120,6 +128,11 @@
       <th class="num">Double out<br><small>Avg / CO%</small></th>
       <th class="num hide-sm">Best avg</th><th class="num hide-sm">180s</th><th class="num hide-sm">High</th><th class="hide-sm">Form</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
+
+  standingsToggle.addEventListener("click", () => {
+    standingsToggle.setAttribute("aria-expanded", String(standingsToggle.getAttribute("aria-expanded") !== "true"));
+    renderStandings();
+  });
 
   // Filters -------------------------------------------------------------------
   const typeLabel = (type) => type === "around" ? "Around the World" : type;
@@ -178,7 +191,7 @@
 
   function chipsHtml(game) {
     return game.players
-      .map((p) => `<span class="chip ${p.id === game.winner_id ? "winner" : ""}">${p.id === game.winner_id ? '<i class="fas fa-trophy"></i>' : ""}<span class="chip-name">${escapeHtml(p.name)}</span><span class="chip-score">${score(game, p)}</span></span>`)
+      .map((p) => `<span class="chip ${p.id === game.winner_id ? "winner" : ""}">${p.id === game.winner_id ? '<i class="fas fa-trophy"></i>' : ""}<span class="chip-name">${playerLink(p)}</span><span class="chip-score">${score(game, p)}</span></span>`)
       .join("");
   }
 
@@ -192,20 +205,20 @@
     const metric = winner ? (around ? winner.points : num(winner.average, cricket ? 2 : 1)) : "–";
     const metricLabel = around ? "targets hit" : cricket ? "winner MPR" : game.winner_id ? "winner avg" : "avg";
     return `<article class="game" data-id="${escapeHtml(game.id)}">
-      <button type="button" class="game-row" aria-expanded="false">
+      <div class="game-row">
         <div class="g-date"><b>${escapeHtml(d.day)}</b><small>${escapeHtml(d.time)} &middot; ${fmtDuration(game.duration)} min</small></div>
         <div class="g-players">${chips}</div>
         <div class="g-meta"><span class="type-badge">${escapeHtml(typeLabel(game.type))}</span><small>${escapeHtml(format)}</small>${tournamentTag(game)}</div>
         <div class="g-avg"><b>${metric}</b><small>${metricLabel}</small></div>
-        <i class="fas fa-chevron-down chev"></i>
-      </button>
+        <button type="button" class="chev" aria-label="Toggle details" aria-expanded="false"><i class="fas fa-chevron-down"></i></button>
+      </div>
       <div class="game-details" hidden></div>
     </article>`;
   }
 
   function detailsHtml(game) {
     if (game.type === "around") {
-      const rows = game.players.map((p) => `<tr class="${p.id === game.winner_id ? "win" : ""}"><td class="name">${escapeHtml(p.name)}</td><td class="num">${p.points}</td><td class="num">${p.darts}</td><td class="num">${p.legs_won}</td><td class="num">${p.sets_won}</td></tr>`).join("");
+      const rows = game.players.map((p) => `<tr class="${p.id === game.winner_id ? "win" : ""}"><td class="name">${playerLink(p)}</td><td class="num">${p.points}</td><td class="num">${p.darts}</td><td class="num">${p.legs_won}</td><td class="num">${p.sets_won}</td></tr>`).join("");
       return `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th class="num">Targets hit</th><th class="num">Darts</th><th class="num">Legs won</th><th class="num">Sets won</th></tr></thead><tbody>${rows}</tbody></table></div>
         <div class="game-facts"><span>${escapeHtml(game.checkin)} · ${escapeHtml(game.checkout)}</span><span>Duration <b>${fmtDuration(game.duration)} min</b></span></div>
         <div class="game-actions"><a class="btn btn-sm btn-outline-primary" href="gameCompletionStats.html?gameId=${encodeURIComponent(game.id)}"><i class="fas fa-chart-column me-2"></i>Full details</a>
@@ -213,7 +226,7 @@
         <button type="button" class="btn btn-sm btn-outline-danger delete-game ms-auto"><i class="fas fa-trash me-2"></i>Delete</button></div>`;
     }
     if (game.type === "cricket") {
-      const rows = game.players.map((p) => `<tr class="${p.id === game.winner_id ? "win" : ""}"><td class="name">${escapeHtml(p.name)}</td><td class="num">${num(p.average, 2)}</td><td class="num">${p.points}</td><td class="num">${p.darts}</td><td class="num">${p.legs_won}-${p.legs_lost}</td></tr>`).join("");
+      const rows = game.players.map((p) => `<tr class="${p.id === game.winner_id ? "win" : ""}"><td class="name">${playerLink(p)}</td><td class="num">${num(p.average, 2)}</td><td class="num">${p.points}</td><td class="num">${p.darts}</td><td class="num">${p.legs_won}-${p.legs_lost}</td></tr>`).join("");
       return `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th class="num">MPR</th><th class="num">Points</th><th class="num">Darts</th><th class="num">Legs</th></tr></thead><tbody>${rows}</tbody></table></div>
         <div class="game-facts"><span>Variant <b>${escapeHtml(game.checkout)}</b></span><span>Duration <b>${fmtDuration(game.duration)} min</b></span></div>
         <div class="game-actions"><a class="btn btn-sm btn-outline-primary" href="gameCompletionStats.html?gameId=${encodeURIComponent(game.id)}"><i class="fas fa-chart-column me-2"></i>Cricket statistics</a>
@@ -224,7 +237,7 @@
     const rows = game.players
       .map(
         (p) => `<tr class="${p.id === game.winner_id ? "win" : ""}">
-        <td class="name"><div class="nm">${p.id === game.winner_id ? '<i class="fas fa-trophy" style="color:#7ee7b9"></i>' : ""}<span>${escapeHtml(p.name)}</span></div></td>
+        <td class="name"><div class="nm">${p.id === game.winner_id ? '<i class="fas fa-trophy" style="color:#7ee7b9"></i>' : ""}<span>${playerLink(p)}</span></div></td>
         <td class="num">${num(p.average, 1)}</td><td class="num">${p.darts}</td><td class="num">${p.highest || "-"}</td>
         <td class="num">${p.n180}</td><td class="num">${p.n100}</td><td class="num">${p.n60}</td>
         <td class="num">${p.co_opps ? `${pct(p.co_hits, p.co_opps)} <small class="text-muted">(${p.co_hits}/${p.co_opps})</small>` : "-"}</td>
@@ -280,15 +293,15 @@
   function tournamentHtml(t) {
     const games = gamesOfTournament(t.id);
     const d = dateParts(tournamentTs(t));
-    const winner = t.winner ? `<span class="chip winner"><i class="fas fa-trophy"></i><span class="chip-name">${escapeHtml(t.winner)}</span></span>` : "";
+    const winner = t.winner ? `<span class="chip winner"><i class="fas fa-trophy"></i><span class="chip-name">${playerLink({ id: t.winner_id, name: t.winner })}</span></span>` : "";
     return `<article class="game tournament" data-tid="${t.id}">
-      <button type="button" class="game-row" aria-expanded="false">
+      <div class="game-row">
         <div class="g-date"><b>${escapeHtml(t.name)}</b><small>${escapeHtml(d.day)} &middot; ${escapeHtml(formatName(t.format))}</small></div>
         <div class="g-players">${winner}<span class="chip"><span class="chip-name">${t.players} players</span></span></div>
         <div class="g-meta"><span class="type-badge t-status t-${escapeHtml(t.status)}">${escapeHtml(STATUS[t.status] || t.status)}</span><small>${t.done} of ${t.total} matches</small></div>
         <div class="g-avg"><b>${games.length}</b><small>games</small></div>
-        <i class="fas fa-chevron-down chev"></i>
-      </button>
+        <button type="button" class="chev" aria-label="Toggle details" aria-expanded="false"><i class="fas fa-chevron-down"></i></button>
+      </div>
       <div class="game-details" hidden></div>
     </article>`;
   }
@@ -406,7 +419,7 @@
     if (open && !details.innerHTML) details.innerHTML = build();
     details.hidden = !open;
     article.classList.toggle("open", open);
-    article.querySelector(".game-row").setAttribute("aria-expanded", String(open));
+    article.querySelector(".chev").setAttribute("aria-expanded", String(open));
   }
 
   // Events --------------------------------------------------------------------
@@ -444,7 +457,7 @@
       return;
     }
 
-    if (event.target.closest(".game-row")) toggleDetails(article, () => detailsHtml(game));
+    if (!event.target.closest("a") && event.target.closest(".game-row")) toggleDetails(article, () => detailsHtml(game));
   });
 
   els.tournamentList.addEventListener("click", (event) => {
@@ -452,7 +465,7 @@
     if (!article) return;
     const t = tournamentById(Number(article.dataset.tid));
     if (event.target.closest(".delete-tournament")) askDeleteTournament(t);
-    else if (event.target.closest(".game-row")) toggleDetails(article, () => tournamentDetailsHtml(t));
+    else if (!event.target.closest("a") && event.target.closest(".game-row")) toggleDetails(article, () => tournamentDetailsHtml(t));
   });
 
   els.deleteConfirm.addEventListener("click", confirmDelete);
