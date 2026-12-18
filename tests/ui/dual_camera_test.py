@@ -48,7 +48,7 @@ def serve(route):
         })
     elif url.path == "/php/ui_preferences.php":
         route.fulfill(content_type="text/javascript", body="")
-    elif url.path.startswith(("/js/", "/css/", "/images/")) or url.path == "/dual-camera.html":
+    elif url.path.startswith(("/js/", "/css/", "/images/")) or url.path in ("/dual-camera.html", "/display.html"):
         route.fulfill(path=ROOT / url.path.lstrip("/"))
     else:
         route.fulfill(status=404)
@@ -155,6 +155,40 @@ def check_shared_display(browser):
         assert page.evaluate("window.sent") == ["O", "J", "N", "K"]
 
 
+def check_camera_rotation(browser):
+    """An immediate snapshot with no subsequent throws must start and sustain the rotation."""
+    with browser.new_context(base_url="http://app.test") as context:
+        context.route("**/*", serve)
+        context.add_init_script("""{
+          const fetchReal = window.fetch;
+          window.fetch = (url, opts) => {
+            const path = new URL(url, location.href);
+            if (path.pathname === "/api/display-slides") {
+              return Promise.resolve(Response.json({game:{
+                mode:"camera",order:["dual","live"],
+                slides:{dual:{on:true,seconds:3},live:{on:true,seconds:3}}
+              }}));
+            }
+            if (path.pathname === "/api/live-state") {
+              if (path.searchParams.get("since") !== "-1") return new Promise(() => {});
+              window.firstStateReady = document.readyState;
+              return Promise.resolve(Response.json({
+                version:1,active:true,game_id:"test",game:{type:"501",checkout:"Double",leg:1},
+                players:[{name:"Player",score:501,active:true,throws:[]}],events:[]
+              }));
+            }
+            return fetchReal(url,opts);
+          };
+        }""")
+        page = context.new_page()
+        page.goto("/display.html")
+        frame = page.locator("#tv-dual")
+        expect(frame).to_be_visible()
+        assert page.evaluate("window.firstStateReady") != "loading"
+        expect(frame).to_have_count(0)
+        expect(frame).to_be_visible()
+
+
 def check_recovery(browser):
     """Simulate a poisoned decoder followed by a stalled decode and verify recovery in place."""
     with browser.new_context(base_url="http://app.test") as context:
@@ -201,5 +235,6 @@ if __name__ == "__main__":
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
         check(browser)
         check_shared_display(browser)
+        check_camera_rotation(browser)
         check_recovery(browser)
         browser.close()

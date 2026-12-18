@@ -17,7 +17,7 @@
  */
 
 // Beamer display: shows the live state of the running game (published by game.html through
-// php/live_state.php). No input, everything animates itself. Needs no framework.
+// the live-state API). Keyboard input is handled separately by displayKeyboard.js.
 (function () {
   "use strict";
   const t = (source, values) => window.DartScoratorLanguage?.text(source, values) ?? source;
@@ -492,5 +492,9 @@
   const ticker = createTicker(document.getElementById("ticker-track"), () => state);
 
   setIdle(true);
-  poll();
+  // The slideshow and game-specific views register after this script. A fast initial
+  // response must reach those listeners even if the state version never changes.
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", poll, { once: true });
+  } else poll();
 })();
