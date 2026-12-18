@@ -1,0 +1,16 @@
+# Only first-party trainer code belongs in the build context.
+**
+!requirements-training-cpu.txt
+!src/
+src/**
+!src/*.py
+!training/
+training/**
+!training/*.py
+!configs/
+configs/**
+!configs/deepdarts_d2.yaml
+!predict.py
+!models/
+models/**
+!models/deepdarts_d2.onnx

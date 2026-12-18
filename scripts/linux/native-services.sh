@@ -20,12 +20,14 @@
 read_service_ports() {
   vision_port=0
   vision2_port=0
+  vision3_port=0
   keypad_port=0
   commentary_port=0
   vision_ai=0
   if [[ -f $runtime/vision/port ]]; then read -r vision_port < "$runtime/vision/port" || return 1; fi
   # Vision 2 is installed with Vision and only exists in runtimes built from a source that includes it.
   if [[ -f $runtime/vision2/port ]]; then read -r vision2_port < "$runtime/vision2/port" || return 1; fi
+  if [[ -f $runtime/vision3/port ]]; then read -r vision3_port < "$runtime/vision3/port" || return 1; fi
   # The marker keeps the AI runtime across upgrades, because every install rebuilds the virtual environment.
   if [[ -f $runtime/vision/ai ]]; then vision_ai=1; fi
   if [[ -f $runtime/keyserver/port ]]; then read -r keypad_port < "$runtime/keyserver/port" || return 1; fi
@@ -33,14 +35,19 @@ read_service_ports() {
   validate_service_ports
 }
 
-# Choose the private Vision 2 port: the first free number from 18087 that no other service uses.
-choose_vision2_port() {
+# Assign two distinct private ports, skipping existing service settings.
+choose_vision_ports() {
   vision2_port=0
+  vision3_port=0
   [[ $vision_port != 0 ]] || return 0
   local candidate
   for candidate in 18087 18088 18089 18090 18091 18092; do
     if [[ $candidate != "$port" && $candidate != "$vision_port" && $candidate != "$keypad_port" && $candidate != "$commentary_port" ]]; then
-      vision2_port=$candidate
+      if [[ $vision2_port == 0 ]]; then
+        vision2_port=$candidate
+        continue
+      fi
+      vision3_port=$candidate
       return 0
     fi
   done
@@ -52,6 +59,10 @@ validate_service_ports() {
   if [[ $vision_port != 0 ]]; then valid_port "$vision_port" && [[ $vision_port != "$port" ]] || return 1; fi
   if [[ $vision2_port != 0 ]]; then
     valid_port "$vision2_port" && [[ $vision2_port != "$port" && $vision2_port != "$vision_port" ]] || return 1
+  fi
+  if [[ $vision3_port != 0 ]]; then
+    valid_port "$vision3_port" && [[ $vision_port != 0 && $vision3_port != "$port" && $vision3_port != "$vision_port" &&
+      $vision3_port != "$vision2_port" && $vision3_port != "$keypad_port" && $vision3_port != "$commentary_port" ]] || return 1
   fi
   if [[ $keypad_port != 0 ]]; then
     valid_port "$keypad_port" && [[ $keypad_port != "$port" && $keypad_port != "$vision_port" && $keypad_port != "$vision2_port" ]] || return 1
@@ -166,6 +177,52 @@ relocate_service_venv() {
   printf 'home = %s\ninclude-system-site-packages = false\n' "$runtime/python/bin" > "$environment/pyvenv.cfg"
 }
 
+# The private ZIP contains a pickle. Only unpack the exact verified distribution into
+# the private worker directory. Keep the ZIP across upgrades, outside the web root.
+stage_vision3_training() {
+  local source=$1 target=$stage/vision3 name=DartScorator-Vision3-Training.zip
+  local checksum=e4030ff614ca26441a9adf070552b68fab4fcdcb071076f2842e656fd03d9079
+  local cache=$data/$name python=$target/venv/bin/python
+  if [[ ! -f $source/$name && ! -f $cache ]]; then
+    if [[ $(uname -m) == x86_64 ]] && ! grep -qw avx /proc/cpuinfo; then
+      printf 'unsupported-cpu\n' > "$target/training.status"
+      printf 'Local X01 learning is available. For detector training choose Add computer in Vision 3 > Detector training.\n'
+      return 0
+    fi
+    printf 'Vision 3 includes X01 learning. For optional detector training place %s next to install.sh and rerun setup.\n' "$name"
+    return 0
+  fi
+  if [[ -f $source/$name ]]; then
+    install -m 600 -- "$source/$name" "$stage/$name"
+  else
+    install -m 600 -- "$cache" "$stage/$name"
+  fi
+  printf '%s  %s\n' "$checksum" "$stage/$name" | sha256sum --check --status ||
+    fail "Vision 3 training pack verification failed. Replace $name with the original private ZIP."
+  "$stage/python/bin/python3" -m zipfile -e "$stage/$name" "$target"
+  mv -f -- "$stage/$name" "$cache"
+  printf 'Vision 3 private training pack verified and installed.\n'
+  if [[ $(uname -m) == x86_64 ]] && ! grep -qw avx /proc/cpuinfo; then
+    printf 'no-avx\n' > "$target/training.status"
+    printf 'Detector training requires AVX on x86-64. Keeping OpenCV and local X01 learning.\n'
+    return 0
+  fi
+  # Probe a separate environment before selecting TensorFlow. The ordinary Vision
+  # interpreter remains usable even on a machine without compatible training wheels.
+  printf 'Installing and checking the Vision 3 detector training environment…\n'
+  if "$stage/python/bin/python3" -m venv "$target/venv" &&
+      "$python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
+        -r "$target/requirements-training-cpu.txt" psutil==7.1.3 &&
+      "$python" -B "$target/training/smoke_training.py"; then
+    relocate_service_venv "$target/venv"
+    printf 'ready\n' > "$target/training.status"
+    printf 'Vision 3 detector training is ready. Enable it from Detector training when needed.\n'
+  else
+    printf 'failed\n' > "$target/training.status"
+    printf 'Detector training setup failed. Keeping OpenCV and local X01 learning. Check the setup output above.\n' >&2
+  fi
+}
+
 # Build selected services before stopping the current app. Keep the system's Python environment out of setup.
 build_services() (
   local source=$1 staged_app=$stage/app
@@ -177,7 +234,7 @@ build_services() (
     mkdir -- "$stage/vision"
     python3 -m venv "$stage/vision/venv"
     "$stage/vision/venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
-      -r "$source/vision/requirements.txt"
+      -r "$source/vision/requirements.txt" PyYAML==6.0.3 psutil==7.1.3
     "$stage/vision/venv/bin/python" -c 'import cv2, fastapi, uvicorn'
     if [[ $vision_ai == 1 ]]; then
       # OpenVINO publishes aarch64 wheels only for glibc 2.35 and newer (Ubuntu 22.04, Debian 12 or later).
@@ -199,6 +256,19 @@ build_services() (
       cp -R -- "$source/vision2/app" "$source/vision2/web" "$source/vision2/main.py" "$stage/vision2/"
       cp -- "$source/vision2/models/"*.onnx "$stage/vision2/models/" 2>/dev/null || true
       printf '%s\n' "$vision2_port" > "$stage/vision2/port"
+    fi
+    # Ship training code only. Load the optional private data from a verified pack.
+    if [[ $vision3_port != 0 ]]; then
+      mkdir -p -- "$stage/vision3/models"
+      cp -R -- "$source/vision3/"{configs,src,web,predict.py,webcam.py} "$stage/vision3/"
+      cp -- "$source/vision3/models/deepdarts_d2.onnx" "$stage/vision3/models/"
+      mkdir -p -- "$stage/vision3/training"
+      cp -- "$source/vision3/training/"*.py "$stage/vision3/training/"
+      # Include the public trainer kit only. The private pack stays outside the download.
+      cp -- "$source/vision3/"{requirements-training-cpu.txt,Dockerfile,.dockerignore,compose.yaml} "$stage/vision3/"
+      cp -R -- "$source/vision3/setup" "$stage/vision3/"
+      stage_vision3_training "$source"
+      printf '%s\n' "$vision3_port" > "$stage/vision3/port"
     fi
   fi
   if [[ $commentary_port != 0 ]]; then
@@ -246,6 +316,19 @@ start_services() {
       "VISION2_STOP_REQUEST=$runtime/vision2.stop" VISION2_HOST=127.0.0.1 "VISION2_PORT=$vision2_port" \
       PYTHONUNBUFFERED=1 "VISION2_DATA_DIR=$data/vision2" "VISION2_MODEL_DIR=$runtime/vision2/models" || return 1
   fi
+  if [[ $vision3_port != 0 ]]; then
+    local vision3_python=$runtime/vision/venv/bin/python
+    local -a training_env=()
+    if [[ -f $runtime/vision3/training.status && $(< "$runtime/vision3/training.status") == ready ]]; then
+      vision3_python=$runtime/vision3/venv/bin/python
+      training_env=("DEEPDARTS_TRAINING_PYTHON=$vision3_python" DEEPDARTS_BACKEND=tensorflow
+        "DEEPDARTS_WEIGHTS=$runtime/vision3/runs/deepdarts_d2/best.weights.h5")
+    fi
+    start_process vision3 "$vision3_python" "$runtime/vision3/webcam.py" "$runtime/vision3" \
+      "${training_env[@]}" \
+      "VISION3_STOP_REQUEST=$runtime/vision3.stop" "VISION3_PORT=$vision3_port" \
+      PYTHONUNBUFFERED=1 "VISION3_DATA_DIR=$data/vision3" || return 1
+  fi
   if [[ $commentary_port != 0 ]]; then
     start_process commentary "$node" "$app/commentary/server.js" "$app" \
       "${speech_env[@]}" "DARTS_COMMENTARY_STOP_REQUEST=$runtime/commentary.stop" || return 1
@@ -269,6 +352,9 @@ services_ready() {
   fi
   if [[ $vision_port != 0 ]]; then
     curl --noproxy '*' -fsS --max-time 2 "$base/vision-api/health" 2>/dev/null | grep -q 'dartscorator-vision' || return 1
+  fi
+  if [[ $vision3_port != 0 ]]; then
+    curl --noproxy '*' -fsS --max-time 2 "$base/vision3/api/vision" 2>/dev/null | grep -q '"enabled"' || return 1
   fi
   if [[ $commentary_port != 0 ]]; then
     curl --noproxy '*' -fsS --max-time 7 "$base/commentary-api/config" 2>/dev/null | "$node" -e '

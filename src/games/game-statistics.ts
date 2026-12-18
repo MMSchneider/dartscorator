@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Read scored games and compute shared X01 player statistics. */
 import type { DatabaseSync } from "node:sqlite";
 import { gameAverageScale } from "./career-statistics.js";
 
@@ -171,4 +172,36 @@ export function playerTotals(player: PlayerAggregate) {
 
 export function leaderboard(players: Iterable<PlayerAggregate>) {
   return [...players].map(playerTotals).sort((a, b) => b.wins - a.wins || b.win_rate - a.win_rate || b.average - a.average);
+}
+
+
+/** Pool X01 points and checkout counts by stored rule within the caller's filtered games. */
+export function outStatistics(games: ScoredGame[]) {
+  const empty = () => ({ points: 0, darts: 0, co_hits: 0, co_opps: 0 });
+  const totals = new Map<number, Record<"single" | "double", ReturnType<typeof empty>>>();
+  for (const game of games) {
+    if (!game.is_x01) continue;
+    const rule = game.checkout.trim().toLowerCase();
+    const key = rule === "straight" || rule === "single" ? "single" : rule === "double" ? "double" : null;
+    if (!key) continue;
+    for (const player of game.players) {
+      let pair = totals.get(player.id);
+      if (!pair) {
+        pair = { single: empty(), double: empty() };
+        totals.set(player.id, pair);
+      }
+      for (const field of ["points", "darts", "co_hits", "co_opps"] as const) pair[key][field] += player[field];
+    }
+  }
+
+  // Missing denominators must stay distinct from a measured zero in comparisons.
+  const metrics = ({ points, darts, co_hits, co_opps }: ReturnType<typeof empty>) => ({
+    average: darts ? points * 3 / darts : null,
+    co_rate: co_opps ? co_hits * 100 / co_opps : null,
+    co_hits, co_opps,
+  });
+  return (id: number) => {
+    const pair = totals.get(id);
+    return { single: metrics(pair?.single ?? empty()), double: metrics(pair?.double ?? empty()) };
+  };
 }

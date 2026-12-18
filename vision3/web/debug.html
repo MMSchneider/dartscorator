@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Inspect the saved detector view and preview changes to OpenCV filters. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera Testing &amp; Debug</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./vision.js"></script>
+</head>
+<body data-view="debug">
+  <nav class="vision-nav topbar-inner" aria-label="Vision 3">
+    <a href="./?setup" class="setup-link">Camera setup</a>
+    <a href="./">Live throw</a>
+    <a href="./debug" aria-current="page">Camera debug</a>
+    <a href="./training">Detector training</a>
+  </nav>
+  <main class="vision-page">
+    <header class="page-heading">
+      <div><h1>Camera debug</h1><p id="status" role="status"></p></div>
+      <button class="button secondary" id="reset-mask">Reset filters</button>
+    </header>
+    <section class="panel tool-panel">
+      <div class="pack-heading">
+        <h2>OpenCV preview</h2>
+        <button class="button primary" id="auto-mask" disabled>Auto-adjust on empty board</button>
+      </div>
+      <p id="filter-live"></p>
+      <p id="filter-status" role="status"></p>
+      <div class="filter-grid">
+        <label>Compare with
+          <select id="baseline"><option value="empty">Empty board</option><option value="active">Live comparison</option></select>
+        </label>
+        <label>Difference threshold <output for="threshold" id="threshold-value">18</output>
+          <input type="range" min="1" max="100" value="18" id="threshold">
+        </label>
+        <label>Noise filter <output for="kernel" id="kernel-value">3 × 3</output>
+          <input type="range" min="1" max="7" step="2" value="3" id="kernel">
+        </label>
+      </div>
+      <p>Manual changes are saved for this camera and affect the preview only. Auto-adjust also filters small specks in Live throw. Recalibrate after changing the reference or perspective.</p>
+    </section>
+    <div class="vision-views">
+      <section class="panel tool-panel">
+        <h2>Camera feed</h2>
+        <label class="overlay-toggle"><input id="show-mask" type="checkbox" checked><span class="switch"></span>Highlight changed pixels in amber</label>
+        <img id="frame" alt="Framed camera view" hidden>
+      </section>
+      <section class="panel tool-panel">
+        <h2>Change mask</h2>
+        <p id="mask-state" role="status"></p>
+        <img id="binary" alt="White pixels indicate changes inside the board" hidden>
+        <p>White shows changed areas inside the board. Black means unchanged or outside the scoring area.</p>
+      </section>
+      <section class="panel tool-panel">
+        <h2>Comparison image</h2>
+        <p id="comparison"></p>
+        <img id="comparison-image" alt="OpenCV comparison in grayscale" hidden>
+      </section>
+      <section class="panel tool-panel">
+        <h2>AI candidates</h2>
+        <p id="ai-note">Green marks accepted tips. Amber marks rejected tips.</p>
+        <img id="ai" alt="Detector tips on the same frame" hidden><ul id="candidates"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Verify stored game history, player comparisons and reports against disposable SQLite databases. */
 const assert = require("node:assert/strict");
 const { DatabaseSync } = require("node:sqlite");
 const test = require("node:test");
@@ -317,4 +318,32 @@ test("statistics mail bounds chart data and distinguishes report periods from pl
   assert.match(message.html, /Player &lt;1&gt;/);
   assert.match(message.html, /Game average of the last 15 games of each player \(six most active players\)/);
   assert.equal(message.trend.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+});
+
+test("standings and profiles pool darts and checkout opportunities by X01 out rule", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  db.exec("INSERT INTO players (id, name, email) VALUES (19, 'Alpha', '')");
+  const record = resultRecorder(db);
+  const games = [
+    ["Straight", 3, 60, 1, 1], ["Straight", 9, 120, 0, 3],
+    ["Double", 6, 100, 0, 2], ["Bulls", 3, 90, 1, 1],
+  ];
+  for (const [i, [checkoutRule, darts, points, hits, attempts]] of games.entries()) {
+    record({ gameId: "split-" + i, gameType: "501", gameFormat: "First to", winnerId: 19,
+      checkinRule: "Straight", checkoutRule, numSets: 1, numLegs: 1,
+    }, [{ id: 19, playerStats: {
+      currentGameThrows: darts, currentTotalGamePoints: points,
+      currentSuccessfulCheckouts: hits, currentCheckoutOpportunities: attempts,
+    } }]);
+    if (!i) assert.deepEqual(historyReader(db)().standings[0].by_out.double,
+      { average: null, co_rate: null, co_hits: 0, co_opps: 0 });
+  }
+  const expected = {
+    single: { average: 45, co_rate: 25, co_hits: 1, co_opps: 4 },
+    double: { average: 50, co_rate: 0, co_hits: 0, co_opps: 2 },
+  };
+  assert.deepEqual(historyReader(db)().standings[0].by_out, expected);
+  assert.deepEqual(playerStatsReader(db)("19", "all").profiles[0].by_out, expected);
 });

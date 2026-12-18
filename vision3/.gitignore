@@ -1,0 +1,32 @@
+# Local Python, editor and webcam state
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.webcam-run/
+.env*
+*.code-workspace
+*.sqlite*
+*.db
+*.log
+.DS_Store
+# Keep training tools but never commit local datasets, labels or camera captures.
+/training/*
+!/training/*.py
+/runs/
+/data/
+/captures/
+/labels_pkl/
+/cropped_images/
+*.pkl
+*.keras
+*.h5
+*.onnx
+!/models/deepdarts_d2.onnx
+
+# Private archive exports and per-frame images
+samples.jsonl
+*.jpg
+*.jpeg
+*.sqlite3*

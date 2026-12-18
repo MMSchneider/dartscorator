@@ -23,7 +23,7 @@ import { readTransaction } from "../database/transaction.js";
 import { legacyRound } from "../services/legacy-scalars.js";
 import { tournamentListReader } from "../tournaments/list.js";
 import {
-  addPlayerResult, leaderboard, minDartsForBestAverage, ratio, resultOrder, scoredGamesReader,
+  addPlayerResult, leaderboard, outStatistics, minDartsForBestAverage, ratio, resultOrder, scoredGamesReader,
   type PlayerAggregate, type ScoredGame,
 } from "./game-statistics.js";
 
@@ -63,6 +63,7 @@ function summarizeHistory(games: ScoredGame[]) {
     }
   }
 
+  const byOut = outStatistics(games);
   totals.players = standings.size;
   totals.average = legacyRound(ratio(totalPoints, totals.darts) * 3, 10);
   return {
@@ -71,7 +72,7 @@ function summarizeHistory(games: ScoredGame[]) {
       players: players.sort(resultOrder).map(player => ({ ...player, average: legacyRound(player.average, 100) })),
     })),
     standings: leaderboard(standings.values()).map(({ id, name, games, wins, win_rate, average, best_avg, n180, highest, form }) => ({
-      id, name, games, wins, n180, highest, form, win_rate: legacyRound(win_rate, 10),
+      by_out: byOut(id), id, name, games, wins, n180, highest, form, win_rate: legacyRound(win_rate, 10),
       average: legacyRound(average, 10), best_avg: legacyRound(best_avg, 10),
     })),
     totals,

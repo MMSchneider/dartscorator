@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* Dart Scorator - start page styles (index.html)
+/* Dart Scorator settings panels and controls (settings.html)
    Layout: one column on portrait / narrow screens, two columns on wide landscape screens.
    Font sizes are intentionally generous so the page stays readable from a distance. */
 
@@ -1670,3 +1670,170 @@ body {
 .ui-scale-control input { width: 100%; min-width: 0; min-height: 2rem; accent-color: #4c9aff; }
 .ui-scale-control output { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
 .ui-scale-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+
+/* Local learning mirrors the spacing, surface colors and hierarchy of Live throw. */
+#vision3-panel { --v3-line: #2e3537; --v3-card: #1a1e20; --v3-muted: #a4afaa; --v3-accent: #90c0ff; }
+#vision3-panel .vision31-nav { gap: .3rem; border-color: var(--v3-line); }
+#vision3-panel [role="tab"] { font-size: .92rem; font-weight: 600; }
+#v3-learning { font-size: 14px; color: #f1f3ed; }
+#vision3-panel .v3-heading h2 { font-size: 1.5rem; font-weight: 730; letter-spacing: -.02em; }
+#vision3-panel .v3-heading p { font-size: 15px; color: var(--v3-muted); margin: 0 0 .45rem; }
+#v3-worker { color: #90e2d1; font-size: 13px; }
+#v3-learning .vision-choices { grid-template-columns: repeat(auto-fit,minmax(min(100%,235px),1fr)); gap: 12px; }
+#v3-summary .vision-choice, #v3-options { border: 1px solid var(--v3-line); border-radius: 14px; background: var(--v3-card); padding: 16px; }
+#v3-summary .vision-choice span { font-size: 13px; line-height: 1.5; color: var(--v3-muted); }
+#v3-options h3 { font-size: 16px; font-weight: 650; margin: 0 0 16px; }
+#v3-options input[type=checkbox] { accent-color: var(--v3-accent); }
+#v3-options :is(.form-control,.form-select) { min-height: 38px; margin-top: 6px; border-radius: 7px; font-size: 13px; background-color: #161a1b; border-color: var(--v3-line); }
+#v3-options .btn { font-size: 13px; font-weight: 650; border-radius: 7px; min-height: 38px; }
+#v3-options .btn-primary { background: var(--v3-accent); color: #10233c; border-color: transparent; }
+#v3-learning .v3-field { position: relative; min-width: 0; }
+#v3-options .v3-field label { display: block; padding-right: 1.9rem; }
+#v3-summary .v3-field strong { padding-right: 1.9rem; }
+#v3-learning .v3-info {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: bold 1rem/1 Georgia, serif;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+#v3-summary .v3-info { top: .7rem; right: .75rem; }
+#v3-learning .v3-info:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: #b6dcff;
+  color: #10233c;
+}
+#v3-learning .v3-explanation:not([hidden]) {
+  display: block;
+  max-width: 32rem;
+  margin-top: .5rem;
+  padding-left: .65rem;
+  border-left: 2px solid #78b9fa;
+  font-size: .9rem;
+  line-height: 1.45;
+}
+/* The worker pages share the settings scroll area and use the module tab styling. */
+#vision3-panel [role="tab"][aria-selected="true"] { color: #fff; border-color: #3484ff; font-weight: 700; }
+#vision3-panel iframe { display: block; width: 100%; border: 0; min-height: 12rem; }
+
+/* X01 photo review uses thumbnails until the user opens a single capture. */
+#v3-images { color: #f1f3ed; font-size: 14px; }
+.v3-gallery-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 16px; }
+.v3-gallery-tools[hidden] { display: none; }
+.v3-gallery-tools label { flex: 1 1 260px; }
+.v3-gallery-tools input { accent-color: var(--v3-accent); }
+.v3-gallery-tools :is(.btn, select) { font-size: 14px; max-width: 100%; }
+#v3-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); gap: 14px; }
+#v3-gallery article, #v3-photo-dialog { background: var(--v3-card); color: inherit; border: 1px solid var(--v3-line); border-radius: 14px; }
+#v3-gallery article { display: flex; flex-direction: column; padding: 12px; min-width: 0; }
+#v3-gallery article:is(:hover, :focus-within) { border-color: var(--v3-accent); }
+#v3-gallery article.selected { border-color: var(--v3-accent); background: #203348; }
+#v3-gallery .v3-inspect { display: grid; text-align: left; gap: 5px; background: none; color: inherit; border: 0; padding: 0 0 12px; }
+#v3-gallery .v3-card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+#v3-gallery .v3-card-actions label { padding: 6px; margin-right: auto; cursor: pointer; }
+#v3-gallery input, #v3-select-page { width: 18px; height: 18px; accent-color: var(--v3-accent); vertical-align: middle; cursor: pointer; }
+#v3-gallery .btn, #v3-bulk .btn { font-size: .84rem; padding: 5px 9px; }
+#v3-images .btn-outline-success { color: #90e2d1; border-color: #427867; }
+#v3-images .btn-outline-success:hover { background: #225e50; color: white; }
+#v3-images .btn-outline-danger:not(:hover) { color: #ff9a9a; border-color: #914947; }
+#v3-bulk { background: var(--v3-card); padding: 12px; border-radius: 12px; }
+#v3-bulk label { flex-basis: 152px; }
+#v3-count { font-size: .9rem; color: var(--v3-muted); }
+#v3-gallery img { width: 100%; aspect-ratio: 16/10; object-fit: contain; background: #080b0c; border-radius: 7px; margin-bottom: 5px; }
+#v3-gallery span, #v3-gallery-status { color: #90e2d1; }
+#v3-gallery small, #v3-photo-detail { color: var(--v3-muted); }
+#v3-gallery .held, #v3-photo-warning { color: #ffcd8a; }
+#v3-photo-dialog { width: min(94vw, 980px); padding: 18px; max-height: 94dvh; }
+#v3-photo-dialog::backdrop { background: #050608dc; }
+/* The marker is positioned inside the visible image, excluding letterboxing. */
+.v3-photo-stage { position: relative; margin-block: 8px; background: #080b0c; overflow: hidden; }
+#v3-photo { display: block; width: 100%; max-height: 54dvh; object-fit: contain; }
+#v3-tip-marker {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  width: 22px; height: 22px; border: 3px solid #54f3dc; border-radius: 50%;
+  box-shadow: 0 0 0 2px #09111b, inset 0 0 0 1px #09111b;
+}
+#v3-tip-marker.disagree { border-color: #ffb74d; }
+#v3-sequence { padding: 12px; border-radius: 10px; border: 1px solid var(--v3-line); margin-block: 10px; }
+#v3-sequence > label, .v3-tip-readout { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+#v3-step { width: auto; }
+.v3-tip-readout { justify-content: space-between; margin-block: 10px 4px; }
+#v3-sequence p { margin: 4px 0 0; color: var(--v3-muted); font-size: .86rem; }
+
+/* The X01 guide shares the camera tab with the embedded live controls. */
+.v3-guide, #v3-progress, #v3-camera-guide, .v3-disclosure {
+  background: var(--v3-card);
+  border: 1px solid var(--v3-line);
+  border-radius: 12px;
+  margin: 12px 0;
+  padding: clamp(14px, 2vw, 22px);
+}
+#v3-steps, .v3-progress-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+#v3-steps { padding: 0; list-style: none; counter-reset: step; }
+#v3-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  color: var(--v3-muted);
+  font-weight: 650;
+  border-bottom: 2px solid var(--v3-line);
+}
+#v3-steps li::before {
+  counter-increment: step;
+  content: counter(step);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  min-width: 24px;
+  line-height: 22px;
+  text-align: center;
+}
+#v3-steps [aria-current] { color: var(--v3-accent); border-color: currentColor; }
+#v3-steps .done { color: #86d9ab; border-color: currentColor; }
+#v3-steps .done::before { content: "✓"; }
+#v3-learning h3 { font-size: 1.18rem; font-weight: 700; }
+.v3-guide-actions, #v3-camera-guide:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+#v3-camera-guide:not([hidden]) { justify-content: space-between; }
+#v3-camera-hint, #v3-progress p:last-child, .v3-disclosure p:last-child { margin: .4rem 0 0; }
+#v3-next-note, #v3-camera-hint, #v3-progress p:last-child, .v3-disclosure p { color: var(--v3-muted); }
+#v3-setup-message:empty, #v3-warning:empty { display: none; }
+#v3-setup-message, #v3-result, .v3-disclosure p { margin: 1rem 0 0; }
+.v3-progress-grid label { display: block; font-size: .86rem; }
+.v3-progress-grid span { float: right; color: var(--v3-accent); font-variant-numeric: tabular-nums; }
+.v3-progress-grid progress { display: block; width: 100%; height: 12px; margin-top: 6px; accent-color: var(--v3-accent); }
+.v3-disclosure summary { cursor: pointer; font-weight: 650; }
+.v3-disclosure[open] summary { margin-bottom: 1rem; }
+@media (max-width: 820px) {
+  .v3-progress-grid { grid-template-columns: 1fr; }
+  #v3-steps { gap: 6px; }
+  #v3-steps li { flex-direction: column; font-size: .78rem; text-align: center; }
+}
+
+/* Keep archive-wide removal distinct from the current page’s selection. */
+#v3-reset-dialog {
+  width: min(94vw, 490px); padding: 22px; background: var(--v3-card); color: inherit;
+  border: 1px solid var(--v3-line); border-radius: 14px; line-height: 1.5;
+}
+#v3-reset-dialog::backdrop { background: #050608dc; }
+#v3-reset-dialog h3 { font-size: 1.18rem; margin-bottom: 16px; }
+#v3-reset-dialog label { display: grid; gap: 8px; }
+#v3-reset-dialog .v3-gallery-tools { margin-bottom: 0; justify-content: flex-end; }
+
+/* Zoom the photo and marker together. Keep ordinary touch scrolling until placement starts. */
+.v3-tip-layer { position: relative; }
+#v3-photo.placing { cursor: crosshair; touch-action: none; user-select: none; }
+#v3-tip-tools { margin: 12px 0; align-items: center; }
+#v3-tip-tools[hidden] { display: none; }
+#v3-tip-tools label { display: flex; align-items: center; gap: 8px; }
+#v3-tip-zoom { width: auto; }
+#v3-tip-marker.draft { border-color: #fff; border-style: dashed; }

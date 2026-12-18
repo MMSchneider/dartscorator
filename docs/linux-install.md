@@ -61,7 +61,7 @@ If Camera setup has no preview, run `v4l2-ctl --list-devices` and `v4l2-ctl --de
 
 The data folder also holds Vision calibration, commentary settings and output, and `vision.log` and `commentary.log`. The start, stop and remove commands manage both services with the app. On start, the app reapplies the saved speaker volume to the sound card (`amixer`, when installed), because the card returns to the system default after a reboot.
 
-Selecting Vision also installs the experimental single-camera **Vision 2** (DeepDarts) next to it. It reuses the Vision Python environment, listens on loopback (private port 18087, or the next free one up to 18092) and is available through the app at `/vision2/`, with a **Vision 2** button in **Settings → Vision**. It writes `vision2.log` and keeps its settings in `data/vision2`. A camera can only be opened by one program, so switch Vision off in **Settings → Vision** before starting a camera in Vision 2. See [vision2/README.md](../vision2/README.md).
+Selecting Vision installs [Vision 2](../vision2/README.md) and the independent [Vision 3 webcam tester](../vision3/README.md) alongside Vision 1. Both use the Vision Python environment and separate loopback ports from 18087 through 18092. Choose one version in **Settings → Vision**. The links use `/vision2/` and `/vision3/` on the scorer. Vision 3 starts disabled and uses `data/vision3` and `vision3.log`. Browser camera access requires localhost or HTTPS.
 
 ### Optional Vision AI models
 

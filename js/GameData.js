@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// X01 scoring, visit history and game lifecycle shared by the scorer and keypad.
 currentGameId = null;
 class GameData {
   constructor() {
@@ -427,6 +428,9 @@ class GameData {
     }
 
     this.currentPlayer = this.players[this.currentPlayerIndex];
+    const scoringStarted = Date.now();
+    this.learningVisit = null;
+    window.DartScoratorVisits?.record(this, "dart");
     const previousScore = this.currentPlayer.score; // Store the score before this throw
     this.calculateCheckout(this.currentPlayer.score);
 
@@ -448,7 +452,12 @@ class GameData {
     }
 
     // Check for bust conditions
+    const visitBeforeBust = window.DartScoratorVisits && {
+      gameId: this.gameId, currentPlayerIndex: this.currentPlayerIndex, players: this.players,
+      currentSet: this.currentSet, currentLeg: this.currentLeg, currentRound: this.currentRound,
+    };
     if (this.checkBust(potentialNewScore, newThrowText)) {
+      window.DartScoratorVisits?.record(visitBeforeBust, "cancel");
       // The checkBust method will handle restoring the score to the start of the turn
       return;
     }
@@ -548,7 +557,10 @@ class GameData {
     this.calculateAverages(this.currentPlayer);
 
     // Check for win or bust conditions
-    if (this.checkLegWin()) return;
+    if (this.checkLegWin()) {
+      window.DartScoratorVisits?.record(visitBeforeBust, "cancel");
+      return;
+    }
     if (this.checkBust(previousScore)) return;
 
     if (this.currentPlayer.throws === 3) {
@@ -566,6 +578,8 @@ class GameData {
       this.updatePlayerCardAfterThrow();
 
       window.DartScoratorCommentary?.record(this, "turn_completed", { score, darts: [...this.throwListText] });
+      // A regular X01 visit is confirmed automatically by the third accepted dart.
+      this.learningVisit = window.DartScoratorVisits?.record(this, "confirm", Date.now() - scoringStarted);
       this.nextPlayer();
     }
     //this.updateKeyboard();
@@ -1314,7 +1328,10 @@ class GameData {
 
   createSnapshot() {
     try {
-      const snapshot = JSON.stringify(this.getCurrentState());
+      const state = this.getCurrentState();
+      if (this.learningVisit) state.learningVisit = this.learningVisit;
+      this.learningVisit = null;
+      const snapshot = JSON.stringify(state);
       this.snapshots = this.snapshots.slice(0, this.currentSnapshotIndex + 1);
       this.snapshots.push(snapshot);
       this.currentSnapshotIndex++;
@@ -1364,6 +1381,7 @@ class GameData {
     console.log(gameData);
 
     if (this.currentSnapshotIndex > 0) {
+      window.DartScoratorVisits?.restore(this.snapshots[this.currentSnapshotIndex], true);
       this.currentSnapshotIndex--;
       this.restoreState(this.snapshots[this.currentSnapshotIndex]);
       window.DartScoratorCommentary?.restore(this);
@@ -1379,6 +1397,7 @@ class GameData {
     if (this.gameFinished || this.startOrder) return;
     if (this.currentSnapshotIndex < this.snapshots.length - 1) {
       this.currentSnapshotIndex++;
+      window.DartScoratorVisits?.restore(this.snapshots[this.currentSnapshotIndex], false);
       this.restoreState(this.snapshots[this.currentSnapshotIndex]);
       window.DartScoratorCommentary?.restore(this);
       updatePlayerCards(); // Update the view after state restoration

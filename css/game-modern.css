@@ -734,3 +734,38 @@ body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
     max-width: 95%;
   }
 }
+
+/* Keep the X01 capture receipt visible outside the collapsible game menu. */
+#v3-visit-status:not([hidden]) {
+  display: grid;
+  gap: 2px;
+  max-width: 17rem;
+  font-size: .79rem;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--muted);
+}
+#v3-visit-state::before {
+  content: "";
+  display: inline-block;
+  margin-right: .55em;
+  width: .65em;
+  height: .65em;
+  border-radius: 50%;
+  background: currentColor;
+}
+#v3-visit-status[data-live="true"] #v3-visit-state,
+#v3-visit-result[data-tone="saved"] { color: #56e4a6; }
+#v3-visit-result[data-tone="warning"] { color: #ffca78; }
+@media (prefers-reduced-motion: no-preference) {
+  #v3-visit-status[data-live="true"] #v3-visit-state::before {
+    animation: v3-capture-pulse 1.8s ease-out infinite;
+  }
+}
+@keyframes v3-capture-pulse {
+  from { box-shadow: 0 0 0 0 #56e4a685; }
+  to { box-shadow: 0 0 0 5px #56e4a600; }
+}
+@media (max-width: 760px) {
+  #v3-visit-status:not([hidden]) { max-width: 11rem; font-size: .7rem; }
+}

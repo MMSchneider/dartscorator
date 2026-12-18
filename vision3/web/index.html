@@ -1,0 +1,224 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Independent Vision 3 webcam and test scoring workspace. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141718">
+  <title>DeepDarts | Live Detection</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Vision 3</div>
+      <button id="sound" class="button secondary sound" type="button" aria-pressed="true" aria-label="Sound cues">
+        <span class="sound-icon" aria-hidden="true"></span><span id="sound-label">Sound on</span>
+      </button>
+    </div>
+  </header>
+  <nav class="vision-nav topbar-inner" aria-label="Vision 3">
+    <a href="./?setup" class="setup-link">Camera setup</a>
+    <a href="./" aria-current="page">Live throw</a>
+    <a href="./debug">Camera debug</a>
+    <a href="./training">Detector training</a>
+  </nav>
+  <main>
+    <div class="page-heading">
+      <div>
+        <h1>Live throw</h1>
+        <p id="camera-guide">Test throws here without changing match scores.</p>
+        <p id="learned-combination" hidden></p>
+      </div>
+      <div class="model">
+        <label for="model-select">Model</label>
+        <div class="select-wrap">
+          <select id="model-select" disabled>
+            <option>Loading models…</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="dashboard">
+      <section class="panel camera-panel" aria-labelledby="camera-heading">
+        <header class="panel-header">
+          <div class="panel-title">
+            <span class="camera-icon" aria-hidden="true"></span>
+            <h2 id="camera-heading">Camera feed</h2>
+          </div>
+          <span id="feed-status" class="feed-status"><span aria-hidden="true"></span>Camera off</span>
+        </header>
+        <div class="camera-controls">
+          <label for="camera">Camera</label>
+          <div class="select-wrap">
+            <select id="camera" disabled aria-label="Webcam">
+              <option value="">Default camera</option>
+            </select>
+          </div>
+          <button id="camera-toggle" disabled class="button primary" type="button">
+            <span class="play-icon" aria-hidden="true"></span><span id="camera-action">Start camera</span>
+          </button>
+        </div>
+        <div id="host-policy" hidden>
+          <button type="button" id="rescan" class="button secondary">Refresh cameras</button>
+          <label class="overlay-toggle"><input type="checkbox" id="auto-camera">
+            <span class="switch" aria-hidden="true"></span>Start camera for X01 games</label>
+          <small>Turning this on also enables Save visit images in Local learning. The camera waits between games.</small>
+          <p id="camera-policy"></p>
+        </div>
+        <div id="stage" class="stage">
+          <div id="viewport" class="viewport" hidden>
+            <video id="video" playsinline muted autoplay hidden></video>
+            <img id="server-preview" alt="Server camera feed" hidden>
+            <canvas id="overlay" aria-hidden="true"></canvas>
+            <div id="crop-box" role="group" tabindex="0" aria-label="Crop position. Drag or use arrow keys to move." hidden></div>
+          </div>
+          <div id="placeholder" class="placeholder">
+            <div class="target-art" aria-hidden="true">
+              <span class="scan-corners"></span><span class="reticle"><i></i></span>
+            </div>
+            <strong>Camera preview</strong>
+            <p>Start your camera and bring the whole board into view.</p>
+          </div>
+        </div>
+        <div class="framing-controls">
+          <div class="digital-zoom">
+            <label for="digital-zoom">Digital zoom</label>
+            <input id="digital-zoom" type="range" min="1" max="4" step="0.05" value="1" disabled>
+            <output id="digital-zoom-value" for="digital-zoom">1×</output>
+          </div>
+          <label class="overlay-toggle">
+            <input id="manual-crop" type="checkbox" disabled>
+            <span class="switch" aria-hidden="true"></span>Manual crop
+          </label>
+          <div id="crop-controls" hidden>
+            <label for="crop-zoom">Crop zoom</label>
+            <input id="crop-zoom" type="range" min="1" max="4" step="0.05" value="1">
+            <output id="zoom-value" for="crop-zoom">1×</output>
+            <button id="reset-crop" class="button secondary" type="button">Reset crop</button>
+          </div>
+          <button id="apply-crop" class="button secondary" type="button" hidden>Save zoom and crop</button>
+        </div>
+        <p id="notice" class="notice" role="status" hidden></p>
+        <footer class="camera-footer">
+          <label class="overlay-toggle">
+            <input id="show-calibration" type="checkbox" checked>
+            <span class="switch" aria-hidden="true"></span>Calibration overlay
+          </label>
+          <button id="manual-calibration" class="button secondary" type="button" hidden>Set board landmarks</button>
+          <span id="feed-details">Calibration runs automatically</span>
+          <button id="capture-photo" class="button secondary" type="button" disabled>Capture photo</button>
+        </footer>
+        <p id="capture-status" class="capture-status" role="status" hidden></p>
+        <section id="perspective-panel" hidden aria-labelledby="perspective-title">
+          <div class="perspective-heading">
+            <h2 id="perspective-title">Perspective correction</h2>
+            <label class="overlay-toggle">
+              <input id="perspective" type="checkbox" role="switch" aria-label="Perspective correction" disabled>
+              <span class="switch" aria-hidden="true"></span><span id="perspective-state">Off</span>
+            </label>
+          </div>
+          <p id="perspective-guide">For angled cameras, straighten the board before detection and learning.</p>
+          <p id="perspective-hint" role="status"></p>
+          <div id="perspective-pair" hidden>
+            <figure><img id="perspective-original" alt="Board with saved framing"><figcaption>Original</figcaption></figure>
+            <figure><img id="perspective-corrected" alt="Board projected straight on"><figcaption>Corrected</figcaption></figure>
+          </div>
+          <div class="perspective-actions">
+            <span id="perspective-choice"></span>
+            <button type="button" class="button secondary" id="perspective-refresh" hidden>Refresh comparison</button>
+          </div>
+          <details id="perspective-history">
+            <summary>Compare camera results</summary>
+            <p>The dart count shows matching keypad entries in any order. A visit matches when all three scores agree with no extra detections. Compare eligible X01 visits from several games with each setting.</p>
+            <div id="perspective-results" role="status"></div>
+          </details>
+        </section>
+      </section>
+      <aside class="scoreboard" aria-label="Dartboard and scores">
+        <section class="panel board-panel" aria-labelledby="board-heading">
+          <div class="panel-title">
+            <span class="target-icon" aria-hidden="true"></span>
+            <h2 id="board-heading">Board status</h2>
+          </div>
+          <div class="board-state" id="board-state" data-state="idle" role="status">
+            <span class="state-dot" aria-hidden="true"></span>
+            <div><strong id="board-label">Waiting for camera</strong><p id="board-detail">The board calibrates as soon as it’s in view.</p></div>
+          </div>
+        </section>
+        <section id="reference-panel" class="panel reference-panel" hidden>
+          <h2>Empty board</h2>
+          <p>Remove all darts and wait for the board to settle. Capture again after moving the camera or changing the crop.</p>
+          <div id="reference-action"></div>
+          <p id="reference-status" role="status"></p>
+        </section>
+        <section class="panel round-panel" aria-labelledby="round-heading">
+          <header class="round-header">
+            <h2 id="round-heading">Current round</h2>
+            <span id="throw-count" class="throw-count">0 / 3 darts</span>
+          </header>
+          <ol class="throws">
+            <li class="throw"><span class="throw-index">1</span><div><h3>Throw 1</h3><span data-segment>Awaiting dart</span></div><strong data-score>—</strong></li>
+            <li class="throw"><span class="throw-index">2</span><div><h3>Throw 2</h3><span data-segment>Awaiting dart</span></div><strong data-score>—</strong></li>
+            <li class="throw"><span class="throw-index">3</span><div><h3>Throw 3</h3><span data-segment>Awaiting dart</span></div><strong data-score>—</strong></li>
+          </ol>
+          <div class="total" role="status">
+            <div><span>Round total</span><small id="last-round" hidden></small></div>
+            <strong id="total-score">0</strong>
+          </div>
+          <div class="round-actions">
+            <button id="empty-board" class="button secondary" type="button" disabled>Empty board</button>
+            <button id="new-darts" class="button primary" type="button" disabled>New darts</button>
+          </div>
+          <p id="round-feedback" class="round-feedback" role="status" hidden></p>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <dialog id="capture-editor" aria-labelledby="capture-heading">
+    <header class="capture-header">
+      <h2 id="capture-heading">Label captured photo</h2>
+      <button id="cancel-capture" class="button secondary" type="button">Cancel</button>
+    </header>
+    <div class="capture-grid">
+      <div>
+        <canvas id="capture-preview" aria-label="Captured board. Click to mark the selected calibration point or a dart tip."></canvas>
+        <p id="capture-instruction" class="capture-hint" role="status"></p>
+      </div>
+      <div class="capture-tools">
+        <div class="capture-modes" role="group" aria-label="Label type">
+          <button id="label-darts" class="button secondary" type="button" aria-pressed="true">Dart tips</button>
+          <button id="label-board" class="button secondary" type="button" aria-pressed="false">Board points</button>
+        </div>
+        <section id="board-points" aria-label="Board calibration" hidden>
+          <p class="capture-hint">Mark each wire intersection on the outer edge of the double ring.</p>
+          <div id="anchor-buttons" class="anchor-buttons"></div>
+        </section>
+        <label class="capture-check">
+          <input id="confirm-anchors" type="checkbox" disabled> Four board points checked
+        </label>
+        <section id="dart-labels" aria-label="Dart labels">
+          <div id="capture-darts" class="capture-darts" role="group" aria-label="Select a dart to edit"></div>
+          <div class="capture-modes" id="multipliers" role="group" aria-label="Multiplier">
+            <button type="button" class="button secondary" data-multiplier="S" aria-pressed="true">Single</button>
+            <button type="button" class="button secondary" data-multiplier="D" aria-pressed="false">Double</button>
+            <button type="button" class="button secondary" data-multiplier="T" aria-pressed="false">Triple</button>
+          </div>
+          <div id="segment-keypad" class="segment-keypad" role="group" aria-label="Dart score keypad"></div>
+          <button id="remove-capture-dart" class="button secondary" type="button">Remove selected dart</button>
+        </section>
+        <label class="capture-check">
+          <input id="capture-empty" type="checkbox"> This photo shows an empty board
+        </label>
+        <div class="capture-save">
+          <span>Total <strong id="capture-total">0</strong></span>
+          <button id="save-capture" class="button primary" type="button" disabled>Save photo and labels</button>
+        </div>
+        <p id="capture-error" class="capture-error" role="alert" hidden></p>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

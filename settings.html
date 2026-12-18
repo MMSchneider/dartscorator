@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Configure the scorer, connected devices and in-app Vision workspaces. -->
 <html lang="en" data-bs-theme="dark">
   <head>
     <script src="./js/appApi.js"></script>
@@ -445,7 +446,7 @@
             <div class="panel-head">
               <div>
                 <h2 class="panel-title">Vision <span class="vision-experimental">Experimental</span></h2>
-                <p class="panel-hint mb-0">Turn on automatic dart detection with a camera. Choose one version: Vision 1 and Vision 2 cannot run at the same time. Turning a version off disconnects its cameras.</p>
+                <p class="panel-hint mb-0">Turn on automatic dart detection with a camera. Choose one version at a time. Turning a version off disconnects its cameras.</p>
               </div>
             </div>
             <div class="vision-choices">
@@ -463,6 +464,13 @@
                 </label>
                 <p id="v2-power-status" class="panel-hint mb-0" role="status" aria-live="polite">Checking Vision 2 status…</p>
               </div>
+              <div class="vision-choice">
+                <label class="vision-power-switch" for="v3-enabled">
+                  <input id="v3-enabled" type="checkbox" role="switch" disabled aria-describedby="v3-power-status">
+                  <span>Vision 3 <small>Webcam tester · local photo learning enabled by default</small></span>
+                </label>
+                <p id="v3-power-status" class="panel-hint mb-0" role="status" aria-live="polite">Checking Vision 3 status…</p>
+              </div>
             </div>
           </section>
           <section class="panel vision2-panel" id="vision2-panel" hidden>
@@ -472,6 +480,177 @@
                 <p class="panel-hint mb-0">Select the camera, crop the board and watch the recognised darts on the Vision 2 page.</p>
               </div>
               <a class="btn btn-primary" id="vision2-link" href="vision2/" target="dartscorator-vision2" rel="noopener"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>Open Vision 2</a>
+            </div>
+          </section>
+          <section class="panel" id="vision3-panel" aria-label="Vision 3" hidden>
+            <div class="vision31-nav" role="tablist" aria-label="Vision 3 tools">
+              <button type="button" role="tab" id="v3-tab-learning" aria-controls="v3-learning" aria-selected="true">Local learning</button>
+              <button type="button" role="tab" id="v3-tab-camera" aria-controls="v3-camera" aria-selected="false" tabindex="-1">Camera setup</button>
+              <button type="button" role="tab" id="v3-tab-live" aria-controls="v3-live" aria-selected="false" tabindex="-1">Live throw</button>
+              <button type="button" role="tab" id="v3-tab-images" aria-controls="v3-images" aria-selected="false" tabindex="-1">Captured images</button>
+              <button type="button" role="tab" id="v3-tab-debug" aria-controls="v3-debug" aria-selected="false" tabindex="-1">Camera debug</button>
+              <button type="button" role="tab" id="v3-tab-training" aria-controls="v3-training" aria-selected="false" tabindex="-1">Detector training</button>
+            </div>
+            <div id="v3-camera" role="tabpanel" aria-labelledby="v3-tab-camera" data-src="vision3/?setup" hidden>
+              <div id="v3-camera-guide" hidden>
+                <div><strong>Step 1 of 3 · Camera setup</strong><p id="v3-camera-hint" role="status"></p></div>
+                <button type="button" class="btn btn-primary" id="v3-continue">Continue to learning</button>
+              </div>
+            </div>
+            <div id="v3-live" role="tabpanel" aria-labelledby="v3-tab-live" data-src="vision3/" hidden></div>
+            <div id="v3-debug" role="tabpanel" aria-labelledby="v3-tab-debug" data-src="vision3/debug" hidden></div>
+            <div id="v3-training" role="tabpanel" aria-labelledby="v3-tab-training" data-src="vision3/training" hidden></div>
+            <div id="v3-images" role="tabpanel" aria-labelledby="v3-tab-images" hidden>
+              <header class="v3-heading">
+                <h2>Captured images</h2>
+                <p>Photos show the view used for learning, including the saved crop or zoom. Open a photo to see the original. Validation images test accuracy and stay separate from training.</p>
+              </header>
+              <div class="v3-gallery-tools">
+                <label><input id="v3-review" type="checkbox" disabled> Review new captures before learning</label>
+                <select id="v3-filter" aria-label="Filter captured images" class="form-select w-auto">
+                  <option value="all">All images</option>
+                  <option value="tips">Individual throws · Tip review</option>
+                  <option value="review">Needs review or excluded</option>
+                  <option value="train">Training</option>
+                  <option value="validation">Validation</option>
+                </select>
+                <button type="button" class="btn btn-outline-secondary" id="v3-reload">Refresh</button>
+              </div>
+              <p id="v3-gallery-status" role="status"></p>
+              <div class="v3-gallery-tools" id="v3-bulk" hidden>
+                <label><input id="v3-select-page" type="checkbox"> Select this page</label>
+                <span id="v3-count" role="status"></span>
+                <button type="button" class="btn btn-sm btn-outline-success" id="v3-approve-selected">Approve selected</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" id="v3-delete-selected">Delete selected</button>
+              </div>
+              <div id="v3-gallery"></div>
+              <div class="v3-gallery-tools" id="v3-pages" hidden>
+                <button type="button" id="v3-prev" class="btn btn-outline-secondary">Previous</button>
+                <span id="v3-page"></span>
+                <button type="button" id="v3-next" class="btn btn-outline-secondary">Next</button>
+              </div>
+              <div class="v3-gallery-tools">
+                <button type="button" class="btn btn-outline-danger" id="v3-reset" disabled>Delete all captures…</button>
+              </div>
+              <dialog id="v3-reset-dialog" aria-labelledby="v3-reset-title">
+                <h3 id="v3-reset-title">Start X01 learning from scratch?</h3>
+                <p id="v3-reset-summary"></p>
+                <p>Match scores, camera calibration, settings and detector training files stay intact. If collection is on, new visits will still be saved.</p>
+                <label>Type <strong>DELETE</strong> to confirm
+                  <input id="v3-reset-text" type="text" autocomplete="off" class="form-control">
+                </label>
+                <div class="v3-gallery-tools">
+                  <button type="button" class="btn btn-outline-secondary" id="v3-reset-cancel">Cancel</button>
+                  <button type="button" class="btn btn-danger" id="v3-reset-confirm" disabled>Delete all and reset learning</button>
+                </div>
+              </dialog>
+              <dialog id="v3-photo-dialog" aria-labelledby="v3-photo-title">
+                <h3 id="v3-photo-title"></h3>
+                <div class="v3-photo-stage">
+                  <div class="v3-tip-layer">
+                    <img id="v3-photo" alt="Learning view">
+                    <span id="v3-tip-marker" aria-hidden="true" hidden></span>
+                  </div>
+                </div>
+                <label id="v3-original-option" hidden><input type="checkbox" id="v3-original"> Show full camera image</label>
+                <div id="v3-sequence" hidden>
+                  <label>Visit frame <select id="v3-step" class="form-select">
+                    <option value="0">Empty board</option><option value="1">After dart 1</option>
+                    <option value="2">After dart 2</option><option value="3">Final board</option>
+                  </select></label>
+                  <div class="v3-tip-readout">
+                    <strong id="v3-tip-status" aria-live="polite"></strong>
+                    <label id="v3-marker-option"><input id="v3-show-marker" type="checkbox" checked> Show proposed tip</label>
+                  </div>
+                  <small id="v3-tip-note"></small>
+                  <div class="v3-gallery-tools" id="v3-tip-tools" hidden>
+                    <label>Zoom <select id="v3-tip-zoom" class="form-select"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+                    <button type="button" class="btn btn-outline-secondary" id="v3-tip-move">Place tip</button>
+                    <button type="button" class="btn btn-primary" id="v3-tip-confirm">Confirm tip</button>
+                    <button type="button" class="btn btn-outline-danger" id="v3-tip-reject">Reject tip</button>
+                  </div>
+                  <p id="v3-tip-eligibility" role="status"></p>
+                  <p>Tip decisions apply to this frame. Learning approval and deletion below apply to the whole visit.</p>
+                </div>
+                <p id="v3-photo-detail"></p>
+                <p id="v3-photo-warning" role="alert"></p>
+                <div class="v3-gallery-tools">
+                  <button type="button" id="v3-eligible" class="btn btn-primary"></button>
+                  <button type="button" id="v3-delete" class="btn btn-outline-danger">Delete image</button>
+                  <button type="button" id="v3-close" class="btn btn-outline-secondary">Close</button>
+                </div>
+              </dialog>
+            </div>
+            <div id="v3-learning" role="tabpanel" aria-labelledby="v3-tab-learning">
+              <header class="v3-heading">
+                <h2>Learn from X01 games</h2>
+                <p>Enter your three throws as usual. Vision 3 pairs the scores with a photo of your board and learns to recognize score combinations in your setup.</p>
+              </header>
+              <section class="v3-guide" aria-label="Guided setup">
+                <ol id="v3-steps" aria-label="Setup progress">
+                  <li>Camera</li><li>Automatic learning</li><li>Play X01</li>
+                </ol>
+                <div class="v3-guide-body">
+                  <h3 id="v3-next-title" tabindex="-1">Checking your setup…</h3>
+                  <p id="v3-next-detail"></p>
+                  <p id="v3-next-note"></p>
+                  <div class="v3-guide-actions">
+                    <button class="btn btn-primary" id="v3-primary" type="button" hidden></button>
+                    <button class="btn btn-outline-secondary" id="v3-secondary" type="button" hidden></button>
+                  </div>
+                  <p id="v3-setup-message" role="status"></p>
+                </div>
+              </section>
+              <p id="v3-warning" class="text-warning" role="status"></p>
+              <section id="v3-progress" hidden>
+                <h3>Next training run</h3>
+                <p id="v3-progress-detail"></p>
+                <div class="v3-progress-grid">
+                  <label>New training images <span></span><progress></progress></label>
+                  <label>Validation visits <span></span><progress></progress></label>
+                  <label>Validation empty boards <span></span><progress></progress></label>
+                </div>
+                <p id="v3-result"></p>
+                <p>Vision 3 tests each update on separate games. It keeps an update only if accuracy improves and the speed and error checks pass. Predictions never change match scores.</p>
+              </section>
+              <details class="v3-disclosure">
+                <summary>Which tools do I need?</summary>
+                <p><strong>Camera setup</strong> is for the first setup and after moving the camera or changing the framing. <strong>Live throw</strong> tests recognition without saving X01 labels.</p>
+                <p><strong>Captured images</strong> lets you check or exclude photos. Review is optional. <strong>Camera debug</strong> helps diagnose missed changes.</p>
+                <p><strong>Detector training</strong> is a separate, optional tool for locating dart tips. To improve the detector, save individual throws, review uncertain tips in Captured images and opt in to first-dart photos under Detector training. Local score learning works independently.</p>
+              </details>
+              <details class="v3-disclosure" id="v3-advanced">
+                <summary>Advanced learning settings</summary>
+                <p>Turn off Save visit images to stop new captures. Turn off Train automatically to pause training on saved images. To approve each photo yourself, enable review in Captured images.</p>
+              <form id="v3-options" hidden>
+                <h3>Collection and training</h3>
+                <div class="d-flex flex-wrap gap-3">
+                  <label><input name="collection" type="checkbox"> Save visit images</label>
+                  <label><input name="sequence" type="checkbox"> Save individual throws (experimental)</label>
+                  <label><input name="training" type="checkbox"> Train automatically</label>
+                  <label><input name="gpu" type="checkbox" disabled> GPU unavailable · CPU only</label>
+                </div>
+                <div class="vision-choices">
+                  <label>New samples required<input class="form-control" name="minimum" type="number" min="1" max="10000" required></label>
+                  <label>Batch size<input class="form-control" name="batch" type="number" min="1" max="32" required></label>
+                  <label>Interval (seconds)<input class="form-control" name="interval" type="number" min="5" max="86400" required></label>
+                  <label>CPU pause threshold (%)<input class="form-control" name="cpu" type="number" min="1" max="100" required></label>
+                  <label>Image limit (MiB)<input class="form-control" name="storageMB" type="number" min="1" max="1000000" required></label>
+                  <label>Keep new images<select class="form-select" name="retention"><option value="all">All, including quarantined</option><option value="accepted">Accepted only</option></select></label>
+                  <label>Minimum accuracy gain (0–1)<input class="form-control" name="minGain" type="number" min=".001" max="1" step=".001" required></label>
+                  <label>Rollback loss (0–1)<input class="form-control" name="rollback" type="number" min=".01" max="1" step=".01" required></label>
+                  <label>Head latency limit (ms)<input class="form-control" name="maxHeadMs" type="number" min=".1" max="100" step=".1" required></label>
+                </div>
+                <button class="btn btn-primary mt-3" type="submit" disabled>Save learning settings</button>
+                <button class="btn btn-outline-warning mt-3" id="v3-rollback" type="button" disabled>Restore previous model</button>
+                <span id="v3-saved" role="status"></span>
+              </form>
+              </details>
+              <details class="v3-disclosure">
+                <summary>Learning statistics and diagnostics</summary>
+                <p id="v3-worker" role="status">Checking worker…</p>
+                <div id="v3-summary" class="vision-choices"></div>
+              </details>
             </div>
           </section>
           <section class="panel vision31" id="vision31">
@@ -581,6 +760,8 @@
     <script src="./js/visionKeypad.js"></script>
     <script src="./js/vision31.js"></script>
     <script src="./js/vision2Link.js"></script>
+    <script src="./js/vision3Learning.js"></script>
+    <script src="./js/vision3Images.js"></script>
     <script src="./js/mailSettings.js"></script>
     <script src="./js/updateSettings.js"></script>
     <script src="./js/desktopAutostart.js"></script>
