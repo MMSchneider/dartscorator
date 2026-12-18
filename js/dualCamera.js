@@ -167,6 +167,96 @@
     };
   }
 
+  const stage = $("screen");
+  const panelIds = ["scores", "left-scores"];
+  let moving = null;
+
+  /** Store scale in percent and position in thousandths of the usable stage travel. */
+  function defaultOverlays() {
+    return { scores: { scale: 100, x: 965, y: 945 }, "left-scores": { scale: 100, x: 35, y: 945 } };
+  }
+  let overlays = defaultOverlays();
+
+  /** Keep each panel fully visible as the row count, aspect ratio or viewport changes. */
+  function positionPanels() {
+    const split = !!$("left-scores");
+    $("left-size").hidden = !split;
+    $("size-label").textContent = t(split ? "Second panel" : "Size");
+    for (const id of panelIds) {
+      const panel = $(id);
+      if (!panel) continue;
+      const { scale, x, y } = overlays[id];
+      const factor = Math.min(scale / 100, stage.clientWidth / panel.offsetWidth, stage.clientHeight / panel.offsetHeight);
+      const dx = Math.max(0, stage.clientWidth - panel.offsetWidth * factor);
+      const dy = Math.max(0, stage.clientHeight - panel.offsetHeight * factor);
+      // The unedited portrait layout stacks the two views vertically.
+      const portrait = !editing && stage.clientHeight > stage.clientWidth && x === 35 && y === 945;
+      panel.style.transform = "translate(" + dx * x / 1000 + "px," +
+        (portrait ? Math.max(0, dy - stage.clientHeight * .52) : dy * y / 1000) + "px) scale(" + factor + ")";
+      if (!editing) continue;
+      panel.tabIndex = 0;
+      panel.classList.toggle("moving", moving?.id === id);
+      const slider = $(id + "-scale");
+      slider.value = scale;
+      slider.nextElementSibling.textContent = scale + "%";
+    }
+  }
+
+  /** Convert a proposed top-left point in screen pixels into a resolution-independent position. */
+  function movePanel(panel, left, top) {
+    const bounds = stage.getBoundingClientRect();
+    const box = panel.getBoundingClientRect();
+    const ratio = (distance, travel) => travel <= 0 ? 0 : Math.round(1000 * Math.min(1, Math.max(0, distance / travel)));
+    overlays[panel.id].x = ratio(left - bounds.left, bounds.width - box.width);
+    overlays[panel.id].y = ratio(top - bounds.top, bounds.height - box.height);
+    positionPanels();
+    changed();
+  }
+
+  /** Capture on the stable stage because a live throw can rebuild the first panel mid-drag. */
+  function setupOverlays() {
+    for (const id of panelIds) {
+      $(id + "-scale").oninput = event => {
+        overlays[id].scale = Number(event.target.value);
+        positionPanels();
+        changed();
+      };
+    }
+    $("reset-overlays").onclick = () => {
+      overlays = defaultOverlays();
+      positionPanels();
+      changed();
+    };
+    stage.addEventListener("pointerdown", event => {
+      const panel = event.target.closest("aside");
+      if (!panel || event.button !== 0 || moving) return;
+      event.preventDefault();
+      const box = panel.getBoundingClientRect();
+      moving = { id: panel.id, pointer: event.pointerId, x: event.clientX - box.left, y: event.clientY - box.top };
+      stage.setPointerCapture(event.pointerId);
+      panel.classList.add("moving");
+    });
+    stage.addEventListener("pointermove", event => {
+      if (moving?.pointer !== event.pointerId) return;
+      const panel = $(moving.id);
+      if (panel) movePanel(panel, event.clientX - moving.x, event.clientY - moving.y);
+    });
+    stage.addEventListener("lostpointercapture", event => {
+      if (moving?.pointer !== event.pointerId) return;
+      moving = null;
+      positionPanels();
+    });
+    stage.addEventListener("keydown", event => {
+      const panel = event.target.closest("aside");
+      const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+      if (!panel || !step) return;
+      event.preventDefault();
+      const box = panel.getBoundingClientRect();
+      const pixels = event.shiftKey ? 10 : 2;
+      movePanel(panel, box.left + pixels * step[0], box.top + pixels * step[1]);
+    });
+  }
+
   let latest = {};
   window.DartScoratorLiveState = () => $("scores").classList.contains("idle") ? null : latest;
   /** Show the current board, reserving sample scores for idle setup only. */
@@ -197,6 +287,7 @@
       $("format").textContent = t("Waiting for a game");
       $("rows").replaceChildren();
       $("cue").textContent = $("route").textContent = "";
+      positionPanels();
       return;
     }
     // Other game modes publish points or progress and targets instead of X01 checkout metrics.
@@ -244,6 +335,7 @@
       $("screen").append(left);
     }
     $("rows").replaceChildren(...rows);
+    positionPanels();
   }
 
   /** Follow the standard display cursor, retaining the last score during a network interruption. */
@@ -314,7 +406,7 @@
     pending = false;
     writing = true;
     try {
-      const body = JSON.stringify({ sources: sources.selection(), frames, split: $("split").checked, initialize });
+      const body = JSON.stringify({ sources: sources.selection(), frames, overlays, split: $("split").checked, initialize });
       const response = await fetch(endpoint, { method: "POST", headers, body, keepalive: true });
       if (!response.ok && response.status !== 409) throw new Error();
       $("warning").textContent = "";
@@ -348,6 +440,11 @@
         return;
       }
       sources.restore(layout.sources);
+      const saved = layout.overlays || defaultOverlays();
+      if (JSON.stringify(overlays) !== JSON.stringify(saved)) {
+        overlays = saved;
+        positionPanels();
+      }
       if (JSON.stringify(frames) !== JSON.stringify(layout.frames) || $("split").checked !== layout.split) {
         frames = readFrames(layout.frames);
         $("split").checked = layout.split;
@@ -356,6 +453,8 @@
       }
     } catch { /* Keep the last working setup during an outage. */ }
   }
+  if (editing) setupOverlays();
+  new ResizeObserver(positionPanels).observe(stage);
   $("split").onchange = () => { changed(); render(latest); };
   window.addEventListener("pagehide", () => { if (pending) save(); });
   sync().finally(sources.start);

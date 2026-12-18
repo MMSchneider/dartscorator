@@ -83,6 +83,11 @@ test("host cameras are opt-in and reject foreign origins and unknown devices", a
   assert.equal((await post(layout)).status, 200);
   assert.equal((await post({ ...layout, initialize: true })).status, 409);
   assert.deepEqual(await (await fetch(endpoint, { headers })).json(), layout);
+  const overlays = { scores: { scale: 200, x: 0, y: 1000 }, "left-scores": { scale: 50, x: 998, y: 0 } };
+  assert.equal((await post({ ...layout, overlays })).status, 200);
+  assert.equal((await post({ ...layout, overlays: { ...overlays, scores: { scale: 201, x: 0, y: 0 } } })).status, 400);
+  assert.equal((await post(layout)).status, 200);
+  assert.deepEqual(await (await fetch(endpoint, { headers })).json(), { ...layout, overlays });
   assert.equal(await (await fetch(url + "/layout/other", { headers })).json(), null);
   assert.equal((await fetch(url + "/unknown/frame", { headers })).status, 404);
 });

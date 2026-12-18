@@ -234,6 +234,8 @@ Choose a resolution and frame rate below the framing controls. The number beside
 
 Setup shows sample scores when idle so you can frame the picture. A live game replaces the samples. Enable **Split scores across both cameras for 3–6 players** to keep everyone visible in seating order. With five players, the first three appear on the left. Otherwise the overlay follows the current and next player.
 
+**Score overlays.** Drag a score panel anywhere in the preview, including across the middle. For precise placement, focus the panel with Tab and use the arrow keys. Hold Shift for larger steps. Use the size sliders to scale each panel independently from 50% to 200%. Panels stay within the screen. **Reset overlays** restores their original sizes and positions while keeping your camera crops and split preference. Changes save automatically for this board.
+
 **Permanent cameras.** In **Open live display**, press **V** or choose **Choose display → Board + player · Always show cameras**. That screen remembers its choice. Select **Normal board · Live Display** to return to slides. You can also bookmark `display.html?view=dual`. The dedicated view and the permanent display show **Waiting for a game** while idle.
 
 **Camera slides.** Under **Live View → Slides → Single game**, select **Cameras as main view** to return to the cameras after each randomly selected slide during X01 play. Each break lasts at most half the camera duration. For a fixed sequence instead, enable **Show in single-game slides**, choose **During the game and on the waiting screen**, and adjust the order and times. The default camera interval is 20 seconds.

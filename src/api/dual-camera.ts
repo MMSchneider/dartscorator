@@ -66,7 +66,19 @@ function layout(input: Record<string, unknown>) {
     }
     return [id, { zoom, x, y }];
   });
-  return { sources: { board: ids[0], player: ids[1] }, frames: Object.fromEntries(framing), split: input.split };
+  const base = { sources: { board: ids[0], player: ids[1] }, frames: Object.fromEntries(framing), split: input.split };
+  if (input.overlays === undefined) return base;
+  // Positions are thousandths of the remaining travel, independent of resolution and row count.
+  const overlays = jsonObject(input.overlays);
+  const panels = ["scores", "left-scores"].map(id => {
+    const { scale, x, y } = jsonObject(overlays[id]);
+    if (typeof scale !== "number" || !Number.isInteger(scale) || scale < 50 || scale > 200 ||
+        ![x, y].every(n => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 1000)) {
+      throw new HttpError(400, "Invalid score overlay.");
+    }
+    return [id, { scale, x, y }];
+  });
+  return { ...base, overlays: Object.fromEntries(panels) };
 }
 
 /** Mount outside the Vision proxy. A private host marker opts in to trusted LAN access. */
@@ -109,7 +121,11 @@ export function dualCameraRoutes(data: string) {
     const value = layout(input);
     await exclusive(file, async () => {
       // A legacy browser may seed an empty layout but cannot replace another screen's setup.
-      if (input.initialize === true && await readJsonFile(file)) throw new HttpError(409, "Layout already exists.");
+      const existing = await readJsonFile(file);
+      if (input.initialize === true && existing) throw new HttpError(409, "Layout already exists.");
+      // An older setup tab can still adjust framing without clearing newer overlay settings.
+      const saved = jsonObject(existing);
+      if (!("overlays" in value) && saved.overlays) Object.assign(value, { overlays: saved.overlays });
       await writeJsonFile(file, value, 2);
     });
     response.json(value);

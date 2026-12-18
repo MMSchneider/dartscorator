@@ -102,12 +102,38 @@ def check(browser):
         page.locator("#split").check()
         expect(page.locator("#left-scores .line:not(.labels)")).to_have_count(3)
         expect(page.locator("#rows .line")).to_have_count(3)
+        check_panel_drag(page)
         page.goto("/dual-camera.html")
         expect(page.locator("#format")).to_have_text("Waiting for a game")
         expect(page.locator("#rows")).to_be_empty()
         expect(page.locator(".labels")).to_be_hidden()
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def check_panel_drag(page):
+    """Resize independently, cross the camera boundary, clamp at the edge and reset only overlays."""
+    screen = page.locator("#screen").bounding_box()
+    left = page.locator("#left-scores")
+    right = page.locator("#scores")
+    original = left.bounding_box()
+    page.locator("#left-scores-scale").fill("75")
+    page.locator("#scores-scale").fill("125")
+    assert abs(left.bounding_box()["width"] / original["width"] - .75) < .01
+    assert abs(right.bounding_box()["width"] / original["width"] - 1.25) < .01
+    box = left.bounding_box()
+    page.mouse.move(box["x"] + 10, box["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(screen["x"] + screen["width"] + 20, screen["y"] - 5, steps=5)
+    page.mouse.up()
+    moved = left.bounding_box()
+    assert abs(moved["y"] - screen["y"]) < 1
+    assert abs(moved["x"] + moved["width"] - screen["x"] - screen["width"]) < 1
+    page.locator("#reset-overlays").click()
+    expect(page.locator("#scores-scale")).to_have_value("100")
+    expect(page.locator("#left-scores-scale")).to_have_value("100")
+    assert left.bounding_box() == original
+    expect(page.locator("#split")).to_be_checked()
 
 
 def check_shared_display(browser):

@@ -35,6 +35,12 @@
       <div class="bar"><strong id="availability" role="status">Looking for cameras…</strong><button id="refresh" type="button">Refresh</button></div>
       <p>Drag to frame each view. Camera choices, framing and overlay layout are shared by all displays of this board.</p>
       <label class="split-option"><input id="split" type="checkbox"> <span>Split scores across both cameras for 3–6 players</span></label>
+      <section class="overlay-tools">
+        <div class="bar"><strong>Score overlays</strong><button type="button" id="reset-overlays">Reset overlays</button></div>
+        <p>Drag a panel anywhere in the preview. Use the sliders to resize it.</p>
+        <label id="left-size" hidden><span>First panel</span><input id="left-scores-scale" type="range" min="50" max="200" value="100"><output for="left-scores-scale">100%</output></label>
+        <label><span id="size-label">Size</span><input id="scores-scale" type="range" min="50" max="200" value="100"><output for="scores-scale">100%</output></label>
+      </section>
       <div class="bar actions"><button id="swap" type="button">Swap cameras</button><button id="stop" type="button">Stop both</button></div>
       <div id="controls"></div>
       <p id="warning" role="status"></p>
