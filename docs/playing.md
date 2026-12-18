@@ -189,6 +189,8 @@ The rules, the card list and the state machine are documented in [royale.md](roy
 
 ## Phone and hardware keypads
 
+Keep one scoring page open for the main game. Opening the game on another screen transfers scoring to the new page. The previous page switches to the live display. Use **Live Display** for additional viewers.
+
 A keypad sends your button presses to the scoring screen. It does not replace that screen: **keep the game page open on one scoring device**.
 
 ### Use a phone or tablet
@@ -236,7 +238,7 @@ Choose a resolution and frame rate below the framing controls. The number beside
 
 Setup shows sample scores when idle so you can frame the picture. A live game replaces the samples. Enable **Split scores across both cameras for 3–6 players** to keep everyone visible in seating order. With five players, the first three appear on the left. Otherwise the overlay follows the current and next player.
 
-**Score overlays.** Drag a score panel anywhere in the preview, including across the middle. For precise placement, focus the panel with Tab and use the arrow keys. Hold Shift for larger steps. Use the size sliders to scale each panel independently from 50% to 200%. Panels stay within the screen. **Reset overlays** restores their original sizes and positions while keeping your camera crops and split preference. Changes save automatically for this board.
+**Score overlays.** The three throw boxes show the current visit. A zero is a miss, a dash is an unused dart and a red box marks a bust. Yellow boxes show the suggested checkout separately. Drag a score panel anywhere in the preview, including across the middle. For precise placement, focus the panel with Tab and use the arrow keys. Hold Shift for larger steps. Use the size sliders to scale each panel independently from 50% to 200%. Panels stay within the screen. **Reset overlays** restores their original sizes and positions while keeping your camera crops and split preference. Changes save automatically for this board.
 
 **Permanent cameras.** In **Open live display**, press **V** or choose **Choose display → Board + player · Always show cameras**. That screen remembers its choice. Select **Normal board · Live Display** to return to slides. You can also bookmark `display.html?view=dual`. The dedicated view and the permanent display show **Waiting for a game** while idle.
 

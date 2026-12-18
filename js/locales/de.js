@@ -571,6 +571,7 @@ window.DartScoratorGerman = Object.freeze({
   "Left": "Rest",
   "Drag a picture to crop it, or use the arrow keys. Changes are saved in this browser.": "Verschiebe das Bild mit der Maus oder den Pfeiltasten. Änderungen werden in diesem Browser gespeichert.",
   "Changes could not be saved in this browser.": "Änderungen konnten in diesem Browser nicht gespeichert werden.",
+  "Throws": "Würfe",
   "Visit": "Aufnahme",
   "Straight out": "Single Out",
   "Double out": "Double Out",

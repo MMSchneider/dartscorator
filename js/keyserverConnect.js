@@ -252,7 +252,7 @@ const KEYPAD_NUMBERS = {
 
 /** Decode one DartPad wire character. Phone presses use the same dart map with a separate Bank/Miss key. */
 function processKeypadData(value, hardware = true) {
-  if (!gameData) return;
+  if (!gameData || window.DartScoratorGameEnded) return;
   const dataString = String(value)
     .trim()
     .replace(/[\x00-\x1F\x7F-\x9F]/g, "");
@@ -299,7 +299,7 @@ let remoteKeysRunning = false;
 async function listenToRemoteKeys() {
   if (remoteKeysRunning) return;
   remoteKeysRunning = true;
-  while (true) {
+  while (!window.DartScoratorGameEnded) {
     try {
       const result = await window.DartScoratorApi.pollKeys(remoteKeysLast, DartScoratorChannel.param("&"));
       remoteKeysLast = result.last;

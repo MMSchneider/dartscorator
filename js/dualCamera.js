@@ -257,6 +257,29 @@
     });
   }
 
+  /** Paint actual darts separately from advice. A zero is a miss, never an empty slot. */
+  function renderDarts(player, x01, finished, winner) {
+    const darts = player.throws || [];
+    const busted = darts.some(dart => dart.busted);
+    const box = (value, kind) => {
+      const cell = document.createElement("span");
+      cell.className = kind;
+      cell.textContent = value;
+      return cell;
+    };
+    $("visit").replaceChildren(...Array.from({ length: 3 }, (_, i) => {
+      const dart = darts[i];
+      if (dart?.text == null || dart.text === "") return box("–", "empty");
+      return box(dart.text, dart.busted ? "busted" : "thrown");
+    }));
+    $("cue").textContent = t(finished ? "Winner" : busted ? "Bust" : x01 ? "Checkout" : "Target");
+    if (finished || busted || !x01 || !player.finish) {
+      $("route").textContent = finished ? winner : busted ? player.name : player.finish || "—";
+      return;
+    }
+    $("route").replaceChildren(...String(player.finish).split(",").map(dart => box(dart.trim(), "suggested")));
+  }
+
   let latest = {};
   window.DartScoratorLiveState = () => $("scores").classList.contains("idle") ? null : latest;
   /** Show the current board, reserving sample scores for idle setup only. */
@@ -275,18 +298,17 @@
       $("scores").classList.remove("idle", "alternate");
       $("format").textContent = t("Sample scores");
       $("signal").textContent = "";
-      $("cue").textContent = t("Checkout");
-      $("route").textContent = "T20 · T20 · Bull";
+      renderDarts({ throws: [{ text: "T20" }], finish: "T20,Bull" }, true, false);
       document.querySelector(".labels span:last-child").textContent = t("Left");
       drawRows(Array.from({ length: count }, (_, i) => ({
-        name: t("Player") + " " + (i + 1), active: i === 0, score: 170 + i * 31, game_average: 73.5,
+        name: t("Player") + " " + (i + 1), active: i === 0, score: 110 + i * 31, game_average: 73.5,
       })), 0);
       return;
     }
     if (!live) {
       $("format").textContent = t("Waiting for a game");
       $("rows").replaceChildren();
-      $("cue").textContent = $("route").textContent = "";
+      $("visit").textContent = $("cue").textContent = $("route").textContent = "";
       positionPanels();
       return;
     }
@@ -300,12 +322,7 @@
     const format = x01 ? [game.type, t(game.checkout + " out"), t("Leg") + " " + game.leg] : [game.type];
     if (players.length > 2) format.push((index + 1) + "/" + players.length);
     $("format").textContent = format.join("  ·  ");
-    const throws = current.throws || [];
-    const busted = throws.some(dart => dart.busted);
-    $("cue").textContent = t(finished ? "Winner" : busted ? "Bust" : current.finish ? (x01 ? "Checkout" : "Target") : "Visit");
-    $("route").textContent = finished ? winner : busted ? current.name : current.finish
-      ? String(current.finish).replace(/,\s*/g, " · ")
-      : throws.map(dart => dart.text).filter(value => value !== "").join(" · ") || "—";
+    renderDarts(current, x01, finished, winner);
     drawRows(players, index);
   }
 

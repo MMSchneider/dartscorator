@@ -404,6 +404,45 @@ test("imported tournament PINs, overlapping attempts and admin token scope survi
   assert.equal(result.tournament.status, "finished");
 });
 
+test("main display and checkpoint reject stale heartbeats and page-exit writes after takeover", async t => {
+  const db = new DatabaseSync(":memory:");
+  const directory = await mkdtemp(join(tmpdir(), "scorer-"));
+  t.after(() => db.close());
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  migrateDatabase(db);
+  const request = await serve(t, { ...loadConfig({}), dataDirectory: directory }, db);
+  const endpoint = "/php/active_game.php";
+  const live = "/api/live-state";
+  const post = (url, body) => request(url, { method: "POST", body: JSON.stringify(body) });
+  const state = { gameId: "test", currentPlayerIndex: 1, players: [{ score: 462 }, { score: 501 }] };
+  const save = { action: "save", client_id: "same-browser", state: { state } };
+  const snapshot = { active: true, game_id: "test", event_source: "first-tab",
+    players: [{ score: 462, active: false }, { score: 501, active: true }] };
+  assert.equal((await post(endpoint, save)).status, 200);
+  assert.equal((await post(live, snapshot)).status, 200);
+  // Two pre-upgrade tabs may still alternate until they reload.
+  assert.equal((await post(live, { ...snapshot, event_source: "stale-tab",
+    players: [{ score: 501, active: true }, { score: 450, active: false }] })).status, 409);
+  const claim = page => post(endpoint, { action: "claim", client_id: save.client_id, page });
+  const publish = (page, sequence) => post(live + "?scorer=" + page + "&sequence=" + sequence,
+    { ...snapshot, event_source: page });
+  assert.equal((await claim("first-tab")).status, 200);
+  assert.equal((await publish("first-tab", 1)).status, 200);
+  assert.equal((await claim("second-tab")).status, 200);
+  assert.equal((await publish("second-tab", 2)).status, 200);
+  assert.equal((await publish("second-tab", 1)).status, 409);
+  assert.equal((await publish("first-tab", 3)).status, 409);
+  assert.equal((await post(live, snapshot)).status, 409);
+  assert.equal((await request(endpoint + "?page=first-tab")).status, 409);
+  assert.equal((await post(endpoint, { ...save, page: "first-tab", base_version: 1 })).status, 409);
+  assert.equal((await post(endpoint, { ...save, action: "delete", page: "first-tab" })).status, 409);
+  assert.equal((await post(endpoint, { ...save, page: "second-tab", base_version: 1 })).status, 200);
+  const final = await (await request(live)).json();
+  assert.equal(final.event_source, "second-tab");
+  assert.equal(final.version, 3);
+  assert.equal(final._publication, undefined);
+});
+
 test("checkpoint retries acknowledge the current save and respect later writes and deletes", async (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());

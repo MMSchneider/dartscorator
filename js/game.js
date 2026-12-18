@@ -45,7 +45,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     // A match of a tournament: the server has to give it to this device first (js/matchMode.js)
     const matchMode = window.DartScoratorMatchMode;
     const matchData = matchMode && matchMode.active ? await matchMode.start() : null;
-    const startFresh = query.get("new") === "1" && !matchData;
+    if (!matchData && DartScoratorChannel.isMain) {
+      // Only a scoring page takes ownership. Camera, display and phone pages never claim it.
+      await window.DartScoratorActiveGameSync?.claimMain(liveEventSource);
+    }
+    const reload = performance.getEntriesByType("navigation")[0]?.type === "reload";
+    const startFresh = query.get("new") === "1" && !matchData && !reload;
     // A game that another device saved on the server can be resumed here too; for a match the saved game of the server is
     // the truth (the device that had it before may have sent its last throws or not)
     if (!startFresh && activeGame) await activeGame.syncFromServer(Boolean(matchData));
@@ -144,10 +149,22 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (!window.DartScoratorGameEnded && (await window.DartScoratorActiveGameSync?.ended())) leaveEndedGame();
     };
     setInterval(checkEnded, 4000);
+    /** Stop a replaced main tab without deleting the checkpoint shared with the new scorer. */
+    function retireScorer() {
+      if (window.DartScoratorGameEnded || matchData) return;
+      window.DartScoratorGameEnded = true;
+      window.DartScoratorActiveGameSync?.retire();
+      stopListeningToKeyserver();
+      clearGameAudio(false);
+      window.location.replace("display.html");
+    }
+    window.addEventListener("storage", event => {
+      if (event.key === "dartscorator.mainScorer" && event.newValue && event.newValue !== liveEventSource) retireScorer();
+    });
     window.addEventListener("activegame-conflict", (event) => {
       if (event.detail && event.detail.status === "gone") leaveEndedGame();
-      else
-        showStatus("This game is being played on another device - it is no longer saved on the server");
+      else if (!matchData) retireScorer();
+      else showStatus("This game is being played on another device - it is no longer saved on the server");
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") saveBeforeLeaving();

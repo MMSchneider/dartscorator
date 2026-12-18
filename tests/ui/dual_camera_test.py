@@ -43,7 +43,7 @@ def serve(route):
         cricket = params.get("channel") == ["t1-b3"]
         route.fulfill(json={
             "version": 1, "active": live, "game": {"type": "Cricket" if cricket else "501", "checkout": "Double", "leg": 2},
-            "players": [{"name": "A <B>", "score": 40, "active": True, "finish": "D20",
+            "players": [{"name": "A <B>", "score": 40, "active": True, "finish": "D20", "throws": [{"text": 0}, {"text": "T20"}],
                          "game_average": 61.53, "checkout_opportunities": 4, "checkout_quote": 25}],
         })
     elif url.path == "/php/ui_preferences.php":
@@ -67,7 +67,9 @@ def check(browser):
         page = context.new_page()
         page.goto("/dual-camera.html?setup=1&t=1&board=2")
         expect(page.locator("#signal")).to_have_text("Live")
-        expect(page.locator("#route")).to_have_text("D20")
+        expect(page.locator("#route .suggested")).to_have_text("D20")
+        expect(page.locator("#visit span")).to_have_text(["0", "T20", "–"])
+        expect(page.locator("#route .suggested")).to_have_css("background-color", "rgb(255, 210, 74)")
         expect(page.locator("#rows")).to_contain_text("A <B>")
         expect(page.locator("#rows")).to_contain_text("61.5")
         page.locator("#board-zoom").fill("170")
@@ -102,6 +104,8 @@ def check(browser):
         page.locator("#split").check()
         expect(page.locator("#left-scores .line:not(.labels)")).to_have_count(3)
         expect(page.locator("#rows .line")).to_have_count(3)
+        expect(page.locator("#left-scores .suggested")).to_have_text(["T20", "Bull"])
+        expect(page.locator("#left-scores .thrown")).to_have_text("T20")
         check_panel_drag(page)
         page.goto("/dual-camera.html")
         expect(page.locator("#format")).to_have_text("Waiting for a game")

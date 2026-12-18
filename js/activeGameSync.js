@@ -58,6 +58,24 @@
   let timer = null;
   let sending = false;
   let blocked = false;
+  let page;
+
+  /** A scorer has a per-page identity even when several tabs share the same localStorage. */
+  async function claimMain(source) {
+    if (match) return;
+    page = source;
+    try {
+      const { status, data } = await post({ action: "claim", client_id: clientId });
+      if (status === 200 && data.claimed) localStorage.setItem("dartscorator.mainScorer", page);
+    } catch { /* Local play remains available when the server is unreachable. */ }
+  }
+
+  /** Cancel delayed saves and page-exit writes from a displaced scoring tab. */
+  function retire() {
+    blocked = true;
+    clearTimeout(timer);
+    latest = attempt = null;
+  }
 
   const setVersion = (value) => {
     version = value;
@@ -83,7 +101,7 @@
       const response = await fetch(ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: GAME_KEY, display_claim: claim, ...body }),
+        body: JSON.stringify({ key: GAME_KEY, display_claim: claim, page, ...body }),
         signal: controller.signal,
         keepalive,
       });
@@ -224,19 +242,26 @@
 
   // True when the server no longer has the game this device knew: it was finished or deleted elsewhere
   async function ended() {
-    if (version === null) return false;
+    if (version === null && !page) return false;
     try {
       const controller = new AbortController();
       const abort = setTimeout(() => controller.abort(), 4000);
-      const server = await (await fetch(`${ENDPOINT}?key=${GAME_KEY}`, { cache: "no-store", signal: controller.signal })).json();
+      const response = await fetch(`${ENDPOINT}?key=${GAME_KEY}${page ? "&page=" + encodeURIComponent(page) : ""}`,
+        { cache: "no-store", signal: controller.signal });
+      if (response.status === 409 && page) {
+        clearTimeout(abort);
+        window.dispatchEvent(new CustomEvent("activegame-conflict", { detail: { status: "replaced" } }));
+        return false;
+      }
+      const server = await response.json();
       clearTimeout(abort);
-      return server.exists === false;
+      return version !== null && server.exists === false;
     } catch (error) {
       return false;
     }
   }
 
-  window.DartScoratorActiveGameSync = { push, remove, beginNew, flushNow, pull, ended, clientId };
+  window.DartScoratorActiveGameSync = { push, remove, beginNew, flushNow, pull, ended, clientId, claimMain, retire };
   window.addEventListener("online", () => {
     // Let an active write finish first so reconnect cannot send two versions at once.
     if (latest && !sending && !blocked) schedule(0);

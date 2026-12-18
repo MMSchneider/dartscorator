@@ -162,6 +162,9 @@ function liveStateEndpoint() {
   const scorer = window.DartScoratorMatch ? `&scorer=${encodeURIComponent(window.DartScoratorDevice.id)}` : "";
   const claim = window.DartScoratorMatchMode?.data?.display_claim;
   const sequence = ++livePublicationSequence;
+  if (DartScoratorChannel.isMain && !window.DartScoratorMatch) {
+    return "live-state?scorer=" + encodeURIComponent(liveEventSource) + "&sequence=" + sequence;
+  }
   const order = claim ? `&display_claim=${encodeURIComponent(claim)}&sequence=${sequence}` : "";
   return "live-state" + channel + scorer + order;
 }
@@ -182,6 +185,10 @@ function scheduleLivePush(delayMs, retry) {
         body: JSON.stringify(buildLiveState()),
         signal: controller.signal,
       });
+      if (response.status === 409 && DartScoratorChannel.isMain) {
+        const error = await response.json();
+        if (error.status === "replaced") window.dispatchEvent(new CustomEvent("activegame-conflict", { detail: error }));
+      }
       // An old claim or superseded sequence cannot be repaired by submitting it again.
       if (response.status < 500) return;
     } catch {

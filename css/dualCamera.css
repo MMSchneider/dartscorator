@@ -52,8 +52,16 @@ h1 { margin: 0; font-size: 1.4rem; }
 #screen aside .active { box-shadow: inset .25em 0 #50e8cc; }
 /* Match the score cell selector so the active colors win in both panels. */
 #screen aside .line.active span:last-child { background: #103c32; color: #99ffb5; }
-.footer { background: #123e45; color: #9af9ec; }
-.footer strong { font-size: 1.22em; overflow-wrap: anywhere; }
+/* Keep actual darts and suggested finishes in separate groups, including on the cloned panel. */
+.footer { display: grid; grid-template-columns: 47% 53%; background: #142a40; color: #c7d9ec; font-size: .79em; }
+.dart-group { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: .35em; padding: .48em .7em; font-weight: 650; }
+.dart-group + .dart-group { border-left: 1px solid #40536b; background: #192638; }
+.dart-boxes { display: flex; min-width: 0; gap: .24em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dart-boxes span { min-width: 2.58em; line-height: 1.7; padding: 0 .12em; border-radius: .26em; font-weight: 800; font-size: 1.13em; text-align: center; }
+.dart-boxes .thrown { background: #2b506f; color: white; }
+.dart-boxes .empty { color: #90a6bb; background: #0c1e31; }
+.dart-boxes .busted { background: #792d3c; color: #fff1f1; }
+.dart-boxes .suggested { background: #ffd24a; color: #181200; }
 #controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
 .framing { padding: 1rem; border-radius: .8rem; background: #162133; }
 .framing label { display: grid; align-items: center; gap: .6rem; grid-template-columns: 6em minmax(0,1fr) 3.5em; margin-top: .65rem; }

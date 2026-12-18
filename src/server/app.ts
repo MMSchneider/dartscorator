@@ -88,7 +88,9 @@ export function createApp(
   app.use(kioskDisplayRoutes(config));
   if (publicWeb) app.use("/api/dual-camera", dualCameraRoutes(config.dataDirectory));
   // The transitional Apache image can serve display snapshots through Node while PHP owns the matches.
-  app.use(liveStateRoutes(config, config.sqliteMode === "legacy" ? undefined : database));
+  // One scorer tab owns both the main display and the resumable checkpoint.
+  const mainScorer = { page: "" };
+  app.use(liveStateRoutes(config, config.sqliteMode === "legacy" ? undefined : database, mainScorer));
   app.use(mailSettingsRoutes(config.dataDirectory));
   app.use(updateRoutes(config));
   if (database) {
@@ -96,7 +98,7 @@ export function createApp(
     const nameRecords = playerNameRecords(database);
     const namePreviews = playerNamePreviews();
     app.use(gameSettingsRoutes(database));
-    app.use(checkpointRoutes(database));
+    app.use(checkpointRoutes(database, mainScorer));
     app.use(playerProfileRoutes(database, nameRecords, namePreviews, config));
     app.use(rosterRoutes(database));
     app.use(playerNameAudioRoutes(nameRecords, namePreviews, config));

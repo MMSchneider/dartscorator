@@ -60,7 +60,7 @@ function queryKey(request: Request): unknown {
 }
 
 /** Preserve the normal game's version checks and bind match mutations to the current scoring page. */
-export function checkpointRoutes(database: DatabaseSync): Router {
+export function checkpointRoutes(database: DatabaseSync, mainScorer = { page: "" }): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const select = database.prepare("SELECT version, client_id, game_id, updated_at, state FROM active_games WHERE game_key = ?");
   const version = database.prepare("SELECT version, client_id FROM active_games WHERE game_key = ?");
@@ -101,6 +101,19 @@ export function checkpointRoutes(database: DatabaseSync): Router {
     const body = readJsonObject(request.body);
     const key = savedKey(body.key);
     const client = legacyText(body.client_id);
+    // Only the scoring page claims the main game. Home and display tabs never take it over.
+    if (key === "main" && body.action === "claim") {
+      const page = legacyText(body.page);
+      if (!allowedClient.test(page) || !allowedClient.test(client)) throw new HttpError(400, "Invalid scoring page");
+      mainScorer.page = page;
+      response.json({ claimed: true });
+      return;
+    }
+    const replaced = key === "main" && mainScorer.page && body.page !== mainScorer.page;
+    if (replaced && body.action === "delete" && body.page) {
+      response.status(409).json({ status: "replaced", error: "Another page is scoring this game" });
+      return;
+    }
     if (body.action === "delete") {
       writeTransaction(database, () => {
         requireMatchOwner(key, client, body.display_claim);
@@ -129,6 +142,7 @@ export function checkpointRoutes(database: DatabaseSync): Router {
       if (!force && base !== (current?.version ?? null)) {
         return current ? { status: "conflict", version: current.version, client_id: current.client_id } : { status: "gone" };
       }
+      if (replaced) return { status: "replaced" };
       const next = Number(current?.version ?? 0) + 1;
       save.run(key, client, id, text, next);
       return { version: next };
@@ -142,6 +156,10 @@ export function checkpointRoutes(database: DatabaseSync): Router {
   router.all("/php/active_game.php", (request, response) => {
     if (request.method !== "GET") throw new HttpError(405, "Use GET or POST");
     const key = savedKey(queryKey(request));
+    if (key === "main" && mainScorer.page && request.query.page && request.query.page !== mainScorer.page) {
+      response.status(409).json({ status: "replaced" });
+      return;
+    }
     const row = select.get(key);
     response.json(row ? { exists: true, key, ...row, state: JSON.parse(String(row.state)) } : { exists: false });
   });

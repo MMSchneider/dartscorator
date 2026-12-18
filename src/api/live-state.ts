@@ -54,12 +54,13 @@ function publicSnapshot(value: unknown): Record<string, unknown> {
 type PublishSnapshot = (stage: string, target: string, previous: Record<string, unknown>) => void;
 
 /** Protect SQLite tournament boards while preserving the existing snapshot files and polling responses. */
-export function liveStateRoutes(config: CoreConfig, database?: DatabaseSync): Router {
+export function liveStateRoutes(config: CoreConfig, database?: DatabaseSync, mainScorer = { page: "" }): Router {
   const router = Router({ caseSensitive: true, strict: true });
   const routes = ["/api/live-state", "/php/live_state.php"];
   const directory = config.dataDirectory;
   const pendingWrites = new Map<string, Promise<number>>();
   const path = (channel: string) => join(directory, channel === "main" ? "live_state.json" : `live_state-${channel}.json`);
+  const checkpoint = database?.prepare("SELECT state FROM active_games WHERE game_key = 'main' AND game_id = ?");
   const publisher = database?.prepare(`
     SELECT tm.id, tm.status, tm.game_id, tm.claimed_by, t.status AS tournament_status, p.display_claim
     FROM tournament_board_publishers AS p
@@ -131,7 +132,37 @@ export function liveStateRoutes(config: CoreConfig, database?: DatabaseSync): Ro
       throw new HttpError(400, "Invalid display sequence");
     }
     if (protectedBoard && ordered) state[publicationField] = { claim, sequence };
-    const publish: PublishSnapshot | undefined = board && database && publisher ? (stage, target, previous) => {
+    const main = channel === "main" && database && typeof state.event_source === "string";
+    if (main && scorer && Number.isSafeInteger(sequence)) state[publicationField] = { scorer, sequence };
+    const publish: PublishSnapshot | undefined = main ? (stage, target, previous) => {
+      // Check at rename time: a takeover can happen while an earlier POST is writing its staging file.
+      const last = jsonObject(previous[publicationField]);
+      const owner = mainScorer.page || last.scorer;
+      if (owner && (owner !== scorer || scorer !== state.event_source)) {
+        throw new HttpError(409, "This scoring page has been replaced", { status: "replaced" });
+      }
+      if (scorer && scorer === last.scorer && sequence <= Number(last.sequence)) {
+        throw new HttpError(409, "This score update was superseded");
+      }
+      // Older open tabs have no claim. If they disagree, protect the display that matches
+      // the saved game from a different page's periodic refresh, without using client clocks.
+      if (!owner && !scorer && state.game_id === previous.game_id && typeof state.game_id === "string" &&
+          previous.event_source && previous.event_source !== state.event_source && previous.active && state.active) {
+        const saved = checkpoint?.get(state.game_id);
+        if (saved) {
+          const game = jsonObject(jsonObject(JSON.parse(String(saved.state))).state);
+          const players = game.players;
+          const matches = (snapshot: Record<string, unknown>) => {
+            const rows = snapshot.players;
+            return Array.isArray(players) && Array.isArray(rows) && rows.length === players.length &&
+              rows.every((row, i) => jsonObject(row).score === jsonObject(players[i]).score &&
+                Boolean(jsonObject(row).active) === (game.currentPlayerIndex === i));
+          };
+          if (matches(previous) && !matches(state)) throw new HttpError(409, "A different page has the saved score");
+        }
+      }
+      renameSync(stage, target);
+    } : board && database && publisher ? (stage, target, previous) => {
       // Takeover and the final rename share the SQLite write lock. File staging stays asynchronous.
       writeTransaction(database, () => {
         const match = publisher.get(board[1], board[2], scorer);
