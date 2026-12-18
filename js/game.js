@@ -402,6 +402,26 @@ function startStatsCycle() {
   }
 }
 
+/** Start each visit to the video theme with a clean picture. Score updates reuse the button. */
+function videoHeaderToggle() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "video-header-toggle";
+  button.setAttribute("aria-label", gameText("Game header, settings and ticker"));
+  const showRows = visible => {
+    document.body.classList.toggle("video-clean", !visible);
+    button.setAttribute("aria-pressed", String(visible));
+    button.title = gameText(visible ? "Hide game information" : "Show game information");
+  };
+  showRows(false);
+  button.onclick = () => {
+    showRows(button.getAttribute("aria-pressed") !== "true");
+    // Return key presses to the scoring handler after a mouse or touch action.
+    button.blur();
+  };
+  return button;
+}
+
 /** Keep one live camera frame for the whole turn. Scoring and dialogs stay on the game page. */
 function updateVideoTheme() {
   const players = document.getElementById("players");
@@ -409,6 +429,8 @@ function updateVideoTheme() {
   if (gameData.playerCardsTemplate !== 4) {
     if (existing) {
       existing.remove();
+      document.getElementById("video-header-toggle")?.remove();
+      document.body.classList.remove("video-clean");
       players.classList.remove("video-theme");
     }
     return false;
@@ -421,7 +443,7 @@ function updateVideoTheme() {
     frame.src = "dual-camera.html" + DartScoratorChannel.param("?");
     players.classList.remove("focus");
     players.classList.add("video-theme");
-    players.replaceChildren(frame);
+    players.replaceChildren(frame, videoHeaderToggle());
   }
   return true;
 }

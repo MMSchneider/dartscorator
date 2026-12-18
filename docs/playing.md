@@ -20,7 +20,7 @@ The pictures below are real screenshots of the app, using fictional players in a
 
 You can select up to six players for a normal match. One player can use a normal match to practise. Tournament matches are between two players.
 
-**X01 camera theme.** Choose **Live video** in the theme selector during an X01 game. On smaller screens open **Menu** first. Switch back to a card theme at any time without losing a dart. This choice stays on this browser. The video uses the board’s saved camera and overlay settings.
+**X01 camera theme.** Choose **Live video** in the theme selector during an X01 game. On smaller screens open **Menu** first. Each time you select Live video, the header, game settings and ticker start hidden. Use the arrow at the top right of the video to show or hide all three rows. Switch back to a card theme at any time without losing a dart. This choice stays on this browser. The video uses the board’s saved camera and overlay settings.
 
 **Starting order.** By default the first thrower changes with every new game: the next player of the list starts. Choose **Bull-off** under **Starting order** in **Options** if you want to throw for it. Before every game each player throws one dart at the bull. Then press the number of the player who was closest, then the next closest and so on, on the keypad, the phone keypad or the screen. The numbers of the players that are still open blink. The order of your presses is the playing order of the game, **Undo** takes back the last press. The setting is off by default and is not used in tournament matches.
 

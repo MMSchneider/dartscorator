@@ -778,3 +778,33 @@ body:has(#game-video) .throw-input:not([hidden]) {
   background: #071821; color: #82ffee; border: 2px solid currentColor;
   border-radius: .5em; padding: .3em .8em; font: bold 2rem system-ui;
 }
+
+/* Keep the reveal control inside the video corner, clear of the menu when expanded. */
+#players.video-theme { position: relative; }
+body.video-clean .container { padding: 0; gap: 0; }
+body.video-clean :is(.title-card, .game-settings-card, .status-card) { display: none !important; }
+body.video-clean #players.video-theme { border-radius: 0; }
+#video-header-toggle {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid #ffffff59;
+  background: #071821c9;
+  color: #fff;
+  cursor: pointer;
+}
+#video-header-toggle::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#video-header-toggle[aria-pressed="true"]::before { transform: translateY(2px) rotate(225deg); }
+#video-header-toggle:hover, #video-header-toggle:focus-visible { background: #103c32; color: #99ffb5; border-color: currentColor; }
