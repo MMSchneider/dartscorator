@@ -22,6 +22,7 @@ import express, { type ErrorRequestHandler } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { checkpointRoutes } from "../api/checkpoints.js";
 import { checkout } from "../api/checkout.js";
+import { dualCameraRoutes } from "../api/dual-camera.js";
 import { databaseBackupRoute, databaseBackupRoutes } from "../api/database-backups.js";
 import { gameSettingsRoutes } from "../api/game-settings.js";
 import { historyRoutes } from "../api/history.js";
@@ -85,6 +86,7 @@ export function createApp(
   app.use(metadataRoutes(config));
   app.use(installationRoutes(config));
   app.use(kioskDisplayRoutes(config));
+  if (publicWeb) app.use("/api/dual-camera", dualCameraRoutes(config.dataDirectory));
   // The transitional Apache image can serve display snapshots through Node while PHP owns the matches.
   app.use(liveStateRoutes(config, config.sqliteMode === "legacy" ? undefined : database));
   app.use(mailSettingsRoutes(config.dataDirectory));

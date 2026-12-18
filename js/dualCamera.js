@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Compose two simulated camera sources and the selected board's read-only X01 feed. */
+/** Compose two host or simulated camera sources and the selected board's read-only X01 feed. */
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
@@ -90,19 +90,21 @@
 
   let frames = readFrames();
 
-  /** Map normalized pan to the available travel without stretching a square source. */
+  /** Map normalized pan to the available travel while preserving the source aspect ratio. */
   function frame(id) {
     const pane = $(id);
-    const source = pane.firstElementChild;
+    const source = pane.querySelector(".feed") || pane.firstElementChild;
     const { zoom, x, y } = frames[id];
     const width = pane.clientWidth;
     const height = pane.clientHeight;
-    const base = id === "board" ? Math.min(width, height) : Math.max(width, height);
+    const ratio = source.naturalWidth ? source.naturalWidth / source.naturalHeight : 1;
+    const base = id === "board" ? Math.min(width / ratio, height) : Math.max(width / ratio, height);
     const size = base * zoom / 100;
     // A fitted board can move within its margins. A zoomed pane pans through the clipped area.
-    const dx = Math.abs(size - width) / 2;
+    const dx = Math.abs(size * ratio - width) / 2;
     const dy = Math.abs(size - height) / 2;
-    source.style.width = source.style.height = size + "px";
+    source.style.width = size * ratio + "px";
+    source.style.height = size + "px";
     source.style.transform = `translate(calc(-50% + ${dx * x / 100}px), calc(-50% + ${dy * y / 100}px))`;
     if (editing) {
       for (const field of Object.keys(ranges)) {
@@ -131,6 +133,7 @@
     pane.setAttribute("aria-label", title);
     const section = document.createElement("section");
     section.className = "framing";
+    section.id = id + "-panel";
     section.innerHTML = `<div class="bar"><strong>${title}</strong><button type="button">${t("Reset")}</button></div>`;
     section.querySelector("button").onclick = () => adjust(id, { zoom: 100, x: 0, y: 0 });
     for (const [field, [label, min, max]] of Object.entries(ranges)) {
@@ -249,6 +252,7 @@
   drawBoard();
   if (editing) cameras.forEach(setup);
   else audienceControls();
+  window.setupCameraSources({ editing, channel, frame });
   cameras.forEach(frame);
   window.addEventListener("resize", () => cameras.forEach(frame));
   window.addEventListener("storage", event => {

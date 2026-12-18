@@ -70,3 +70,40 @@ p { color: #b2c4dc; }
   h1 { display: none; }
   #audience { font-size: .8rem; }
 }
+
+/* Keep the preview in sight while adjusting the hardware below it. */
+.editing main { width: min(96vw, 1560px); }
+.editing #screen { position: sticky; top: .6rem; z-index: 2; }
+#setup { min-width: 0; margin-top: 1rem; }
+#setup p { font-size: .9rem; margin-block: .7rem; }
+#controls { grid-template-columns: minmax(0, 1fr); margin-top: 1rem; }
+.actions button { flex: 1; }
+.framing { border: 1px solid #2e405b; }
+.framing button, #setup button { padding: .4rem .8rem; font-size: .9rem; }
+.framing select {
+  display: block; width: 100%; color: #edf4ff; background: #0c1522;
+  min-width: 0; border: 1px solid #455b74; font: inherit; font-size: .9rem;
+  padding: .6rem; border-radius: .45rem; margin-top: .75rem;
+}
+.framing small:not(:empty) { display: block; margin-top: .5rem; color: #79dece; }
+.hardware details { border-top: 1px solid #34445a; margin-top: .75rem; padding-top: .65rem; }
+.hardware summary { cursor: pointer; color: #c1e3ff; font-weight: 600; }
+.hardware button { margin-top: 1rem; }
+.hardware label { font-size: .88rem; grid-template-columns: 31% minmax(0,1fr) 4.7rem; }
+.hardware select, .hardware input[type=checkbox] { grid-column: 2/4; margin: 0; }
+.hardware input[type=checkbox] { justify-self: end; width: 1.3rem; height: 1.3rem; }
+.hardware .locked { opacity: .58; }
+.feed-status, .missing::after {
+  position: absolute; top: 28%; left: 50%; transform: translate(-50%,-50%);
+  color: #ffce90; width: 85%; text-align: center;
+}
+.missing::after { content: attr(data-missing); }
+.framing small.cam-error:not(:empty) { color: #ffc97f; }
+@media (min-width: 980px) and (orientation: landscape) {
+  .editing #workspace { display: grid; grid-template-columns: minmax(0, 1fr) clamp(355px, 30vw, 460px); gap: 1.2rem; align-items: start; }
+}
+@media (max-width: 979px), (orientation: portrait) {
+  .editing main { width: min(96vw, 76vh); }
+  .editing #screen { aspect-ratio: 16/9; grid-template-columns: repeat(2, minmax(0,1fr)); grid-template-rows: 1fr; }
+  .editing #scores { font-size: 1.65cqw; width: 45%; bottom: 3%; }
+}

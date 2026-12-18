@@ -19,6 +19,7 @@
       <h1>Board + player</h1>
       <a class="primary" id="open" href="dual-camera.html" target="dartscorator-dual">Open dual view</a>
     </header>
+    <div id="workspace">
     <section id="screen" aria-label="Board + player">
       <div class="camera" id="board"><canvas width="1600" height="1600" aria-label="Simulated dartboard"></canvas></div>
       <div class="camera" id="player"><img src="images/dual-camera-player.jpg" alt="Simulated player" draggable="false"></div>
@@ -31,10 +32,13 @@
       </aside>
     </section>
     <section id="setup" hidden>
-      <p>Drag a picture to crop it, or use the arrow keys. Changes are saved in this browser.</p>
+      <div class="bar"><strong id="availability" role="status">Looking for cameras…</strong><button id="refresh" type="button">Refresh</button></div>
+      <p>Drag to frame each view. Sources and crops are saved in this browser. Hardware changes apply to the camera for everyone.</p>
+      <div class="bar actions"><button id="swap" type="button">Swap cameras</button><button id="stop" type="button">Stop both</button></div>
       <div id="controls"></div>
       <p id="warning" role="status"></p>
     </section>
+    </div>
     <nav id="audience" hidden>
       <a id="edit" href="?setup=1">Set up cameras</a>
       <button id="fullscreen" type="button">Fullscreen</button>
@@ -42,6 +46,7 @@
   </main>
   <script src="js/locales/de.js"></script>
   <script src="js/appLanguage.js"></script>
+  <script src="js/cameraSources.js"></script>
   <script src="js/dualCamera.js"></script>
 </body>
 </html>

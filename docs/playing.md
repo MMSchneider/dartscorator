@@ -226,7 +226,11 @@ A paired keypad stays with its board as matches change. Use the selector at the 
 
 A projector connected by HDMI can show a browser from the connected computer. A TV needs a browser device, such as a Fire TV Stick, unless it already has a suitable browser.
 
-For a split screen, choose **Settings → Live View → Board + player → Set up cameras**. This experiment uses simulated images and never requests camera access. Zoom each picture and drag it to frame the shot, or use the sliders and arrow keys. **Reset** restores one side. **Open dual view** shows the result in a separate window. The framing follows changes made in the same browser. Other devices keep their own settings.
+For a split screen, choose **Settings → Live View → Board + player → Set up cameras**. Choose a different host camera for each side, or keep **Simulation**. On a supported Linux installation, select **Refresh** after plugging in a camera. The last part of the name identifies cameras of the same model. **Swap cameras** exchanges the two sources. Zoom each picture and drag it to frame the shot, or use the sliders and arrow keys. **Reset** restores the framing on one side.
+
+Choose a resolution and frame rate below the framing controls. The number beside the preview is the rate received by this browser. Expand **Image**, **Exposure**, **White balance** or **Lens** to adjust supported hardware controls. Turn off autofocus or automatic white balance before making manual adjustments. Select manual exposure to change exposure time. The host saves hardware changes per camera for everyone. **Restore camera defaults** resets the hardware controls.
+
+**Open dual view** shows the result in a separate window. Source and framing changes follow in the same browser. Other devices keep their own selections. **Stop both** returns this browser to simulated pictures. Close all other viewers to release the cameras before starting Vision.
 
 The overlay follows a running X01 game. Without one it shows labelled sample scores. Move the pointer or tap the picture to reveal the fullscreen and setup controls. For the standard scoreboard and slides, use **Open live display**.
 

@@ -6,9 +6,15 @@ Proposal and effort estimate · 18 December 2026
 
 ## Experimental implementation
 
-Open **Settings → Live View → Board + player**. **Set up cameras** opens `/dual-camera.html?setup=1`. **Open dual view** opens `/dual-camera.html` in an audience window. Both accept the existing board channel. The pictures are simulated with a canvas dartboard and an AI-generated player still. The overlay follows the live X01 scoreboard and shows labelled example scores when idle.
+Open **Settings → Live View → Board + player**. **Set up cameras** opens `/dual-camera.html?setup=1`. **Open dual view** opens `/dual-camera.html` in an audience window. Both accept the existing board channel. The overlay follows live X01 scores and displays labelled examples when idle. Each side can use a Linux host camera or a simulated picture. The examples below use a canvas dartboard and an AI-generated player still.
 
-Zoom and pan are saved per browser and board. A second window in that browser follows changes immediately. Physical webcam capture, streaming and sharing presets across devices remain future work. The estimates below describe the original full project.
+### Enable host cameras on a trusted Linux installation
+
+Install the optional `v4l-utils` package and grant the scorer service account access to the intended video devices. Create an empty `dual-camera.enabled` file in the scorer's private data directory and restart the Node service. On the standard Linux native installation this is `~/.local/share/dartscorator-native/data/dual-camera.enabled`. Remove the marker and restart to disable. Other platforms retain the simulation.
+
+Enable only on a trusted private network. Clients with access to the scorer can view and control its attached cameras. There is no separate camera login. Selection starts live capture and is remembered by browser and board, so opening the same view later can restart the cameras. The host uses one v4l2-ctl capture process per requested MJPEG camera, selects stable USB identities under `/dev/v4l/by-id`, retains the latest frame in memory and releases idle devices after about three seconds. No audio, image archive or Vision worker is used.
+
+The host saves requested capture modes and explicit controls in `camera-<device-id>.json` in the data directory. Start with 1280 × 720 at 20 fps and reduce resolution if USB or network bandwidth is limited. The current bridge is independent of Vision and requires exclusive capture access. Stop other viewers before switching the board camera to Vision. See the [operator guide](playing.md#live-view-on-a-tv-or-projector). The following estimates and design describe the original full project.
 
 ![Simulated cameras with the live-view score graphic and a sample 170 checkout](images/dual-camera-preview.jpg)
 
