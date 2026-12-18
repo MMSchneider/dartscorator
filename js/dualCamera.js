@@ -344,10 +344,17 @@
     });
 
     $("rows").replaceChildren();
+    // The visit and checkout belong to the thrower's panel. Reset before cloning
+    // because the original panel survives turn changes and switching out of split mode.
+    const footer = $("scores").querySelector(".footer");
+    footer.hidden = false;
     if (split) {
       const left = $("scores").cloneNode(true);
       left.id = "left-scores";
-      left.querySelector("#rows").replaceChildren(...rows.splice(0, Math.ceil(players.length / 2)));
+      const boundary = Math.ceil(players.length / 2);
+      left.querySelector("#rows").replaceChildren(...rows.splice(0, boundary));
+      left.querySelector(".footer").hidden = index >= boundary;
+      footer.hidden = index < boundary;
       left.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
       $("screen").append(left);
     }

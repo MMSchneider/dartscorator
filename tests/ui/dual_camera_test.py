@@ -106,6 +106,7 @@ def check(browser):
         expect(page.locator("#rows .line")).to_have_count(3)
         expect(page.locator("#left-scores .suggested")).to_have_text(["T20", "Bull"])
         expect(page.locator("#left-scores .thrown")).to_have_text("T20")
+        expect(page.locator("#scores .footer")).to_be_hidden()
         check_panel_drag(page)
         page.goto("/dual-camera.html")
         expect(page.locator("#format")).to_have_text("Waiting for a game")
@@ -156,11 +157,13 @@ def check_shared_display(browser):
               }));
             }
             if (path.pathname === "/api/live-state") {
-              if (path.searchParams.get("since") !== "-1") return new Promise(() => {});
-              return Promise.resolve(Response.json({
-                version:1,active:true,game_id:"test",game:{type:"501",checkout:"Double",leg:1},
-                players:Array.from({length:5}, (_,i) => ({name:"Seat "+(i+1),score:501,active:i===3}))
-              }));
+              const turn = (index, version) => Response.json({
+                version,active:true,game_id:"test",game:{type:"501",checkout:"Double",leg:1},
+                players:Array.from({length:5}, (_,i) => ({name:"Seat "+(i+1),score:40,active:i===index,
+                  throws:[{text:"T20"}],finish:"D20"}))
+              });
+              if (path.searchParams.get("since") === "-1") return Promise.resolve(turn(3,1));
+              return new Promise(resolve => { window.changeTurn = (i,v) => resolve(turn(i,v)); });
             }
             if (path.pathname === "/php/remote_keys.php") {
               window.sent.push(opts.body.get("key"));
@@ -174,6 +177,13 @@ def check_shared_display(browser):
         expect(page.locator("#left-scores .line:not(.labels)")).to_have_count(3)
         expect(page.locator("#rows .line")).to_have_count(2)
         expect(page.locator("#rows .active")).to_contain_text("Seat 4")
+        # Cross the 3+2 boundary in both directions without reloading the display.
+        for version, seat, side in [(2, 2, "left-scores"), (3, 3, "scores")]:
+            page.evaluate("([i,v]) => window.changeTurn(i,v)", [seat, version])
+            expect(page.locator(f"#{side} .active")).to_contain_text(f"Seat {seat+1}")
+            expect(page.locator(f"#{side} .thrown")).to_be_visible()
+            expect(page.locator(".thrown:visible")).to_have_count(1)
+            expect(page.locator(".suggested:visible")).to_have_count(1)
         page.keyboard.type("T25")
         page.keyboard.press("Enter")
         expect(page.locator(".throw-input")).to_have_text("Invalid dart")
