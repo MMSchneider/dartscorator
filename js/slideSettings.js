@@ -44,6 +44,7 @@
       modeTitle: "When do the slides run?",
       modeHint: "The scoreboard is one of the slides. Slides without data (no round played yet) are skipped.",
       modes: [
+        ["camera", "Cameras as main view", "Show one random enabled slide between camera views. Each break lasts at most half the camera time."],
         ["always", "During the game and on the waiting screen", "The display switches between the scoreboard and the other slides while the game is played."],
         ["idle", "Only on the waiting screen", "A running game always shows its scoreboard; head to head and records show up between the games."],
         ["off", "Never", "Only the scoreboard and the waiting screen, as before."],
@@ -125,6 +126,7 @@
   const dual = document.getElementById("dual-slide");
   dual.addEventListener("change", () => {
     config.game.slides.dual.on = dual.checked;
+    if (!dual.checked && config.game.mode === "camera") config.game.mode = "always";
     render();
     save();
   });
@@ -155,7 +157,7 @@
         </div>`
             : ""
         }
-        <p class="panel-hint mb-0 mt-3">A slide without data is skipped. One round takes <strong>${total} seconds</strong>${p.final ? " without the result" : ""}.</p>
+        ${data.mode === "camera" ? "" : `<p class="panel-hint mb-0 mt-3">A slide without data is skipped. One round takes <strong>${total} seconds</strong>${p.final ? " without the result" : ""}.</p>`}
       </section>
 
       <section class="panel">
@@ -240,7 +242,13 @@
       const slide = rowEl.dataset.key === "final" ? config.slides.final : part().slides[rowEl.dataset.key];
       if (target.matches("[data-on]")) {
         slide.on = target.checked;
-        if (rowEl.dataset.key === "dual") dual.checked = slide.on;
+        if (rowEl.dataset.key === "dual") {
+          dual.checked = slide.on;
+          if (!slide.on && config.game.mode === "camera") {
+            config.game.mode = "always";
+            render();
+          }
+        }
         rowEl.classList.toggle("is-off", !target.checked);
         rowEl.querySelector("[data-seconds]").disabled = !target.checked;
       } else if (target.matches("[data-seconds]")) {
@@ -250,6 +258,10 @@
       }
     } else if (target.name === "slide-mode") {
       part().mode = target.value;
+      if (target.value === "camera") {
+        config.game.slides.dual.on = true;
+        render();
+      }
       root.querySelectorAll('input[name="slide-mode"]').forEach((input) => input.closest(".sound-option").classList.toggle("selected", input.checked));
     } else {
       return;

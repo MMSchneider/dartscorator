@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Compose two host or simulated camera sources and the selected board's read-only score feed. */
+/** Compose two host or simulated camera sources and the selected board's score feed. */
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
@@ -77,9 +77,10 @@
   }
 
   /** Ignore incompatible or unavailable storage and keep the preview usable. */
-  function readFrames() {
-    let saved;
-    try { saved = JSON.parse(localStorage.getItem(key)); } catch { saved = null; }
+  function readFrames(saved) {
+    if (!saved) {
+      try { saved = JSON.parse(localStorage.getItem(key)); } catch { saved = null; }
+    }
     const result = {};
     for (const id of cameras) {
       result[id] = {};
@@ -121,6 +122,7 @@
   function adjust(id, changes) {
     for (const [field, value] of Object.entries(changes)) frames[id][field] = bounded(field, value);
     frame(id);
+    changed();
     try { localStorage.setItem(key, JSON.stringify(frames)); }
     catch { $("warning").textContent = t("Changes could not be saved in this browser."); }
   }
@@ -165,14 +167,32 @@
     };
   }
 
-  /** Preserve seat order in a duel and rotate to the thrower and next seat for larger games. */
+  let latest = {};
+  window.DartScoratorLiveState = () => $("scores").classList.contains("idle") ? null : latest;
+  /** Show the current board, reserving sample scores for idle setup only. */
   function render(snapshot) {
+    latest = snapshot;
+    $("left-scores")?.remove();
     const fresh = !snapshot.updated_at || snapshot.server_time - snapshot.updated_at <= 21600;
     const { game, players, winner, finished } = snapshot;
     const live = Boolean(snapshot.active && fresh && game && Array.isArray(players) && players.length);
     $("signal").classList.remove("offline");
     $("signal").textContent = live ? t("Live") : "";
     $("scores").classList.toggle("idle", !live);
+    if (!live && editing) {
+      // Preview only in setup. A real game always replaces the sample immediately.
+      const count = $("split").checked ? 6 : 2;
+      $("scores").classList.remove("idle", "alternate");
+      $("format").textContent = t("Sample scores");
+      $("signal").textContent = "";
+      $("cue").textContent = t("Checkout");
+      $("route").textContent = "T20 · T20 · Bull";
+      document.querySelector(".labels span:last-child").textContent = t("Left");
+      drawRows(Array.from({ length: count }, (_, i) => ({
+        name: t("Player") + " " + (i + 1), active: i === 0, score: 170 + i * 31, game_average: 73.5,
+      })), 0);
+      return;
+    }
     if (!live) {
       $("format").textContent = t("Waiting for a game");
       $("rows").replaceChildren();
@@ -185,11 +205,24 @@
     document.querySelector(".labels span:last-child").textContent = t(x01 ? "Left" : "Score");
     const index = Math.max(0, players.findIndex(p => p.active));
     const current = players[index];
-    const visible = players.length > 2 ? [current, players[(index + 1) % players.length]] : players;
+
     const format = x01 ? [game.type, t(game.checkout + " out"), t("Leg") + " " + game.leg] : [game.type];
     if (players.length > 2) format.push((index + 1) + "/" + players.length);
     $("format").textContent = format.join("  ·  ");
-    $("rows").replaceChildren(...visible.map(p => {
+    const throws = current.throws || [];
+    const busted = throws.some(dart => dart.busted);
+    $("cue").textContent = t(finished ? "Winner" : busted ? "Bust" : current.finish ? (x01 ? "Checkout" : "Target") : "Visit");
+    $("route").textContent = finished ? winner : busted ? current.name : current.finish
+      ? String(current.finish).replace(/,\s*/g, " · ")
+      : throws.map(dart => dart.text).filter(value => value !== "").join(" · ") || "—";
+    drawRows(players, index);
+  }
+
+  /** Split consecutive seats evenly, keeping the odd seat on the left. Larger games rotate. */
+  function drawRows(players, index) {
+    const split = $("split").checked && players.length >= 3 && players.length <= 6;
+    const visible = !split && players.length > 2 ? [players[index], players[(index + 1) % players.length]] : players;
+    const rows = visible.map(p => {
       const row = document.createElement("div");
       row.className = "line" + (p.active ? " active" : "");
       const values = [(p.active ? "▶ " : "") + p.name, Number(p.game_average || 0).toFixed(1),
@@ -200,13 +233,17 @@
         row.append(span);
       }
       return row;
-    }));
-    const throws = current.throws || [];
-    const busted = throws.some(dart => dart.busted);
-    $("cue").textContent = t(finished ? "Winner" : busted ? "Bust" : current.finish ? (x01 ? "Checkout" : "Target") : "Visit");
-    $("route").textContent = finished ? winner : busted ? current.name : current.finish
-      ? String(current.finish).replace(/,\s*/g, " · ")
-      : throws.map(dart => dart.text).filter(value => value !== "").join(" · ") || "—";
+    });
+
+    $("rows").replaceChildren();
+    if (split) {
+      const left = $("scores").cloneNode(true);
+      left.id = "left-scores";
+      left.querySelector("#rows").replaceChildren(...rows.splice(0, Math.ceil(players.length / 2)));
+      left.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+      $("screen").append(left);
+    }
+    $("rows").replaceChildren(...rows);
   }
 
   /** Follow the standard display cursor, retaining the last score during a network interruption. */
@@ -254,7 +291,75 @@
   drawBoard();
   if (editing) cameras.forEach(setup);
   else if (window.self === window.top) audienceControls();
-  window.setupCameraSources({ editing, channel, frame });
+  const endpoint = "./api/dual-camera/layout/" + channel.channel;
+  const headers = { "X-DartScorator-Camera": "1" };
+  let revision = 0;
+  let timer;
+  let pending = false;
+  let writing = false;
+  let migrationTried = false;
+  const sources = window.setupCameraSources({ editing, channel, frame, changed });
+
+  /** Coalesce drag events and flush the last position on navigation. */
+  function changed() {
+    revision++;
+    pending = true;
+    clearTimeout(timer);
+    timer = setTimeout(save, 180);
+  }
+
+  /** Serialize writes so a slow request cannot overwrite a later adjustment. */
+  async function save(initialize = false) {
+    if (writing || !pending) return;
+    pending = false;
+    writing = true;
+    try {
+      const body = JSON.stringify({ sources: sources.selection(), frames, split: $("split").checked, initialize });
+      const response = await fetch(endpoint, { method: "POST", headers, body, keepalive: true });
+      if (!response.ok && response.status !== 409) throw new Error();
+      $("warning").textContent = "";
+    } catch {
+      $("warning").textContent = t("Camera layout could not be saved.");
+    } finally {
+      writing = false;
+      if (pending) save();
+    }
+  }
+
+  /** Only a browser with existing camera choices or explicit setup edits can seed an empty host. */
+  async function sync() {
+    if (pending || writing) return;
+    const before = revision;
+    try {
+      const controller = new AbortController();
+      const deadline = setTimeout(() => controller.abort(), 3500);
+      const response = await fetch(endpoint, { headers, cache: "no-store", signal: controller.signal })
+        .finally(() => clearTimeout(deadline));
+      if (!response.ok) return;
+      const layout = await response.json();
+      if (before !== revision || pending || writing) return;
+      if (!layout) {
+        if (migrationTried) return;
+        migrationTried = true;
+        if (Object.values(sources.selection()).some(Boolean) || (editing && localStorage.getItem(key))) {
+          pending = true;
+          save(true);
+        }
+        return;
+      }
+      sources.restore(layout.sources);
+      if (JSON.stringify(frames) !== JSON.stringify(layout.frames) || $("split").checked !== layout.split) {
+        frames = readFrames(layout.frames);
+        $("split").checked = layout.split;
+        cameras.forEach(frame);
+        render(latest);
+      }
+    } catch { /* Keep the last working setup during an outage. */ }
+  }
+  $("split").onchange = () => { changed(); render(latest); };
+  window.addEventListener("pagehide", () => { if (pending) save(); });
+  sync().finally(sources.start);
+  setInterval(sync, 4000);
   cameras.forEach(frame);
   window.addEventListener("resize", () => cameras.forEach(frame));
   window.addEventListener("storage", event => {

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Experimental dual-camera setup and read-only game broadcast share the same composition. -->
+<!-- Experimental dual-camera setup and game broadcast share the same composition. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -33,7 +33,8 @@
     </section>
     <section id="setup" hidden>
       <div class="bar"><strong id="availability" role="status">Looking for cameras…</strong><button id="refresh" type="button">Refresh</button></div>
-      <p>Drag to frame each view. Sources and crops are saved in this browser. Hardware changes apply to the camera for everyone.</p>
+      <p>Drag to frame each view. Camera choices, framing and overlay layout are shared by all displays of this board.</p>
+      <label class="split-option"><input id="split" type="checkbox"> <span>Split scores across both cameras for 3–6 players</span></label>
       <div class="bar actions"><button id="swap" type="button">Swap cameras</button><button id="stop" type="button">Stop both</button></div>
       <div id="controls"></div>
       <p id="warning" role="status"></p>
@@ -48,5 +49,6 @@
   <script src="js/appLanguage.js"></script>
   <script src="js/cameraSources.js"></script>
   <script src="js/dualCamera.js"></script>
+  <script src="js/displayKeyboard.js"></script>
 </body>
 </html>

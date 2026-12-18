@@ -27,9 +27,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def serve(route):
-    """Serve the actual display files and one snapshot per channel."""
+    """Serve display assets, accept layout saves and supply one snapshot per channel."""
     url = urlsplit(route.request.url)
     params = parse_qs(url.query)
+    if url.path.startswith("/api/dual-camera/layout/"):
+        if route.request.method == "POST":
+            assert route.request.headers["x-dartscorator-camera"] == "1"
+            assert set(route.request.post_data_json["frames"]) == {"board", "player"}
+        route.fulfill(content_type="application/json", body="null")
+        return
     assert route.request.method == "GET"
     if url.path == "/api/live-state":
         assert params["since"] == ["-1"]
@@ -92,11 +98,61 @@ def check(browser):
         expect(page.locator(".labels span").nth(2)).to_be_hidden()
         page.goto("/dual-camera.html?setup=1")
         expect(page.locator("#player-zoom")).to_have_value("100")
+        expect(page.locator("#format")).to_have_text("Sample scores")
+        page.locator("#split").check()
+        expect(page.locator("#left-scores .line:not(.labels)")).to_have_count(3)
+        expect(page.locator("#rows .line")).to_have_count(3)
+        page.goto("/dual-camera.html")
         expect(page.locator("#format")).to_have_text("Waiting for a game")
         expect(page.locator("#rows")).to_be_empty()
         expect(page.locator(".labels")).to_be_hidden()
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def check_shared_display(browser):
+    """Load a five-seat server layout in a clean browser and check ordered keyboard presses."""
+    with browser.new_context(base_url="http://app.test") as context:
+        context.route("**/*", serve)
+        context.add_init_script("""{
+          const fetchReal = window.fetch;
+          window.sent = [];
+          window.fetch = (url, opts) => {
+            const path = new URL(url, location.href);
+            if (path.pathname === "/api/dual-camera/layout/main") {
+              const pane = {zoom:145,x:0,y:0};
+              return Promise.resolve(Response.json({
+                frames:{board:pane,player:pane},sources:{board:"",player:""},split:true
+              }));
+            }
+            if (path.pathname === "/api/live-state") {
+              if (path.searchParams.get("since") !== "-1") return new Promise(() => {});
+              return Promise.resolve(Response.json({
+                version:1,active:true,game_id:"test",game:{type:"501",checkout:"Double",leg:1},
+                players:Array.from({length:5}, (_,i) => ({name:"Seat "+(i+1),score:501,active:i===3}))
+              }));
+            }
+            if (path.pathname === "/php/remote_keys.php") {
+              window.sent.push(opts.body.get("key"));
+              return Promise.resolve(Response.json({}));
+            }
+            return fetchReal(url,opts);
+          };
+        }""")
+        page = context.new_page()
+        page.goto("/dual-camera.html")
+        expect(page.locator("#left-scores .line:not(.labels)")).to_have_count(3)
+        expect(page.locator("#rows .line")).to_have_count(2)
+        expect(page.locator("#rows .active")).to_contain_text("Seat 4")
+        page.keyboard.type("T25")
+        page.keyboard.press("Enter")
+        expect(page.locator(".throw-input")).to_have_text("Invalid dart")
+        page.keyboard.type("T20")
+        page.keyboard.press("Enter")
+        page.keyboard.type("50")
+        page.keyboard.press("Enter")
+        page.wait_for_function("window.sent.length >= 4")
+        assert page.evaluate("window.sent") == ["O", "J", "N", "K"]
 
 
 def check_recovery(browser):
@@ -144,5 +200,6 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
         check(browser)
+        check_shared_display(browser)
         check_recovery(browser)
         browser.close()

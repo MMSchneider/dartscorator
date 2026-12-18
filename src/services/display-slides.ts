@@ -53,7 +53,7 @@ export function normalizeDisplaySlides(value: unknown) {
   return {
     ...normalizeProfile(input, tournament, ["live", "bracket", "table", "highlights", "stats"]),
     board_mode: mode(input.board_mode, "idle"),
-    game: { ...normalizeProfile(gameInput, game, Object.keys(game)), mode: mode(gameInput.mode, "always") },
+    game: { ...normalizeProfile(gameInput, game, Object.keys(game)), mode: gameInput.mode === "camera" ? "camera" : mode(gameInput.mode, "always") },
   };
 }
 

@@ -72,8 +72,9 @@
   //   sequence()       [[key, seconds], ...] of the slides that are in turn; [] = no rotation (show("live") is called)
   //   available(key)   promise / boolean: has this slide something to show? (skipped when not)
   //   show(key)        put the slide on screen
+  //   primary()        optional main slide alternating with randomly chosen available slides
   //   labels           key -> name (tooltip of the dot); dots: the element for the dots
-  function createRotation({ sequence, available = () => true, show, labels = {}, dots }) {
+  function createRotation({ sequence, available = () => true, show, primary = () => null, labels = {}, dots }) {
     let timer = null;
     let run = 0;
     let signature = null;
@@ -99,7 +100,8 @@
 
     function start(force = false) {
       const list = sequence();
-      const next = JSON.stringify(list);
+      const main = list.find(([key]) => key === primary());
+      const next = JSON.stringify([list, main]);
       if (!list.length) {
         if (signature !== "[]" || force) stop();
         return;
@@ -109,13 +111,31 @@
       signature = next;
       const mine = ++run;
       let index = force ? Math.max(0, list.findIndex(([key]) => key === "live")) : 0;
+      let cutaway = false;
+      let previous;
       const step = async () => {
-        for (let tries = 0; tries < list.length; tries++) {
-          const [key, secs] = list[index % list.length];
+        let candidates = list;
+        if (main) {
+          // Shuffle once per break. Unavailable slides never delay the return to cameras.
+          const others = cutaway ? list.filter(item => item !== main) : [];
+          for (let i = others.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [others[i], others[j]] = [others[j], others[i]];
+          }
+          if (others.length > 1 && others[0][0] === previous) others.push(others.shift());
+          candidates = [...others, main];
+          index = 0;
+        }
+        for (let tries = 0; tries < candidates.length; tries++) {
+          const [key, secs] = candidates[index % candidates.length];
           index++;
           const ok = await available(key);
           if (mine !== run) return;
           if (!ok) continue;
+          if (main) {
+            cutaway = key === main[0];
+            if (!cutaway) previous = key;
+          }
           current = key;
           show(key);
           renderDots(list, key, secs);

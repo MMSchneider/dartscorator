@@ -319,6 +319,7 @@ window.setupCameraSources = function setupCameraSources(options) {
   function apply(save) {
     if (chosen.board && chosen.board === chosen.player) chosen.player = "";
     if (save) {
+      options.changed();
       try { localStorage.setItem(key, JSON.stringify(chosen)); }
       catch { $("warning").textContent = t("Changes could not be saved in this browser."); }
     }
@@ -339,8 +340,13 @@ window.setupCameraSources = function setupCameraSources(options) {
       if (editing) $("availability").textContent = t("Camera service unavailable");
     }
     apply(false);
+    clearTimeout(rescan);
+    if (slots.some(id => chosen[id] && !devices.some(device => device.id === chosen[id]))) {
+      rescan = setTimeout(scan, 5000);
+    }
   }
 
+  let rescan;
   if (editing) {
     for (const id of slots) {
       const panel = $(id + "-panel");
@@ -365,5 +371,20 @@ window.setupCameraSources = function setupCameraSources(options) {
     chosen = read();
     scan();
   });
-  if (editing || chosen.board || chosen.player) scan();
+  let started = false;
+  return {
+    /** Resolve the shared layout before opening any browser-cached USB device. */
+    start() {
+      started = true;
+      if (editing || chosen.board || chosen.player) scan();
+    },
+    selection: () => ({ ...chosen }),
+    /** A layout arriving from another browser never writes itself back. */
+    restore(sources) {
+      if (slots.every(id => chosen[id] === sources[id])) return;
+      chosen = { ...sources };
+      apply(false);
+      if (started && slots.some(id => chosen[id] && !devices.some(device => device.id === chosen[id]))) scan();
+    },
+  };
 };

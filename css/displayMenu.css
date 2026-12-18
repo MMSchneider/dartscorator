@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/* Display source chooser and temporary controls above the camera frame. */
 .display-menu { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; background: #000b; color: #f5fafa; }
 .display-menu section { width: min(760px, 84%); max-height: 80%; overflow: auto; padding: 24px; border: 2px solid #18d1b2; border-radius: 14px; background: #071821; font: 18px sans-serif; }
 .display-menu h2 { margin: 0 0 12px; }
@@ -24,3 +25,9 @@
 .display-menu button, .display-menu-trigger { color: #f5fafa; background: #142d38; border: 2px solid #526975; border-radius: 8px; padding: 12px 16px; font: inherit; cursor: pointer; }
 .display-menu button:focus, .display-menu-trigger:focus { outline: 4px solid #18d1b2; outline-offset: 1px; background: #214a59; }
 .display-menu-trigger { font: 14px sans-serif; white-space: nowrap; }
+
+.camera-menu { display: none; position: fixed; top: 1rem; right: 1rem; z-index: 9998; opacity: 0; pointer-events: none; transition: opacity .2s; }
+body.is-idle .camera-menu, body.camera-visible .camera-menu { display: block; }
+.camera-menu.visible, .camera-menu:focus-visible { opacity: 1; pointer-events: auto; }
+
+.throw-input { position: fixed; z-index: 9999; top: 5%; left: 50%; transform: translateX(-50%); background: #071821; color: #82ffee; border: 2px solid currentColor; border-radius: .5em; padding: .3em .8em; font: bold 2rem system-ui; }

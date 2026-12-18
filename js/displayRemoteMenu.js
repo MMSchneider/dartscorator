@@ -32,9 +32,12 @@
     if (tournament && board) url.searchParams.set("board", board);
     return url;
   }
-  function select(tournament, board) {
-    try { localStorage.setItem(key, JSON.stringify({ tournament, board })); } catch (_) {}
-    location.replace(sourceUrl(tournament, board).href);
+  /** Keep a fixed camera display on this TV only. Explicit URLs override its preference. */
+  function select(tournament, board, dual = false) {
+    try { localStorage.setItem(key, JSON.stringify({ tournament, board, dual })); } catch (_) {}
+    const url = sourceUrl(tournament, board);
+    if (dual) url.searchParams.set("view", "dual");
+    location.replace(url.href);
   }
   function close() {
     if (!dialog) return false;
@@ -73,6 +76,7 @@
     window.DartScoratorLanguage?.localizeMarkup(dialog);
     document.body.appendChild(dialog);
     action(t("Normal board · Live Display"), () => select(null, null)).focus();
+    action(t("Board + player · Always show cameras"), () => select(null, null, true));
     action(t("Test TV audio"), () => window.DartScoratorDisplayAudio.test());
     action(t("Close"), close);
     const token = ++request;
@@ -120,6 +124,33 @@
   trigger.onclick = open;
   document.getElementById("topbar").appendChild(trigger);
 
+  // Place the selector outside the scoreboard because idle screens hide its top bar.
+  const floating = trigger.cloneNode(true);
+  floating.classList.add("camera-menu");
+  floating.onclick = open;
+  document.body.append(floating);
+  let hide;
+  /** Reveal the menu without permanently covering the camera image. */
+  function reveal() {
+    floating.classList.add("visible");
+    clearTimeout(hide);
+    hide = setTimeout(() => floating.classList.remove("visible"), 3000);
+  }
+  document.addEventListener("pointermove", reveal);
+  document.addEventListener("pointerdown", reveal);
+  document.addEventListener("keydown", event => {
+    if (!dialog && event.key.toLowerCase() === "v" && !event.ctrlKey && !event.metaKey && !event.altKey) open();
+  });
+  reveal();
+  if (!location.search) {
+    try {
+      if (JSON.parse(localStorage.getItem(key))?.dual) {
+        history.replaceState(null, "", "?view=dual");
+        params.set("view", "dual");
+      }
+    } catch (_) {}
+  }
+
   // Restore the TV choice after app restart; explicit display URLs take priority.
   async function refreshSelection(initial) {
     try {
@@ -127,7 +158,7 @@
       const selected = Number(params.get("t"));
       if (selected && !tournaments.some(t => t.id === selected)) {
         select(null, null);
-      } else if (initial && !params.has("t") && !params.has("channel")) {
+      } else if (initial && !params.has("view") && !params.has("t") && !params.has("channel")) {
         let saved = null;
         try { saved = JSON.parse(localStorage.getItem(key)); } catch (_) {}
         const tournament = saved && tournaments.find(t => t.id === saved.tournament);

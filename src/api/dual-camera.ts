@@ -48,6 +48,27 @@ async function restoreControls(device: Device, settings: Profile["settings"]) {
   }
 }
 
+/** Validate the shared presentation independently of USB availability during startup. */
+function layout(input: Record<string, unknown>) {
+  const sources = jsonObject(input.sources);
+  const frames = jsonObject(input.frames);
+  const panes = ["board", "player"];
+  const ids = panes.map(id => sources[id]);
+  if (ids.some(id => typeof id !== "string" || (id && !/^[a-f0-9]{20}$/.test(id))) ||
+      (ids[0] && ids[0] === ids[1]) || typeof input.split !== "boolean") {
+    throw new HttpError(400, "Invalid camera layout.");
+  }
+  const framing = panes.map(id => {
+    const { zoom, x, y } = jsonObject(frames[id]);
+    if (![zoom, x, y].every(Number.isInteger) || Number(zoom) < 100 || Number(zoom) > 300 ||
+        Math.abs(Number(x)) > 100 || Math.abs(Number(y)) > 100) {
+      throw new HttpError(400, "Invalid camera framing.");
+    }
+    return [id, { zoom, x, y }];
+  });
+  return { sources: { board: ids[0], player: ids[1] }, frames: Object.fromEntries(framing), split: input.split };
+}
+
 /** Mount outside the Vision proxy. A private host marker opts in to trusted LAN access. */
 export function dualCameraRoutes(data: string) {
   const router = Router();
@@ -73,6 +94,27 @@ export function dualCameraRoutes(data: string) {
     }
     next();
   });
+  /** Use the scoring channel as the layout namespace, never a caller-provided path. */
+  function layoutPath(channel: string) {
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(channel)) throw new HttpError(400, "Invalid board channel.");
+    return join(data, "dual-layout-" + channel + ".json");
+  }
+
+  router.get("/layout/:channel", async (request, response) => {
+    response.set("Cache-Control", "no-store").json(await readJsonFile(layoutPath(request.params.channel)));
+  });
+  router.post("/layout/:channel", smallJsonBody, async (request, response) => {
+    const file = layoutPath(String(request.params.channel));
+    const input = readJsonObject(request.body);
+    const value = layout(input);
+    await exclusive(file, async () => {
+      // A legacy browser may seed an empty layout but cannot replace another screen's setup.
+      if (input.initialize === true && await readJsonFile(file)) throw new HttpError(409, "Layout already exists.");
+      await writeJsonFile(file, value, 2);
+    });
+    response.json(value);
+  });
+
   router.get("/", async (_request, response) => {
     const list = enabled ? await discoverCameras() : [];
     devices.clear();

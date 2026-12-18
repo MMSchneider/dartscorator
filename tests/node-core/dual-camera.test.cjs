@@ -61,8 +61,11 @@ test("preview splits pipe chunks across JPEG boundaries", () => {
 });
 
 test("host cameras are opt-in and reject foreign origins and unknown devices", async t => {
+  const { mkdtemp, rm } = require("node:fs/promises");
+  const directory = await mkdtemp(require("node:path").join(require("node:os").tmpdir(), "dual-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   const app = express();
-  app.use("/api/dual-camera", dualCameraRoutes(__dirname));
+  app.use("/api/dual-camera", dualCameraRoutes(directory));
   app.use((err, req, res, next) => res.sendStatus(err.status));
   const server = app.listen(0, "127.0.0.1");
   t.after(() => server.close());
@@ -72,5 +75,14 @@ test("host cameras are opt-in and reject foreign origins and unknown devices", a
   assert.equal((await fetch(url)).status, 403);
   assert.equal((await fetch(url, { headers: { ...headers, Origin: "http://other.test" } })).status, 403);
   assert.deepEqual(await (await fetch(url, { headers })).json(), { enabled: false, cameras: [] });
+  const endpoint = url + "/layout/main";
+  const pane = { zoom: 150, x: -40, y: 30 };
+  const layout = { sources: { board: "a".repeat(20), player: "" }, frames: { board: pane, player: pane }, split: true };
+  const post = data => fetch(endpoint, { headers, method: "POST", body: JSON.stringify(data) });
+  assert.equal((await post({ ...layout, sources: { board: "../bad", player: "" } })).status, 400);
+  assert.equal((await post(layout)).status, 200);
+  assert.equal((await post({ ...layout, initialize: true })).status, 409);
+  assert.deepEqual(await (await fetch(endpoint, { headers })).json(), layout);
+  assert.equal(await (await fetch(url + "/layout/other", { headers })).json(), null);
   assert.equal((await fetch(url + "/unknown/frame", { headers })).status, 404);
 });

@@ -20,7 +20,7 @@
 // are the highlights and statistics of the running game, the head to head of its players and the records of the club.
 // Which slides, in which order and for how long: Settings > Display > Slides (php/display_slides.php, "game" profile).
 //   &live=60&highlights=10&stats=12&versus=10&records=10   seconds per slide (0 = skip it)
-//   &view=highlights|stats|versus|records                   one slide only
+//   &view=dual|highlights|stats|versus|records                   one slide only
 //   &slides=off|idle|always                                 never / only while no game is running / always
 (function () {
   "use strict";
@@ -31,7 +31,7 @@
   const esc = Slides.esc;
   const params = new URLSearchParams(location.search);
   const $ = (id) => document.getElementById(id);
-  const VIEWS = ["highlights", "stats", "versus", "records"];
+  const VIEWS = ["dual", "highlights", "stats", "versus", "records"];
   const LABEL = { dual: "Board + player", live: "Scoreboard", highlights: "Highlights", stats: "Statistics", versus: "Head to head", records: "Records" };
   const RECORDS_URL = "php/display_records.php";
   const RECORDS_MAX_AGE = 45000;
@@ -206,6 +206,7 @@
   }
 
   function sequence() {
+    if (params.get("view") === "dual") return [["dual", 0]];
     if (!ready) return [];
     const pinned = params.get("view");
     if (pinned && VIEWS.includes(pinned)) return [[pinned, 0]];
@@ -217,6 +218,14 @@
     if (m === "off" || (m === "idle" && !idle)) return [];
     const list = config.order.filter((key) => secondsOf(key) > 0 &&
       (key !== "dual" || (config.slides.dual.on && !idle && state?.active))).map((key) => [key, secondsOf(key)]);
+    if (m === "camera" && !idle && config.slides.dual?.on) {
+      const main = list.find(([key]) => key === "dual");
+      if (main) {
+        // Keep cutaways shorter than the camera interval, including the 60-second scoreboard.
+        const limit = Math.max(1, Math.floor(main[1] / 2));
+        return [main, ...list.filter(([key]) => key !== "dual").map(([key, time]) => [key, Math.min(time, limit)])];
+      }
+    }
     // the scoreboard alone is no rotation
     return list.filter(([key]) => key !== "live").length ? list : [];
   }
@@ -253,6 +262,7 @@
 
   /** Keep the camera streams open only while their slide is on screen. */
   function showCamera(visible) {
+    document.body.classList.toggle("camera-visible", visible);
     const current = $("tv-dual");
     if (!visible) {
       current?.remove();
@@ -276,7 +286,7 @@
     }
   }
 
-  const rotation = Slides.createRotation({ sequence, available, show, labels: LABEL, dots: $("tv-dots") });
+  const rotation = Slides.createRotation({ sequence, available, show, primary: () => mode() === "camera" && !params.has("view") ? "dual" : null, labels: LABEL, dots: $("tv-dots") });
 
   async function loadConfig() {
     try {
@@ -300,6 +310,7 @@
     rotation.start();
   });
 
+  if (params.get("view") === "dual") rotation.start();
   loadConfig();
   setInterval(loadConfig, 30000);
 })();
