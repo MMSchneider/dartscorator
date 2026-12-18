@@ -20,14 +20,16 @@ import { join } from "node:path";
 import { jsonObject, legacyTruthy } from "../api/request-json.js";
 import { readJsonFile, writeJsonFile } from "./json-file.js";
 
+/** Normalize persisted slide profiles and supply defaults for older installations. */
 const tournament = { live: 40, bracket: 12, table: 8, highlights: 10, stats: 12, final: 15 };
-const game = { live: 60, highlights: 10, stats: 12, versus: 10, records: 10 };
+const game = { live: 60, highlights: 10, stats: 12, versus: 10, records: 10, dual: 20 };
 const modeValues = new Set(["off", "idle", "always"]);
 
 function mode(value: unknown, fallback: string): string {
   return typeof value === "string" && modeValues.has(value) ? value : fallback;
 }
 
+/** Keep cameras opt-in even when upgrading profiles that predate the dual slide. */
 function normalizeProfile(profile: Record<string, unknown>, durations: Record<string, number>, keys: string[]) {
   const orderInput = profile.order;
   const order = Array.isArray(orderInput) ? orderInput : orderInput !== null && typeof orderInput === "object"
@@ -40,7 +42,7 @@ function normalizeProfile(profile: Record<string, unknown>, durations: Record<st
     const numeric = typeof value === "number" || (typeof value === "string" &&
       /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()));
     const seconds = numeric && Number.isFinite(Number(value)) ? Math.round(Number(value)) : fallback;
-    return [key, { on: item.on == null || legacyTruthy(item.on), seconds: Math.max(3, Math.min(300, seconds)) }];
+    return [key, { on: item.on == null ? key !== "dual" : legacyTruthy(item.on), seconds: Math.max(3, Math.min(300, seconds)) }];
   }));
   return { order: [...new Set([...known, ...keys])], slides };
 }

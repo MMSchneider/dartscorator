@@ -43,6 +43,8 @@ h1 { margin: 0; font-size: 1.4rem; }
 #signal.offline { color: #ffba71; }
 .line { display: grid; grid-template-columns: minmax(0,1fr) 3.6em 3.4em 2.6em 2.6em 4.2em; align-items: center; text-align: center; }
 .line span:first-child { padding-left: .75em; text-align: left; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+#scores.idle :is(.labels, .footer), #scores.alternate .line span:nth-child(2), #scores.alternate .line span:nth-child(3) { display: none; }
+#scores.alternate .line { grid-template-columns: minmax(0,1fr) 3em 3em 5em; }
 .labels { padding: .3em 0; color: #a7bad1; }
 .labels span { font-size: .73em; }
 #rows .line { border-top: 1px solid #33425a; font-weight: 650; }

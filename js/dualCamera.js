@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Compose two host or simulated camera sources and the selected board's read-only X01 feed. */
+/** Compose two host or simulated camera sources and the selected board's read-only score feed. */
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
@@ -165,26 +165,28 @@
     };
   }
 
-  /** Show a labelled example until an active X01 snapshot is available. */
-  const demo = {
-    game: { type: "501", checkout: "Double", leg: 3 },
-    players: [
-      { name: "Alex", active: true, score: 170, game_average: 76.4, checkout_opportunities: 3, checkout_quote: 33, legs: 1, finish: "T20,T20,Bull" },
-      { name: "Sam", score: 86, game_average: 72.1, checkout_opportunities: 4, checkout_quote: 25, legs: 1 },
-    ],
-  };
-
   /** Preserve seat order in a duel and rotate to the thrower and next seat for larger games. */
   function render(snapshot) {
     const fresh = !snapshot.updated_at || snapshot.server_time - snapshot.updated_at <= 21600;
-    const live = snapshot.active && fresh && Array.isArray(snapshot.players) && snapshot.players.length && /^\d+$/.test(snapshot.game?.type);
-    const { game, players, winner, finished } = live ? snapshot : demo;
+    const { game, players, winner, finished } = snapshot;
+    const live = Boolean(snapshot.active && fresh && game && Array.isArray(players) && players.length);
+    $("signal").classList.remove("offline");
+    $("signal").textContent = live ? t("Live") : "";
+    $("scores").classList.toggle("idle", !live);
+    if (!live) {
+      $("format").textContent = t("Waiting for a game");
+      $("rows").replaceChildren();
+      $("cue").textContent = $("route").textContent = "";
+      return;
+    }
+    // Other game modes publish points or progress and targets instead of X01 checkout metrics.
+    const x01 = /^\d+$/.test(game.type);
+    $("scores").classList.toggle("alternate", !x01);
+    document.querySelector(".labels span:last-child").textContent = t(x01 ? "Left" : "Score");
     const index = Math.max(0, players.findIndex(p => p.active));
     const current = players[index];
     const visible = players.length > 2 ? [current, players[(index + 1) % players.length]] : players;
-    $("signal").classList.remove("offline");
-    $("signal").textContent = live ? t("Live") : t("Sample scores");
-    const format = [game.type, t(game.checkout + " out"), t("Leg") + " " + game.leg];
+    const format = x01 ? [game.type, t(game.checkout + " out"), t("Leg") + " " + game.leg] : [game.type];
     if (players.length > 2) format.push((index + 1) + "/" + players.length);
     $("format").textContent = format.join("  ·  ");
     $("rows").replaceChildren(...visible.map(p => {
@@ -201,7 +203,7 @@
     }));
     const throws = current.throws || [];
     const busted = throws.some(dart => dart.busted);
-    $("cue").textContent = t(finished ? "Winner" : busted ? "Bust" : current.finish ? "Checkout" : "Visit");
+    $("cue").textContent = t(finished ? "Winner" : busted ? "Bust" : current.finish ? (x01 ? "Checkout" : "Target") : "Visit");
     $("route").textContent = finished ? winner : busted ? current.name : current.finish
       ? String(current.finish).replace(/,\s*/g, " · ")
       : throws.map(dart => dart.text).filter(value => value !== "").join(" · ") || "—";
@@ -251,7 +253,7 @@
   $("open").href = "dual-camera.html" + channel.param("?");
   drawBoard();
   if (editing) cameras.forEach(setup);
-  else audienceControls();
+  else if (window.self === window.top) audienceControls();
   window.setupCameraSources({ editing, channel, frame });
   cameras.forEach(frame);
   window.addEventListener("resize", () => cameras.forEach(frame));

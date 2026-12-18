@@ -114,6 +114,17 @@ body.is-idle.g-slide #topbar {
 }
 
 /* which slide is shown and how long it stays */
+/* The camera composition includes its own score overlay and fills the display. */
+#tv-dual {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  z-index: 20;
+  pointer-events: none;
+}
+
 .tv-dots {
   flex: 0 0 auto;
   display: flex;

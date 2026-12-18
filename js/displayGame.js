@@ -32,14 +32,14 @@
   const params = new URLSearchParams(location.search);
   const $ = (id) => document.getElementById(id);
   const VIEWS = ["highlights", "stats", "versus", "records"];
-  const LABEL = { live: "Scoreboard", highlights: "Highlights", stats: "Statistics", versus: "Head to head", records: "Records" };
+  const LABEL = { dual: "Board + player", live: "Scoreboard", highlights: "Highlights", stats: "Statistics", versus: "Head to head", records: "Records" };
   const RECORDS_URL = "php/display_records.php";
   const RECORDS_MAX_AGE = 45000;
 
   // the same defaults as the slide settings endpoint, used until the settings are loaded
   let config = {
-    order: ["live", "highlights", "stats", "versus", "records"],
-    slides: { live: { on: true, seconds: 60 }, highlights: { on: true, seconds: 10 }, stats: { on: true, seconds: 12 }, versus: { on: true, seconds: 10 }, records: { on: true, seconds: 10 } },
+    order: ["live", "highlights", "stats", "versus", "records", "dual"],
+    slides: { dual: { on: false, seconds: 20 }, live: { on: true, seconds: 60 }, highlights: { on: true, seconds: 10 }, stats: { on: true, seconds: 12 }, versus: { on: true, seconds: 10 }, records: { on: true, seconds: 10 } },
     mode: "always",
   };
   let ready = false; // the first state of the game (or "no game") has arrived
@@ -215,7 +215,8 @@
     if (state && (state.finished || state.connect || state.cricket || state.around || state.royale)) return [];
     const m = mode();
     if (m === "off" || (m === "idle" && !idle)) return [];
-    const list = config.order.filter((key) => secondsOf(key) > 0).map((key) => [key, secondsOf(key)]);
+    const list = config.order.filter((key) => secondsOf(key) > 0 &&
+      (key !== "dual" || (config.slides.dual.on && !idle && state?.active))).map((key) => [key, secondsOf(key)]);
     // the scoreboard alone is no rotation
     return list.filter(([key]) => key !== "live").length ? list : [];
   }
@@ -250,7 +251,22 @@
     $("t-info").innerHTML = chips.map((c) => `<span class="chip"><b>${esc(c)}</b></span>`).join("");
   }
 
+  /** Keep the camera streams open only while their slide is on screen. */
+  function showCamera(visible) {
+    const current = $("tv-dual");
+    if (!visible) {
+      current?.remove();
+    } else if (!current) {
+      const frame = document.createElement("iframe");
+      frame.id = "tv-dual";
+      frame.title = LABEL.dual;
+      frame.src = "dual-camera.html" + channel.param("?");
+      document.body.append(frame);
+    }
+  }
+
   function show(key) {
+    showCamera(key === "dual");
     view = key === "live" ? null : key;
     document.body.classList.toggle("g-slide", Boolean(view));
     document.querySelectorAll(".tv-view").forEach((el) => el.classList.toggle("show", el.id === `tv-${view}`));

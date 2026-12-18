@@ -34,6 +34,7 @@
       intro: "What the display (<code>display.html</code>) shows in turn while a normal game is played, and on its waiting screen.",
       slides: {
         live: { name: "Scoreboard", hint: "The live scoreboard of the game. Without a game: the waiting screen." },
+        dual: { name: "Board + player", hint: "Board and player cameras with live scores during a game." },
         highlights: { name: "Highlights", hint: "Best average, highest round, 180s, best checkout rate, who leads, who is closest to the finish." },
         stats: { name: "Statistics", hint: "The players of the game with score, average, leg average, 180s, highest round, checkout rate, sets and legs." },
         versus: { name: "Head to head", hint: "Past games of the players: rank in the club, wins, average, form and the score against each other." },
@@ -120,7 +121,17 @@
     </div>`;
   }
 
+  // Both controls edit the same saved slide, including after a profile reset.
+  const dual = document.getElementById("dual-slide");
+  dual.addEventListener("change", () => {
+    config.game.slides.dual.on = dual.checked;
+    render();
+    save();
+  });
+
   function render() {
+    dual.disabled = !config.game.slides.dual;
+    dual.checked = Boolean(config.game.slides.dual?.on);
     const p = profile();
     const data = part();
     const finalSlide = config.slides.final;
@@ -229,6 +240,7 @@
       const slide = rowEl.dataset.key === "final" ? config.slides.final : part().slides[rowEl.dataset.key];
       if (target.matches("[data-on]")) {
         slide.on = target.checked;
+        if (rowEl.dataset.key === "dual") dual.checked = slide.on;
         rowEl.classList.toggle("is-off", !target.checked);
         rowEl.querySelector("[data-seconds]").disabled = !target.checked;
       } else if (target.matches("[data-seconds]")) {

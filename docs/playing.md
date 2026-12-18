@@ -232,7 +232,7 @@ Choose a resolution and frame rate below the framing controls. The number beside
 
 **Open dual view** shows the result in a separate window. Source and framing changes follow in the same browser. Other devices keep their own selections. **Stop both** returns this browser to simulated pictures. Close all other viewers to release the cameras before starting Vision.
 
-The overlay follows a running X01 game. Without one it shows labelled sample scores. Move the pointer or tap the picture to reveal the fullscreen and setup controls. For the standard scoreboard and slides, use **Open live display**.
+The overlay follows the current game and shows **Waiting for a game** while idle. Move the pointer or tap the picture to reveal the fullscreen and setup controls. To rotate cameras alongside highlights and statistics, turn on **Show in single-game slides** and choose **Open live display**. Under **Slides → Single game**, set the order and duration (20 seconds by default) and select **During the game and on the waiting screen**. The camera slide only appears during active X01 play. It starts disabled. The switch and slide checkbox control the same setting. **Open dual view** always opens the dedicated view. Configure camera sources in the browser that runs the display.
 
 For tournaments, **All boards** can rotate through live scores, the draw, standings and statistics. Choose the slides and their timing in **Settings → Live View**. An individual-board display follows only that board.
 

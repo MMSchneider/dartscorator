@@ -6,7 +6,7 @@ Proposal and effort estimate · 18 December 2026
 
 ## Experimental implementation
 
-Open **Settings → Live View → Board + player**. **Set up cameras** opens `/dual-camera.html?setup=1`. **Open dual view** opens `/dual-camera.html` in an audience window. Both accept the existing board channel. The overlay follows live X01 scores and displays labelled examples when idle. Each side can use a Linux host camera or a simulated picture. The examples below use a canvas dartboard and an AI-generated player still.
+Open **Settings → Live View → Board + player**. **Set up cameras** opens `/dual-camera.html?setup=1`. **Open dual view** opens `/dual-camera.html` in an audience window. Both accept the existing board channel. The overlay follows the current game and waits when idle. Enable **Show in single-game slides** to include the cameras in the regular display during X01 play. The slide opens camera streams only while visible. Each side can use a Linux host camera or a simulated picture. The examples below use a canvas dartboard and an AI-generated player still.
 
 ### Enable host cameras on a trusted Linux installation
 

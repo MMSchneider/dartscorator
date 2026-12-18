@@ -33,9 +33,10 @@ def serve(route):
     assert route.request.method == "GET"
     if url.path == "/api/live-state":
         assert params["since"] == ["-1"]
-        live = params.get("channel") == ["t1-b2"]
+        live = params.get("channel") in (["t1-b2"], ["t1-b3"])
+        cricket = params.get("channel") == ["t1-b3"]
         route.fulfill(json={
-            "version": 1, "active": live, "game": {"type": "501", "checkout": "Double", "leg": 2},
+            "version": 1, "active": live, "game": {"type": "Cricket" if cricket else "501", "checkout": "Double", "leg": 2},
             "players": [{"name": "A <B>", "score": 40, "active": True, "finish": "D20",
                          "game_average": 61.53, "checkout_opportunities": 4, "checkout_quote": 25}],
         })
@@ -84,9 +85,16 @@ def check(browser):
         view.wait_for_function("document.querySelector('canvas').width === 1600 && "
                                "document.querySelector('canvas').clientWidth === document.querySelector('#board').clientWidth")
         expect(page.locator("#player-zoom")).to_have_value("140")
+        page.goto("/dual-camera.html?t=1&board=3")
+        expect(page.locator("#signal")).to_have_text("Live")
+        expect(page.locator("#format")).to_have_text("Cricket")
+        expect(page.locator(".labels span").last).to_have_text("Score")
+        expect(page.locator(".labels span").nth(2)).to_be_hidden()
         page.goto("/dual-camera.html?setup=1")
         expect(page.locator("#player-zoom")).to_have_value("100")
-        expect(page.locator("#signal")).to_have_text("Sample scores")
+        expect(page.locator("#format")).to_have_text("Waiting for a game")
+        expect(page.locator("#rows")).to_be_empty()
+        expect(page.locator(".labels")).to_be_hidden()
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
