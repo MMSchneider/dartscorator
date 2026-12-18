@@ -50,7 +50,8 @@ h1 { margin: 0; font-size: 1.4rem; }
 #screen aside .line:not(.labels) { border-top: 1px solid #33425a; font-weight: 650; }
 #screen aside .line:not(.labels) span:last-child { background: #263d5a; font-size: 1.4em; font-weight: 800; }
 #screen aside .active { box-shadow: inset .25em 0 #50e8cc; }
-#screen aside .active span:last-child, .footer { background: #50e8cc; color: #06282c; }
+/* Match the score cell selector so the active colors win in both panels. */
+#screen aside .line.active span:last-child { background: #103c32; color: #99ffb5; }
 .footer { background: #123e45; color: #9af9ec; }
 .footer strong { font-size: 1.22em; overflow-wrap: anywhere; }
 #controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
