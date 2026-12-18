@@ -99,6 +99,50 @@ def check(browser):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+def check_recovery(browser):
+    """Simulate a poisoned decoder followed by a stalled decode and verify recovery in place."""
+    with browser.new_context(base_url="http://app.test") as context:
+        context.route("**/*", serve)
+        context.add_init_script("""{
+          const id = "a".repeat(20);
+          localStorage.setItem("dartscorator.sources.v1.main", JSON.stringify({board:id}));
+          const fetchReal = window.fetch;
+          let frames = 0;
+          window.fetch = (url, opts) => {
+            const path = new URL(url, location.href);
+            if (path.pathname === "/api/dual-camera") {
+              return Promise.resolve(Response.json({enabled:true, cameras:[{id,label:"Board"}]}));
+            }
+            if (path.pathname.endsWith("/frame")) {
+              const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24"/>';
+              return Promise.resolve(new Response(svg, {headers:{
+                "Content-Type":"image/svg+xml", "X-Camera-Frame":String(++frames)
+              }}));
+            }
+            return path.searchParams.get("since") === "1" ? new Promise(() => {}) : fetchReal(url,opts);
+          };
+          const decode = HTMLImageElement.prototype.decode;
+          HTMLImageElement.prototype.decode = function () {
+            if (frames === 2 || this.failed) {
+              this.failed = true;
+              return Promise.reject(new Error("Invalid image request"));
+            }
+            if (frames === 3) return new Promise(() => {});
+            this.dataset.frame = frames;
+            return decode.call(this);
+          };
+        }""")
+        page = context.new_page()
+        page.goto("/dual-camera.html")
+        page.wait_for_function("Number(document.querySelector('#board .feed')?.dataset.frame) >= 5", timeout=10000)
+        expect(page.locator("#board .feed")).to_be_visible()
+        expect(page.locator("#board .feed-status")).to_be_hidden()
+        expect(page.locator("#format")).to_have_text("Waiting for a game")
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
-        check(playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL")))
+        browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        check(browser)
+        check_recovery(browser)
+        browser.close()

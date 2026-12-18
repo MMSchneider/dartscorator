@@ -59,10 +59,41 @@ window.setupCameraSources = function setupCameraSources(options) {
     return response.headers.get("content-type")?.startsWith("image/") ? { image: await response.blob(), stamp: response.headers.get("X-Camera-Frame") } : response.json();
   }
 
+  /** Bound both download and decode time. A failed decoder must never replace the displayed frame. */
+  async function nextFrame(device, stamp, signal) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    signal.addEventListener("abort", abort);
+    const timer = setTimeout(abort, 5000);
+    let url;
+    try {
+      const next = await request("/" + device.id + "/frame?after=" + stamp, controller.signal);
+      if (!next || next.unchanged) return next;
+      const image = new Image();
+      image.className = "feed";
+      image.alt = device.label;
+      url = URL.createObjectURL(next.image);
+      image.src = url;
+      // Image.decode has no AbortSignal and may never settle on a stalled browser.
+      await Promise.race([image.decode(), new Promise((_, reject) => {
+        if (controller.signal.aborted) reject(controller.signal.reason);
+        else controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
+      })]);
+      return { image, url, stamp: next.stamp };
+    } catch (error) {
+      if (url) URL.revokeObjectURL(url);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+    }
+  }
+
   /** Decode one image at a time and discard old URLs, keeping memory bounded on TVs. */
   async function preview(id, device, signal) {
     const pane = $(id);
-    const image = new Image();
+    let image = new Image();
+    image.hidden = true;
     image.className = "feed";
     image.alt = device.label;
     pane.append(image);
@@ -77,6 +108,7 @@ window.setupCameraSources = function setupCameraSources(options) {
       image.remove();
       status.remove();
     });
+    let failures = 0;
     let count = 0;
     let since = 0;
     let stamp = "";
@@ -84,18 +116,20 @@ window.setupCameraSources = function setupCameraSources(options) {
       const start = performance.now();
       let delay = 50;
       try {
-        const next = await request("/" + device.id + "/frame?after=" + stamp, signal);
-        if (signal.aborted) break;
+        const next = await nextFrame(device, stamp, signal);
+        if (signal.aborted) {
+          if (next?.url) URL.revokeObjectURL(next.url);
+          break;
+        }
         if (next?.unchanged) delay = 15;
         else if (next) {
-          const previous = url;
-          url = URL.createObjectURL(next.image);
-          image.src = url;
-          if (previous) URL.revokeObjectURL(previous);
-          await image.decode();
-          if (signal.aborted) break;
+          next.image.style.cssText = image.style.cssText;
+          image.replaceWith(next.image);
+          image = next.image;
+          if (url) URL.revokeObjectURL(url);
+          url = next.url;
           stamp = next.stamp;
-          image.hidden = false;
+          failures = 0;
           status.hidden = true;
           const size = image.naturalWidth + " × " + image.naturalHeight;
           if (lastSize !== size) {
@@ -112,6 +146,7 @@ window.setupCameraSources = function setupCameraSources(options) {
             since = now;
           }
         } else {
+          stamp = "";
           delay = 150;
           since = count = 0;
           image.hidden = true;
@@ -121,13 +156,21 @@ window.setupCameraSources = function setupCameraSources(options) {
       } catch (error) {
         if (signal.aborted) break;
         since = count = 0;
-        if (editing) $(id + "-rate").textContent = "";
-        image.hidden = true;
-        status.hidden = false;
-        status.textContent = t(error.message);
-        delay = 2000;
+        // Request a full frame after a failure, even if the server still has the same timestamp.
+        stamp = "";
+        failures++;
+        delay = Math.min(2000, 100 * 2 ** Math.min(failures - 1, 5));
+        if (failures >= 3 || error.status || performance.now() - start >= 1000) {
+          if (editing) $(id + "-rate").textContent = "";
+          image.hidden = true;
+          status.hidden = false;
+          status.textContent = t(error.status ? error.message : "Reconnecting camera…");
+        }
         // A server restart drops the discovery cache. Never substitute another USB identity.
-        if (error.status === 404) await scan();
+        if (error.status === 404) {
+          delay = 2000;
+          await scan();
+        }
       }
       await new Promise(resolve => setTimeout(resolve, Math.max(0, delay - (performance.now() - start))));
     }

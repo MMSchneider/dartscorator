@@ -506,6 +506,7 @@ window.DartScoratorGerman = Object.freeze({
   "Host cameras disabled": "Serverkameras deaktiviert",
   "Camera service unavailable": "Kameradienst nicht verfügbar",
   "Camera unavailable": "Kamera nicht verfügbar",
+  "Reconnecting camera…": "Kamera wird erneut verbunden…",
   "Starting camera…": "Kamera startet…",
   "Reading camera…": "Kamera wird ausgelesen…",
   "Saved on host": "Auf dem Server gespeichert",
