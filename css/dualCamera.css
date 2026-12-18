@@ -1,0 +1,72 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* Frame the two simulated sources and keep the X01 graphic independent of the crop. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #0b1019; color: #f2f6fc; font: 16px/1.35 system-ui, sans-serif; }
+a, button { font: inherit; font-weight: 600; color: #d3e6fa; text-decoration: none; background: #1b293e; border: 1px solid #405068; border-radius: .55rem; padding: .55rem .9rem; cursor: pointer; }
+a:hover, button:hover { border-color: #54decb; }
+:focus-visible { outline: 3px solid #62eed6; outline-offset: -3px; }
+.primary { color: #061827; background: #56e1ce; border-color: transparent; }
+.editing main { width: min(96vw, 1200px, max(800px, 112vh)); margin: auto; padding: 1rem 0; }
+header, .bar { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+h1 { margin: 0; font-size: 1.4rem; }
+#screen { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); height: 100vh; height: 100dvh; overflow: hidden; gap: 2px; background: #101927; container-type: inline-size; }
+.editing #screen { margin-top: 1rem; height: auto; aspect-ratio: 16/9; border-radius: .8rem; }
+.camera { position: relative; overflow: hidden; background: radial-gradient(ellipse at 50% 30%, #425160, #18212a 70%, #10171e); }
+.camera > * { position: absolute; top: 50%; left: 50%; pointer-events: none; }
+.editing .camera { cursor: grab; touch-action: none; }
+.editing .camera:active { cursor: grabbing; }
+#badge, #audience { position: absolute; z-index: 1; top: 1rem; }
+#badge { left: 1.5%; top: 2%; padding: .4em .8em; background: #07101fda; border-radius: .35em; font-size: 1.05vw; font-size: 1.05cqw; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; pointer-events: none; }
+#audience { right: 1rem; display: flex; gap: .6rem; opacity: 0; transition: opacity .2s; }
+#audience:focus-within, #audience:hover, #audience.visible { opacity: 1; }
+#scores { position: absolute; right: 2%; bottom: 4%; width: 43%; font-size: 1.58vw; font-size: 1.58cqw; font-variant-numeric: tabular-nums; background: #0b1626f5; box-shadow: 0 .4em 2em #02081960; border-radius: .45em; overflow: hidden; pointer-events: none; }
+.strip { display: flex; align-items: center; justify-content: space-between; gap: .5em; padding: .52em .9em; background: #213550; font-size: .79em; font-weight: 650; }
+#signal { color: #6cf3d9; }
+#signal.offline { color: #ffba71; }
+.line { display: grid; grid-template-columns: minmax(0,1fr) 3.6em 3.4em 2.6em 2.6em 4.2em; align-items: center; text-align: center; }
+.line span:first-child { padding-left: .75em; text-align: left; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.labels { padding: .3em 0; color: #a7bad1; }
+.labels span { font-size: .73em; }
+#rows .line { border-top: 1px solid #33425a; font-weight: 650; }
+#rows .line span:last-child { background: #263d5a; font-size: 1.4em; font-weight: 800; }
+#rows .active { box-shadow: inset .25em 0 #50e8cc; }
+#rows .active span:last-child, .footer { background: #50e8cc; color: #06282c; }
+.footer { background: #123e45; color: #9af9ec; }
+.footer strong { font-size: 1.22em; overflow-wrap: anywhere; }
+#controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.framing { padding: 1rem; border-radius: .8rem; background: #162133; }
+.framing label { display: grid; align-items: center; gap: .6rem; grid-template-columns: 6em minmax(0,1fr) 3.5em; margin-top: .65rem; }
+input { width: 100%; margin: 0; accent-color: #56e1ce; }
+output { text-align: right; font-variant-numeric: tabular-nums; }
+p { color: #b2c4dc; }
+#warning { color: #ffc97f; }
+@media (orientation: portrait) {
+  #screen { grid-template-columns: 100%; grid-template-rows: 1fr 1fr; }
+  .editing #screen { aspect-ratio: 3/4; }
+  #scores { font-size: 3.1vw; font-size: 3.1cqw; width: 88%; bottom: 2%; }
+  #badge { font-size: 2cqw; }
+}
+@media (max-width: 680px) {
+  #controls { grid-template-columns: 100%; }
+  header { flex-wrap: wrap; font-size: .85rem; }
+  h1 { display: none; }
+  #audience { font-size: .8rem; }
+}

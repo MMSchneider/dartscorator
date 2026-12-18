@@ -1,0 +1,261 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/** Compose two simulated camera sources and the selected board's read-only X01 feed. */
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const t = window.DartScoratorLanguage.text;
+  const channel = window.DartScoratorChannel;
+  const editing = new URLSearchParams(location.search).get("setup") === "1";
+  const key = "dartscorator.dual.v1." + channel.channel;
+  const cameras = ["board", "player"];
+  const ranges = { zoom: ["Zoom", 100, 300], x: ["Horizontal", -100, 100], y: ["Vertical", -100, 100] };
+
+  /** Draw a regulation pattern in board millimetres, with the 20 centered at twelve o'clock. */
+  function drawBoard() {
+    const ctx = $("board").firstElementChild.getContext("2d");
+    ctx.translate(800, 800);
+    ctx.scale(3.2, 3.2);
+    const numbers = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+    const half = Math.PI / 20;
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = "#b5b6ab";
+    /** Paint one closed circular region or a scoring wedge behind the smaller rings. */
+    function paint(radius, color, angle) {
+      ctx.beginPath();
+      if (angle == null) ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      else {
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, radius, angle - half, angle + half);
+        ctx.closePath();
+      }
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.stroke();
+    }
+    paint(239, "#12212d");
+    paint(225, "#15171a");
+    ctx.font = "500 32px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    numbers.forEach((value, i) => {
+      const angle = i * 2 * half - Math.PI / 2;
+      const single = i % 2 ? "#eddcb9" : "#1d1e20";
+      const multiple = i % 2 ? "#008763" : "#d3373e";
+      paint(170, multiple, angle);
+      paint(162, single, angle);
+      paint(107, multiple, angle);
+      paint(99, single, angle);
+      ctx.fillStyle = "#fff8ea";
+      ctx.fillText(value, 197 * Math.cos(angle), 197 * Math.sin(angle));
+    });
+    paint(15.9, "#008763");
+    paint(6.35, "#d3373e");
+  }
+
+  /** Clamp both slider edits and stored percentages before applying a crop. */
+  function bounded(field, value) {
+    const [, min, max] = ranges[field];
+    const n = Number.isFinite(value) ? Math.round(value) : field === "zoom" ? 100 : 0;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  /** Ignore incompatible or unavailable storage and keep the preview usable. */
+  function readFrames() {
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch { saved = null; }
+    const result = {};
+    for (const id of cameras) {
+      result[id] = {};
+      for (const field of Object.keys(ranges)) result[id][field] = bounded(field, saved?.[id]?.[field]);
+    }
+    return result;
+  }
+
+  let frames = readFrames();
+
+  /** Map normalized pan to the available travel without stretching a square source. */
+  function frame(id) {
+    const pane = $(id);
+    const source = pane.firstElementChild;
+    const { zoom, x, y } = frames[id];
+    const width = pane.clientWidth;
+    const height = pane.clientHeight;
+    const base = id === "board" ? Math.min(width, height) : Math.max(width, height);
+    const size = base * zoom / 100;
+    // A fitted board can move within its margins. A zoomed pane pans through the clipped area.
+    const dx = Math.abs(size - width) / 2;
+    const dy = Math.abs(size - height) / 2;
+    source.style.width = source.style.height = size + "px";
+    source.style.transform = `translate(calc(-50% + ${dx * x / 100}px), calc(-50% + ${dy * y / 100}px))`;
+    if (editing) {
+      for (const field of Object.keys(ranges)) {
+        const input = $(id + "-" + field);
+        input.value = frames[id][field];
+        input.nextElementSibling.value = input.value + "%";
+        input.disabled = (field === "x" && !dx) || (field === "y" && !dy);
+      }
+    }
+    return { dx, dy };
+  }
+
+  /** Save only presentation preferences. Never change camera calibration or detector framing. */
+  function adjust(id, changes) {
+    for (const [field, value] of Object.entries(changes)) frames[id][field] = bounded(field, value);
+    frame(id);
+    try { localStorage.setItem(key, JSON.stringify(frames)); }
+    catch { $("warning").textContent = t("Changes could not be saved in this browser."); }
+  }
+
+  /** Provide equivalent slider, keyboard and pointer controls for a single pane. */
+  function setup(id) {
+    const pane = $(id);
+    const title = t(id === "board" ? "Board camera" : "Player camera");
+    pane.tabIndex = 0;
+    pane.setAttribute("aria-label", title);
+    const section = document.createElement("section");
+    section.className = "framing";
+    section.innerHTML = `<div class="bar"><strong>${title}</strong><button type="button">${t("Reset")}</button></div>`;
+    section.querySelector("button").onclick = () => adjust(id, { zoom: 100, x: 0, y: 0 });
+    for (const [field, [label, min, max]] of Object.entries(ranges)) {
+      const row = document.createElement("label");
+      row.innerHTML = `<span>${t(label)}</span><input id="${id}-${field}" type="range" min="${min}" max="${max}"><output></output>`;
+      row.querySelector("input").oninput = event => adjust(id, { [field]: event.target.valueAsNumber });
+      section.append(row);
+    }
+    $("controls").append(section);
+    let drag;
+    pane.onpointerdown = event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      pane.setPointerCapture(event.pointerId);
+      drag = { startX: event.clientX, startY: event.clientY, ...frames[id], ...frame(id) };
+    };
+    pane.onpointermove = event => {
+      if (!drag || !pane.hasPointerCapture(event.pointerId)) return;
+      adjust(id, {
+        x: drag.dx ? drag.x + (event.clientX - drag.startX) * 100 / drag.dx : drag.x,
+        y: drag.dy ? drag.y + (event.clientY - drag.startY) * 100 / drag.dy : drag.y,
+      });
+    };
+    pane.onlostpointercapture = () => { drag = null; };
+    pane.onkeydown = event => {
+      const step = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      adjust(id, { x: frames[id].x + step[0], y: frames[id].y + step[1] });
+    };
+  }
+
+  /** Show a labelled example until an active X01 snapshot is available. */
+  const demo = {
+    game: { type: "501", checkout: "Double", leg: 3 },
+    players: [
+      { name: "Alex", active: true, score: 170, game_average: 76.4, checkout_opportunities: 3, checkout_quote: 33, legs: 1, finish: "T20,T20,Bull" },
+      { name: "Sam", score: 86, game_average: 72.1, checkout_opportunities: 4, checkout_quote: 25, legs: 1 },
+    ],
+  };
+
+  /** Preserve seat order in a duel and rotate to the thrower and next seat for larger games. */
+  function render(snapshot) {
+    const fresh = !snapshot.updated_at || snapshot.server_time - snapshot.updated_at <= 21600;
+    const live = snapshot.active && fresh && Array.isArray(snapshot.players) && snapshot.players.length && /^\d+$/.test(snapshot.game?.type);
+    const { game, players, winner, finished } = live ? snapshot : demo;
+    const index = Math.max(0, players.findIndex(p => p.active));
+    const current = players[index];
+    const visible = players.length > 2 ? [current, players[(index + 1) % players.length]] : players;
+    $("signal").classList.remove("offline");
+    $("signal").textContent = live ? t("Live") : t("Sample scores");
+    const format = [game.type, t(game.checkout + " out"), t("Leg") + " " + game.leg];
+    if (players.length > 2) format.push((index + 1) + "/" + players.length);
+    $("format").textContent = format.join("  ·  ");
+    $("rows").replaceChildren(...visible.map(p => {
+      const row = document.createElement("div");
+      row.className = "line" + (p.active ? " active" : "");
+      const values = [(p.active ? "▶ " : "") + p.name, Number(p.game_average || 0).toFixed(1),
+        p.checkout_opportunities ? Math.round(p.checkout_quote) + "%" : "—", p.sets || 0, p.legs || 0, p.score];
+      for (const value of values) {
+        const span = document.createElement("span");
+        span.textContent = value;
+        row.append(span);
+      }
+      return row;
+    }));
+    const throws = current.throws || [];
+    const busted = throws.some(dart => dart.busted);
+    $("cue").textContent = t(finished ? "Winner" : busted ? "Bust" : current.finish ? "Checkout" : "Visit");
+    $("route").textContent = finished ? winner : busted ? current.name : current.finish
+      ? String(current.finish).replace(/,\s*/g, " · ")
+      : throws.map(dart => dart.text).filter(value => value !== "").join(" · ") || "—";
+  }
+
+  /** Follow the standard display cursor, retaining the last score during a network interruption. */
+  async function follow() {
+    let version = -1;
+    for (;;) {
+      try {
+        const state = await window.DartScoratorApi.requestJson(`live-state?since=${version}${channel.param("&")}`, 20000);
+        render(state);
+        version = state.version;
+      } catch {
+        $("signal").textContent = t("Offline");
+        $("signal").classList.add("offline");
+        await window.DartScoratorApi.waitForReconnect(2000);
+      }
+    }
+  }
+
+  /** Keep controls out of the picture until the viewer moves a pointer or uses the keyboard. */
+  function audienceControls() {
+    const nav = $("audience");
+    nav.hidden = false;
+    $("edit").href = "?setup=1" + channel.param("&");
+    const button = $("fullscreen");
+    button.hidden = !document.fullscreenEnabled;
+    button.onclick = async () => {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    };
+    document.onfullscreenchange = () => {
+      button.textContent = t(document.fullscreenElement ? "Exit fullscreen" : "Fullscreen");
+      button.blur();
+    };
+    let timer;
+    document.onpointermove = document.onpointerdown = () => {
+      nav.classList.add("visible");
+      clearTimeout(timer);
+      timer = setTimeout(() => nav.classList.remove("visible"), 2500);
+    };
+  }
+
+  document.body.classList.toggle("editing", editing);
+  $("tools").hidden = $("setup").hidden = !editing;
+  $("open").href = "dual-camera.html" + channel.param("?");
+  drawBoard();
+  if (editing) cameras.forEach(setup);
+  else audienceControls();
+  cameras.forEach(frame);
+  window.addEventListener("resize", () => cameras.forEach(frame));
+  window.addEventListener("storage", event => {
+    if (event.key !== key) return;
+    frames = readFrames();
+    cameras.forEach(frame);
+  });
+  render({});
+  follow();
+})();

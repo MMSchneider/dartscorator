@@ -125,7 +125,7 @@ Open the app's **Live Display** on a browser connected to the TV or projector. I
 
 ### Adjust the Pi's screen
 
-Use **Settings → Display** for the supported screen size and rotation on a Pi kiosk. **Apply and restart display** can leave the screen black briefly while the browser restarts. These hardware screen controls are not available when the app runs only in a normal desktop browser.
+Use **Settings → Live View** for the supported screen size and rotation on a Pi kiosk. **Apply and restart display** can leave the screen black briefly while the browser restarts. These hardware screen controls are not available when the app runs only in a normal desktop browser.
 
 On the Pi kiosk or in the browser opened by the Linux **DartScorator** desktop launcher, use **Power** at the bottom right of the home screen. **Close browser** exits that DartScorator session and leaves the machine running. **Shut down system** turns off the host after confirmation.
 

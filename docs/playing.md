@@ -226,7 +226,11 @@ A paired keypad stays with its board as matches change. Use the selector at the 
 
 A projector connected by HDMI can show a browser from the connected computer. A TV needs a browser device, such as a Fire TV Stick, unless it already has a suitable browser.
 
-For tournaments, **All boards** can rotate through live scores, the draw, standings and statistics. Choose the slides and their timing in **Settings → Display**. An individual-board display follows only that board.
+For a split screen, choose **Settings → Live View → Board + player → Set up cameras**. This experiment uses simulated images and never requests camera access. Zoom each picture and drag it to frame the shot, or use the sliders and arrow keys. **Reset** restores one side. **Open dual view** shows the result in a separate window. The framing follows changes made in the same browser. Other devices keep their own settings.
+
+The overlay follows a running X01 game. Without one it shows labelled sample scores. Move the pointer or tap the picture to reveal the fullscreen and setup controls. For the standard scoreboard and slides, use **Open live display**.
+
+For tournaments, **All boards** can rotate through live scores, the draw, standings and statistics. Choose the slides and their timing in **Settings → Live View**. An individual-board display follows only that board.
 
 For sound on the audience screen, open **Settings → Sounds**, enable **Also play on the display**, choose sounds and set an audible volume. A browser may need a click or tap before allowing audio. Avoid playing the same audio through both a nearby host speaker and TV if it creates an echo.
 

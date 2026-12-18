@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Experimental dual-camera setup and read-only X01 broadcast share the same composition. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Board + player · DartScorator</title>
+  <link rel="stylesheet" href="css/dualCamera.css">
+  <script src="js/appApi.js"></script>
+  <script src="php/ui_preferences.php?format=js"></script>
+  <script src="js/browserPreferences.js"></script>
+  <script src="js/channel.js"></script>
+</head>
+<body>
+  <main>
+    <header id="tools" hidden>
+      <a href="settings.html#display">← Live View</a>
+      <h1>Board + player</h1>
+      <a class="primary" id="open" href="dual-camera.html" target="dartscorator-dual">Open dual view</a>
+    </header>
+    <section id="screen" aria-label="Board + player">
+      <div class="camera" id="board"><canvas width="1600" height="1600" aria-label="Simulated dartboard"></canvas></div>
+      <div class="camera" id="player"><img src="images/dual-camera-player.jpg" alt="Simulated player" draggable="false"></div>
+      <div id="badge">Simulated cameras</div>
+      <aside id="scores">
+        <div class="strip"><span id="format"></span><span id="signal"></span></div>
+        <div class="line labels"><span>Player</span><span>Avg</span><span>CO%</span><span>Sets</span><span>Legs</span><span>Left</span></div>
+        <div id="rows"></div>
+        <div class="strip footer"><span id="cue"></span><strong id="route"></strong></div>
+      </aside>
+    </section>
+    <section id="setup" hidden>
+      <p>Drag a picture to crop it, or use the arrow keys. Changes are saved in this browser.</p>
+      <div id="controls"></div>
+      <p id="warning" role="status"></p>
+    </section>
+    <nav id="audience" hidden>
+      <a id="edit" href="?setup=1">Set up cameras</a>
+      <button id="fullscreen" type="button">Fullscreen</button>
+    </nav>
+  </main>
+  <script src="js/locales/de.js"></script>
+  <script src="js/appLanguage.js"></script>
+  <script src="js/dualCamera.js"></script>
+</body>
+</html>

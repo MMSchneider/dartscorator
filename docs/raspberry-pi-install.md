@@ -10,7 +10,7 @@ Works on a Raspberry Pi 3, 4 and 5 with a **64-bit** OS. The same installer is u
 |-------|-----|--------------|
 | Pi 3 | 1 GB | Enough, but run nothing else on it. The installer adds 1 GB of swap and starts Chromium in a low-memory mode. The first build takes 10-20 minutes. |
 | Pi 4 | 1-8 GB | 1 GB: like the Pi 3. 2 GB: 512 MB swap, normal browser. 4 GB and more: no extra swap. Much faster builds and a smoother display. |
-| Pi 5 | 2-16 GB | Same rules as the Pi 4, and the fastest. Use the official 27 W (5 V / 5 A) power supply. Its two micro-HDMI ports appear as `HDMI-A-1` / `HDMI-A-2` under **Settings → Display → Monitor connection** when both are used. |
+| Pi 5 | 2-16 GB | Same rules as the Pi 4, and the fastest. Use the official 27 W (5 V / 5 A) power supply. Its two micro-HDMI ports appear as `HDMI-A-1` / `HDMI-A-2` under **Settings → Live View → Monitor connection** when both are used. |
 
 Choose the matching device in the Raspberry Pi Imager; everything after that is identical. A Pi 4 or Pi 5 can also boot from an SSD or USB stick, which is more robust than an SD card.
 
@@ -104,7 +104,7 @@ The PC needs mDNS too: macOS, Linux and current Windows 10/11 have it. If `.loca
 
 - installs a minimal graphical stack only: Xorg, Openbox and Chromium. No full desktop and no display manager, so Raspberry Pi OS **Lite** is enough
 - creates the systemd service `dartscorator-kiosk`, enabled at boot, which starts X and Chromium full screen on `http://localhost/index.html`; it waits until the web container answers, and restarts the browser if it exits or crashes
-- turns off screen blanking; the mouse pointer is shown (it can be hidden when idle in **Settings → Display**)
+- turns off screen blanking; the mouse pointer is shown (it can be hidden when idle in **Settings → Live View**)
 - starts Chromium with an empty browser cache on every start (the kiosk service restart, a reboot or **Apply and restart display**), so an updated page is never shown from an old copy; cookies and settings stay. The web server also tells every browser (phones included) to revalidate pages, scripts and styles on each load.
 
 Together with Docker (enabled at boot, containers `restart: unless-stopped`) everything starts by itself after power-on: Docker → containers → browser. Connect an HDMI screen to the Pi before booting.
@@ -125,7 +125,7 @@ The **dubmajor logo** in the header of every page leads back to the start page. 
 
 ### Screen size and rotation
 
-In the app: **Settings → Display** shows the resolutions the connected monitor supports and a rotation selector (landscape, portrait right, upside down, portrait left). **Apply and restart display** saves the choice; the screen goes black for 10-20 seconds while the kiosk restarts with the new settings. The choice is kept across reboots and updates.
+In the app: **Settings → Live View** shows the resolutions the connected monitor supports and a rotation selector (landscape, portrait right, upside down, portrait left). **Apply and restart display** saves the choice; the screen goes black for 10-20 seconds while the kiosk restarts with the new settings. The choice is kept across reboots and updates.
 
 The same tab has a **Mouse pointer** option: always shown (default) or hidden after a few seconds without movement (uses `unclutter-xfixes`, installed with the kiosk). Older installs started X with `-nocursor`, which hid the pointer for good; the update removes that flag from `/etc/default/dartscorator-kiosk`.
 

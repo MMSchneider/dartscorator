@@ -39,7 +39,7 @@
       </div>
     </header>
 
-    <main class="app-main app-main-single">
+    <main class="app-main app-main-single settings-main">
       <ul class="nav nav-tabs settings-tabs" id="settings-tabs" role="tablist">
         <li class="nav-item" role="presentation">
           <button
@@ -79,7 +79,7 @@
             type="button"
             role="tab"
           >
-            <i class="fas fa-desktop me-2"></i>Display
+            <i class="fas fa-desktop me-2"></i>Live View
           </button>
         </li>
         <li class="nav-item" role="presentation">
@@ -150,23 +150,6 @@
             </div>
           </section>
           <section class="panel">
-            <div class="panel-head"><h2 class="panel-title">Display scale</h2></div>
-            <div class="settings-row align-items-center">
-              <div>
-                <label class="settings-row-title" for="ui-scale-range">Text and controls on this browser</label>
-                <p class="panel-hint mb-0">Choose a scale, then select Apply. Each browser keeps its own scale.</p>
-              </div>
-              <div class="ui-scale-control">
-                <input id="ui-scale-range" type="range" min="80" max="180" step="10" value="100" />
-                <output id="ui-scale-value" data-ui-scale-value for="ui-scale-range">100%</output>
-                <div class="ui-scale-actions">
-                  <button id="ui-scale-apply" type="button" class="btn btn-primary btn-sm" disabled>Apply</button>
-                  <button id="ui-scale-reset" type="button" class="btn btn-outline-secondary btn-sm">Reset</button>
-                </div>
-              </div>
-            </div>
-          </section>
-          <section class="panel">
             <div class="panel-head">
               <h2 class="panel-title">Desktop startup</h2>
             </div>
@@ -179,36 +162,6 @@
               <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" role="switch" id="desktop-autostart" aria-describedby="desktop-autostart-status" disabled>
               </div>
-            </div>
-            <div class="settings-row">
-              <div>
-                <label class="settings-row-title" for="desktop-fullscreen">Open in fullscreen (kiosk)</label>
-                <p class="panel-hint mb-0">Applies the next time the desktop launcher opens the app.</p>
-                <div class="panel-hint" id="desktop-fullscreen-status" role="status"></div>
-              </div>
-              <div class="form-check form-switch mb-0">
-                <input class="form-check-input" type="checkbox" role="switch" id="desktop-fullscreen" aria-describedby="desktop-fullscreen-status" disabled>
-              </div>
-            </div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Beamer display</h2>
-            </div>
-            <div class="settings-row">
-              <div>
-                <div class="settings-row-title">Live scoreboard</div>
-                <div class="panel-hint mb-0">
-                  Read-only view of the running game with animations and a ticker, for a beamer or TV
-                  (for example on a Fire TV Stick). Open this address on that device:
-                  <code id="display-url"></code>
-                </div>
-              </div>
-              <a href="display.html" class="btn btn-primary" target="dartscorator-display"
-                onclick="window.open(this.href, 'dartscorator-display'); return false;"
-                ><i class="fas fa-tower-broadcast me-2"></i>Open live display</a
-              >
             </div>
           </section>
 
@@ -364,10 +317,74 @@
           </details>
         </div>
 
-        <!-- Display -->
+        <!-- Live View retains the display fragment for existing links. -->
         <div class="tab-pane fade" id="pane-display" role="tabpanel">
           <div id="display-message" class="alert d-none" role="alert"></div>
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Beamer display</h2>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-title">Live scoreboard</div>
+                <div class="panel-hint mb-0">
+                  Read-only view of the running game with animations and a ticker, for a beamer or TV
+                  (for example on a Fire TV Stick). Open this address on that device:
+                  <code id="display-url"></code>
+                </div>
+              </div>
+              <a href="display.html" class="btn btn-primary" target="dartscorator-display"
+                onclick="window.open(this.href, 'dartscorator-display'); return false;"
+                ><i class="fas fa-tower-broadcast me-2"></i>Open live display</a
+              >
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Board + player</h2>
+              <span class="badge text-bg-warning">Experimental</span>
+            </div>
+            <div class="settings-row">
+              <p class="panel-hint mb-0">Two simulated cameras with live X01 scores. Adjust zoom and crop separately for each side.</p>
+              <div class="d-flex flex-wrap gap-2 dual-actions">
+                <a class="btn btn-outline-primary" href="dual-camera.html?setup=1">Set up cameras</a>
+                <a class="btn btn-primary" href="dual-camera.html" target="dartscorator-dual">Open dual view</a>
+              </div>
+            </div>
+          </section>
+
+          <h2 class="panel-title mb-3">Slides</h2>
           <div id="slide-settings"></div>
+          <section class="panel">
+            <div class="panel-head"><h2 class="panel-title">Display scale</h2></div>
+            <div class="settings-row align-items-center">
+              <div>
+                <label class="settings-row-title" for="ui-scale-range">Text and controls on this browser</label>
+                <p class="panel-hint mb-0">Choose a scale, then select Apply. Each browser keeps its own scale.</p>
+              </div>
+              <div class="ui-scale-control">
+                <input id="ui-scale-range" type="range" min="80" max="180" step="10" value="100" />
+                <output id="ui-scale-value" data-ui-scale-value for="ui-scale-range">100%</output>
+                <div class="ui-scale-actions">
+                  <button id="ui-scale-apply" type="button" class="btn btn-primary btn-sm" disabled>Apply</button>
+                  <button id="ui-scale-reset" type="button" class="btn btn-outline-secondary btn-sm">Reset</button>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="settings-row">
+              <div>
+                <label class="settings-row-title" for="desktop-fullscreen">Open in fullscreen (kiosk)</label>
+                <p class="panel-hint mb-0">Applies the next time the desktop launcher opens the app.</p>
+                <div class="panel-hint" id="desktop-fullscreen-status" role="status"></div>
+              </div>
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="desktop-fullscreen" aria-describedby="desktop-fullscreen-status" disabled>
+              </div>
+            </div>
+          </section>
           <div id="display-controls"></div>
         </div>
 

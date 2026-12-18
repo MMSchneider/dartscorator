@@ -1837,3 +1837,18 @@ body {
 #v3-tip-tools label { display: flex; align-items: center; gap: 8px; }
 #v3-tip-zoom { width: auto; }
 #v3-tip-marker.draft { border-color: #fff; border-style: dashed; }
+
+/* Only the Settings navigation needs a wider row. Keep the game setup tabs independent. */
+.app-main-single.settings-main { max-width: 1500px; }
+#settings-tabs {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+#settings-tabs .nav-item { flex: none; }
+@media (min-width: 576px) {
+  #settings-tabs :is(.nav-link, .settings-page-link) {
+    padding-inline: clamp(.65rem, 1.35vw, 1.5rem);
+  }
+  .dual-actions { flex: none; }
+}

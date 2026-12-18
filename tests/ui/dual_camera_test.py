@@ -1,0 +1,96 @@
+# Dart Scorator - Your darts night, on the big screen.
+# Copyright (C) 2026 Mike Schneider
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Test dual-view framing, per-board browser storage and the read-only overlay without cameras."""
+
+import os
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def serve(route):
+    """Serve the actual display files and one snapshot per channel."""
+    url = urlsplit(route.request.url)
+    params = parse_qs(url.query)
+    assert route.request.method == "GET"
+    if url.path == "/api/live-state":
+        assert params["since"] == ["-1"]
+        live = params.get("channel") == ["t1-b2"]
+        route.fulfill(json={
+            "version": 1, "active": live, "game": {"type": "501", "checkout": "Double", "leg": 2},
+            "players": [{"name": "A <B>", "score": 40, "active": True, "finish": "D20",
+                         "game_average": 61.53, "checkout_opportunities": 4, "checkout_quote": 25}],
+        })
+    elif url.path == "/php/ui_preferences.php":
+        route.fulfill(content_type="text/javascript", body="")
+    elif url.path.startswith(("/js/", "/css/", "/images/")) or url.path == "/dual-camera.html":
+        route.fulfill(path=ROOT / url.path.lstrip("/"))
+    else:
+        route.fulfill(status=404)
+
+
+def check(browser):
+    """Exercise zoom, drag, keyboard pan, reset, reload and an already-open audience window."""
+    with browser.new_context(base_url="http://app.test") as context:
+        # Simulate the long poll waiting in the browser so navigation cancels it cleanly.
+        context.add_init_script("""{
+          const fetchOnce = window.fetch;
+          window.fetch = (url, opts) => new URL(url, location.href).searchParams.get("since") === "1"
+            ? new Promise(() => {}) : fetchOnce(url, opts);
+        }""")
+        context.route("**/*", serve)
+        page = context.new_page()
+        page.goto("/dual-camera.html?setup=1&t=1&board=2")
+        expect(page.locator("#signal")).to_have_text("Live")
+        expect(page.locator("#route")).to_have_text("D20")
+        expect(page.locator("#rows")).to_contain_text("A <B>")
+        expect(page.locator("#rows")).to_contain_text("61.5")
+        page.locator("#board-zoom").fill("170")
+        page.locator("#player-zoom").fill("140")
+        page.locator("#player").press("ArrowRight")
+        box = page.locator("#board").bounding_box()
+        page.mouse.move(box["x"] + 100, box["y"] + 100)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 130, box["y"] + 130)
+        page.mouse.up()
+        assert int(page.locator("#board-x").input_value()) > 0
+        page.reload()
+        expect(page.locator("#board-zoom")).to_have_value("170")
+        expect(page.locator("#player-x")).to_have_value("2")
+        with context.expect_page() as opened:
+            page.locator("#open").click()
+        view = opened.value
+        expect(view.locator("#signal")).to_have_text("Live")
+        expect(view.locator("#setup")).to_be_hidden()
+        page.locator(".framing button").first.click()
+        view.wait_for_function("document.querySelector('canvas').width === 1600 && "
+                               "document.querySelector('canvas').clientWidth === document.querySelector('#board').clientWidth")
+        expect(page.locator("#player-zoom")).to_have_value("140")
+        page.goto("/dual-camera.html?setup=1")
+        expect(page.locator("#player-zoom")).to_have_value("100")
+        expect(page.locator("#signal")).to_have_text("Sample scores")
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+if __name__ == "__main__":
+    with sync_playwright() as playwright:
+        check(playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL")))
