@@ -20,6 +20,8 @@ The pictures below are real screenshots of the app, using fictional players in a
 
 You can select up to six players for a normal match. One player can use a normal match to practise. Tournament matches are between two players.
 
+**X01 camera theme.** Choose **Live video** in the theme selector during an X01 game. On smaller screens open **Menu** first. Switch back to a card theme at any time without losing a dart. This choice stays on this browser. The video uses the board’s saved camera and overlay settings.
+
 **Starting order.** By default the first thrower changes with every new game: the next player of the list starts. Choose **Bull-off** under **Starting order** in **Options** if you want to throw for it. Before every game each player throws one dart at the bull. Then press the number of the player who was closest, then the next closest and so on, on the keypad, the phone keypad or the screen. The numbers of the players that are still open blink. The order of your presses is the playing order of the game, **Undo** takes back the last press. The setting is off by default and is not used in tournament matches.
 
 ## Entering darts and fixing mistakes
@@ -240,7 +242,9 @@ Setup shows sample scores when idle so you can frame the picture. A live game re
 
 **Camera slides.** Under **Live View → Slides → Single game**, select **Cameras as main view** to return to the cameras after each randomly selected slide during X01 play. Each break lasts at most half the camera duration. For a fixed sequence instead, enable **Show in single-game slides**, choose **During the game and on the waiting screen**, and adjust the order and times. The default camera interval is 20 seconds.
 
-**Keyboard scoring.** Keep the scoring page open. With the main live display or dedicated dual view focused, type one dart and press **Enter**. Use **0** for a miss, **1–20** for singles, **D16** for double 16, **T20** for triple 20, **25** for outer bull and **50** for bullseye. **Backspace** edits, **Esc** clears and **U** undoes. Tournament boards still require a paired keypad.
+**Bull-off and results.** The X01 video theme and main camera display show the same starting-order prompt and result dialogs. During a bull-off, click a player or press their number, closest first. The last remaining player is placed automatically. After a leg or set, use **Undo** to correct the winning dart or **Enter** to continue. After a game, **Enter** starts a rematch. With bull-off enabled the players throw for order again.
+
+**Keyboard scoring.** Keep the scoring page open. With the main live display, dedicated dual view or X01 video theme focused, type one dart and press **Enter**. Use **0** for a miss, **1–20** for singles, **D16** for double 16, **T20** for triple 20, **25** for outer bull and **50** for bullseye. **Backspace** edits, **Esc** clears and **U** undoes. Tournament boards still require a paired keypad.
 
 For tournaments, **All boards** can rotate through live scores, the draw, standings and statistics. Choose the slides and their timing in **Settings → Live View**. An individual-board display follows only that board.
 

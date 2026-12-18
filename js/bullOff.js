@@ -28,6 +28,7 @@
 (function () {
   "use strict";
 
+  let remotePick = null;
   const PANEL_ID = "bullOffPanel";
   const BLINK_MS = 450;
   const text = (source, values) => window.DartScoratorLanguage?.text(source, values) ?? String(source).replace(/\{(\w+)\}/g, (match, key) => values?.[key] ?? match);
@@ -59,9 +60,11 @@
       <div class="bo-actions"><button type="button" class="bo-undo" id="bullOffUndo"><i class="fas fa-rotate-left" aria-hidden="true"></i><span>${text("Undo")}</span></button></div>`;
     element.querySelector("#bullOffPlayers").addEventListener("click", (event) => {
       const button = event.target.closest("button[data-n]");
+      if (remotePick && button && !button.disabled) return remotePick(Number(button.dataset.n));
       if (button && !button.disabled && open(currentGame())) pick(currentGame(), Number(button.dataset.n));
     });
     element.querySelector("#bullOffUndo").addEventListener("click", () => {
+      if (remotePick) return remotePick(null);
       if (open(currentGame())) undo(currentGame());
     });
     document.body.appendChild(element);
@@ -84,6 +87,18 @@
     if (open(game)) remaining(game).forEach((index) => blinkButton(index + 1, BLINK_MS, 255, 255, 255, true));
   }
 
+  /** Mirror a live bull-off without assigning a local game or publishing choices twice. */
+  function renderLive(state, choose) {
+    if (!state || !Array.isArray(state.players) || !Array.isArray(state.picked)) {
+      if (remotePick) document.getElementById(PANEL_ID).hidden = true;
+      remotePick = null;
+      return;
+    }
+    remotePick = choose;
+    render({ players: state.players.map(name => ({ name })), startOrder: { picks: state.picked } });
+  }
+
+  /** Draw the numbered choices and update peripherals only on the owning scoring page. */
   function render(game) {
     if (!open(game)) return;
     const { picks } = game.startOrder;
@@ -97,11 +112,15 @@
         const position = picks.indexOf(index) + 1;
         const name = String(player.name ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
         return `<button type="button" class="bo-player${position ? " is-picked" : " is-open"}" data-n="${index + 1}"${position ? " disabled" : ""}
-          aria-label="${text("Player {number}: {name}", { number: index + 1, name: player.name })}${position ? `, ${text("position {number}", { number: position })}` : ""}">
+          aria-label="${text("Player {number}: {name}", { number: index + 1, name })}${position ? `, ${text("position {number}", { number: position })}` : ""}">
           <b class="bo-number">${index + 1}</b><span class="bo-name">${name}</span>${position ? `<em class="bo-order">${ordinal(position)}</em>` : ""}</button>`;
       })
       .join("");
     document.getElementById("bullOffUndo").disabled = picks.length === 0;
+    if (remotePick) {
+      element.querySelector(".bo-title i").textContent = "◎";
+      return;
+    }
     markScreenKeys(game);
     blinkKeys(game);
     if (typeof pushLiveState === "function") pushLiveState();
@@ -180,5 +199,5 @@
     return open(game) ? { players: game.players.map((player) => player.name), picked: [...game.startOrder.picks] } : null;
   }
 
-  window.DartScoratorBullOff = { begin, resume, pick, undo, open, liveState, blinkKeys };
+  window.DartScoratorBullOff = { begin, resume, pick, undo, open, liveState, renderLive, blinkKeys };
 })();

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Relay focused keyboard throws through the same ordered main-board queue as the phone keypad. */
+/** Score on the focused X01 camera theme or relay main-board display actions to its scorer. */
 (() => {
   "use strict";
   if (window.top !== window || !window.DartScoratorChannel.isMain || window.DartScoratorChannel.allBoards ||
@@ -31,8 +31,46 @@
   let timer;
   let queue = Promise.resolve();
   let generation = 0;
-  const game = () => window.DartScoratorLiveState?.();
-  const active = () => game()?.active && !game()?.finished && !document.querySelector(".display-menu");
+  const local = !!document.getElementById("gameThemeSelect");
+  const segments = "M1234567890ABCDEFGHIJ";
+
+  /** Read the local scorer directly only in video mode. Other themes keep their usual controls. */
+  function game() {
+    if (!local) return window.DartScoratorLiveState?.();
+    if (!document.getElementById("game-video") || !gameData) return null;
+    return { active: true, game_id: gameData.gameId, finished: gameData.gameFinished,
+      result: gameData.pendingResult, bull_off: window.DartScoratorBullOff.liveState(gameData) };
+  }
+
+  let decision = "";
+  let locked = false;
+  /** Ignore repeated presses while the scorer is still processing the same decision. */
+  function decide(key) {
+    if (!key || locked || !game()?.active) return;
+    if (!local) locked = true;
+    clear();
+    submit(key);
+  }
+
+  /** Render the same decision over the outer display, never in the passive camera iframe. */
+  function syncDialogs() {
+    const camera = document.getElementById("screen") || document.body.classList.contains("camera-visible");
+    const state = camera ? game() : null;
+    const result = state?.result;
+    const bull = state?.bull_off;
+    const token = result || bull ? JSON.stringify([state.game_id, result, bull]) : "";
+    if (token === decision) return;
+    decision = token;
+    locked = false;
+    clear();
+    window.DartScoratorResult.renderLive(result, decide);
+    window.DartScoratorBullOff.renderLive(bull, n => decide(n === null ? "Q" : segments[n]));
+  }
+  if (!local) {
+    window.addEventListener("dart-state", syncDialogs);
+    window.addEventListener("camera-view", syncDialogs);
+    syncDialogs();
+  }
 
   /** Clear partial throws when the user leaves the display or pauses entry. */
   function clear() {
@@ -57,17 +95,22 @@
     const n = Number(digits);
     if (prefix && (!n || n === 50 || (prefix === "T" && n === 25))) return "";
     if (n === 50) return "NK";
-    const segment = n === 25 ? "K" : "M1234567890ABCDEFGHIJ"[n];
+    const segment = n === 25 ? "K" : segments[n];
     return (prefix === "D" ? "N" : prefix === "T" ? "O" : "") + segment;
   }
 
   /** Never replay an uncertain press or send queued darts to a replacement game. */
   function submit(keys) {
+    if (local) {
+      for (const key of keys) processKeypadData(key, false);
+      return;
+    }
     const id = game().game_id;
+    const pending = decision;
     const batch = generation;
     queue = queue.then(async () => {
       for (const key of keys) {
-        if (batch !== generation || !game()?.active || game().game_id !== id) return;
+        if (batch !== generation || pending !== decision || !game()?.active || game().game_id !== id) return;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
         try {
@@ -78,6 +121,7 @@
         } finally { clearTimeout(timeout); }
       }
     }).catch(() => {
+      locked = false;
       generation++;
       clear();
       show(t("Check the score before entering another dart."));
@@ -88,10 +132,32 @@
   window.addEventListener("blur", clear);
   document.addEventListener("visibilitychange", clear);
   document.addEventListener("keydown", event => {
-    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.repeat ||
-        event.target.closest("button, a, input, select, textarea, [contenteditable]") || !active()) return;
-    if (draft && draftGame !== game().game_id) clear();
+    const state = game();
+    if (!state?.active || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey ||
+        document.querySelector(".display-menu, .modal.show, #gameMenu.is-open")) return;
     const key = event.key.toUpperCase();
+    if (state.result) {
+      if (event.repeat && key === "ENTER") event.preventDefault();
+      if (event.repeat || !window.DartScoratorResult.visible()) return;
+      if (key === "U" && state.result.type !== "game") decide("Q");
+      else if (key === "ENTER" && !event.target.closest("button, a, input, select")) decide("R");
+      else return;
+      event.preventDefault();
+      return;
+    }
+    if (event.repeat || state.finished || event.target.closest("a, input, select, textarea, [contenteditable]") ||
+        (event.target.closest("button") && !event.target.closest("#bullOffPanel"))) return;
+    if (draft && draftGame !== state.game_id) clear();
+    if (state.bull_off) {
+      // A player number selects a seat, never a multiplier or a dart.
+      const seat = Number(key);
+      if (key === "U" && state.bull_off.picked.length) decide("Q");
+      else if (/^[1-9]$/.test(key) && seat <= state.bull_off.players.length && !state.bull_off.picked.includes(seat - 1)) {
+        decide(segments[seat]);
+      } else return;
+      event.preventDefault();
+      return;
+    }
     if (/^[0-9DT]$/.test(key)) {
       draftGame = game().game_id;
       if (draft.length >= 3) {

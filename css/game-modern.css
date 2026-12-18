@@ -769,3 +769,12 @@ body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
 @media (max-width: 760px) {
   #v3-visit-status:not([hidden]) { max-width: 11rem; font-size: .7rem; }
 }
+
+/* The scoring controls and native result dialogs remain outside the video surface. */
+#players.video-theme { align-content: stretch; overflow: hidden; border-radius: var(--radius); }
+#game-video { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
+body:has(#game-video) .throw-input:not([hidden]) {
+  position: fixed; top: 20%; left: 50%; transform: translateX(-50%); z-index: 1040;
+  background: #071821; color: #82ffee; border: 2px solid currentColor;
+  border-radius: .5em; padding: .3em .8em; font: bold 2rem system-ui;
+}

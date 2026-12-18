@@ -181,6 +181,61 @@ def check_shared_display(browser):
         assert page.evaluate("window.sent") == ["O", "J", "N", "K"]
 
 
+def check_camera_decisions(browser):
+    """Keep the live scorer authoritative for bull choices, win acknowledgements and undo."""
+    with browser.new_context(base_url="http://app.test") as context:
+        context.route("**/*", serve)
+        context.add_init_script("""{
+          const fetchReal = window.fetch;
+          window.presses = [];
+          window.fetch = (url, opts) => {
+            const path = new URL(url, location.href);
+            if (path.pathname === "/api/live-state") return new Promise(() => {});
+            if (path.pathname === "/php/remote_keys.php") {
+              window.presses.push(opts.body.get("key"));
+              return Promise.resolve(Response.json({}));
+            }
+            return fetchReal(url,opts);
+          };
+        }""")
+        page = context.new_page()
+        page.goto("/dual-camera.html")
+        page.evaluate("""() => {
+          window.publish = fields => {
+            window.DartScoratorLiveState = () => ({active:true,game_id:"test", ...fields});
+            window.dispatchEvent(new CustomEvent("dart-state"));
+          };
+          window.bull = picked => publish({bull_off:{players:["A","B","C"],picked}});
+          window.win = type => publish({finished:type==="game",result:{
+            type,winner:"A <B>",rows:[{name:"A",legs:"<b>1</b>"}],score:[],highlights:[]
+          }});
+          bull([]);
+        }""")
+        page.keyboard.press("2")
+        page.wait_for_function("presses.length === 1")
+        page.evaluate("bull([1])")
+        expect(page.locator('[data-n="2"]')).to_be_disabled()
+        page.locator("#bullOffUndo").click()
+        page.wait_for_function("presses.length === 2")
+        page.evaluate("win('leg')")
+        expect(page.locator("#bullOffPanel")).to_be_hidden()
+        expect(page.locator(".rv-winner")).to_have_text("A <B>")
+        expect(page.locator(".rv-table td b")).to_have_count(0)
+        page.keyboard.press("u")
+        page.wait_for_function("presses.length === 3")
+        page.evaluate("win('set')")
+        page.locator("#rv-ok").click()
+        page.wait_for_function("presses.length === 4")
+        page.evaluate("win('game')")
+        expect(page.locator("#rv-undo")).to_have_count(0)
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        page.wait_for_function("presses.length === 5")
+        page.evaluate("bull([])")
+        expect(page.locator("#resultView")).to_be_hidden()
+        assert page.evaluate("presses") == ["2", "Q", "Q", "R", "R"]
+
+
 def check_camera_rotation(browser):
     """An immediate snapshot with no subsequent throws must start and sustain the rotation."""
     with browser.new_context(base_url="http://app.test") as context:
@@ -261,6 +316,7 @@ if __name__ == "__main__":
         browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
         check(browser)
         check_shared_display(browser)
+        check_camera_decisions(browser)
         check_camera_rotation(browser)
         check_recovery(browser)
         browser.close()

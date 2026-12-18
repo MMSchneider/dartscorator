@@ -507,6 +507,7 @@ window.DartScoratorGerman = Object.freeze({
   "First panel": "Erste Anzeige",
   "Second panel": "Zweite Anzeige",
   "Drag a panel anywhere in the preview. Use the sliders to resize it.": "Anzeigen frei in der Vorschau verschieben. Die Größe mit den Reglern anpassen.",
+  "Live video": "Live-Video",
   "Sample scores": "Beispielwerte",
   "Board + player · Always show cameras": "Board + Spieler · Kameras dauerhaft anzeigen",
   "Cameras as main view": "Kameras als Hauptansicht",

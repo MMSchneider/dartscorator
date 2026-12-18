@@ -212,6 +212,9 @@
     if (pinned && VIEWS.includes(pinned)) return [[pinned, 0]];
     const state = live();
     const idle = document.body.classList.contains("is-idle");
+    // A pending decision must stay visible until the scorer acknowledges it.
+    if (state && (state.bull_off || state.result) && config.slides.dual?.on &&
+        (mode() === "camera" || view === "dual")) return [["dual", 0]];
     // the winner of a game is celebrated on the scoreboard; the slides are about darts scores, Connect Four and Cricket stay on their boards
     if (state && (state.finished || state.connect || state.cricket || state.around || state.royale)) return [];
     const m = mode();
@@ -263,6 +266,7 @@
   /** Keep the camera streams open only while their slide is on screen. */
   function showCamera(visible) {
     document.body.classList.toggle("camera-visible", visible);
+    window.dispatchEvent(new CustomEvent("camera-view"));
     const current = $("tv-dual");
     if (!visible) {
       current?.remove();

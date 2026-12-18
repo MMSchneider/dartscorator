@@ -19,16 +19,19 @@
 // The scoreboard layout is a browser preference, independent of saved games. A browser that never chose one uses
 // the server default (see browserPreferences.js) and otherwise layout 2.
 window.DartScoratorGameTheme = {
+  /** Restore this browser’s layout, falling back to the shared card theme. */
   get() {
     const saved = localStorage.getItem("selectedTheme");
-    if (saved === "3" || saved === "2") return Number(saved);
+    if (saved === "4" || saved === "3" || saved === "2") return Number(saved);
     return window.DartScoratorPreferences?.defaults.theme === 3 ? 3 : 2;
   },
 
+  /** Return the selected layout and share only card themes as installation defaults. */
   set(value) {
-    const theme = Number(value) === 3 ? 3 : 2;
+    // Camera access is an explicit choice on this scoring device, never a site default.
+    const theme = Number(value) === 4 ? 4 : Number(value) === 3 ? 3 : 2;
     localStorage.setItem("selectedTheme", String(theme));
-    window.DartScoratorPreferences?.save("theme", theme);
+    if (theme !== 4) window.DartScoratorPreferences?.save("theme", theme);
     return theme;
   },
 };

@@ -77,6 +77,7 @@
             >
               <option value="2">Theme 2</option>
               <option value="3">Theme 3 (Focus)</option>
+              <option value="4" hidden>Live video</option>
             </select>
             <div class="game-scale-control" role="group" aria-label="Display scale">
               <button type="button" class="btn btn-secondary" data-ui-scale-step="-10" aria-label="Decrease display scale">−</button>
@@ -423,6 +424,7 @@
     <script src="/js/bullOff.js"></script>
 
     <script src="/js/game.js"></script>
+    <script src="/js/displayKeyboard.js"></script>
     <script src="/js/gameSound.js"></script>
     <script src="/js/commentaryRules.js"></script>
     <script src="/js/commentaryMetrics.js"></script>
@@ -438,6 +440,10 @@
           if (typeof gameData !== "undefined" && gameData) {
             gameData.playerCardsTemplate = theme;
             updatePlayerCards();
+            if (theme === 4) {
+              setMenuOpen(false);
+              themeSelect.blur();
+            }
           }
         });
 

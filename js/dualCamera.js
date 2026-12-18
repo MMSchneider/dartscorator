@@ -345,6 +345,7 @@
       try {
         const state = await window.DartScoratorApi.requestJson(`live-state?since=${version}${channel.param("&")}`, 20000);
         render(state);
+        window.dispatchEvent(new CustomEvent("dart-state"));
         version = state.version;
       } catch {
         $("signal").textContent = t("Offline");

@@ -31,6 +31,8 @@
   const NEXT = { leg: "Next leg", set: "Next set", game: "New game", draw: "Play again" };
   const fixed = (value, digits = 1) => (Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : "–");
 
+  // Only the top-level camera display forwards actions. The game page owns local transitions.
+  let remoteAction = null;
   let current = null;
   let saveState = "";
 
@@ -421,6 +423,31 @@
     return `<article class="rv-board-card" aria-label="The matrix"><div class="c4-stage"><div class="c4-board" style="--cols:${board.columns};--rows:${board.rows}">${cells}</div></div></article>`;
   }
 
+  /** Render only the X01 fields from the published result. Never accept remote markup,
+   * arbitrary table definitions, board HTML or icon class names on the display. */
+  function renderLive(result, action) {
+    if (!result || !["leg", "set", "game"].includes(result.type) ||
+        ![result.rows, result.score, result.highlights].every(items =>
+          Array.isArray(items) && items.every(item => item && typeof item === "object"))) {
+      if (remoteAction) hide();
+      return;
+    }
+    const { type, winner, context, sets } = result;
+    const rows = result.rows.map(row => ({
+      name: row.name, winner: !!row.winner,
+      ...Object.fromEntries(["sets", "legs", "legAvg", "setAvg", "gameAvg", "darts", "gameDarts", "high", "n180", "checkout"]
+        .map(key => [key, esc(row[key])])),
+    }));
+    const score = result.score.map(item => ({ name: item.name, winner: !!item.winner, value: esc(item.value) }));
+    const highlights = result.highlights.slice(0, 3).map(item => ({ title: item.title, text: item.text, icon: "fa-star" }));
+    remoteAction = action;
+    render({ type, winner, context, sets, rows, score, highlights, kicker: KIND[type], scoreLabel: type === "leg" ? "Legs" : "Sets" });
+    // Camera displays work offline without the scoring page's icon font.
+    root().querySelector(".rv-trophy").textContent = type === "game" ? "🏆" : type === "set" ? "🏅" : "🏁";
+    root().querySelectorAll(".rv-h-icon").forEach(icon => { icon.textContent = "★"; });
+  }
+
+  /** Draw the common result dialog from a local game or a normalized broadcast result. */
   function render(data) {
     const el = root();
     if (!el || !data) return;
@@ -468,6 +495,7 @@
   function hide() {
     const el = root();
     current = null;
+    remoteAction = null;
     saveState = "";
     if (!el) return;
     el.hidden = true;
@@ -491,6 +519,7 @@
 
   // OK = the next leg / set / a new game; Undo = back to before the winning dart
   function ok() {
+    if (remoteAction) return remoteAction("R");
     const type = typeof gameData !== "undefined" && gameData ? gameData.pendingWin : null;
     if (type === "leg" || type === "draw") startNewLeg();
     else if (type === "set") startNewSet();
@@ -499,9 +528,10 @@
 
   document.addEventListener("click", (event) => {
     if (event.target.closest("#rv-ok")) ok();
+    else if (event.target.closest("#rv-undo") && remoteAction) remoteAction("Q");
     else if (event.target.closest("#rv-undo") && typeof gameData !== "undefined" && gameData) gameData.undo();
   });
   window.addEventListener("resize", () => root() && !root().hidden && position());
 
-  window.DartScoratorResult = { build, render, hide, setSave, ok, visible: () => Boolean(root() && !root().hidden), data: () => current };
+  window.DartScoratorResult = { build, render, renderLive, hide, setSave, ok, visible: () => Boolean(root() && !root().hidden), data: () => current };
 })();

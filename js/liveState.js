@@ -17,7 +17,7 @@
  */
 
 // Publishes the state of the running game for the beamer display (display.html).
-// The state is posted to php/live_state.php after every change; display pages read it from there.
+// The live-state API carries the current turn and any pending X01 result to connected displays.
 let lastLiveEventId = 0;
 let livePublicationSequence = 0;
 const liveEventSource = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
@@ -114,6 +114,9 @@ function buildLiveState(active = true) {
       leg: gameData.currentLeg,
       round: gameData.currentRound,
     },
+    // Preserve the winner and statistics before the scorer advances the starter or resets a set.
+    ...(/^\d+$/.test(gameData.gameType) && gameData.pendingWin && gameData.pendingResult
+      ? { result: gameData.pendingResult } : {}),
     finished: !!gameData.gameFinished,
     bull_off: window.DartScoratorBullOff ? window.DartScoratorBullOff.liveState(gameData) : null, // the open bull-off of the game, or null
     multiplier: gameData.currentMultiplier || 1,

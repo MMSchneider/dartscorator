@@ -91,7 +91,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     }
 
-    gameData.playerCardsTemplate = window.DartScoratorGameTheme.get();
+    const theme = window.DartScoratorGameTheme.get();
+    const themeSelect = document.getElementById("gameThemeSelect");
+    gameData.playerCardsTemplate = theme === 4 && !isX01Game() ? 2 : theme;
+    if (themeSelect) {
+      themeSelect.querySelector('[value="4"]').hidden = !isX01Game();
+      themeSelect.value = String(gameData.playerCardsTemplate);
+    }
     loadSoundSettings(); // event sounds, selected on the settings page
     const soundButton = document.getElementById("gameSoundButton");
     if (soundButton) soundButton.hidden = !isX01Game();
@@ -379,8 +385,31 @@ function startStatsCycle() {
   }
 }
 
-// Replace the old interval with the new stats cycle initialization
+/** Keep one live camera frame for the whole turn. Scoring and dialogs stay on the game page. */
+function updateVideoTheme() {
+  const players = document.getElementById("players");
+  const existing = document.getElementById("game-video");
+  if (gameData.playerCardsTemplate !== 4) {
+    if (existing) {
+      existing.remove();
+      players.classList.remove("video-theme");
+    }
+    return false;
+  }
+  if (!existing) {
+    const frame = document.createElement("iframe");
+    frame.id = "game-video";
+    frame.title = gameText("Live video");
+    frame.tabIndex = -1;
+    frame.src = "dual-camera.html" + DartScoratorChannel.param("?");
+    players.classList.remove("focus");
+    players.classList.add("video-theme");
+    players.replaceChildren(frame);
+  }
+  return true;
+}
 
+/** Refresh the selected board and publish the same scores for remote displays. */
 function updatePlayerCards() {
   if (gameData.isAroundWorld) {
     AroundWorldBoard.renderGame(gameData);
@@ -404,8 +433,10 @@ function updatePlayerCards() {
     pushLiveState();
     return;
   }
-  if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
-  else updatePlayerCards2();
+  if (!updateVideoTheme()) {
+    if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
+    else updatePlayerCards2();
+  }
   pushLiveState(); // beamer display
 }
 
