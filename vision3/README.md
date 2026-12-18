@@ -1,5 +1,7 @@
 # Vision 3 webcam tester
 
+See the [implementation summary and pending activities](doc/handoff.md) before resuming development.
+
 [Pair a remote trainer](#pair-a-remote-trainer) · [Install the private detector training pack](#install-the-private-detector-training-pack) · [Review or reset X01 captures](doc/gameplay-learning.md#reset-x01-learning)
 
 For automatic X01 learning, open **Settings → Vision → Vision 3 → Local learning**. Follow the three steps to save an empty board, enable automatic learning and play X01. The guide skips completed steps. Leave **Detector training** alone when learning from keypad scores. See [gameplay learning](doc/gameplay-learning.md) for capture and validation details.
