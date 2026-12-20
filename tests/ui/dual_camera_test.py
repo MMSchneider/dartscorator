@@ -44,7 +44,7 @@ def serve(route):
         route.fulfill(json={
             "version": 1, "active": live, "game": {"type": "Cricket" if cricket else "501", "checkout": "Double", "leg": 2},
             "players": [{"name": "A <B>", "score": 40, "active": True, "finish": "D20", "throws": [{"text": 0}, {"text": "T20"}],
-                         "game_average": 61.53, "checkout_opportunities": 4, "checkout_quote": 25}],
+                         "game_average": 61.53, "leg_average": 78.26, "checkout_opportunities": 4, "checkout_quote": 25}],
         })
     elif url.path == "/php/ui_preferences.php":
         route.fulfill(content_type="text/javascript", body="")
@@ -61,7 +61,7 @@ def check(browser):
         context.add_init_script("""{
           const fetchOnce = window.fetch;
           window.fetch = (url, opts) => new URL(url, location.href).searchParams.get("since") === "1"
-            ? new Promise(() => {}) : fetchOnce(url, opts);
+            ? new Promise(resolve => { window.nextState = resolve; }) : fetchOnce(url, opts);
         }""")
         context.route("**/*", serve)
         page = context.new_page()
@@ -71,7 +71,15 @@ def check(browser):
         expect(page.locator("#visit span")).to_have_text(["0", "T20", "–"])
         expect(page.locator("#route .suggested")).to_have_css("background-color", "rgb(255, 210, 74)")
         expect(page.locator("#rows")).to_contain_text("A <B>")
-        expect(page.locator("#rows")).to_contain_text("61.5")
+        expect(page.locator(".labels span")).to_have_text(["Player", "Game Avg", "Leg Avg", "CO%", "Sets", "Legs", "Left"])
+        expect(page.locator("#rows span")).to_have_text(["▶ A <B>", "61.5", "78.3", "25%", "0", "0", "40"])
+        # The next leg starts with the game average intact and no darts thrown.
+        page.wait_for_function("typeof window.nextState === 'function'")
+        page.evaluate("""() => window.nextState(Response.json({
+          version: 1, active: true, game: { type: "501", checkout: "Double", leg: 3 },
+          players: [{ name: "A <B>", active: true, score: 501, game_average: 61.53, leg_average: 0 }]
+        }))""")
+        expect(page.locator("#rows span")).to_have_text(["▶ A <B>", "61.5", "0.0", "—", "0", "0", "501"])
         page.locator("#board-zoom").fill("170")
         page.locator("#player-zoom").fill("140")
         page.locator("#player").press("ArrowRight")
@@ -97,7 +105,7 @@ def check(browser):
         expect(page.locator("#signal")).to_have_text("Live")
         expect(page.locator("#format")).to_have_text("Cricket")
         expect(page.locator(".labels span").last).to_have_text("Score")
-        expect(page.locator(".labels span").nth(2)).to_be_hidden()
+        expect(page.locator(".labels span:visible")).to_have_text(["Player", "Sets", "Legs", "Score"])
         page.goto("/dual-camera.html?setup=1")
         expect(page.locator("#player-zoom")).to_have_value("100")
         expect(page.locator("#format")).to_have_text("Sample scores")

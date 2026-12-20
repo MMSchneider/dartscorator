@@ -301,7 +301,7 @@
       renderDarts({ throws: [{ text: "T20" }], finish: "T20,Bull" }, true, false);
       document.querySelector(".labels span:last-child").textContent = t("Left");
       drawRows(Array.from({ length: count }, (_, i) => ({
-        name: t("Player") + " " + (i + 1), active: i === 0, score: 110 + i * 31, game_average: 73.5,
+        name: t("Player") + " " + (i + 1), active: i === 0, score: 110 + i * 31, game_average: 73.5, leg_average: 82.0,
       })), 0);
       return;
     }
@@ -334,6 +334,7 @@
       const row = document.createElement("div");
       row.className = "line" + (p.active ? " active" : "");
       const values = [(p.active ? "▶ " : "") + p.name, Number(p.game_average || 0).toFixed(1),
+        Number(p.leg_average || 0).toFixed(1),
         p.checkout_opportunities ? Math.round(p.checkout_quote) + "%" : "—", p.sets || 0, p.legs || 0, p.score];
       for (const value of values) {
         const span = document.createElement("span");
