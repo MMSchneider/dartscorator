@@ -22,6 +22,11 @@ if (typeof GameData === "undefined") {
 }
 
 let gameData;
+// The shared screen owns audio controls. Each scorer keeps its normal match and input channel.
+if (window.DartScoratorChannel?.splitLane && window.DartScoratorMatch && parent.splitMixer) {
+  window.boardMix = parent.splitMixer.get(window.DartScoratorMatch.board);
+  document.body.classList.add("split-game");
+}
 const gameText = (source, values = {}) =>
   window.DartScoratorLanguage?.text(source, values) ??
   (typeof source === "string" ? source.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match) : source);
@@ -537,7 +542,9 @@ function announcementMode(settings, speechType) {
   return x01Mode && x01Mode !== "default" ? x01Mode : speechType;
 }
 
+/** Resolve a score announcement in the selected voice unless this board has muted calls. */
 function announce(message, { playerId = null, playerName = "", eventId = null, targetLabel = "", replace = true } = {}) {
+  if (window.boardMix?.sound === false) return;
   if (replace) clearGameAudio();
   const { speechLanguage, speechType } = gameData;
   const speech = localSpeechClip(speechLanguage);
@@ -601,8 +608,9 @@ function discardOldAudio() {
   while (audioQueue.length && audioQueue[0].expiresAt <= Date.now()) audioQueue.shift();
 }
 
-function clearGameAudio(notifyDisplay = true) {
-  stopGameCommentary();
+/** Stop score clips and normally commentary too. The board sound switch only mutes score clips. */
+function clearGameAudio(notifyDisplay = true, keepCommentary = false) {
+  if (!keepCommentary) stopGameCommentary();
   audioQueue.length = 0;
   clearTimeout(nextAudioTimer);
   nextAudioTimer = null;
@@ -648,9 +656,13 @@ async function playNextInQueue() {
 // "auto" uses the device speaker and switches to the browser while the device has no working sound card.
 let serverAudioDisabledUntil = 0;
 
+/** Apply local board switches before generating audio. Directional playback uses Web Audio. */
 async function playQueuedFile(sound, signal, expiresAt = Infinity, commentary = null) {
   await refreshSoundSettings();
   if (signal?.aborted || Date.now() >= expiresAt) return "skip";
+  const mix = window.boardMix;
+  if (mix && !mix.level) return "skip";
+  if (mix && !(commentary ? mix.commentary : mix.sound)) return "skip";
   const recording = await sound(soundSettings, signal, expiresAt);
   if (!recording || signal?.aborted || Date.now() >= expiresAt) return "skip";
   if (commentary) {
@@ -660,7 +672,7 @@ async function playQueuedFile(sound, signal, expiresAt = Infinity, commentary = 
     }
     if (commentary.remote === "display") return "ok";
   } else sendSoundToDisplay(recording);
-  const mode = (soundSettings && soundSettings.output) || "auto";
+  const mode = mix?.directional ? "browser" : (soundSettings && soundSettings.output) || "auto";
   const playBrowserClip = (file) => playInBrowser(file, signal, commentary ? (commentary.volume / 100) ** 2 : browserVolume());
   const browser = () => playRecordedAnnouncement(recording, playBrowserClip);
   if (mode === "browser") return browser();
@@ -704,6 +716,7 @@ async function playRecordedAnnouncement(recording, play) {
   return play(recording.fallback);
 }
 
+/** Play one host clip, optionally attenuating its configured level for just this board. */
 async function playOnServer(file, signal, volume) {
   // A sound that hangs (for example a stuck audio device) must not block all following sounds
   const playbackId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -723,7 +736,10 @@ async function playOnServer(file, signal, volume) {
     const response = await fetch("/php/audio/announceScoreWAV.php", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ file, playback_id: playbackId, ...(volume === undefined ? {} : { volume }) }),
+      body: new URLSearchParams({
+        file, playback_id: playbackId, ...(volume === undefined ? {} : { volume }),
+        ...(window.boardMix ? { board_level: window.boardMix.level } : {}),
+      }),
       signal: controller.signal,
     });
     return JSON.parse(await response.text());
@@ -751,6 +767,7 @@ function sendSoundToDisplay(recording) {
   }
 }
 
+/** Play a clip at linear gain and release any board mixer connection when playback ends. */
 function playInBrowser(file, signal, volume = browserVolume()) {
   if (signal?.aborted) return Promise.resolve("cancelled");
   return new Promise((resolve) => {
@@ -759,10 +776,12 @@ function playInBrowser(file, signal, volume = browserVolume()) {
     const url = dynamic ? file : file.split("/").map(encodeURIComponent).join("/");
     const audio = new Audio(url);
     audio.volume = volume;
+    const disconnect = window.boardMix?.route(audio);
     let finished = false;
     const finish = (result) => {
       if (finished) return;
       finished = true;
+      disconnect?.();
       clearTimeout(timer);
       signal?.removeEventListener("abort", stop);
       resolve(result);
@@ -797,7 +816,9 @@ function waitForUserGesture() {
   document.addEventListener("keydown", resumeAudio);
 }
 
+/** Queue a score clip only if the board allows it to interrupt commentary. */
 function queueAudioFile(sound) {
+  if (window.boardMix?.sound === false) return;
   stopGameCommentary();
   discardOldAudio();
   audioQueue.push({ sound, expiresAt: Date.now() + AUDIO_QUEUE_MAX_AGE });

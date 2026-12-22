@@ -150,6 +150,7 @@
     const pct = t.progress.total ? Math.round((t.progress.done / t.progress.total) * 100) : 0;
     const admin = isAdmin();
     const buttons = [];
+    if (t.status === "running" && t.boards >= 2) buttons.push(`<a class="btn btn-outline-primary" href="board.html?t=${id}&split=1,2"><i class="fas fa-columns me-2"></i>Two-board theme</a>`);
     if (t.status === "running") buttons.push(`<a class="btn btn-primary" href="board.html?t=${id}"><i class="fas fa-bullseye me-2"></i>Score a match</a>`);
     if (t.status !== "setup" && t.status !== "aborted") buttons.push(`<a class="btn btn-outline-secondary" target="_blank" rel="noopener" href="display.html?t=${id}" title="Display of all boards, bracket and table"><i class="fas fa-tower-broadcast me-2"></i>Display</a>`);
     if (admin && t.status === "setup") buttons.push(`<a class="btn btn-outline-primary" href="index.html?edit=${id}#tournament" title="Change name, players, seeding, format and match settings"><i class="fas fa-pen me-2"></i>Edit</a>`);

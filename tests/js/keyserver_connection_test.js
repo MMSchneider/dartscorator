@@ -119,6 +119,14 @@ const context = {
 vm.createContext(context);
 vm.runInContext(fs.readFileSync("js/keyserverConnect.js", "utf8"), context);
 
+// Between matches the same transport selects pairings and cannot record darts.
+const choices = [];
+context.window.boardMenuKey = key => choices.push(key);
+for (const wire of ["1", "Q", "I", "J", "R"]) context.processKeypadData(wire);
+equal(choices.join(","), "1,Q,19,20,R", "pairing numbers, Undo, pagination and OK use the board keypad");
+equal(throws.length, 0, "menu input never reaches scoring");
+delete context.window.boardMenuKey;
+
 context.listenToKeyserver();
 equal(FakeWebSocket.instances[0].url, "ws://dartscorator.local:8080", "the keypad uses the scoring page host first");
 

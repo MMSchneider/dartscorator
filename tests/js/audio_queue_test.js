@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+// Verify score and commentary playback, cancellation and ordering across independent boards.
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
@@ -215,7 +216,30 @@ function displayCueOrdering() {
   assert.equal(display.track().length, 2);
 }
 
-gameAudio().then(gameCommentaryPriority).then(() => {
+/** A muted board can still play commentary and cannot silence the other scorer. */
+async function splitAudio() {
+  const muted = fixture("game.js");
+  const audible = fixture("game.js");
+  for (const board of [muted, audible]) {
+    board.run(`refreshSoundSettings = async () => {};
+      soundSettings = { output: "browser" };
+      window.boardMix = { level: 100, sound: true, commentary: false, route() {} };`);
+  }
+  muted.run("window.boardMix.sound = false; window.boardMix.commentary = true;");
+  const remark = 'window.playGameCommentary("voice.wav", { volume: 60 }, Date.now() + 5000, () => true)';
+  assert.equal(await audible.run(remark), "skip");
+  const playback = muted.run(remark);
+  await flush();
+  for (const board of [muted, audible]) board.run('queueAudioFile(() => "score.wav");');
+  await flush();
+  assert.deepEqual(muted.track(), ["voice.wav"]);
+  assert.deepEqual(muted.paused, []);
+  assert.deepEqual(audible.track(), ["score.wav"]);
+  muted.played[0].audio.finish();
+  await playback;
+}
+
+gameAudio().then(gameCommentaryPriority).then(splitAudio).then(() => {
   displayAudio();
   displayCommentaryPriority();
   displayCueOrdering();

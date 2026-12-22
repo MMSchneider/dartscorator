@@ -34,7 +34,7 @@
   const API = "./php/tournament.php";
   const HEARTBEAT_MS = 15000;
   const device = window.DartScoratorDevice;
-  const hubUrl = `board.html?t=${match.tournament}&board=${match.board}`;
+  const hubUrl = `board.html?t=${match.tournament}&board=${match.board}${window.DartScoratorChannel?.splitLane ? "&lane=1" : ""}`;
   const tokenKey = `dartscorator.tournament.${match.tournament}.token`;
   const claimKey = `dartscorator.tournament.${match.key}.scoringClaim`;
   let timer = null;

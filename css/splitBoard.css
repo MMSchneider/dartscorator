@@ -1,0 +1,69 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* Two-board tournament shell, pairing queue and compact scoring controls. */
+body.split-host, body.split-queue {
+  margin: 0;
+  padding: 0;
+  background: #080f1c;
+  color: #eef5ff;
+}
+body.split-host { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.split-host .app-header { position: static; padding: 5px 1vw; }
+.split-host .app-header-inner { max-width: none; padding: 0; }
+.split-host .app-logo { height: 36px; }
+.split-host .app-title { font-size: clamp(16px, 2vw, 26px); }
+.split-host .app-footer, .split-queue :is(.app-header,.app-footer),
+.split-game :is(#gameThemeSelect,#gameSoundButton,#titleLogoLink,.title-text) { display:none !important; }
+.split-host #b-root {
+  display:flex;
+  flex:1;
+  flex-direction:row;
+  width:100%;
+  max-width:none;
+  min-height:0;
+  margin:0;
+  padding:0;
+  gap:6px;
+  background:#64748b;
+}
+.split-host .lane { --accent:#5de7d0; flex:1; min-width:0; display:flex; flex-direction:column; background:#102f36; }
+.split-host .lane:nth-child(2) { --accent:#ffc478; background:#3a281c; }
+.split-host .reversed .lane:first-child { order:1; }
+.lane h2 { font-size:clamp(18px, 3.2vh, 40px); font-weight:800; letter-spacing:.12em; text-transform:uppercase; text-align:center; color:var(--accent); margin:0; padding:.25em; border-bottom:3px solid; }
+.lane iframe { flex:1; border:none; width:100%; min-height:0; }
+.split-queue #b-root { padding:4vw; width:100%; margin:0; }
+.queue-head { display:flex; justify-content:space-between; align-items:center; }
+.queue-head h2 { margin:0; font-size:4vw; }
+#pairings { text-align:center; margin-top:3vh; font-size:3vw; }
+#pairings button { border:1px solid #405578; color:inherit; border-radius:12px; background:#16243b; padding:.65em; }
+#pairings button:hover, #pairings button:focus-visible { background:#234673; }
+#pairings .pair { display:flex; width:100%; align-items:center; gap:1.5vw; margin:1.2vh 0; font-weight:700; font-size:3.3vw; }
+.pair b { background:#c5dcff; color:#0a1a31; border-radius:8px; width:1.7em; line-height:1.7; }
+.pair span { flex:1; overflow-wrap:anywhere; }
+.pair small { color:#a0b7d6; font-weight:400; }
+#pairings .preview { margin-top:14vh; }
+#pairings .preview .pair { font-size:5vw; margin:6vh 0; }
+#pairings .preview button { margin:0 1vw 3vh; }
+#pairings [data-key=R] { background:#106654; }
+.mix-panel { background:#111e33; border:1px solid #415675; color:#eef5ff; padding:24px; width:min(600px,95vw); max-height:93vh; border-radius:18px; margin:auto; }
+.mix-panel::backdrop { background:#030814cc; }
+.mix-panel fieldset { background:#1b2c46; border-radius:12px; padding:14px; margin:14px 0; }
+.mix-panel label { display:inline-flex; gap:8px; margin:6px; align-items:center; }
+.mix-panel form { text-align:right; margin-top:12px; }
+.mix-panel #b-keypads { margin:14px 0; }

@@ -43,7 +43,9 @@
   }
 
   window.DartScoratorDevice = {
-    id,
+    // The server permits one running match per client. Keep this identity stable across
+    // menu/game navigation, reloads and side swaps, within the 40-character client limit.
+    id: window.DartScoratorChannel?.splitLane ? id.slice(0, 37) + "-b" + window.DartScoratorChannel.board : id,
     label: () => (localStorage.getItem(LABEL_KEY) || guess()).slice(0, 40),
     setLabel(value) {
       const clean = String(value || "").replace(/\s+/g, " ").trim().slice(0, 40);

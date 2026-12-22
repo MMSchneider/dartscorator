@@ -326,7 +326,13 @@ Saved players retain their identity for statistics. Guests can join the event wi
 
 ![Board 1 page with ready matches, keypad QR codes and connected-device information](images/tournament-board.png)
 
-For a two-board evening, repeat steps 1–3 on a second scoring device and select Board 2 there. Two different ready matches can then run at the same time. Opening the same match on two devices is not how to start a second board.
+**Two boards on one screen.** Choose **Two-board theme** in a running tournament to score boards 1 and 2. To pick a different pair, choose **Score a match** and select the two board numbers. Open **Keypads** on each half to pair a separate phone or select a WLAN keypad. The USB bridge can serve one board at a time. **Switch sides** moves the scores and result screens together with their keypad assignments.
+
+Press the number beside a pairing to preview it on that board. Press the same number again or use **OK** to play. **Undo** cancels the preview. For longer lists use 19 and 20 to change pages. After a match, accept the result with **OK** to see the next available pairings.
+
+**Audio** controls sound, commentary and volume for each board. Shared stereo uses the usual output. To send each half to its own speaker, enable directional playback in the browser. The browser needs a stereo output and commentary needs a configured voice.
+
+To use two separate scoring devices, repeat steps 1–3 on the second device and select Board 2 there.
 
 The organiser can assign a ready match to a board. **Board in use** means another match is occupying it. **No match is ready** can mean that earlier results are still needed. A later Swiss round or knockout stage becomes available when the required earlier matches finish.
 

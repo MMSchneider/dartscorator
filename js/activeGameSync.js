@@ -41,7 +41,7 @@
   const RETRY_MS = 10000;
   const WRITE_TIMEOUT_MS = 15000;
 
-  const clientId = (() => {
+  const clientId = window.DartScoratorDevice?.id || (() => {
     let id = localStorage.getItem(CLIENT_KEY);
     if (!id) {
       id = (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()).slice(0, 40);
@@ -183,7 +183,9 @@
     setVersion(null);
     setUnsent(false);
     // Only delete a known checkpoint. SQLite also checks match ownership with this device ID.
-    if (hadVersion) post({ action: "delete", client_id: clientId }, true).catch(() => {});
+    // Tournament completion removes the checkpoint atomically with the result. A second
+    // delete races that transaction and is rejected once the scoring claim has closed.
+    if (hadVersion && !(match && window.DartScoratorMatchMode?.finished)) post({ action: "delete", client_id: clientId }, true).catch(() => {});
   }
 
   /** Start a new game with permission to replace a checkpoint on its first save. */

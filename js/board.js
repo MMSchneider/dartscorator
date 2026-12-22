@@ -65,6 +65,7 @@
   }
 
   // ---------- which board? ----------
+  /** Offer each distinct board pair once alongside the single-board scoring links. */
   function renderChooser() {
     const t = data.tournament;
     document.getElementById("b-heading").textContent = t.name;
@@ -80,7 +81,10 @@
     root.innerHTML = `<section class="panel">
       <div class="panel-head"><h2 class="panel-title">Which board is this device for?</h2></div>
       <p class="text-muted">This device will score the matches of the board you choose.</p>
-      <div class="b-boards">${cards}</div></section>`;
+      <div class="b-boards">${cards}</div>
+      ${t.boards >= 2 ? `<h2 class="panel-title mt-4">Two-board theme</h2>
+      <div class="d-flex flex-wrap gap-2">${boards.flatMap(({board:a}) => boards.filter(({board:b}) => b > a)
+        .map(({board:b}) => `<a class="btn btn-primary" href="board.html?t=${tid}&split=${a},${b}">Boards ${a} + ${b}</a>`)).join("")}</div>` : ""}</section>`;
   }
 
   // ---------- matches ----------
@@ -127,6 +131,7 @@
   // ---------- keypad, display ----------
   const dot = (online) => `<i class="b-dot ${online ? "on" : "off"}" aria-label="${online ? "online" : "offline"}"></i>`;
 
+  /** Refresh connected-device labels without rebuilding pairing controls. */
   function renderDevices() {
     const info = boards[board - 1] || { keypads: [], scorers: [] };
     const list = (items, icon, empty) =>
@@ -140,6 +145,7 @@
     );
   }
 
+  /** Respect the tournament pairing policy in both the board page and the split keypad dialog. */
   async function renderKeypad() {
     const mode = data.tournament.keypad_pairing;
     const key = `${mode}`;
@@ -209,8 +215,14 @@
     renderKeypad();
   }
 
+  /** Keep each embedded scorer on its assigned board, including after match completion. */
   function render() {
     if (!data) return;
+    if (params.has("split") && window.SplitBoard.mount(data)) return;
+    if (window.DartScoratorChannel.splitLane && board <= data.tournament.boards) {
+      window.SplitBoard.queue(data, board, renderKeypad, renderDevices);
+      return;
+    }
     if (!board || board > data.tournament.boards) renderChooser();
     else renderBoard();
   }
@@ -238,6 +250,7 @@
     }
   }
 
+  /** A split host owns no scoring claim or polling timer. Its two board pages do. */
   async function start() {
     if (!tid) {
       root.innerHTML = `<div class="t-empty">No tournament selected.<div class="mt-3"><a class="btn btn-outline-primary" href="index.html">Back</a></div></div>`;
@@ -245,6 +258,7 @@
     }
     document.getElementById("b-back").href = `tournament.html?id=${tid}`;
     await refresh();
+    if (document.body.classList.contains("split-host")) return;
     join();
     setInterval(refresh, POLL_MS);
     setInterval(() => board && api("", { action: "board_ping", board, role: "scorer", client_id: device.id }).catch((error) => error.status === 403 && join()), PING_MS);

@@ -55,11 +55,18 @@
     window.stopGameCommentary?.();
   }
 
+  /** Reapply local mute immediately, cancelling stale commentary without changing site settings. */
+  window.refreshBoardCommentary = () => {
+    if (config) configure(config);
+  };
+
+  /** Merge saved voice preferences with this board’s local commentary switch. */
   function configure(value) {
     const gameOptions = current?.commentaryOptions ?? {};
     const selected = { ...value.settings, ...gameOptions };
+    if (window.boardMix) selected.enabled = window.boardMix.commentary;
     const voice = value.voices.find((entry) => entry.id === selected.voice && entry.language === selected.language);
-    const key = [value.revision, voice?.revision, value.voicesRevision, JSON.stringify(gameOptions)].join(":");
+    const key = [value.revision, voice?.revision, value.voicesRevision, selected.enabled, JSON.stringify(gameOptions)].join(":");
     if (key !== configKey) invalidate();
     configKey = key;
     config = value;

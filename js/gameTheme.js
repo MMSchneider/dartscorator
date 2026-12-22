@@ -19,8 +19,9 @@
 // The scoreboard layout is a browser preference, independent of saved games. A browser that never chose one uses
 // the server default (see browserPreferences.js) and otherwise layout 2.
 window.DartScoratorGameTheme = {
-  /** Restore this browser’s layout, falling back to the shared card theme. */
+  /** Use Theme 2 inside the split screen without overwriting the single-board preference. */
   get() {
+    if (window.boardMix) return 2;
     const saved = localStorage.getItem("selectedTheme");
     if (saved === "4" || saved === "3" || saved === "2") return Number(saved);
     return window.DartScoratorPreferences?.defaults.theme === 3 ? 3 : 2;

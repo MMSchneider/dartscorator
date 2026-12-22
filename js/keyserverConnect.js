@@ -281,6 +281,7 @@ function syncHardwareKeypad(transportChanged = false) {
   renderHardwareKeypad();
   if ((transportChanged || !wasConnected) && gameData.keyserverConnected) {
     welcomeKeyserver();
+    if (window.boardMenuKey) return;
     const bullOff = window.DartScoratorBullOff;
     if (bullOff?.open(gameData)) bullOff.blinkKeys(gameData);
     else if (!gameData.isAroundWorld && !gameData.isRoyale) {
@@ -326,12 +327,14 @@ const KEYPAD_NUMBERS = {
   M: "0",
 };
 
-/** Decode one DartPad wire character. Phone presses use the same dart map with a separate Bank/Miss key. */
+/** Decode a hardware or phone key for the pairing list or the game, never both. */
 function processKeypadData(value, hardware = true) {
   if (!gameData || window.DartScoratorGameEnded) return;
   const dataString = String(value)
     .trim()
     .replace(/[\x00-\x1F\x7F-\x9F]/g, "");
+
+  if (window.boardMenuKey) return window.boardMenuKey(dataString === "Q" || dataString === "R" ? dataString : Number(KEYPAD_NUMBERS[dataString]));
 
   // a match that another device took over is not scored here any more, a finished match is final (js/matchMode.js)
   const matchMode = window.DartScoratorMatchMode;

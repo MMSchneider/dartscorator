@@ -46,6 +46,8 @@
   window.DartScoratorChannel = {
     channel,
     isMain: channel === "main",
+    // Only the two embedded scorers split the browser identity. Phone pairing remains device-wide.
+    splitLane: Boolean(boardChannel && params.has("lane") && window.frameElement?.dataset.splitBoard === String(board)),
     tournament: boardChannel ? tournament : null,
     board: boardChannel ? board : null,
     // display.html?t=1 (no board): the display of all boards of a tournament

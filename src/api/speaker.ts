@@ -183,7 +183,10 @@ export function speakerRoutes(config: CoreConfig, records: ReturnType<typeof pla
         }
       }
       const settings = await readSoundSettings(config.dataDirectory);
-      const result = await playWav(path, override ?? soundVolume(settings._volume) ?? 100, controller.signal);
+      // Each tournament board can attenuate its clips without changing the shared speaker setting.
+      const level = soundVolume(form.get("board_level")) ?? 100;
+      const volume = (override ?? soundVolume(settings._volume) ?? 100) * level / 100;
+      const result = level === 0 ? "ok" : await playWav(path, volume, controller.signal);
       if (result === "cancelled") response.json({ cancelled: true });
       else if (result === "ok") response.json({ success: "Audio played successfully" });
       else response.json({ error: "Error playing audio" });
