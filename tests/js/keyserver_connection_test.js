@@ -271,7 +271,48 @@ async function checkBluetooth() {
   equal(context.gameData.keyserverConnected, false, "the previous board loses feedback access");
 }
 
+/** Verify exclusive scoring and feedback through a radio outage with a connected USB bridge. */
+function checkWlan() {
+  const selector = { replaceChildren() {}, add() {} };
+  context.document.getElementById = name => name === "wlanKeypad" ? selector : null;
+  context.location = { protocol: "http:", host: "localhost:3000" };
+  const saved = new Map();
+  context.sessionStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
+  context.Option = class {};
+  context.listenWlan();
+  const client = FakeWebSocket.instances.at(-1);
+  client.readyState = FakeWebSocket.OPEN;
+  client.onopen();
+  equal(client.sent[0].channel, "t1-b2", "WLAN registers the scoring channel");
+  const id = "AABBCCDD0001";
+  const send = msg => client.onmessage({ data: JSON.stringify(msg) });
+  const inventory = (selected, online) => send({ type: "pads", selected, pads: [{ name: "Left", id, online }] });
+  inventory("", true);
+  equal(client.sent.length, 1, "a tournament screen must explicitly select its keypad");
+  selector.value = id;
+  selector.onchange();
+  equal(client.sent.at(-1).id, id, "selection uses the stable ID");
+  inventory(id, true);
+  peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
+  const before = throws.length;
+  peer.receive({ type: "keypress", data: "J" });
+  send({ type: "key", id, key: "J" });
+  equal(throws.length, before + 1, "WLAN takes priority over USB");
+  context.sendToKeyserver({ cmd: "home" });
+  equal(client.sent.at(-1).id, id, "WLAN feedback targets the selected device");
+  inventory(id, false);
+  peer.receive({ type: "keypress", data: "J" });
+  equal(throws.length, before + 1, "USB cannot score on an offline WLAN assignment");
+  inventory(id, true);
+  send({ type: "key", id, key: "K" });
+  equal(throws.at(-1), 25, "reconnecting restores the selected device");
+  inventory("", true);
+  peer.receive({ type: "keypress", data: "1" });
+  equal(throws.at(-1), 1, "releasing WLAN restores USB");
+}
+
 checkBluetooth().then(() => {
+  checkWlan();
   console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
   process.exitCode = failures ? 1 : 0;
 });

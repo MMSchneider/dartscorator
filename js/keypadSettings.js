@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Settings > Keypad: USB serial detection, port selection and live key test.
+// Settings > Keypad: WLAN pairing, USB serial detection, port selection and live key test.
 (function () {
   "use strict";
   const t = (source, values = {}) => window.DartScoratorLanguage?.text(source, values) ??
@@ -213,5 +213,265 @@
     testEmpty.classList.remove("d-none");
   });
 
+  /** Pair through a local USB data cable, keeping Wi-Fi credentials out of HTTP and WebSocket traffic. */
+  function wlanSettings() {
+    const field = name => document.getElementById("wlan-" + name);
+    const status = field("status");
+    const start = field("start");
+    const wizard = field("wizard");
+    const form = field("form");
+    let peer, port, id, timeout, lease;
+    let admin = false;
+    let pads = [];
+
+    /** Release the browser's exclusive serial handle and resume the bridge. */
+    async function finish(message) {
+      clearTimeout(timeout);
+      clearInterval(lease);
+      id = "";
+      form.reset();
+      form.hidden = wizard.hidden = true;
+      status.textContent = message;
+      const previous = port;
+      port = null;
+      await previous?.close().catch(() => {});
+      sendControl("setup-usb", { pause: false });
+      render();
+      start.hidden = false;
+      start.disabled = !admin;
+    }
+
+    /** Exchange one newline-delimited command with a bounded wait for the firmware acknowledgement. */
+    async function exchange(line, expected) {
+      const reader = port.readable.getReader();
+      const writer = port.writable.getWriter();
+      const limit = setTimeout(() => reader.cancel().catch(() => {}), 8000);
+      const decoder = new TextDecoder();
+      let reply = "";
+      try {
+        await writer.write(new TextEncoder().encode(line + "\n"));
+        while (reply.length < 8192) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          reply += decoder.decode(value, { stream: true });
+          const match = reply.match(expected);
+          if (match) return match[1];
+        }
+        throw new Error("No keypad response");
+      } finally {
+        clearTimeout(limit);
+        reader.releaseLock();
+        writer.releaseLock();
+      }
+    }
+
+    /** Save one profile directly on the identified board, then wait for server-side authentication. */
+    async function provision(token, updateKey) {
+      try {
+        const profile = token ? {
+          id, token, updateKey, host: field("host").value, port: Number(location.port || 80),
+          ssid: field("ssid").value, password: field("password").value
+        } : { id, reset: true };
+        field("password").value = "";
+        field("cancel").disabled = true;
+        await exchange("DS!" + JSON.stringify(profile), /DS:(OK)\r?\n/);
+        if (!token) return finish("USB / BLE restored. You can forget the old WLAN entry below.");
+        if (!id) return;
+        form.hidden = true;
+        status.textContent = "Waiting for " + id + " to join Wi-Fi and sign in…";
+        timeout = setTimeout(() => finish("No WLAN confirmation. Check Wi-Fi, host address and firewall, then retry over USB."), 45000);
+      } catch {
+        if (id) finish("USB confirmation failed. Check the keypad list before trying again.");
+      } finally {
+        field("cancel").disabled = false;
+      }
+    }
+
+    let transfer = null;
+    const progress = field("progress");
+
+    /** Restore setup controls after an error or confirmed restart. */
+    function endUpload(message) {
+      if (!transfer) return;
+      clearTimeout(transfer.timer);
+      transfer = null;
+      progress.hidden = true;
+      status.textContent = message;
+      start.disabled = !admin;
+      render();
+    }
+
+    /** Inspect the ESP image and the build's display variant before authorizing a transfer. */
+    async function upload(pad, file) {
+      if (!file || transfer || !wizard.hidden) return;
+      if (file.size < 1024 || file.size > pad.capacity || !/\.bin$/i.test(file.name)) {
+        status.textContent = "Choose a firmware.bin that fits the keypad’s inactive app slot.";
+        return;
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // ESP image header, S3 chip ID, then the app descriptor after the first segment header.
+      const view = new DataView(bytes.buffer);
+      if (bytes[0] !== 0xe9 || view.getUint16(12, true) !== 9 || view.getUint32(32, true) !== 0xabcd5432 ||
+          !new TextDecoder("latin1").decode(bytes).includes(pad.target)) {
+        status.textContent = "Wrong image. Select the " + pad.target + " application firmware.bin for this keypad.";
+        return;
+      }
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      const hash = Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+      if (!confirm("Install " + file.name + " on " + pad.name + " (" + pad.id + ")? Keep power connected until it restarts.")) return;
+      transfer = { id: pad.id, bytes, restart: false };
+      start.disabled = true;
+      progress.hidden = false;
+      progress.value = 0;
+      progress.max = file.size;
+      status.textContent = "Preparing " + pad.name + " for update…";
+      peer.send(JSON.stringify({ type: "upload", id: pad.id, size: file.size, hash, target: pad.target }));
+      render();
+    }
+
+    /** Send only the block requested by the device. Confirm a fresh login after reboot. */
+    function updateProgress(msg) {
+      if (!transfer || msg.id !== transfer.id) return;
+      if (msg.type === "failed") endUpload("Upload interrupted or refused. Check power and WLAN, then retry when the keypad is free.");
+      if (msg.type === "next") {
+        const offset = transfer.bytes.length - msg.left;
+        progress.value = offset;
+        status.textContent = "Uploading firmware · " + Math.floor(100 * offset / progress.max) + "%";
+        peer.send(transfer.bytes.slice(offset, offset + 4096));
+      }
+      if (msg.type === "installed") {
+        progress.value = progress.max;
+        status.textContent = "Firmware accepted. Waiting for the keypad to restart…";
+        transfer.restart = true;
+        transfer.timer = setTimeout(() => endUpload("Firmware accepted, but no restart confirmed. Check the keypad before retrying."), 60000);
+      }
+    }
+
+    /** Display names as text and retain the full hardware ID for duplicate names. */
+    function render() {
+      const list = field("list");
+      list.replaceChildren();
+      for (const pad of pads) {
+        const row = document.createElement("li");
+        row.className = "list-group-item d-flex align-items-center gap-2 flex-wrap";
+        row.textContent = pad.name + " · " + pad.id + " · " + (pad.online ? "Online" : "Offline") +
+          " · " + (pad.channel || "Unassigned");
+        if (pad.updating) row.append(" · Updating");
+        if (admin && !pad.channel && !pad.updating && !transfer && wizard.hidden) {
+          if (pad.target) {
+            const choose = document.createElement("input");
+            choose.type = "file";
+            choose.accept = ".bin";
+            choose.onchange = () => upload(pad, choose.files[0]).catch(() => {
+              endUpload("Could not start firmware upload.");
+              status.textContent = "Could not read the file or reach the keypad.";
+            });
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "btn btn-sm ms-auto btn-outline-primary";
+            button.textContent = "Update firmware";
+            button.onclick = () => choose.click();
+            row.append(button);
+          } else if (pad.online) row.append(" · USB upgrade or pairing required");
+
+          const forget = document.createElement("button");
+          forget.type = "button";
+          forget.className = "btn btn-sm ms-auto btn-outline-danger";
+          forget.textContent = "Forget";
+          forget.onclick = () => {
+            if (confirm("Revoke WLAN access for " + pad.name + "? Restore USB / BLE separately using a cable."))
+              peer.send(JSON.stringify({ type: "forget", id: pad.id }));
+          };
+          row.append(forget);
+        }
+        list.append(row);
+      }
+      if (!pads.length) list.textContent = "No WLAN keypads paired yet.";
+    }
+
+    /** Reconnect the live inventory independently of the optional USB bridge. */
+    function watch() {
+      peer = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wlan-keypads");
+      peer.onopen = () => peer.send(JSON.stringify({ type: "watch" }));
+      peer.onclose = () => {
+        admin = false;
+        endUpload("Connection lost during upload.");
+        start.disabled = true;
+        field("list").replaceChildren();
+        const notice = "WLAN service unavailable. Reconnecting…";
+        if (!wizard.hidden) finish(notice);
+        else status.textContent = notice;
+        setTimeout(watch, 3000);
+      };
+      peer.onmessage = ({ data }) => {
+        const msg = JSON.parse(data);
+        updateProgress(msg);
+        if (msg.type === "setup") {
+          admin = msg.admin && Boolean(navigator.serial);
+          start.disabled = !admin;
+          status.textContent = admin ? "Use a data cable for initial setup or to change networks." :
+            "For setup, open Settings on the server computer in Chrome or Edge at http://localhost:" + (location.port || 80) + "/settings.html.";
+          field("hosts").replaceChildren(...msg.hosts.map(host => new Option(host, host)));
+          field("host").defaultValue = msg.hosts[0] || "";
+        }
+        if (msg.type === "pads") {
+          pads = msg.pads;
+          if (transfer?.restart && pads.some(p => p.id === transfer.id && p.online && p.target))
+            endUpload("Firmware installed. The keypad is back online.");
+          render();
+        }
+        if (msg.type === "denied") finish("Release this keypad in the scoring menu before changing its setup.");
+        if (msg.type === "secret" && id && msg.id === id) provision(msg.token, msg.updateKey);
+        if (msg.type === "paired" && id && msg.id === id)
+          finish("Connected over WLAN · " + id + ". Keep it powered and choose it in the scoring menu.");
+      };
+    }
+
+    start.onclick = () => {
+      start.hidden = form.hidden = true;
+      wizard.hidden = field("usb").disabled = field("pair").disabled = field("reset").disabled = false;
+      render();
+      status.textContent = "Stop scoring while setting up the keypad.";
+    };
+    field("cancel").onclick = () => finish("Setup closed.");
+    field("usb").onclick = async () => {
+      field("usb").disabled = field("cancel").disabled = true;
+      try {
+        port = await navigator.serial.requestPort();
+        sendControl("setup-usb", { pause: true });
+        lease = setInterval(() => sendControl("setup-usb", { pause: true }), 60000);
+        status.textContent = "Reading the keypad identifier…";
+        await new Promise(resolve => setTimeout(resolve, 600));
+        await port.open({ baudRate: 115200 });
+        await new Promise(resolve => setTimeout(resolve, 1800));
+        id = await exchange("\nDS?", /DS:([A-F0-9]{12})\r?\n/);
+        field("name").value = pads.find(pad => pad.id === id)?.name || "Keypad " + id.slice(-6);
+        form.hidden = false;
+        status.textContent = "USB keypad · " + id;
+      } catch (error) {
+        finish(error.name === "NotFoundError" ? "No port selected." :
+          "Could not read the keypad. Check the cable, close serial monitors and use WLAN-capable firmware.");
+      } finally {
+        field("cancel").disabled = false;
+      }
+    };
+    field("reset").onclick = () => {
+      if (confirm("Erase Wi-Fi settings on " + id + " and restore USB / BLE?")) provision();
+    };
+    form.onsubmit = event => {
+      event.preventDefault();
+      const bytes = value => new TextEncoder().encode(value).length;
+      if (bytes(field("ssid").value) > 32 || bytes(field("password").value) > 63 ||
+          !field("name").value.trim() || /^(localhost|127\.|0\.0\.0\.0)/i.test(field("host").value)) {
+        status.textContent = "Check the name, LAN address, SSID (32 bytes) and password (63 bytes).";
+        return;
+      }
+      field("pair").disabled = field("reset").disabled = true;
+      peer.send(JSON.stringify({ type: "pair", id, name: field("name").value }));
+    };
+    watch();
+  }
+
+  wlanSettings();
   connect();
 })();

@@ -19,6 +19,7 @@
 /** Start the core HTTP service and its optional SQLite app backup schedule. */
 
 import { readFile } from "node:fs";
+import { wlanKeypads } from "./wlan-keypads.js";
 import { createServer } from "node:http";
 import { appBackups, startBackupSchedule } from "../backup/service.js";
 import { loadConfig } from "../configuration/core-config.js";
@@ -36,7 +37,8 @@ function main(): void {
   const database = openDatabase(config.databaseFile);
   const backups = appBackups(config, database);
   const server = createServer(createApp(config, database, backups, publicWeb));
-  const closeSockets = publicWeb && attachPublicSockets(server, publicWeb);
+  const wlan = publicWeb && wlanKeypads(config.dataDirectory);
+  const closeSockets = publicWeb && attachPublicSockets(server, publicWeb, wlan?.hub);
   const stopRequest = process.env.DARTSCORATOR_STOP_REQUEST;
   let stopSchedule: (() => void) | undefined;
   let stopWatcher: NodeJS.Timeout | undefined;
@@ -66,6 +68,7 @@ function main(): void {
     stopping = true;
     clearInterval(stopWatcher);
     stopSchedule?.();
+    wlan?.close();
     closeSockets?.();
     log("info", "shutdown", { signal });
     const deadline = setTimeout(() => server.closeAllConnections(), 5000);

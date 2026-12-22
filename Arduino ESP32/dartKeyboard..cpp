@@ -17,6 +17,52 @@
  */
 
 // ESP32 dart keypad with serial feedback, addressable LEDs and an optional TFT.
+
+/*
+ * SOLDERING GUIDE  |  DartKeyboard 4 x 7
+ *
+ * Numbers are GPIO labels on the board. The connector order below is a
+ * suggested harness layout. Check existing ribbon cables for pin 1 and
+ * continuity before soldering. Use the S3 column for the ESP32-S3 DevKitC-1.
+ *
+ * Matrix header    Signal     S3 GPIO    Classic ESP32 GPIO
+ *      1             R1          16              16
+ *      2             R2          18              22
+ *      3             R3          21              21
+ *      4             R4          17              17
+ *      5             C1           5              12
+ *      6             C2           6              14
+ *      7             C3           7              32
+ *      8             C4           8              33
+ *      9             C5           9              25
+ *     10             C6          10              26
+ *     11             C7          14              27
+ *
+ * Each switch connects one row to one column. Letters are firmware codes.
+ * Example: on the S3, the "1" switch connects GPIO16 to GPIO5.
+ *
+ *            C1   C2   C3   C4   C5   C6   C7
+ *      R1     1    2    3    4    5    6    7
+ *      R2     8    9    0    A    B    C    D
+ *      R3     E    F    G    H    I    J    K
+ *      R4     L    M    N    O    P    Q    R
+ *
+ * Peripheral       Signal     S3 GPIO    Classic ESP32 GPIO
+ * Onboard WS2812   DIN         48 or 38          --   (reserved, off at boot)
+ * WS2811 chain     DIN            1              13   (first LED input)
+ * ST7735 TFT       CS            15              15
+ *                  RST            4               4
+ *                  DC / A0        2               2
+ *                  MOSI / SDA    11              23   (board SPI default)
+ *                  SCK / SCL     12              18   (board SPI default)
+ *
+ * Displayless build: set DARTKEYBOARD_DISPLAY to 0 and skip all TFT wires.
+ * The TFT uses write-only SPI. Verify MOSI and SCK for your board variant.
+ * Connect LED and optional TFT grounds to ESP32 GND. Use each module's
+ * specified supply voltage. GPIOs carry signals only. Keep S3 GPIO19 and
+ * GPIO20 free for native USB. WLAN and BLE need no external signal wires.
+ */
+
 // Set to 0 for an LED-only keypad. The host can keep sending display commands.
 #ifndef DARTKEYBOARD_DISPLAY
 #define DARTKEYBOARD_DISPLAY 1
@@ -24,8 +70,15 @@
 
 #include <Arduino.h>
 
-// S3 uses BLE, not BluetoothSerial. Set both radio options to 0 for USB only.
-// OTA requires local secrets and an OTA partition.
+// S3 uses BLE, not BluetoothSerial. Set all radio options to 0 for USB only.
+// ArduinoOTA uses keypad-secrets.h. Settings updates use the USB-paired
+// key and Arduino-ESP32 4.x. Both need two application partitions.
+#ifndef DARTKEYBOARD_WLAN_UPDATE
+#define DARTKEYBOARD_WLAN_UPDATE 0
+#endif
+#ifndef DARTKEYBOARD_WLAN
+#define DARTKEYBOARD_WLAN CONFIG_IDF_TARGET_ESP32S3
+#endif
 #ifndef DARTKEYBOARD_BLE
 #define DARTKEYBOARD_BLE CONFIG_IDF_TARGET_ESP32S3
 #endif
@@ -54,6 +107,175 @@ void booting();
 #include "Adafruit_Keypad.h"
 #include <FastLED.h>
 #include <ArduinoJson.h>
+#if DARTKEYBOARD_WLAN
+#include <Preferences.h>
+#include <WiFi.h>
+#include <WebSocketsClient.h>
+
+static WebSocketsClient wlan;
+static String keypadId, wlanToken;
+static bool wlanReady = false;
+
+#if DARTKEYBOARD_WLAN_UPDATE
+#include <Update.h>
+#include <SHA2Builder.h>
+#include <HMACBuilder.h>
+#include <esp_ota_ops.h>
+#include <esp_random.h>
+
+// Provisioned by USB separately from the token used on the wireless connection.
+static String updateKey, challenge;
+static size_t remainingBytes = 0;
+static uint32_t lastBlock = 0;
+
+/** Advertise one fresh challenge per connection only when a second app slot exists. */
+static String updateCapability() {
+    auto slot = esp_ota_get_next_update_partition(nullptr);
+    if (!slot || slot == esp_ota_get_running_partition() || updateKey.length() != 64) return "";
+    char nonce[33];
+    for (int i = 0; i < 4; ++i) snprintf(nonce + i * 8, 9, "%08lx", (unsigned long)esp_random());
+    challenge = nonce;
+    return String(",\"nonce\":\"") + challenge + "\",\"capacity\":" + slot->size +
+           ",\"target\":\"" + (DARTKEYBOARD_DISPLAY ? "DartKeyboard-S3-TFT" : "DartKeyboard-S3-LED") + "\"";
+}
+
+/** Discard a partial image and reconnect for a new nonce, keeping the running slot intact. */
+static void cancelUpload() {
+    if (remainingBytes) Update.abort();
+    remainingBytes = 0;
+    challenge = "";
+}
+
+/** Verify the local host's authorization of this exact image before writing flash. */
+static bool beginUpload(const String &line) {
+    StaticJsonDocument<512> doc;
+    if (challenge.isEmpty() || remainingBytes || deserializeJson(doc, line)) return false;
+    size_t size = doc["size"] | 0U;
+    String hash = doc["hash"] | "";
+    if (!size || hash.length() != 64) return false;
+    SHA256Builder sha;
+    HMACBuilder mac(&sha);
+    mac.setKey(updateKey);
+    mac.begin();
+    mac.add(challenge + ":" + String(size) + ":" + hash);
+    mac.calculate();
+    if (doc["mac"] != mac.toString()) return false;
+    challenge = "";
+    if (!Update.begin(size, U_FLASH)) return false;
+    remainingBytes = size;
+    if (!Update.setSHA256(hash.c_str())) return false;
+    lastBlock = millis();
+    wlan.sendTXT("next");
+    return true;
+}
+
+/** Acknowledge one block at a time. Update.end checks the digest before selecting the new slot. */
+static void uploadBlock(uint8_t *bytes, size_t count) {
+    if (!count || count > remainingBytes || Update.write(bytes, count) != count) {
+        cancelUpload();
+        wlan.disconnect();
+        return;
+    }
+    remainingBytes -= count;
+    lastBlock = millis();
+    if (remainingBytes) wlan.sendTXT("next");
+    else if (Update.end()) {
+        wlan.sendTXT("installed");
+        delay(150);
+        ESP.restart();
+    } else wlan.disconnect();
+}
+#endif
+
+
+/** Authenticate after every reconnect. Only the server acknowledgement enables scoring. */
+static void wlanEvent(WStype_t type, uint8_t *payload, size_t length) {
+    if (type == WStype_DISCONNECTED) {
+        wlanReady = false;
+#if DARTKEYBOARD_WLAN_UPDATE
+        cancelUpload();
+#endif
+    }
+    if (type == WStype_CONNECTED) {
+        wlanReady = false;
+        String auth = "{\"type\":\"auth\",\"id\":\"" + keypadId + "\",\"token\":\"" + wlanToken + "\"";
+#if DARTKEYBOARD_WLAN_UPDATE
+        auth += updateCapability();
+#endif
+        auth += "}";
+        wlan.sendTXT(auth);
+    }
+#if DARTKEYBOARD_WLAN_UPDATE
+    if (wlanReady && type == WStype_BIN) uploadBlock(payload, length);
+#endif
+    if (type == WStype_TEXT && length <= 512) {
+        String line(reinterpret_cast<const char *>(payload), length);
+        if (line == "ready") wlanReady = true;
+#if DARTKEYBOARD_WLAN_UPDATE
+        else if (wlanReady && line.startsWith("OTA:")) {
+            if (!beginUpload(line.substring(4))) {
+                cancelUpload();
+                wlan.disconnect();
+            }
+        }
+#endif
+        else if (wlanReady) handleJSONCommand(line);
+    }
+}
+
+/** Read one complete profile from NVS and connect without waiting for association. */
+static void startWlan() {
+    char id[13];
+    snprintf(id, sizeof(id), "%012llX", (unsigned long long)ESP.getEfuseMac());
+    keypadId = id;
+    Preferences prefs;
+    if (!prefs.begin("dartpad", true)) return;
+    String profile = prefs.getString("profile", "");
+    prefs.end();
+    StaticJsonDocument<1024> doc;
+    if (deserializeJson(doc, profile) || doc["id"] != keypadId) return;
+    wlanToken = doc["token"].as<String>();
+#if DARTKEYBOARD_WLAN_UPDATE
+    updateKey = doc["updateKey"] | "";
+#endif
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(doc["ssid"].as<const char *>(), doc["password"].as<const char *>());
+    wlan.begin(doc["host"].as<const char *>(), doc["port"].as<uint16_t>(), "/wlan-keypads");
+    wlan.onEvent(wlanEvent);
+    wlan.setReconnectInterval(3000);
+    wlan.enableHeartbeat(15000, 5000, 3);
+}
+
+/** USB-only provisioning. Never echo secrets or interpret wireless feedback as setup. */
+static bool setupLine(Stream &port, const String &line) {
+    if (line == "DS?") {
+        port.println("DS:" + keypadId);
+        return true;
+    }
+    if (!line.startsWith("DS!")) return false;
+    String profile = line.substring(3);
+    StaticJsonDocument<1024> doc;
+    if (deserializeJson(doc, profile) || doc["id"] != keypadId) return true;
+    bool reset = doc["reset"] == true;
+    if (!reset && (!doc["ssid"].is<const char *>() || !doc["password"].is<const char *>() ||
+        !doc["host"].is<const char *>() || !doc["port"].as<uint16_t>() ||
+        doc["token"].as<String>().length() != 64)) return true;
+    Preferences prefs;
+    if (!prefs.begin("dartpad", false)) return true;
+    bool saved = reset ? prefs.clear() : prefs.putString("profile", profile) == profile.length();
+    prefs.end();
+    if (saved) {
+        port.println("DS:OK");
+        port.flush();
+        ESP.restart();
+    }
+    return true;
+}
+#else
+static const String wlanToken;
+#endif
+
 #if DARTKEYBOARD_DISPLAY
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
@@ -195,7 +417,7 @@ class KeypadServer : public NimBLEServerCallbacks {
     void onDisconnect(NimBLEServer *, NimBLEConnInfo &, int) override {
         feedback.reset();
         xQueueReset(commands);
-        NimBLEDevice::startAdvertising();
+        NimBLEDevice::startAdvertising(0);
     }
 };
 static KeypadServer keypadServer;
@@ -213,24 +435,53 @@ static void startKeypadBle() {
     keyNotifications = service->createCharacteristic("6e400003-b5a3-f393-e0a9-e50e24dcca9e", NIMBLE_PROPERTY::NOTIFY);
     service->start();
     auto advertising = NimBLEDevice::getAdvertising();
+#if CONFIG_BT_NIMBLE_EXT_ADV
+    // Newer cores expose only the extended API. Keep legacy packets for browser discovery.
+    NimBLEExtAdvertisement advert, response;
+    advert.setLegacyAdvertising(true);
+    advert.setConnectable(true);
+    advert.setScannable(true);
+    advert.setFlags(0x06);
+    advert.addServiceUUID(service->getUUID());
+    response.setName("DartKeyboard");
+    advertising->setInstanceData(0, advert);
+    advertising->setScanResponseData(0, response);
+    advertising->start(0);
+#else
     advertising->addServiceUUID(service->getUUID());
     advertising->enableScanResponse(true);
     advertising->setName("DartKeyboard");
     advertising->start();
+#endif
 }
 #endif
 
 /** Initialize serial, the key matrix, LEDs and any attached TFT. */
 void setup()
 {
+#if CONFIG_IDF_TARGET_ESP32S3
+    // DevKitC-1 revisions route the onboard WS2812 to GPIO48 or GPIO38.
+    // Send black once on both reserved pins, then free RMT for the keypad strip.
+    for (uint8_t pin : {48, 38}) {
+        rgbLedWrite(pin, 0, 0, 0);
+        delay(1);
+        rmtDeinit(pin);
+    }
+#endif
     Serial.begin(115200);
+#if DARTKEYBOARD_DUAL_USB
+    Serial0.begin(115200);
+#endif
+#if DARTKEYBOARD_WLAN
+    startWlan();
+#endif
 #if DARTKEYBOARD_BLE
-    startKeypadBle();
+    if (wlanToken.isEmpty()) startKeypadBle();
 #endif
 #if DARTKEYBOARD_OTA
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
-    WiFi.begin(KEYPAD_SSID, KEYPAD_WIFI_PASSWORD);
+    if (wlanToken.isEmpty()) WiFi.begin(KEYPAD_SSID, KEYPAD_WIFI_PASSWORD);
     ArduinoOTA.setHostname("dartkeyboard");
     ArduinoOTA.setPassword(OTA_PASSWORD);
 #endif
@@ -260,6 +511,27 @@ void setup()
 }
 const size_t JSON_BUFFER_SIZE = 500;
 
+/** Keep separate partial lines for native USB CDC and the USB-to-UART bridge. */
+static void readCommands(Stream &port, String &serialBuffer)
+{
+    while (port.available())
+    {
+        char inChar = port.read();
+        if (inChar == '\n')
+        {
+#if DARTKEYBOARD_WLAN
+            if (!setupLine(port, serialBuffer))
+#endif
+                if (wlanToken.isEmpty()) handleJSONCommand(serialBuffer);
+            serialBuffer = "";
+        }
+        else
+        {
+            if (serialBuffer.length() < 1024) serialBuffer += inChar;
+        }
+    }
+}
+
 /** Service radio and serial feedback between keypad scans and LED refreshes. */
 void loop()
 {
@@ -278,20 +550,36 @@ void loop()
     }
 #endif
 
-    // Handle Serial commands
-    while (Serial.available())
-    {
-        char inChar = Serial.read();
-        if (inChar == '\n')
-        {
-            handleJSONCommand(serialBuffer);
-            serialBuffer = "";
-        }
-        else
-        {
-            serialBuffer += inChar;
+#if DARTKEYBOARD_WLAN
+    if (!wlanToken.isEmpty()) {
+        static uint32_t lastJoin = 0;
+        if (WiFi.isConnected()) {
+            lastJoin = millis();
+            wlan.loop();
+#if DARTKEYBOARD_WLAN_UPDATE
+            if (remainingBytes && millis() - lastBlock > 20000) {
+                cancelUpload();
+                wlan.disconnect();
+            }
+#endif
+        } else {
+            if (wlanReady) {
+                wlanReady = false;
+                wlan.disconnect();
+            }
+            // Auto-reconnect alone may miss an AP that was absent at boot.
+            if (millis() - lastJoin >= 15000) {
+                lastJoin = millis();
+                WiFi.reconnect();
+            }
         }
     }
+#endif
+    readCommands(Serial, serialBuffer);
+#if DARTKEYBOARD_DUAL_USB
+    static String uartBuffer;
+    readCommands(Serial0, uartBuffer);
+#endif
 
 #if DARTKEYBOARD_BLE
     CommandLine command;
@@ -306,7 +594,16 @@ void loop()
         if (e.bit.EVENT == KEY_JUST_PRESSED)
         {
             char key = (char)e.bit.KEY;
-            Serial.println(key);
+#if DARTKEYBOARD_WLAN
+            // Never replay offline throws or send them to a different USB board.
+            if (wlanReady) wlan.sendTXT(reinterpret_cast<uint8_t *>(&key), 1);
+#endif
+            if (wlanToken.isEmpty()) {
+                Serial.println(key);
+#if DARTKEYBOARD_DUAL_USB
+                Serial0.println(key);
+#endif
+            }
 #if DARTKEYBOARD_BLE
             if (keyNotifications)
                 keyNotifications->notify(reinterpret_cast<const uint8_t *>(&key), 1);
@@ -415,7 +712,7 @@ void updateBlinkingLeds()
     }
 }
 
-/** Apply a USB or BLE JSON command. Display commands are ignored without a TFT. */
+/** Apply a USB, WLAN or BLE JSON command. Display commands are ignored without a TFT. */
 void handleJSONCommand(const String &jsonString)
 {
 

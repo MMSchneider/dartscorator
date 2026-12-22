@@ -69,7 +69,7 @@ function enableBleKeypad(button) {
       await input.startNotifications();
       if (current !== generation) return;
       input.oncharacteristicvaluechanged = (event) => {
-        if (current !== generation) return;
+        if (current !== generation || wlanSelected) return;
         const value = event.target.value;
         if (value.byteLength === 1) processKeypadData(String.fromCharCode(value.getUint8(0)));
       };
@@ -108,7 +108,7 @@ function enableBleKeypad(button) {
 
   button.onclick = async () => {
     if (device) return cancelBle();
-    if (window.DartScoratorMatchMode?.blocked || window.DartScoratorGameEnded) return;
+    if (wlanSelected || window.DartScoratorMatchMode?.blocked || window.DartScoratorGameEnded) return;
     const selection = ++generation;
     button.disabled = true;
     try {
@@ -121,7 +121,7 @@ function enableBleKeypad(button) {
     } catch (error) {
       if (error.name !== "NotFoundError") console.error("BLE keypad unavailable", error);
     } finally {
-      button.disabled = Boolean(keypadAssignment?.channel && !keypadAssignment.here);
+      button.disabled = Boolean(wlanSelected || (keypadAssignment?.channel && !keypadAssignment.here));
     }
   };
 }
@@ -145,6 +145,75 @@ function getWebSocketUrl() {
   return url;
 }
 
+/** Reserve one named WLAN keypad per scoring tab, independently of the USB bridge. */
+let wlanPeer = null;
+let wlanRetry;
+let wlanSelected = "";
+let wlanOnline = false;
+
+/** Reclaim the tab's selection on reconnect without stealing another scorer's keypad. */
+function listenWlan() {
+  const selector = document.getElementById("wlanKeypad");
+  if (!selector || wlanPeer) return;
+  const channel = window.DartScoratorChannel.channel;
+  const storage = "wlanKeypad:" + channel;
+  const peer = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wlan-keypads");
+  wlanPeer = peer;
+  let initial = true;
+  selector.onchange = () => {
+    selector.disabled = true;
+    peer.send(JSON.stringify({ type: "select", id: selector.value }));
+  };
+  peer.onopen = () => peer.send(JSON.stringify({ type: "join", channel }));
+  peer.onmessage = ({ data }) => {
+    if (peer !== wlanPeer) return;
+    const msg = JSON.parse(data);
+    if (msg.type === "key" && wlanOnline && msg.id === wlanSelected) processKeypadData(msg.key);
+    if (msg.type !== "pads") return;
+    // A single main-board keypad works immediately. Tournament screens always choose explicitly.
+    const single = channel === "main" && msg.pads.length === 1 && msg.pads[0].online;
+    const preferred = sessionStorage.getItem(storage) ?? (single ? msg.pads[0].id : "");
+    if (initial && preferred && msg.pads.some(p => p.id === preferred && !p.channel && !p.updating)) {
+      initial = false;
+      peer.send(JSON.stringify({ type: "select", id: preferred }));
+      return;
+    }
+    initial = false;
+    selector.replaceChildren(new Option("WLAN off · USB / BLE", ""));
+    for (const pad of msg.pads) {
+      const busy = pad.channel && pad.id !== msg.selected;
+      const status = pad.updating ? "updating" : busy ? pad.channel : pad.online ? "online" : "offline";
+      const item = new Option(pad.name + " · " + pad.id.slice(-6) + " · " + status, pad.id);
+      item.disabled = Boolean(busy || pad.updating);
+      selector.add(item);
+    }
+    selector.hidden = !msg.pads.length;
+    selector.disabled = false;
+    selector.value = msg.selected;
+    const online = msg.pads.some(p => p.id === msg.selected && p.online);
+    const changed = wlanSelected !== msg.selected || online !== wlanOnline;
+    wlanSelected = msg.selected;
+    wlanOnline = online;
+    if (wlanSelected || changed) sessionStorage.setItem(storage, wlanSelected);
+    if (changed) {
+      if (wlanSelected) cancelBle?.();
+      clearLastDisplayedCards();
+      syncHardwareKeypad(true);
+    }
+  };
+  peer.onclose = () => {
+    if (peer !== wlanPeer) return;
+    wlanPeer = null;
+    selector.disabled = true;
+    if (wlanSelected) {
+      selector.replaceChildren(new Option("WLAN reconnecting…", ""));
+      wlanOnline = false;
+      syncHardwareKeypad();
+    }
+    wlanRetry = setTimeout(listenWlan, 3000);
+  };
+}
+
 /** Retry the same scoring subscription after the bridge comes back. */
 function reconnectToKeyserver() {
   clearTimeout(keyserverReconnectTimer);
@@ -156,6 +225,11 @@ function reconnectToKeyserver() {
 
 /** Send firmware display and LED commands only while this game owns the keypad. */
 function sendToKeyserver(message) {
+  if (wlanSelected) {
+    if (wlanOnline && wlanPeer?.readyState === WebSocket.OPEN)
+      wlanPeer.send(JSON.stringify({ type: "feedback", id: wlanSelected, data: message }));
+    return;
+  }
   if (bleOutput) return bleOutput(message);
   if (gameData?.keyserverConnected && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
@@ -190,8 +264,9 @@ function renderHardwareKeypad() {
     label = text(supportsKeypadAssignment === false ? "Update keypad bridge" : "Hardware keypad offline");
     title = label;
   }
+  button.hidden = Boolean(wlanSelected);
   button.querySelector("span").textContent = keypadSelectionPending ? text("Moving keypad…") : label;
-  button.disabled = !keypadAssignment || keypadSelectionPending;
+  button.disabled = Boolean(wlanSelected) || !keypadAssignment || keypadSelectionPending;
   button.title = title;
   button.setAttribute("aria-pressed", String(here));
   button.dataset.assignment = here ? (keypadDeviceConnected ? "here" : "disconnected") : channel ? "elsewhere" : "";
@@ -201,7 +276,8 @@ function renderHardwareKeypad() {
 function syncHardwareKeypad(transportChanged = false) {
   const wasConnected = gameData.keyserverConnected;
   const legacyMain = supportsKeypadAssignment === false && window.DartScoratorChannel.isMain;
-  gameData.keyserverConnected = Boolean(bleOutput || (keypadDeviceConnected && (keypadAssignment?.here || legacyMain)));
+  if (bleButton) bleButton.disabled = Boolean(wlanSelected || (keypadAssignment?.channel && !keypadAssignment.here));
+  gameData.keyserverConnected = wlanSelected ? wlanOnline : Boolean(bleOutput || (keypadDeviceConnected && (keypadAssignment?.here || legacyMain)));
   renderHardwareKeypad();
   if ((transportChanged || !wasConnected) && gameData.keyserverConnected) {
     welcomeKeyserver();
@@ -313,6 +389,7 @@ async function listenToRemoteKeys() {
 /** Subscribe a scoring page to assignment updates. The bridge sends USB keys only to the owner. */
 function listenToKeyserver() {
   if (socket || window.DartScoratorMatchMode?.blocked || window.DartScoratorGameEnded) return;
+  listenWlan();
   document.getElementById("hardwareKeypadButton")?.addEventListener("click", toggleHardwareKeypad);
   gameData.serverIP = window.location.hostname;
   const peer = new WebSocket(getWebSocketUrl());
@@ -331,11 +408,11 @@ function listenToKeyserver() {
       } else if (data.type === "keypad-assignment") {
         keypadAssignment = data;
         // A USB-connected BLE keypad can otherwise score on two boards.
-        if (bleButton) bleButton.disabled = Boolean(data.channel && !data.here);
+        if (bleButton) bleButton.disabled = Boolean(wlanSelected || (data.channel && !data.here));
         if (data.channel && !data.here) cancelBle?.();
         keypadSelectionPending = false;
         syncHardwareKeypad();
-      } else if (data.type === "keypress" && !bleOutput && gameData.keyserverConnected) {
+      } else if (data.type === "keypress" && !wlanSelected && !bleOutput && gameData.keyserverConnected) {
         processKeypadData(data.data);
       }
     } catch (error) {
@@ -360,7 +437,15 @@ function stopListeningToKeyserver(bridgeLost = false) {
   keypadAssignment = null;
   keypadDeviceConnected = false;
   // A transient USB bridge outage must leave independent BLE scoring active.
-  if (!bridgeLost) cancelBle?.();
+  if (!bridgeLost) {
+    clearTimeout(wlanRetry);
+    const active = wlanPeer;
+    wlanPeer = null;
+    active?.close();
+    wlanSelected = "";
+    wlanOnline = false;
+    cancelBle?.();
+  }
   if (bleButton) bleButton.disabled = false;
   keypadSelectionPending = false;
   if (gameData) syncHardwareKeypad();

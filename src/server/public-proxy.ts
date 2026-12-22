@@ -140,10 +140,14 @@ export function publicHttpProxy(upstreams: PublicUpstreams): Router {
 }
 
 /** Confirm an upgrade came from an allowed route and relay the handshake and remaining bytes bidirectionally. */
-export function attachPublicSockets(server: Server, upstreams: PublicUpstreams): () => void {
+export function attachPublicSockets(server: Server, upstreams: PublicUpstreams, wlan?: import("ws").WebSocketServer): () => void {
   const clients = new Set<Duplex>();
   server.on("upgrade", (request, socket, head) => {
     const [path] = (request.url ?? "").split("?", 1);
+    if (wlan && path === "/wlan-keypads") {
+      wlan.handleUpgrade(request, socket, head, peer => wlan.emit("connection", peer, request));
+      return;
+    }
     const vision = path === "/vision-api/detection/ws";
     const target = vision ? upstreams.vision : path === "/keyserver-ws" ? upstreams.keyserver : undefined;
     socket.on("error", () => socket.destroy());

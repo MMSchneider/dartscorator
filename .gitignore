@@ -23,6 +23,8 @@ data/.sound-library.lock
 audio/events/
 audio/scripts/__pycache__/
 data/mail_settings.json
+data/wlan-keypads.json
+data/wlan-keypads.json.tmp
 data/mail_settings.json.tmp
 data/database_backups/
 data/live_state.json
@@ -59,3 +61,6 @@ tests/regression/__pycache__/
 
 # Private Vision 3 detector corpus and home camera photos
 DartScorator-Vision3-Training.zip
+
+/Arduino ESP32/.pio/
+/Arduino ESP32/.vscode/

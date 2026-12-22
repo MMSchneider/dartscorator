@@ -47,6 +47,8 @@ let serialParser = null;
 let selectedPort = readSelectedPort();
 let lastError = "";
 let connecting = false;
+// A short lease lets the local Web Serial wizard open the otherwise busy port.
+let setupUntil = 0;
 let availablePorts = [];
 let stopping = false;
 
@@ -204,7 +206,7 @@ function closeSerialPort() {
 
 /** Open a selected serial device and relay firmware lines while this process owns it. */
 async function connectToPort(portPath) {
-  if (connecting || stopping) return false;
+  if (Date.now() < setupUntil || connecting || stopping) return false;
   if (serialPort && serialPort.isOpen && serialPort.path === portPath) return true;
   connecting = true;
   await closeSerialPort();
@@ -217,7 +219,7 @@ async function connectToPort(portPath) {
         console.error(lastError);
         return resolve(false);
       }
-      if (stopping) return candidate.close(() => resolve(false));
+      if (stopping || Date.now() < setupUntil) return candidate.close(() => resolve(false));
 
       serialPort = candidate;
       serialParser = candidate.pipe(new ReadlineParser({ delimiter: "\n" }));
@@ -271,7 +273,7 @@ async function choosePort(portPath) {
 
 /** Refresh device status and reconnect the remembered port when Windows or Linux sees it again. */
 async function maintainConnection() {
-  if (stopping) return;
+  if (stopping || Date.now() < setupUntil) return;
   await scanPorts();
   const paths = availablePorts.map((port) => port.path);
 
@@ -296,6 +298,8 @@ async function maintainConnection() {
 
 /** Forward one newline-delimited payload to the open device and report write failures to clients. */
 function sendDataToSerial(data) {
+  // Reserve setup lines for direct USB access, including embedded newlines.
+  if (/(?:^|[\r\n])DS[?!]/.test(data)) return;
   const port = serialPort;
   if (!port?.isOpen) return;
   port.write(`${data}\n`, (error) => {
@@ -308,6 +312,13 @@ function sendDataToSerial(data) {
 
 /** Handle serial configuration and atomic scorer handoffs on the bridge's event loop. */
 async function handleControlMessage(ws, message) {
+  if (message.action === "setup-usb" && ws.localSetup) {
+    setupUntil = message.pause ? Date.now() + 120000 : 0;
+    if (message.pause) await closeSerialPort();
+    else await maintainConnection();
+    broadcastStatus();
+    return;
+  }
   if (message.action === "scorer-join" && typeof message.channel === "string" &&
       /^[A-Za-z0-9_-]{1,40}$/.test(message.channel) && !scoringClients.has(ws)) {
     scoringClients.set(ws, message.channel);
@@ -347,7 +358,9 @@ const wss = new WebSocket.Server({ port: PORT, host: HOST }, () => {
   maintainConnection();
 });
 
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, request) => {
+  ws.localSetup = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(request?.headers?.origin || "") &&
+    ["::1", "127.0.0.1", "::ffff:127.0.0.1"].includes(request.headers["x-forwarded-for"] || request.socket.remoteAddress);
   console.log("WebSocket client connected");
   sendJson(ws, statusPayload());
 

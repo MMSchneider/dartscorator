@@ -394,6 +394,34 @@
 
         <!-- Keypad -->
         <div class="tab-pane fade" id="pane-keypad" role="tabpanel">
+          <section class="panel mb-3">
+            <h2 class="panel-title">WLAN keypads</h2>
+            <p class="panel-hint">Choose a keypad in each scoring screen’s game menu. Each keypad serves one screen at a time.</p>
+            <ul id="wlan-list" class="list-group list-group-flush mb-3"></ul>
+            <p class="panel-hint">To update over Wi-Fi, release the keypad in the game menu. Choose Update firmware and select the matching PlatformIO firmware.bin. Keep power connected. The first installation requires USB.</p>
+            <progress id="wlan-progress" class="w-100" aria-label="Firmware upload" hidden></progress>
+            <p id="wlan-status" role="status">Connecting to DartScorator…</p>
+            <button type="button" class="btn btn-primary" id="wlan-start" disabled>Set up a keypad</button>
+            <div id="wlan-wizard" hidden>
+              <h3 class="h5">1 · Connect by USB</h3>
+              <p>Plug the keypad into this computer with a USB data cable. Choose its serial port. This temporarily pauses USB scoring.</p>
+              <button type="button" id="wlan-usb" class="btn btn-outline-primary">Choose USB keypad</button>
+              <form id="wlan-form" class="mt-3" hidden>
+                <h3 class="h5">2 · Name the keypad and join Wi-Fi</h3>
+                <div class="row g-2">
+                  <label class="col-md-6">Keypad name<input class="form-control" id="wlan-name" maxlength="40" required placeholder="Board 1"></label>
+                  <label class="col-md-6">DartScorator LAN address<input class="form-control" id="wlan-host" list="wlan-hosts" maxlength="100" required pattern="[a-zA-Z0-9.\-]+"></label>
+                  <datalist id="wlan-hosts"></datalist>
+                  <label class="col-md-6">Wi-Fi name (2.4 GHz)<input class="form-control" id="wlan-ssid" maxlength="32" required autocomplete="off"></label>
+                  <label class="col-md-6">Wi-Fi password<input class="form-control" type="password" id="wlan-password" maxlength="63" autocomplete="new-password"></label>
+                </div>
+                <p class="panel-hint my-2">Use a trusted private network. The password travels over USB only. WLAN scoring uses an unencrypted connection.</p>
+                <button class="btn btn-primary" id="wlan-pair">3 · Save and verify WLAN</button>
+                <button class="btn btn-outline-secondary" type="button" id="wlan-reset">Restore USB / BLE</button>
+              </form>
+              <button type="button" class="btn btn-link mt-2" id="wlan-cancel">Cancel</button>
+            </div>
+          </section>
           <section class="panel">
             <div class="panel-head keypad-panel-head">
               <div>
