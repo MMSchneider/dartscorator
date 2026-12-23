@@ -1,0 +1,108 @@
+# DartKeyboard on ESP32-S3 and classic ESP32
+
+## Firmware versions and downloads
+
+Open **Settings → Keypad** and choose **Check for updates** beside a connected device. Bluetooth keypads report their version during **Start test**. For USB use the current serial bridge. An unknown version means the device has not reported one. Older WLAN firmware that reports its exact target can still request the latest matching build. If the target is unknown, identify the module, display, wiring and partition layout before updating by USB.
+
+The [GitHub firmware folder](https://github.com/MMSchneider/dartscorator/tree/keypad-firmware/firmware) contains versioned application images, build sources and SHA-256 checksums in `latest.json`. Settings checks the target, version, chip ID, application header and checksum before offering a verified file or starting a confirmed WLAN installation. Download verification requires localhost or HTTPS. USB downloads contain only the application. Do not write one at address zero. Use PlatformIO for a first installation or partition change. On an S3 with previous OTA updates, verify which slot is active before writing an application over USB.
+
+| Release target | PlatformIO environment | Hardware |
+| --- | --- | --- |
+| DartKeyboard-S3-LED | keypad-s3 | ESP32-S3 N16R8 without TFT |
+| DartKeyboard-S3-TFT | keypad-s3-tft | ESP32-S3 N16R8 with ST7735 |
+| DartKeyboard-Classic-TFT | keypad-classic-tft | ESP32 4 MB with ST7735 and BLE |
+| DartKeyboard-Classic-USB-WLAN | keypad-classic-usb-wlan | ESP32 4 MB with ST7735, BLE disabled |
+
+To publish, increase `KEYPAD_VERSION` in `dartKeyboard..cpp` using major.minor.patch. Build all four environments with PlatformIO. From the app repository root run `node scripts/package-keypad-firmware.cjs /path/to/keypad-firmware-checkout` against a separate checkout of the firmware branch. Review and commit the new folder and catalog together. Keep prior versions intact.
+
+## Classic ESP32 with ST7735 display
+
+For the ESP32-D0WD-V3 with 4 MB flash choose one of these builds.
+
+- `pio run -e keypad-classic-usb-wlan` supports USB serial at 115200 baud and optional WLAN pairing. An unpaired keypad uses USB only. Bluetooth is disabled.
+- `pio run -e keypad-classic-tft` also supports Bluetooth.
+
+Both use the original keypad rows 16/22/21/17, columns 12/14/32/33/25/26/27, WS2812 data 13, and ST7735 black-tab SPI display (CS 15, reset 4, DC 2, MOSI 23, SCK 18). Verify the wiring and panel before installing. The serial adapter and ESP chip ID alone cannot identify the display.
+
+Back up the full flash before installation. The combined `firmware.factory.bin` in the selected environment’s `.pio/build/` directory is a USB image for address `0x0`. It includes a new partition table. Both builds use a single large application slot. Use USB for later updates. With the same partition layout already installed, write just `firmware.bin` at `0x10000` to preserve settings and the bootloader. Never use an S3 image on the classic ESP32.
+
+## Connection signals and recovery
+
+The full keypad pulses amber while trying to reach the configured WLAN server. Three flashes indicate the active route. Green means the server accepted the keypad, blue means USB serial is ready, and purple means Bluetooth subscribed on a BLE build. A keypress ends the connected animation early. Blue alone does not confirm a game has selected the keypad.
+
+After 12 seconds without an authenticated WLAN connection, a keypad that has heard a serial probe or feedback command within the last 15 seconds stops WLAN retries and switches to USB until restart. A power cable alone leaves WLAN retries active. The paired profile survives fallback. Use **Restore USB / BLE** to clear it permanently.
+
+The updated bridge probes each configured serial port every five seconds with `DS?link`. Firmware replies with `DS:fw:<target>:<version>` followed by `DS:link:<hardware ID>:<route>`. A scorer with the WLAN reservation follows only the matching adapter reporting `fallback`, retaining the saved WLAN choice. Automatic handoff requires the updated bridge and scoring page.
+
+## PlatformIO · ESP32-S3 N16R8
+
+Open this directory in PlatformIO. The default `keypad-s3` environment targets the displayless N16R8 with 16 MB quad flash, 8 MB octal PSRAM and two 0x640000-byte application slots. Use `keypad-s3-tft` for the ST7735. The pioarduino stable platform was tested at 61.4.0 with Arduino-ESP32 4.0.0. Verify the module before flashing. Changing the partition table can replace existing firmware and data, so back up an already-used board first.
+
+Use the USB-to-UART connector (often marked UART or COM) for the first upload and recovery. The native USB OTG connector uses USB CDC device mode. The PlatformIO builds accept serial setup on either port and do not implement USB host mode. Connect one data cable at a time. Close serial monitors and release any bridge holding the port.
+
+```sh
+pio device list
+pio run -e keypad-s3
+pio run -e keypad-s3 -t upload
+```
+
+With several boards attached, add `--upload-port PORT` to select the intended device. If auto-reset fails, hold BOOT, tap RESET and release BOOT before retrying. Serial speed is 115200 baud.
+
+## Update a paired keypad from Settings
+
+1. Install the two-slot PlatformIO build over USB once. Pair through **Settings → Keypad**. Repeat USB pairing for an older profile created before firmware updates were supported. Pairing supplies an independent firmware authorization key over the cable. Keep the host registry and device flash private.
+2. On the server computer, open Settings through localhost in Chrome or Edge. Release the keypad in its game's menu. Check the name and ID, then choose **Check for updates** and **Install via WLAN** when available. Skip to step 4 for GitHub updates.
+3. For a local build choose **Install local file** and select `.pio/build/keypad-s3/firmware.bin` (or the TFT environment's equivalent). Only an application image fits this workflow. The factory file, bootloader and partition table are for wired installation. Choose trusted builds only.
+4. Keep power connected. The host authenticates the image digest, size and one-time device challenge using HMAC-SHA256. The keypad verifies the SHA-256 digest before switching slots. A partial transfer leaves the current application selected. Wait for the keypad to reconnect. Use USB recovery if a completed image fails to boot.
+
+## Arduino IDE alternative
+
+Create an Arduino sketch with an empty .ino file and put `dartKeyboard..cpp` alongside it. Keep the firmware in one .cpp file to avoid duplicate definitions. The displayless ESP32-S3 build with WLAN, BLE and USB compiled with Arduino-ESP32 4.0.0, Adafruit Keypad 1.3.2, FastLED 3.10.10, ArduinoJson 6.21.5 and NimBLE-Arduino 2.6.0. The earlier NimBLE-Arduino 2.3.6 pairing with Arduino-ESP32 3.3.5 should not be mixed with core 4.0.0. For the TFT, install Adafruit GFX and the Adafruit ST7735 and ST7789 library.
+
+Check your board schematic before wiring. The S3 example targets a DevKitC-1 with default SPI. Other ESP32 boards retain the original mapping.
+
+| Connection | S3 GPIOs in order |
+|---|---|
+| Matrix rows | 16, 18, 21, 17 |
+| Matrix columns | 5, 6, 7, 8, 9, 10, 14 |
+| External keypad LED data | 1 |
+| Onboard WS2812 (off at boot) | Reserve 48 and 38 for the two DevKitC-1 revisions |
+| TFT CS, reset, DC | 15, 4, 2 |
+| TFT MOSI, clock | 11, 12 |
+
+Set the switches near the top of the file before compiling. Set `DARTKEYBOARD_DISPLAY` to 0 to omit TFT support. Set `DARTKEYBOARD_BLE` to 0 to omit Bluetooth. USB serial remains at 115200 baud. S3 boards retain WS2811 timing. The classic board uses WS2812B timing. Idle colors stay latched until a pixel or brightness changes.
+
+## Preferred connection for ESP32-S3 · WLAN
+
+Install **WebSockets by Markus Sattler (Links2004) 2.7.2** in Arduino Library Manager. WLAN is enabled by default on S3. For Settings updates on N16R8 select the default 16 MB partition layout and enable `DARTKEYBOARD_WLAN_UPDATE` with Arduino-ESP32 4.0.0. Huge APP has no second slot. Set `DARTKEYBOARD_DISPLAY=0` for a displayless keypad. For a smaller WLAN + USB build set `DARTKEYBOARD_BLE=0`. Set `DARTKEYBOARD_WLAN=0` to build without the WebSockets library. Existing unpaired keypads keep USB and optional BLE operation.
+
+1. Run the native app with LAN access enabled. The keypad needs the public HTTP listener reachable over Wi-Fi. For development set `DARTSCORATOR_PUBLIC_WEB=1` and `DARTSCORATOR_CORE_HOST=0.0.0.0` on a trusted LAN. Allow the public port through the firewall and use a stable LAN address (for example a DHCP reservation).
+2. On the server computer, open **http://localhost:PORT/settings.html** in desktop Chrome or Edge, replacing PORT with the app port. Choose **Keypad → Set up a keypad**. Close Arduino Serial Monitor. Connect one keypad with a data cable, choose the USB port, and check its 12-character hardware ID. For native S3 USB, enable **USB CDC On Boot** when flashing so the sketch can use the data port. The bridge pauses USB scoring during setup.
+3. Enter a recognizable name, confirm the server's LAN address and enter the 2.4 GHz network name and password. Select **Save and verify WLAN**. Wi-Fi credentials go straight over USB to ESP32 flash. Wait for the keypad to restart and authenticate before removing USB data. It still needs power. Repeat per keypad. If verification fails, check the address, network isolation and password, then repeat setup.
+4. **Settings → Keypad** shows names, IDs, online status and scoring channels. The main game prefers a single online keypad. For a tournament, select the named keypad in each scoring screen's **Menu**. The browser remembers the choice per channel. Select **No hardware keypad** to release it before moving it to another screen.
+
+Use a trusted private network. The device uses plain WebSocket on the app port. A random device token travels over this connection, so a network observer could reuse it. The server stores its digest, the name and the separate firmware authorization key in `DARTS_DATA_DIR/wlan-keypads.json`, outside the game database. Keep that file for upgrades. Setup requires local loopback access. The device stores its profile in NVS. A new profile replaces the prior profile immediately, even if the new network is unavailable.
+
+The server checks liveness every 15 seconds and drops stale sockets after 45–60 seconds without a pong. The keypad retries until connected or switched to USB. Throws are never buffered or sent over multiple routes. Check the online state after an outage and enter missed throws manually. To return to wired or BLE operation use the USB wizard's **Restore USB / BLE** button, then **Forget** the unassigned entry to revoke server access. Forget alone cannot erase a remote device.
+
+For hardware acceptance, pair two units, leave them idle, then press one key on each and verify one throw on the intended board. Cycle power and restart the access point. Confirm that assignments and LED feedback return and that no stale throws appear.
+
+## Connect over BLE
+
+In a browser with Web Bluetooth on localhost or HTTPS, choose **Pair Bluetooth keypad** from the game menu, or **Add Bluetooth keypad** in Settings. Select the matching DartKeyboard suffix. Bluetooth aliases and debounce intervals belong to this browser. Automatic reconnection after a page reload depends on the browser retaining device permission and supporting device enumeration. You may need to select the keypad again. Choose **No hardware keypad** to release it.
+
+The browser connects directly using Nordic UART. One-byte key notifications go to the scorer. Feedback uses newline-delimited UTF-8 JSON up to 512 bytes per line. While subscribed, current firmware suppresses duplicate serial input. A lost connection triggers Bluetooth retries every three seconds while the page is running. Missed presses are not replayed. Test by disconnecting USB data, cycling keypad power and checking that a press scores once after reconnection. Repeat after idle and host sleep. BLE does not require a passkey, so use it in a trusted environment.
+
+## Optional Arduino IDE network upload
+
+The separate ArduinoOTA service is off by default. It is independent of Settings updates. Choose a partition scheme with two application slots large enough for the compiled image before the first USB upload. For an 8 MB board, use the 8 MB scheme with 3 MB application slots. Verify actual flash capacity first.
+
+In the sketch directory create a private `keypad-secrets.h`. Keep it out of version control. Replace each placeholder and use a unique random upload password of at least 16 characters.
+
+```cpp
+#define KEYPAD_SSID "your-network"
+#define KEYPAD_WIFI_PASSWORD "your-wifi-password"
+#define OTA_PASSWORD "replace-me"
+```
+
+Set `DARTKEYBOARD_OTA` to 1 and flash once over USB. On the same trusted local network, select the **dartkeyboard** network port in Arduino IDE and enter the upload password. Keep power connected throughout the upload. The board restarts afterward. Keep USB available for recovery. Credentials are embedded in the binary, so keep compiled images private. Avoid exposing OTA to the internet.
