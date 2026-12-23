@@ -23,7 +23,7 @@ const vm = require("node:vm");
 const test = require("node:test");
 
 /** Load a board or scorer with the same physical browser ID and an isolated window. */
-function lane(board, match = "", embedded = true) {
+function lane(board, match = "", embedded = true, sessionStorage) {
   const box = {};
   const root = { querySelector: () => ({ open: false }) };
   const location = {
@@ -39,7 +39,7 @@ function lane(board, match = "", embedded = true) {
     getElementById: id => id === "b-root" ? root : box,
   };
   const context = vm.createContext({
-    window, location, document, URLSearchParams, localStorage: { getItem: () => "a".repeat(40) },
+    window, location, document, URLSearchParams, sessionStorage, localStorage: { getItem: () => "a".repeat(40) },
   });
   for (const name of ["channel", "device", "splitBoard"]) {
     vm.runInContext(fs.readFileSync(`js/${name}.js`, "utf8"), context);
@@ -105,4 +105,20 @@ test("split host and embedded boards use 100% without changing the saved scale",
     assert.equal(style.zoom, "100%");
     assert.equal(style["--ui-scale"], "1");
   }
+});
+
+test("the scoring keypad follows only the selected board across queue and match navigation", () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+  const board = lane(1, "", true, storage).window.DartScoratorChannel;
+  assert.equal(board.screenKeypad, false);
+  board.screenKeypad = true;
+  assert.equal(lane(1, "&m=23", true, storage).window.DartScoratorChannel.screenKeypad, true);
+  assert.equal(lane(2, "&m=24", true, storage).window.DartScoratorChannel.screenKeypad, false);
+  assert.equal(lane(1, "&m=23", false, storage).window.DartScoratorChannel.screenKeypad, false);
+  board.screenKeypad = false;
+  assert.equal(lane(1, "", true, storage).window.DartScoratorChannel.screenKeypad, false);
+  const offline = lane(2).window.DartScoratorChannel;
+  offline.screenKeypad = true;
+  assert.equal(offline.screenKeypad, true);
 });

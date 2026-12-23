@@ -129,10 +129,17 @@
         <div id="pairings"></div>
         <dialog class="mix-panel"><div class="keypad-scroll">
           <h2>Board ${board} · Keypads</h2>
+          <label class="form-check form-switch d-flex align-items-center ms-0 ps-0">
+            <input class="form-check-input m-0" type="checkbox" role="switch" id="screen-keypad">
+            <span>Show on-screen keypad during matches</span>
+          </label>
           <select id="wlanKeypad" aria-label="WLAN keypad" hidden></select>
           <button class="btn btn-outline-primary" id="hardwareKeypadButton" disabled><span>Hardware keypad offline</span></button>
           <div id="b-keypads"></div><div id="b-devices"></div></div>
           <form method="dialog"><button class="btn btn-primary">Done</button></form></dialog>`;
+      const screenKeypad = root.querySelector("#screen-keypad");
+      screenKeypad.checked = window.DartScoratorChannel.screenKeypad;
+      screenKeypad.onchange = () => { window.DartScoratorChannel.screenKeypad = screenKeypad.checked; };
       root.querySelector("button").onclick = () => root.querySelector("dialog").showModal();
       // Reuse the scorer's bridge configuration and channel. No score is published in the queue.
       window.gameData = new GameData();

@@ -483,7 +483,8 @@
         };
 
         window.DartScoratorInputToggle = { setVisible: setKeypadVisible };
-        setKeypadVisible(false);
+        // The split queue sets the initial preference. In-game changes last for this match.
+        setKeypadVisible(window.DartScoratorChannel.screenKeypad);
         toggleButton.addEventListener("click", () => {
           setKeypadVisible(buttonContainer.classList.contains("hidden"));
         });

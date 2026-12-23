@@ -175,10 +175,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (document.visibilityState === "hidden") saveBeforeLeaving();
     });
 
-    // The on-screen scoring keypad starts closed; game.html owns the labelled toggle control.
+    // Clear legacy inline styling while preserving the keypad visibility chosen in game.html.
     const buttonContainer = document.getElementById("buttonContainer");
     buttonContainer.removeAttribute("style");
-    window.DartScoratorInputToggle?.setVisible(false);
   } catch (error) {
     console.error("Error initializing game:", error);
   }

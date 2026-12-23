@@ -737,6 +737,7 @@ window.DartScoratorGerman = Object.freeze({
   "Connect Phone": "Handy verbinden",
   "Sound": "Ton",
   "Show the on-screen scoring keypad": "Eingabetastatur auf dem Bildschirm anzeigen",
+  "Show on-screen keypad during matches": "Bildschirmtastatur während der Spiele anzeigen",
   "Show Keypad": "Tastatur anzeigen",
   "Hide Keypad": "Tastatur ausblenden",
   "Game Type:": "Spieltyp:",

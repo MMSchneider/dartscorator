@@ -48,6 +48,22 @@
     isMain: channel === "main",
     // Only the two embedded scorers split the browser identity. Phone pairing remains device-wide.
     splitLane: Boolean(boardChannel && params.has("lane") && window.frameElement?.dataset.splitBoard === String(board)),
+    /** Keep the scoring keypad default local to this tournament board and browser tab.
+     * The iframe survives queue-to-game navigation even when storage is blocked. */
+    get screenKeypad() {
+      if (!this.splitLane) return false;
+      const choice = window.frameElement.dataset.screenKeypad;
+      if (choice !== undefined) return choice === "1";
+      try { return sessionStorage.getItem("dartscorator.screenKeypad." + boardChannel) === "1"; }
+      catch (_) { return false; }
+    },
+    set screenKeypad(enabled) {
+      if (!this.splitLane) return;
+      const choice = enabled ? "1" : "0";
+      window.frameElement.dataset.screenKeypad = choice;
+      try { sessionStorage.setItem("dartscorator.screenKeypad." + boardChannel, choice); }
+      catch (_) { /* The choice remains on this iframe. */ }
+    },
     tournament: boardChannel ? tournament : null,
     board: boardChannel ? board : null,
     // display.html?t=1 (no board): the display of all boards of a tournament
