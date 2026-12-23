@@ -78,24 +78,8 @@
   }
 }
 
-/* Keep the selected destination visible even when the scoring menus wrap. */
-#hardwareKeypadButton[data-assignment="here"] {
-  color: #e5fff2;
-  background: #185940;
-  border-color: #47be85;
-}
-
-#hardwareKeypadButton[data-assignment="elsewhere"] {
-  color: #ffe4e7;
-  background: #562a34;
-  border-color: #be6776;
-}
-
-#hardwareKeypadButton[data-assignment="disconnected"] {
-  color: #ffebc2;
-  background: #574222;
-  border-color: #b89353;
-}
+/* Keep long user-assigned names inside compact game menus. */
+#hardware-keypad { width: min(17rem, 100%); min-width: 0; text-overflow: ellipsis; }
 
 /* Compact game menu. The body prefix makes these rules win over every dynamically loaded game theme. */
 .game-menu-toggle {

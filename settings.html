@@ -411,14 +411,18 @@
 
         <!-- Keypad -->
         <div class="tab-pane fade" id="pane-keypad" role="tabpanel">
-          <section class="panel mb-3">
-            <h2 class="panel-title">WLAN keypads</h2>
-            <p class="panel-hint">Choose a keypad in each scoring screen’s game menu. Each keypad serves one screen at a time.</p>
+          <p class="panel-hint">Name each keypad here, then select it in the game menu or on a tournament board. Debounce ignores repeated presses of the same key for the chosen time. Start at 0 ms and increase it only if a press registers twice.</p>
+          <section class="panel">
+            <div class="panel-head"><h2 class="panel-title">WLAN keypads</h2></div>
+            <p class="panel-hint">Each Wi-Fi keypad can serve one board at a time. Use USB for initial pairing.</p>
             <ul id="wlan-list" class="list-group list-group-flush mb-3"></ul>
-            <p class="panel-hint">To update over Wi-Fi, release the keypad in the game menu. Choose Update firmware and select the matching PlatformIO firmware.bin. Keep power connected. The first installation requires USB.</p>
+            <details class="panel-hint mb-3">
+              <summary>Updating firmware over Wi-Fi</summary>
+              <p>For supported keypads, select “No hardware keypad” in the game menu. Choose Update firmware and select the matching PlatformIO firmware.bin. Keep power connected. The first installation requires USB.</p>
+            </details>
             <progress id="wlan-progress" class="w-100" aria-label="Firmware upload" hidden></progress>
             <p id="wlan-status" role="status">Connecting to DartScorator…</p>
-            <button type="button" class="btn btn-primary" id="wlan-start" disabled>Set up a keypad</button>
+            <button type="button" class="btn btn-primary" id="wlan-start" disabled>Set up WLAN keypad</button>
             <div id="wlan-wizard" hidden>
               <h3 class="h5">1 · Connect by USB</h3>
               <p>Plug the keypad into this computer with a USB data cable. Choose its serial port. This temporarily pauses USB scoring.</p>
@@ -442,8 +446,8 @@
           <section class="panel">
             <div class="panel-head keypad-panel-head">
               <div>
-                <h2 class="panel-title">USB Dartkeypad</h2>
-                <p class="panel-hint mb-0">Detect the keypad, choose its serial port, and test every key here.</p>
+                <h2 class="panel-title">USB dart keypads</h2>
+                <p class="panel-hint mb-0">Add each serial port once. Connected keypads can be used on different boards at the same time.</p>
               </div>
               <button type="button" class="btn btn-outline-primary" id="keypad-refresh">
                 <i class="fas fa-rotate me-2" aria-hidden="true"></i>Refresh
@@ -466,31 +470,34 @@
             </div>
 
             <div id="keypad-message" class="alert d-none mt-3 mb-0" role="alert"></div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Serial port</h2>
-            </div>
+            <div id="usb-list" class="my-3"></div>
             <div class="settings-row align-items-end">
               <div class="flex-grow-1 keypad-port-field">
-                <label for="keypad-port" class="form-label settings-row-title">Connected device</label>
+                <label for="keypad-port" class="form-label settings-row-title">Serial port</label>
                 <select id="keypad-port" class="form-select" disabled>
                   <option value="">Looking for USB serial devices…</option>
                 </select>
                 <div id="keypad-port-details" class="panel-hint mt-2 mb-0">The selected port is remembered after restarts.</div>
               </div>
               <button type="button" class="btn btn-primary" id="keypad-connect" disabled>
-                <i class="fas fa-plug me-2" aria-hidden="true"></i>Use this port
+                <i class="fas fa-plug me-2" aria-hidden="true"></i>Add USB keypad
               </button>
             </div>
           </section>
 
           <section class="panel">
             <div class="panel-head">
+              <h2 class="panel-title">Bluetooth keypads</h2>
+              <button type="button" class="btn btn-outline-primary" id="ble-add">Add Bluetooth keypad</button>
+            </div>
+            <p class="panel-hint" id="ble-status">Bluetooth names and access are saved in this browser. Disconnect USB data when using Bluetooth to avoid duplicate input.</p>
+            <div id="ble-list"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head">
               <div>
-                <h2 class="panel-title">Key test</h2>
-                <p class="panel-hint mb-0">Press buttons on the physical keypad. Incoming keys appear below and do not change a game.</p>
+                <h2 class="panel-title">Key test · all keypads</h2>
+                <p class="panel-hint mb-0">Select “No hardware keypad” in any active game before testing. Only unassigned USB and WLAN keypads appear here. For Bluetooth, start a test above.</p>
               </div>
               <button type="button" class="btn btn-outline-secondary" id="keypad-test-clear">Clear</button>
             </div>
@@ -818,6 +825,7 @@
     <script src="./js/soundSettings.js"></script>
     <script src="./js/displaySettings.js"></script>
     <script src="./js/slideSettings.js"></script>
+    <script src="./js/bluetoothKeypads.js"></script>
     <script src="./js/keypadSettings.js"></script>
     <script src="./js/visionBoard.js"></script>
     <script src="./js/visionMode.js"></script>

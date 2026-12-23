@@ -93,6 +93,7 @@ static_assert(sizeof(OTA_PASSWORD) >= 17, "Use at least 16 characters for OTA");
 #endif
 #if DARTKEYBOARD_BLE
 #include <NimBLEDevice.h>
+#include <atomic>
 #endif
 
 void handleJSONCommand(const String &jsonString);
@@ -381,6 +382,17 @@ int bDefault = 160;
 // Nordic UART service. Transfer complete lines to the Arduino loop so the BLE
 // task never touches the display, FastLED or shared command state.
 static NimBLECharacteristic *keyNotifications;
+// USB may still supply power during a Bluetooth match. Deliver each press to one scorer.
+static std::atomic<bool> bleSubscribed{false};
+
+/** Track notification ownership on the BLE task independently of the matrix scan. */
+class KeySubscription : public NimBLECharacteristicCallbacks {
+    /** Numeric bit zero is the GATT notification subscription flag. */
+    void onSubscribe(NimBLECharacteristic *, NimBLEConnInfo &, uint16_t flags) override {
+        bleSubscribed = (flags & 1) != 0;
+    }
+};
+static KeySubscription keySubscription;
 /** One null-terminated feedback frame with a 512-byte payload limit. */
 struct CommandLine { char bytes[513]; };
 static QueueHandle_t commands;
@@ -415,6 +427,7 @@ static FeedbackReceiver feedback;
 class KeypadServer : public NimBLEServerCallbacks {
     /** Drop pending feedback from the previous game before advertising. */
     void onDisconnect(NimBLEServer *, NimBLEConnInfo &, int) override {
+        bleSubscribed = false;
         feedback.reset();
         xQueueReset(commands);
         NimBLEDevice::startAdvertising(0);
@@ -426,13 +439,17 @@ static KeypadServer keypadServer;
 static void startKeypadBle() {
     commands = xQueueCreate(8, sizeof(CommandLine));
     if (!commands) return;
-    NimBLEDevice::init("DartKeyboard");
+    // Distinguish nearby unpaired keyboards in the browser's Bluetooth chooser.
+    char name[24];
+    snprintf(name, sizeof(name), "DartKeyboard-%06X", (unsigned)(ESP.getEfuseMac() >> 24) & 0xFFFFFF);
+    NimBLEDevice::init(name);
     auto server = NimBLEDevice::createServer();
     server->setCallbacks(&keypadServer, false);
     auto service = server->createService("6e400001-b5a3-f393-e0a9-e50e24dcca9e");
     auto input = service->createCharacteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", NIMBLE_PROPERTY::WRITE);
     input->setCallbacks(&feedback);
     keyNotifications = service->createCharacteristic("6e400003-b5a3-f393-e0a9-e50e24dcca9e", NIMBLE_PROPERTY::NOTIFY);
+    keyNotifications->setCallbacks(&keySubscription);
     service->start();
     auto advertising = NimBLEDevice::getAdvertising();
 #if CONFIG_BT_NIMBLE_EXT_ADV
@@ -443,14 +460,14 @@ static void startKeypadBle() {
     advert.setScannable(true);
     advert.setFlags(0x06);
     advert.addServiceUUID(service->getUUID());
-    response.setName("DartKeyboard");
+    response.setName(name);
     advertising->setInstanceData(0, advert);
     advertising->setScanResponseData(0, response);
     advertising->start(0);
 #else
     advertising->addServiceUUID(service->getUUID());
     advertising->enableScanResponse(true);
-    advertising->setName("DartKeyboard");
+    advertising->setName(name);
     advertising->start();
 #endif
 }
@@ -522,7 +539,11 @@ static void readCommands(Stream &port, String &serialBuffer)
 #if DARTKEYBOARD_WLAN
             if (!setupLine(port, serialBuffer))
 #endif
-                if (wlanToken.isEmpty()) handleJSONCommand(serialBuffer);
+                if (wlanToken.isEmpty()
+#if DARTKEYBOARD_BLE
+                    && !bleSubscribed
+#endif
+                ) handleJSONCommand(serialBuffer);
             serialBuffer = "";
         }
         else
@@ -597,6 +618,11 @@ void loop()
 #if DARTKEYBOARD_WLAN
             // Never replay offline throws or send them to a different USB board.
             if (wlanReady) wlan.sendTXT(reinterpret_cast<uint8_t *>(&key), 1);
+#endif
+#if DARTKEYBOARD_BLE
+            if (bleSubscribed)
+                keyNotifications->notify(reinterpret_cast<uint8_t *>(&key), 1);
+            else
 #endif
             if (wlanToken.isEmpty()) {
                 Serial.println(key);

@@ -1844,3 +1844,16 @@ body {
   }
   .dual-actions { flex: none; }
 }
+
+/* Device preferences share one layout across USB, WLAN and Bluetooth. */
+.keypad-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 1.25rem;
+  align-items: end;
+  width: 100%;
+  margin-top: .75rem;
+}
+.keypad-editor label { flex: 1 1 14rem; min-width: 0; }
+.keypad-editor output { font-variant-numeric: tabular-nums; }
+.keypad-editor .form-range { display: block; min-height: 2.4rem; }

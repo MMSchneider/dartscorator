@@ -115,6 +115,17 @@ test("pair two independent WLAN boards and restore only the authenticated device
   a.game.messages.length = 0;
   a.game.send({ type: "select", id: "" });
   while ((await a.game.wait("pads")).selected) { /* wait for release */ }
+  admin.messages.length = 0;
+  admin.send({ type: "configure", id: a.id, name: "Left keypad", debounce: 500 });
+  const updated = (await admin.wait("pads")).pads.find(p => p.id === a.id);
+  assert.equal(updated.name, "Left keypad");
+  assert.equal(updated.debounce, 500);
+  restored.peer.send("K");
+  restored.peer.send("K");
+  restored.peer.send("Q");
+  assert.equal((await admin.wait("test-key")).key, "K");
+  assert.equal((await admin.wait("test-key")).key, "Q");
+  assert.equal(a.game.messages.some(line => JSON.parse(line).type === "key"), false);
   admin.send({ ...upload, target: "DartKeyboard-S3-TFT" });
   await admin.wait("failed");
   admin.send(upload);

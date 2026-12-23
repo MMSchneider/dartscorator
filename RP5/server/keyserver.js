@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Connect the USB Dartkeypad to WebSocket clients and route it to one scoring screen.
+// Route each configured USB keypad and its feedback to one scoring screen.
 // Settings > Keypad uses the same service for serial discovery and configuration.
 
 const { SerialPort } = require("serialport");
@@ -36,15 +36,16 @@ const CONTROL_TYPE = "keypad-control";
 const STATUS_TYPE = "keypad-status";
 const ASSIGNMENT_TYPE = "keypad-assignment";
 
-// Keep the selected board when its scoring page closes between matches. A single
-// socket on that board receives throws and controls the physical display.
+// Profiles persist independently of open handles. Old clients use the primary port.
 const scoringClients = new Map();
-let scoringChannel = "main";
-let scoringSocket = null;
-
-let serialPort = null;
-let serialParser = null;
+const profiles = new Map();
+const handles = new Map();
+const owners = new Map();
+const lastKeys = new Map();
+let automatic = true;
 let selectedPort = readSelectedPort();
+const primary = () => profiles.keys().next().value || "";
+let legacyChannel = "main";
 let lastError = "";
 let connecting = false;
 // A short lease lets the local Web Serial wizard open the otherwise busy port.
@@ -59,10 +60,13 @@ function devicePath(portPath) {
   return portPath;
 }
 
+/** Load multi-device profiles or fall back to the original port setting. */
 function readSelectedPort() {
   let savedPort = "";
   try {
     const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
+    automatic = !Array.isArray(saved.keypads);
+    for (const profile of saved.keypads || []) profiles.set(profile.id, profile);
     savedPort = typeof saved.port === "string" ? saved.port : "";
   } catch (_) {
     savedPort = process.env.KEYPAD_DEVICE || "";
@@ -72,12 +76,15 @@ function readSelectedPort() {
   return devicePath(savedPort);
 }
 
+/** Keep the primary path for older installations alongside all device preferences. */
 function saveSelectedPort(portPath) {
   try {
     fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
-    fs.writeFileSync(SETTINGS_FILE, `${JSON.stringify({ port: portPath }, null, 2)}\n`);
+    fs.writeFileSync(SETTINGS_FILE + ".tmp", `${JSON.stringify({ port: portPath, keypads: [...profiles.values()] }, null, 2)}\n`);
+    fs.renameSync(SETTINGS_FILE + ".tmp", SETTINGS_FILE);
   } catch (error) {
-    console.error(`Could not save keypad port: ${error.message}`);
+    lastError = "Could not save keypad settings: " + error.message;
+    console.error(lastError);
   }
 }
 
@@ -101,6 +108,7 @@ function isWindowsUsbPort(port) {
   return Boolean(port.vendorId || port.productId || /^(USB|FTDIBUS)\\/i.test(port.pnpId || ""));
 }
 
+/** List available serial devices, including mounted device paths on a container host. */
 async function scanPorts() {
   let listed = [];
   try {
@@ -153,17 +161,16 @@ async function scanPorts() {
   return availablePorts;
 }
 
+/** Expose public device metadata and connection state, including unplugged profiles. */
 function statusPayload() {
+  const pads = [...profiles.values()].map(p => ({
+    ...p, online: Boolean(handles.get(p.id)?.isOpen), channel: scoringClients.get(owners.get(p.id))
+  }));
+  const active = pads.find(p => p.online);
   return {
-    type: STATUS_TYPE,
-    bridge: true,
-    scoringAssignment: true,
-    connected: Boolean(serialPort && serialPort.isOpen),
-    selectedPort,
-    activePort: serialPort && serialPort.isOpen ? serialPort.path : "",
-    baudRate: BAUD_RATE,
-    ports: availablePorts,
-    error: lastError,
+    type: STATUS_TYPE, bridge: true, scoringAssignment: true, pads,
+    connected: Boolean(active), selectedPort, activePort: active?.path || "",
+    baudRate: BAUD_RATE, ports: availablePorts, error: lastError,
   };
 }
 
@@ -179,128 +186,118 @@ function broadcastStatus() {
   broadcast(statusPayload());
 }
 
-/** Tell each scoring page where the shared keypad is routed and whether it owns the connection. */
+/** Announce ownership separately to each scorer so a delayed release cannot steal a device. */
 function broadcastAssignment() {
   for (const client of scoringClients.keys()) {
-    sendJson(client, { type: ASSIGNMENT_TYPE, channel: scoringSocket ? scoringChannel : null, here: client === scoringSocket });
+    const id = [...owners].find(([, socket]) => socket === client)?.[0];
+    sendJson(client, { type: ASSIGNMENT_TYPE, id, here: id !== undefined,
+      channel: scoringClients.get(owners.get(id ?? primary())) || null });
   }
-}
-
-/** Route a firmware key to the selected scorer, or to legacy tools when no scorer owns the device. */
-function routeKeypress(data) {
-  const message = { type: "keypress", data };
-  if (scoringSocket) {
-    sendJson(scoringSocket, message);
-  } else if (!scoringClients.size) broadcast(message);
-}
-
-function closeSerialPort() {
-  return new Promise((resolve) => {
-    const oldPort = serialPort;
-    serialPort = null;
-    serialParser = null;
-    if (!oldPort || !oldPort.isOpen) return resolve();
-    oldPort.close(() => resolve());
-  });
-}
-
-/** Open a selected serial device and relay firmware lines while this process owns it. */
-async function connectToPort(portPath) {
-  if (Date.now() < setupUntil || connecting || stopping) return false;
-  if (serialPort && serialPort.isOpen && serialPort.path === portPath) return true;
-  connecting = true;
-  await closeSerialPort();
-
-  const success = await new Promise((resolve) => {
-    const candidate = new SerialPort({ path: portPath, baudRate: BAUD_RATE, autoOpen: false });
-    candidate.open((error) => {
-      if (error) {
-        lastError = `Could not open ${portPath}: ${error.message}`;
-        console.error(lastError);
-        return resolve(false);
-      }
-      if (stopping || Date.now() < setupUntil) return candidate.close(() => resolve(false));
-
-      serialPort = candidate;
-      serialParser = candidate.pipe(new ReadlineParser({ delimiter: "\n" }));
-      lastError = "";
-      console.log(`Connected to Dartkeypad on ${portPath} at ${BAUD_RATE} baud`);
-
-      serialParser.on("data", (data) => {
-        const key = String(data).trim();
-        if (!key) return;
-        console.log(`SERIAL: ${key}`);
-        routeKeypress(key);
-      });
-
-      candidate.on("error", (serialError) => {
-        lastError = `Serial port error on ${portPath}: ${serialError.message}`;
-        console.error(lastError);
-        serialPort = null;
-        serialParser = null;
-        broadcastStatus();
-      });
-
-      candidate.on("close", () => {
-        if (serialPort === candidate) {
-          serialPort = null;
-          serialParser = null;
-        }
-        broadcastStatus();
-      });
-
-      resolve(true);
-    });
-  });
-
-  connecting = false;
   broadcastStatus();
-  return success;
 }
 
-async function choosePort(portPath) {
-  portPath = devicePath(portPath);
-  await scanPorts();
-  if (!availablePorts.some((port) => port.path === portPath)) {
-    lastError = `Serial port ${portPath} is not available.`;
+/** Filter repeated presses of the same key only. Idle devices go to Settings, never another board. */
+function routeKeypress(data, id = primary()) {
+  if (!/^[0-9A-RZ]$/.test(data)) return;
+  const profile = profiles.get(id);
+  const stamp = id + ":" + data;
+  const now = Date.now();
+  if (now - (lastKeys.get(stamp) || 0) < (profile?.debounce || 0)) return;
+  lastKeys.set(stamp, now);
+  const message = { type: "keypress", id, name: profile?.name, data };
+  const owner = owners.get(id);
+  if (owner) sendJson(owner, message);
+  else for (const client of wss.clients) if (!scoringClients.has(client)) sendJson(client, message);
+}
+
+/** Close one handle or all handles before shutdown and Web Serial setup. */
+async function closeSerialPort(id) {
+  if (id === undefined) return Promise.all([...handles.keys()].map(closeSerialPort));
+  const port = handles.get(id);
+  handles.delete(id);
+  if (port?.isOpen) await new Promise(resolve => port.close(resolve));
+}
+
+/** Open only configured ports. Ignore late events from a replaced handle. */
+function connectToPort(profile) {
+  const { id, path: portPath } = profile;
+  if (handles.has(id) || stopping || Date.now() < setupUntil) return;
+  const port = new SerialPort({ path: portPath, baudRate: BAUD_RATE, autoOpen: false });
+  handles.set(id, port);
+  const drop = error => {
+    if (handles.get(id) !== port) return;
+    if (error) lastError = portPath + ": " + error.message;
+    closeSerialPort(id);
     broadcastStatus();
-    return false;
-  }
-  selectedPort = portPath;
+  };
+  port.on("error", drop);
+  port.on("close", () => drop());
+  port.open(error => {
+    if (error) return drop(error);
+    if (handles.get(id) !== port) return port.close(() => {});
+    port.pipe(new ReadlineParser({ delimiter: "\n" })).on("data", line => {
+      if (handles.get(id) === port) routeKeypress(String(line).trim(), id);
+    });
+    broadcastStatus();
+  });
+}
+
+/** Prefer a unique adapter serial. Identical or anonymous adapters need their physical paths. */
+function identity(port) {
+  const serial = [port.vendorId, port.productId, port.serialNumber].join(":");
+  // Once a path is needed for duplicate adapter serials, keep that binding after a sibling disconnects.
+  if (profiles.has(port.path)) return port.path;
+  return port.serialNumber && availablePorts.filter(p =>
+    [p.vendorId, p.productId, p.serialNumber].join(":") === serial).length === 1 ? serial : port.path;
+}
+
+/** Add a discovered port without disconnecting other boards. Migrate the original single port once. */
+function addPort(port) {
+  if ([...profiles.values()].some(p => p.path === port.path && handles.has(p.id))) return;
+  const id = identity(port);
+  automatic = false;
+  if (!profiles.has(id)) profiles.set(id, { id, path: port.path, name: (port.label || port.path).slice(0, 40), debounce: 0 });
+  selectedPort = profiles.get(primary()).path;
   saveSelectedPort(selectedPort);
-  return connectToPort(selectedPort);
 }
 
-/** Refresh device status and reconnect the remembered port when Windows or Linux sees it again. */
+/** Reconcile each saved adapter independently after unplug, port renumbering or restart. */
 async function maintainConnection() {
-  if (stopping || Date.now() < setupUntil) return;
-  await scanPorts();
-  const paths = availablePorts.map((port) => port.path);
-
-  if (serialPort && serialPort.isOpen && !paths.includes(serialPort.path)) {
-    lastError = `The selected keypad ${serialPort.path} was disconnected.`;
-    await closeSerialPort();
-  }
-
-  const [firstPort] = availablePorts;
-  const canSelect = firstPort && (os.platform() !== "win32" || (availablePorts.length === 1 && firstPort.windowsUsb));
-  if (!selectedPort && canSelect) {
-    selectedPort = firstPort.path;
-    saveSelectedPort(selectedPort);
-  }
-
-  if (selectedPort && paths.includes(selectedPort) && (!serialPort || !serialPort.isOpen)) {
-    await connectToPort(selectedPort);
-  } else {
+  if (connecting || stopping || Date.now() < setupUntil) return;
+  connecting = true;
+  try {
+    lastError = "";
+    await scanPorts();
+    if (!profiles.size && automatic) {
+      const first = availablePorts[0];
+      const port = selectedPort ? availablePorts.find(p => p.path === selectedPort) :
+        first && (os.platform() !== "win32" || (availablePorts.length === 1 && first.windowsUsb)) && first;
+      if (port) addPort(port);
+    }
+    const used = new Set();
+    for (const profile of profiles.values()) {
+      const port = availablePorts.find(p => identity(p) === profile.id) ||
+        availablePorts.find(p => p.path === profile.path && !profiles.has(p.path) &&
+          p.serialNumber && [p.vendorId, p.productId, p.serialNumber].join(":") === profile.id);
+      if (!port || port.path !== profile.path) await closeSerialPort(profile.id);
+      if (!port || used.has(port.path)) continue;
+      used.add(port.path);
+      if (profile.path !== port.path) {
+        profile.path = port.path;
+        selectedPort = profiles.get(primary()).path;
+        saveSelectedPort(selectedPort);
+      }
+      connectToPort(profile);
+    }
     broadcastStatus();
-  }
+  } finally { connecting = false; }
 }
 
 /** Forward one newline-delimited payload to the open device and report write failures to clients. */
-function sendDataToSerial(data) {
+function sendDataToSerial(data, id = primary()) {
   // Reserve setup lines for direct USB access, including embedded newlines.
   if (/(?:^|[\r\n])DS[?!]/.test(data)) return;
-  const port = serialPort;
+  const port = handles.get(id);
   if (!port?.isOpen) return;
   port.write(`${data}\n`, (error) => {
     if (!error) return;
@@ -322,24 +319,43 @@ async function handleControlMessage(ws, message) {
   if (message.action === "scorer-join" && typeof message.channel === "string" &&
       /^[A-Za-z0-9_-]{1,40}$/.test(message.channel) && !scoringClients.has(ws)) {
     scoringClients.set(ws, message.channel);
-    // The next scoring page for the selected board inherits the assignment.
-    if (message.channel === scoringChannel) scoringSocket = ws;
+    // New clients explicitly restore their own choice. Older screens inherit the primary device.
+    if (!message.multi && message.channel === legacyChannel && !owners.has(primary())) owners.set(primary(), ws);
     broadcastAssignment();
     return;
   }
   if (message.action === "scorer-use" && scoringClients.has(ws)) {
-    scoringChannel = scoringClients.get(ws);
-    scoringSocket = ws;
+    const id = message.id ?? primary();
+    if (message.id === undefined || (profiles.has(id) && (!owners.has(id) || owners.get(id) === ws))) {
+      for (const [key, owner] of owners) if (owner === ws) owners.delete(key);
+      owners.set(id, ws);
+      if (id === primary()) legacyChannel = scoringClients.get(ws);
+    }
     broadcastAssignment();
     return;
   }
   if (message.action === "scorer-release" && scoringClients.has(ws)) {
-    // A delayed release from the previous screen must never clear the new owner.
-    if (scoringSocket === ws) {
-      scoringChannel = null;
-      scoringSocket = null;
+    for (const [key, owner] of owners) if (owner === ws) {
+      owners.delete(key);
+      if (key === primary()) legacyChannel = null;
     }
     broadcastAssignment();
+    return;
+  }
+  if (message.action === "remove" && profiles.has(message.id) && !owners.has(message.id)) {
+    profiles.delete(message.id);
+    selectedPort = profiles.get(primary())?.path || "";
+    saveSelectedPort(selectedPort);
+    await closeSerialPort(message.id);
+    broadcastStatus();
+    return;
+  }
+  if (message.action === "configure" && profiles.has(message.id) &&
+      typeof message.name === "string" && message.name.trim() && message.name.length <= 40 &&
+      Number.isInteger(message.debounce) && message.debounce >= 0 && message.debounce <= 500) {
+    Object.assign(profiles.get(message.id), { name: message.name.trim(), debounce: message.debounce });
+    saveSelectedPort(selectedPort);
+    broadcastStatus();
     return;
   }
   if (message.action === "status" || message.action === "refresh") {
@@ -348,7 +364,12 @@ async function handleControlMessage(ws, message) {
     return;
   }
   if (message.action === "select" && typeof message.port === "string") {
-    await choosePort(message.port);
+    await scanPorts();
+    const port = availablePorts.find(p => p.path === devicePath(message.port));
+    if (port) {
+      addPort(port);
+      await maintainConnection();
+    } else lastError = "Serial port unavailable.";
     sendJson(ws, statusPayload());
   }
 }
@@ -371,10 +392,8 @@ wss.on("connection", (ws, request) => {
 
   ws.on("close", () => {
     scoringClients.delete(ws);
-    if (scoringSocket === ws) {
-      scoringSocket = null;
-      broadcastAssignment();
-    }
+    for (const [id, owner] of owners) if (owner === ws) owners.delete(id);
+    broadcastAssignment();
   });
 
   ws.on("message", async (rawMessage) => {
@@ -388,7 +407,8 @@ wss.on("connection", (ws, request) => {
     } catch (_) {
       // The keypad firmware accepts both JSON display commands and plain text.
     }
-    if (scoringSocket === ws || !scoringClients.size) sendDataToSerial(messageString);
+    const owned = [...owners].find(([, owner]) => owner === ws);
+    if (owned || !scoringClients.size) sendDataToSerial(messageString, owned?.[0]);
   });
 });
 

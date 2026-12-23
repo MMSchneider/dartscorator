@@ -184,7 +184,7 @@ The installer always starts the `keyserver` bridge. It remains available when no
 
 1. Plug the keypad into USB.
 2. Open **Settings → Keypad**.
-3. Select the stable `/host/dev/serial/by-id/...` entry when available, then press **Use this port**.
+3. Select the stable `/host/dev/serial/by-id/...` entry when available, then press **Add USB keypad**.
 4. Press buttons on the keypad and check that they appear in the key test.
 
 The choice is stored in the persistent application-data volume and survives container rebuilds and restarts. For command-line maintenance, `bash scripts/pi/setup-keypad.sh` starts/rebuilds the bridge and `--device /dev/serial/by-id/usb-XXXX` preselects a port.

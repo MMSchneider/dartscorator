@@ -41,7 +41,7 @@ bash install.sh --native --usb-keypad
 
 Serial port discovery requires `udevadm`. On Debian-based systems, setup uses `sudo` to install the `udev` package if it is missing. On systems with a `dialout` group, setup uses `sudo` to add your account if needed. When setup reports a group change, sign out and back in, then run `bash install.sh --native stop` followed by `bash install.sh --native open`. If setup cannot use `sudo`, ask a system administrator to add your account to `dialout`.
 
-In **Settings → Keypad**, choose the keypad's serial port, select **Use this port**, then press a key to check the connection.
+In **Settings → Keypad**, choose the keypad's serial port, select **Add USB keypad**, then press a key to check the connection.
 
 The bridge starts and stops with the app, listens on loopback, and serves the browser through the app's normal address. Use `--keypad-port PORT` during setup to change its private port from 18081. Upgrades remember the port and keep the saved serial device in `data/keypad.json`. Check `data/keyserver.log` for bridge errors.
 

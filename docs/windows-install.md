@@ -57,7 +57,7 @@ Run the native installer with the USB option. This also adds the bridge to an ex
 .\Install-DartScorator-Native.cmd -UsbKeypad
 ```
 
-Open **Settings → Keypad**, choose the matching COM port, and select **Use this port**. Press a key and check that it appears in the key test. The native launcher starts and stops the bridge with the app, and saves the COM selection in `data\keypad.json`. Subsequent updates keep the bridge enabled. Use `-UsbKeypad` again after an uninstall to restore it with the saved COM selection.
+Open **Settings → Keypad**, choose the matching COM port, and select **Add USB keypad**. Press a key and check that it appears in the key test. The native launcher starts and stops the bridge with the app, and saves the COM selection in `data\keypad.json`. Subsequent updates keep the bridge enabled. Use `-UsbKeypad` again after an uninstall to restore it with the saved COM selection.
 
 The bridge uses the native app's bundled Node.js and listens locally on TCP port 18081 by default. Choose a free TCP port with `-KeypadPort 18082` during setup if needed. If the COM port is busy, stop the other application or DartScorator bridge that is using the keypad. Bridge logs are in `%LOCALAPPDATA%\DartScorator Native\data\keyserver.log` and `keyserver-error.log`.
 
@@ -71,7 +71,7 @@ For unattended setup with permission to install Node.js and npm when needed, run
 .\Install-DartScorator.cmd -Yes -UsbKeypad -InstallNode
 ```
 
-In Dart Scorator, open **Settings → Keypad**, choose the matching COM port, and select **Use this port**. Press a key and check that it appears in the key test. The Start menu shortcut starts the bridge alongside the app, and Windows setup remembers the option on updates. [Node.js downloads](https://nodejs.org/en/download)
+In Dart Scorator, open **Settings → Keypad**, choose the matching COM port, and select **Add USB keypad**. Press a key and check that it appears in the key test. The Start menu shortcut starts the bridge alongside the app, and Windows setup remembers the option on updates. [Node.js downloads](https://nodejs.org/en/download)
 
 ## Set up Vision with real cameras
 

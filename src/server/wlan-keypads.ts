@@ -24,7 +24,7 @@ import { join } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 
 /** The separate firmware authorization key is shared over USB only. Older pairings lack it. */
-interface Pairing { name: string; digest: string; updateKey?: string }
+interface Pairing { name: string; debounce?: number; digest: string; updateKey?: string }
 /** A scorer can reserve one keypad through temporary device outages. */
 interface Screen { channel: string; id: string; admin: boolean }
 
@@ -98,8 +98,8 @@ export function wlanKeypads(directory: string) {
 
   /** Send public identity and routing state, never pairing secrets. */
   function publish() {
-    const pads = [...paired].map(([id, { name }]) => ({
-      id, name, online: devices.has(id), channel: owner(id)?.[1].channel, updating: uploads.has(id),
+    const pads = [...paired].map(([id, { name, debounce = 0 }]) => ({
+      id, name, debounce, online: devices.has(id), channel: owner(id)?.[1].channel, updating: uploads.has(id),
       target: capabilities.get(devices.get(id)!)?.target,
       capacity: capabilities.get(devices.get(id)!)?.capacity
     }));
@@ -125,6 +125,8 @@ export function wlanKeypads(directory: string) {
     const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.socket.remoteAddress ?? "");
     const admin = browser && local && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin ?? "");
     let device = "";
+    // Independent timestamps keep rapid sequences such as Triple, 20 intact.
+    const presses = new Map<string, number>();
     // Give each new connection a full handshake window even just before the heartbeat tick.
     const handshake = setTimeout(() => peer.terminate(), 10000);
     handshake.unref();
@@ -163,8 +165,16 @@ export function wlanKeypads(directory: string) {
           }
           return;
         }
-        if (devices.get(device) === peer && /^[0-9A-RZ]$/.test(line))
-          owner(device)?.[0].send(JSON.stringify({ type: "key", id: device, key: line }));
+        if (devices.get(device) === peer && /^[0-9A-RZ]$/.test(line)) {
+          const now = Date.now();
+          if (now - (presses.get(line) ?? 0) < (paired.get(device)?.debounce ?? 0)) return;
+          presses.set(line, now);
+          const target = owner(device);
+          if (target) target[0].send(JSON.stringify({ type: "key", id: device, key: line }));
+          else for (const [client, info] of screens) {
+            if (!info.channel) client.send(JSON.stringify({ type: "test-key", id: device, key: line }));
+          }
+        }
         return;
       }
       try {
@@ -176,7 +186,7 @@ export function wlanKeypads(directory: string) {
             const hash = digest(msg.token);
             const setup = pending.get(id);
             if (setup && setup.expires > Date.now() && setup.digest === hash) {
-              save(id, { name: setup.name, digest: hash, updateKey: setup.updateKey });
+              save(id, { name: setup.name, debounce: paired.get(id)?.debounce, digest: hash, updateKey: setup.updateKey });
               pending.delete(id);
               for (const [client, info] of screens)
                 if (info.admin) client.send(JSON.stringify({ type: "paired", id }));
@@ -205,6 +215,10 @@ export function wlanKeypads(directory: string) {
           return startUpload(peer, id, msg.size, msg.hash, msg.target);
         } else if (id && uploads.has(id)) {
           peer.send(JSON.stringify({ type: "denied" }));
+        } else if (!screen.channel && paired.has(id) && msg.type === "configure" &&
+                   typeof msg.name === "string" && msg.name.trim() && msg.name.length <= 40 &&
+                   Number.isInteger(msg.debounce) && msg.debounce >= 0 && msg.debounce <= 500) {
+          save(id, { ...paired.get(id)!, name: msg.name.trim(), debounce: msg.debounce });
         } else if (screen.admin && id && msg.type === "pair" && typeof msg.name === "string" &&
                    msg.name.trim() && msg.name.length <= 40 && !owner(id)) {
           const token = randomBytes(32).toString("hex");

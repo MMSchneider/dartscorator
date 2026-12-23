@@ -144,8 +144,16 @@ equal(peer.sent[0].channel, "t1-b2", "the subscription identifies its own board"
 peer.receive({ type: "keypad-assignment", channel: "t1-b1", here: false });
 peer.receive({ type: "keypress", data: "J" });
 equal(throws.length, 0, "Board 2 ignores input while Board 1 owns the keypad");
-context.toggleHardwareKeypad();
-equal(peer.sent.at(-1).action, "scorer-use", "the toggle asks the bridge to move the keypad here");
+const selector = { replaceChildren() {}, add() {} };
+context.document.getElementById = name => name === "hardware-keypad" ? selector : null;
+context.Option = class {};
+context.location = { protocol: "http:", host: "localhost:3000" };
+const saved = new Map();
+context.localStorage = context.sessionStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
+context.initPicker();
+selector.value = "usb:legacy";
+selector.onchange();
+equal(peer.sent.at(-1).action, "scorer-use", "the picker asks the bridge to move the keypad here");
 peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
 peer.receive({ type: "keypress", data: "J\r\n" });
 equal(throws[0], 20, "the tournament scorer applies a USB keypad character received from the bridge");
@@ -182,7 +190,7 @@ function verifyBridgeAssignment() {
     client.send = message => received.push(JSON.parse(message));
     bridge.clients.add(client);
     bridge.emit("connection", client);
-    const control = action => client.emit("message", JSON.stringify({ type: "keypad-control", action, channel }));
+    const control = (action, id) => client.emit("message", JSON.stringify({ type: "keypad-control", action, channel, id }));
     control("scorer-join");
     return {
       control,
@@ -221,6 +229,13 @@ function verifyBridgeAssignment() {
   next.control("scorer-release");
   vm.runInContext('routeKeypress("J")', bridgeContext);
   equal(next.keys(), "K", "releasing the keypad leaves no active scorer");
+  vm.runInContext('profiles.set("left", {debounce:500}); profiles.set("right", {debounce:500})', bridgeContext);
+  first.control("scorer-use", "left");
+  next.control("scorer-use", "right");
+  first.control("scorer-use", "right");
+  vm.runInContext('routeKeypress("J","left");routeKeypress("J","left");routeKeypress("Q","left");routeKeypress("J","right")', bridgeContext);
+  equal(first.keys(), "JJQ", "USB debounces only identical keys without losing the previous assignment on conflict");
+  equal(next.keys(), "KJ", "another serial keypad independently accepts the same key");
 }
 
 verifyBridgeAssignment();
@@ -230,12 +245,12 @@ async function checkBluetooth() {
   throws.length = 0;
   peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
   peer.receive({ type: "keypress", data: "J" });
-  const button = {};
+  context.chooseKeypad("");
   const input = { async startNotifications() {} };
   const writes = [];
   const output = { async writeValueWithResponse(bytes) { writes.push(bytes); } };
   let dropped;
-  const device = {
+  const device = { id: "ble1", name: "Blue",
     addEventListener(type, handler) { dropped = handler; },
     removeEventListener() { dropped = null; },
     gatt: {
@@ -247,8 +262,10 @@ async function checkBluetooth() {
   };
   context.TextEncoder = TextEncoder;
   context.window.navigator = { bluetooth: { async requestDevice() { return device; } } };
-  context.enableBleKeypad(button);
-  await button.onclick();
+  context.navigator = context.window.navigator;
+  vm.runInContext(fs.readFileSync("js/bluetoothKeypads.js", "utf8"), context);
+  selector.value = "pair";
+  await selector.onchange();
   await new Promise(setImmediate);
   const event = { target: { value: new DataView(Uint8Array.of(74).buffer) } };
   input.oncharacteristicvaluechanged(event);
@@ -264,29 +281,19 @@ async function checkBluetooth() {
   dropped();
   input.oncharacteristicvaluechanged(event);
   usb.emit("message", { data: '{"type":"keypress","data":"1"}' });
-  equal(throws.length, 3, "stale notifications are ignored");
-  equal(throws[2], 1, "USB resumes on loss");
+  equal(throws.length, 2, "stale BLE notifications and unrelated serial input are ignored");
   await reconnect();
   input.oncharacteristicvaluechanged(event);
-  equal(throws[3], 20, "reconnect restores notifications");
-  await button.onclick();
+  equal(throws[2], 20, "reconnect restores notifications");
+  context.chooseKeypad("");
   equal(reconnect, null, "manual disconnect cancels retries");
-  await button.onclick();
-  await new Promise(setImmediate);
-  peer.receive({ type: "keypad-assignment", channel: "t1-b1", here: false });
   input.oncharacteristicvaluechanged(event);
-  equal(throws.length, 4, "moving the keypad to another board stops BLE scoring");
+  equal(throws.length, 3, "released Bluetooth devices cannot score");
   equal(context.gameData.keyserverConnected, false, "the previous board loses feedback access");
 }
 
 /** Verify exclusive scoring and feedback through a radio outage with a connected USB bridge. */
 function checkWlan() {
-  const selector = { replaceChildren() {}, add() {} };
-  context.document.getElementById = name => name === "wlanKeypad" ? selector : null;
-  context.location = { protocol: "http:", host: "localhost:3000" };
-  const saved = new Map();
-  context.sessionStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
-  context.Option = class {};
   context.listenWlan();
   const client = FakeWebSocket.instances.at(-1);
   client.readyState = FakeWebSocket.OPEN;
@@ -297,7 +304,7 @@ function checkWlan() {
   const inventory = (selected, online) => send({ type: "pads", selected, pads: [{ name: "Left", id, online }] });
   inventory("", true);
   equal(client.sent.length, 1, "a tournament screen must explicitly select its keypad");
-  selector.value = id;
+  selector.value = "wifi:" + id;
   selector.onchange();
   equal(client.sent.at(-1).id, id, "selection uses the stable ID");
   inventory(id, true);
@@ -314,7 +321,10 @@ function checkWlan() {
   inventory(id, true);
   send({ type: "key", id, key: "K" });
   equal(throws.at(-1), 25, "reconnecting restores the selected device");
+  equal(saved.get("dartscorator.keypad:t1-b2"), "wifi:" + id, "the saved choice is board specific");
+  context.chooseKeypad("usb:legacy");
   inventory("", true);
+  peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
   peer.receive({ type: "keypress", data: "1" });
   equal(throws.at(-1), 1, "releasing WLAN restores USB");
 }

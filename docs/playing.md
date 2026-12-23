@@ -209,7 +209,9 @@ More than one phone can be connected, but agree who is entering the darts. If tw
 
 A compatible Dartkeypad provides physical buttons for the same scoring actions. Connect the keypad to the host and enable its bridge. A normal USB number pad is not automatically the same device. [Linux keypad setup](install.md#add-a-hardware-keypad) · [Windows keypad setup](windows-install.md#set-up-a-usb-dartkeypad)
 
-In a tournament, select **Use hardware keypad here** in the game menu of the board you want. Its button turns green and says **Hardware keypad here**. The other scoring screens show the selected board in red. To move the keypad during a match, press the keypad button on the destination board. Press the green button to release it. The bridge remembers your board between matches until you move or release the keypad, or restart the bridge.
+In **Settings → Keypad**, add each USB serial port, set up WLAN, or pair a Bluetooth keypad. Give each device a name, such as **Left board**, and select **Save**. If one press sometimes scores twice, increase that device’s **Debounce** interval in small steps. It filters repeats of the same key. Too high a value can drop intentional repeats.
+
+Choose the device by name in the game menu or in **Keypads** on each half of a split screen. This browser remembers the choice per board. Select **No hardware keypad** before moving a device or testing it. The combined key test shows input from unassigned USB and WLAN devices. For Bluetooth, select **Start test** and then **Stop test** when finished. Bluetooth requires a supported browser on localhost or HTTPS and may ask you to pair again.
 
 ### Pair with a tournament board
 
@@ -326,7 +328,7 @@ Saved players retain their identity for statistics. Guests can join the event wi
 
 ![Board 1 page with ready matches, keypad QR codes and connected-device information](images/tournament-board.png)
 
-**Two boards on one screen.** Choose **Two-board theme** in a running tournament to score boards 1 and 2. To pick a different pair, choose **Score a match** and select the two board numbers. Open **Keypads** on each half to pair a separate phone or select a WLAN keypad. The USB bridge can serve one board at a time. **Switch sides** moves the scores and result screens together with their keypad assignments.
+**Two boards on one screen.** Choose **Two-board theme** in a running tournament to score boards 1 and 2. To pick a different pair, choose **Score a match** and select the two board numbers. Open **Keypads** on each half to pair a separate phone or select a named hardware keypad. Each board can use a separate device. **Switch sides** moves the scores and result screens together with their keypad assignments.
 
 Press the number beside a pairing to preview it on that board. Press the same number again or use **OK** to play. **Undo** cancels the preview. For longer lists use 19 and 20 to change pages. After a match, accept the result with **OK** to see the next available pairings.
 

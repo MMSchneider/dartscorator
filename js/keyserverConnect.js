@@ -23,108 +23,7 @@ let keyserverReconnectTimer = null;
 let supportsKeypadAssignment = null;
 let keypadAssignment = null;
 let keypadDeviceConnected = false;
-let keypadSelectionPending = false;
 let lastDisplayedCards = {};
-
-// Direct BLE is scoped to the owning game tab. Keep the USB socket alive for
-// fallback, but accept only one hardware source while notifications are active.
-let bleOutput = null;
-let cancelBle = null;
-const bleButton = window.document?.getElementById("bleKeypad");
-if (bleButton && window.navigator?.bluetooth) {
-  window.addEventListener("load", () => {
-    if (!window.DartScoratorChannel || window.DartScoratorChannel.isMain)
-      enableBleKeypad(bleButton);
-  });
-}
-
-/** Pair on a user gesture and retry the selected Nordic UART device until cancelled. */
-function enableBleKeypad(button) {
-  const serviceId = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
-  let device = null;
-  let retry = null;
-  let generation = 0;
-  button.hidden = false;
-
-  /** Invalidate pending GATT operations and immediately restore USB status. */
-  function disconnected() {
-    generation++;
-    bleOutput = null;
-    syncHardwareKeypad(true);
-    clearTimeout(retry);
-    button.textContent = device ? "Retrying BLE · Cancel" : "Connect BLE keypad";
-    if (device) retry = setTimeout(connect, 3000);
-  }
-
-  /** Subscribe before routing feedback, discarding stale connection attempts. */
-  async function connect() {
-    const current = ++generation;
-    const target = device;
-    try {
-      const server = await target.gatt.connect();
-      if (current !== generation) return;
-      const service = await server.getPrimaryService(serviceId);
-      const output = await service.getCharacteristic(serviceId.replace("0001-", "0002-"));
-      const input = await service.getCharacteristic(serviceId.replace("0001-", "0003-"));
-      await input.startNotifications();
-      if (current !== generation) return;
-      input.oncharacteristicvaluechanged = (event) => {
-        if (current !== generation || wlanSelected) return;
-        const value = event.target.value;
-        if (value.byteLength === 1) processKeypadData(String.fromCharCode(value.getUint8(0)));
-      };
-      // Serialize writes at the minimum ATT payload size. A failed fragment
-      // requires a fresh connection so the next JSON line cannot be appended.
-      let writes = Promise.resolve();
-      bleOutput = (message) => {
-        const bytes = new TextEncoder().encode(JSON.stringify(message) + "\n");
-        writes = writes.then(async () => {
-          for (let i = 0; i < bytes.length && current === generation; i += 20)
-            await output.writeValueWithResponse(bytes.slice(i, i + 20));
-        }).catch(() => {
-          if (current === generation) target.gatt.disconnect();
-        });
-      };
-      button.textContent = "Disconnect BLE keypad";
-      syncHardwareKeypad(true);
-    } catch (error) {
-      if (current !== generation) return;
-      console.error("BLE keypad connection failed", error);
-      if (target.gatt.connected) target.gatt.disconnect();
-      else disconnected();
-    }
-  }
-
-  // Cancel pending device selection as well as active or retrying connections.
-  cancelBle = () => {
-    generation++;
-    if (!device) return;
-    const previous = device;
-    device = null;
-    previous.removeEventListener("gattserverdisconnected", disconnected);
-    previous.gatt.disconnect();
-    disconnected();
-  };
-
-  button.onclick = async () => {
-    if (device) return cancelBle();
-    if (wlanSelected || window.DartScoratorMatchMode?.blocked || window.DartScoratorGameEnded) return;
-    const selection = ++generation;
-    button.disabled = true;
-    try {
-      const selected = await window.navigator.bluetooth.requestDevice({ filters: [{ services: [serviceId] }] });
-      if (selection !== generation) return;
-      device = selected;
-      device.addEventListener("gattserverdisconnected", disconnected);
-      button.textContent = "Connecting BLE · Cancel";
-      connect();
-    } catch (error) {
-      if (error.name !== "NotFoundError") console.error("BLE keypad unavailable", error);
-    } finally {
-      button.disabled = Boolean(wlanSelected || (keypadAssignment?.channel && !keypadAssignment.here));
-    }
-  };
-}
 
 /** Use the configured bridge address, alternating with the kiosk fallback after a disconnect. */
 function getWebSocketUrl() {
@@ -145,71 +44,140 @@ function getWebSocketUrl() {
   return url;
 }
 
-/** Reserve one named WLAN keypad per scoring tab, independently of the USB bridge. */
-let wlanPeer = null;
-let wlanRetry;
-let wlanSelected = "";
-let wlanOnline = false;
+// One remembered choice per scoring channel. Prefix IDs to keep transports independent.
+let selector, desired, usbPads, radioPads, bluetoothPads = [];
+let wlanPeer, wlanRetry, wlanSelected = "", wlanOnline = false, pending = "";
+let bleOutput, cancelBle, bleStatus = "";
+/** Keep board choices stable across match IDs, reloads and side swaps. */
+const preferenceKey = () => "dartscorator.keypad:" + window.DartScoratorChannel.channel;
 
-/** Reclaim the tab's selection on reconnect without stealing another scorer's keypad. */
+/** Release previous ownership before routing any input or feedback to a new device. */
+function chooseKeypad(value) {
+  if (value === desired && !value?.startsWith("ble:")) return;
+  if (socket?.readyState === WebSocket.OPEN && (desired?.startsWith("usb:") || keypadAssignment?.here))
+    sendKeypadControl("scorer-release");
+  if (wlanPeer?.readyState === WebSocket.OPEN && desired?.startsWith("wifi:"))
+    wlanPeer.send(JSON.stringify({ type: "select", id: "" }));
+  cancelBle?.();
+  cancelBle = bleOutput = null;
+  bleStatus = pending = wlanSelected = "";
+  wlanOnline = false;
+  keypadAssignment = null;
+  desired = value;
+  try { localStorage.setItem(preferenceKey(), value); } catch (_) { /* Current document only. */ }
+  clearLastDisplayedCards();
+  refreshKeypads();
+}
+
+/** Combine public inventories. A busy saved device waits for release instead of stealing a board. */
+function refreshKeypads() {
+  if (!selector) return;
+  const items = [];
+  for (const [prefix, kind, pads] of [["usb:", "USB", usbPads], ["wifi:", "WLAN", radioPads], ["ble:", "Bluetooth", bluetoothPads]]) {
+    for (const pad of pads || []) {
+      const value = prefix + pad.id;
+      const here = prefix === "usb:" ? keypadAssignment?.here && (keypadAssignment.id ?? "legacy") === pad.id :
+        prefix === "wifi:" ? wlanSelected === pad.id : Boolean(cancelBle && desired === value);
+      const busy = pad.channel && !here;
+      const suffix = pads.filter(p => p.name === pad.name).length > 1 ? " · " + (pad.path || pad.id.slice(-6)) : "";
+      const state = pad.updating ? "Updating" : busy ? "In use · " + pad.channel.replace(/^t\d+-b(\d+)$/, "Board $1") :
+        pad.online === false ? "Offline" : prefix === "ble:" && here ? bleStatus : "";
+      items.push({ ...pad, value, here, blocked: Boolean(busy || pad.updating),
+        label: pad.name + suffix + " · " + kind + (state ? " · " + state : "") });
+    }
+  }
+  if (desired == null && window.DartScoratorChannel.isMain && items.length === 1 &&
+      items[0].online && !items[0].blocked && (usbPads && radioPads || !wlanPeer || !socket || supportsKeypadAssignment === false)) {
+    return chooseKeypad(items[0].value);
+  }
+  const pad = items.find(item => item.value === desired);
+  // A concurrent claim can win between listing and selecting. Retry only after it becomes free.
+  if (pending && (!pad || pad.blocked)) pending = "";
+  const option = new Option("No hardware keypad", "");
+  selector.replaceChildren(option);
+  for (const item of items) {
+    const entry = new Option(item.label, item.value);
+    entry.disabled = item.blocked;
+    selector.add(entry);
+  }
+  if (desired && !pad) selector.add(new Option("Saved keypad · unavailable", desired));
+  if (window.BluetoothKeypads?.available) selector.add(new Option("Pair Bluetooth keypad…", "pair"));
+  selector.value = desired || "";
+  selector.title = pad?.label || "Hardware keypad";
+  if (pad && !pad.here && !pad.blocked && !pending) {
+    if (desired.startsWith("usb:") && supportsKeypadAssignment && socket?.readyState === WebSocket.OPEN) {
+      pending = desired;
+      sendKeypadControl("scorer-use", pad.id === "legacy" ? {} : { id: pad.id });
+    } else if (desired.startsWith("wifi:") && wlanPeer?.readyState === WebSocket.OPEN) {
+      pending = desired;
+      wlanPeer.send(JSON.stringify({ type: "select", id: pad.id }));
+    } else if (desired.startsWith("ble:")) {
+      bleStatus = "Connecting";
+      // Mark the choice before a Bluetooth adapter can report status synchronously.
+      cancelBle = () => {};
+      cancelBle = window.BluetoothKeypads.open(pad.id, processKeypadData, (writer, status) => {
+        bleOutput = writer;
+        bleStatus = status;
+        refreshKeypads();
+      });
+    }
+  }
+  keypadDeviceConnected = Boolean(pad?.online && desired.startsWith("usb:") &&
+    (pad.here || (supportsKeypadAssignment === false && window.DartScoratorChannel.isMain)));
+  syncHardwareKeypad();
+}
+
+/** Restore the previous board choice, including the former session-only WLAN ID. */
+function initPicker() {
+  selector = document.getElementById("hardware-keypad");
+  if (!selector) return;
+  try {
+    desired = localStorage.getItem(preferenceKey());
+    const previous = sessionStorage.getItem("wlanKeypad:" + window.DartScoratorChannel.channel);
+    if (desired == null && previous != null) desired = previous ? "wifi:" + previous : "";
+  } catch (_) { /* Storage is optional. */ }
+  selector.onchange = async () => {
+    if (selector.value !== "pair") return chooseKeypad(selector.value);
+    try {
+      const pad = await window.BluetoothKeypads.choose();
+      window.BluetoothKeypads.save(pad);
+      bluetoothPads = await window.BluetoothKeypads.list();
+      if (selector) chooseKeypad("ble:" + pad.id);
+    } catch (error) {
+      if (error.name !== "NotFoundError") console.warn("Bluetooth unavailable", error);
+    }
+    refreshKeypads();
+  };
+  window.BluetoothKeypads?.list().then(pads => { bluetoothPads = pads; refreshKeypads(); });
+  refreshKeypads();
+}
+
+/** Subscribe to radio inventory independently of the USB bridge's reconnect cycle. */
 function listenWlan() {
-  const selector = document.getElementById("wlanKeypad");
   if (!selector || wlanPeer) return;
   const channel = window.DartScoratorChannel.channel;
-  const storage = "wlanKeypad:" + channel;
   const peer = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wlan-keypads");
   wlanPeer = peer;
-  let initial = true;
-  selector.onchange = () => {
-    selector.disabled = true;
-    peer.send(JSON.stringify({ type: "select", id: selector.value }));
-  };
   peer.onopen = () => peer.send(JSON.stringify({ type: "join", channel }));
   peer.onmessage = ({ data }) => {
     if (peer !== wlanPeer) return;
     const msg = JSON.parse(data);
     if (msg.type === "key" && wlanOnline && msg.id === wlanSelected) processKeypadData(msg.key);
     if (msg.type !== "pads") return;
-    // A single main-board keypad works immediately. Tournament screens always choose explicitly.
-    const single = channel === "main" && msg.pads.length === 1 && msg.pads[0].online;
-    const preferred = sessionStorage.getItem(storage) ?? (single ? msg.pads[0].id : "");
-    if (initial && preferred && msg.pads.some(p => p.id === preferred && !p.channel && !p.updating)) {
-      initial = false;
-      peer.send(JSON.stringify({ type: "select", id: preferred }));
-      return;
-    }
-    initial = false;
-    selector.replaceChildren(new Option("WLAN off · USB / BLE", ""));
-    for (const pad of msg.pads) {
-      const busy = pad.channel && pad.id !== msg.selected;
-      const status = pad.updating ? "updating" : busy ? pad.channel : pad.online ? "online" : "offline";
-      const item = new Option(pad.name + " · " + pad.id.slice(-6) + " · " + status, pad.id);
-      item.disabled = Boolean(busy || pad.updating);
-      selector.add(item);
-    }
-    selector.hidden = !msg.pads.length;
-    selector.disabled = false;
-    selector.value = msg.selected;
-    const online = msg.pads.some(p => p.id === msg.selected && p.online);
-    const changed = wlanSelected !== msg.selected || online !== wlanOnline;
-    wlanSelected = msg.selected;
-    wlanOnline = online;
-    if (wlanSelected || changed) sessionStorage.setItem(storage, wlanSelected);
-    if (changed) {
-      if (wlanSelected) cancelBle?.();
-      clearLastDisplayedCards();
-      syncHardwareKeypad(true);
-    }
+    radioPads = msg.pads;
+    wlanSelected = msg.selected && desired === "wifi:" + msg.selected ? msg.selected : "";
+    wlanOnline = radioPads.some(p => p.id === wlanSelected && p.online);
+    if (pending.startsWith("wifi:") && (msg.selected || radioPads.some(p => "wifi:" + p.id === pending && p.channel))) pending = "";
+    refreshKeypads();
   };
   peer.onclose = () => {
     if (peer !== wlanPeer) return;
     wlanPeer = null;
-    selector.disabled = true;
-    if (wlanSelected) {
-      selector.replaceChildren(new Option("WLAN reconnecting…", ""));
-      wlanOnline = false;
-      syncHardwareKeypad();
-    }
+    radioPads = [];
+    if (pending.startsWith("wifi:")) pending = "";
+    wlanOnline = false;
+    wlanSelected = "";
+    refreshKeypads();
     wlanRetry = setTimeout(listenWlan, 3000);
   };
 }
@@ -239,46 +207,11 @@ function sendKeypadControl(action, fields = {}) {
   socket.send(JSON.stringify({ type: "keypad-control", action, ...fields }));
 }
 
-/** Reflect the bridge's current assignment in the game menu and name the board receiving input. */
-function renderHardwareKeypad() {
-  const button = document.getElementById("hardwareKeypadButton");
-  if (!button) return;
-  const text = window.DartScoratorLanguage.text;
-  const here = Boolean(keypadAssignment?.here);
-  const channel = keypadAssignment?.channel;
-  const board = /^t\d+-b([1-4])$/.exec(channel)?.[1];
-  const otherBoard = channel && channel !== window.DartScoratorChannel.channel;
-  const useHere = text("Use hardware keypad here");
-  let label = useHere;
-  let title = useHere;
-  if (here) {
-    label = text(keypadDeviceConnected ? "Hardware keypad here" : "Keypad here · disconnected");
-    title = text("Release the hardware keypad");
-  } else if (channel) {
-    if (otherBoard && board) label = text("Keypad on Board {board}", { board });
-    else if (otherBoard && channel === "main") label = text("Keypad on main board");
-    else label = text("Keypad on another screen");
-    title = text("Move the hardware keypad to this board");
-  }
-  if (!keypadAssignment) {
-    label = text(supportsKeypadAssignment === false ? "Update keypad bridge" : "Hardware keypad offline");
-    title = label;
-  }
-  button.hidden = Boolean(wlanSelected);
-  button.querySelector("span").textContent = keypadSelectionPending ? text("Moving keypad…") : label;
-  button.disabled = Boolean(wlanSelected) || !keypadAssignment || keypadSelectionPending;
-  button.title = title;
-  button.setAttribute("aria-pressed", String(here));
-  button.dataset.assignment = here ? (keypadDeviceConnected ? "here" : "disconnected") : channel ? "elsewhere" : "";
-}
-
 /** Start or stop the scoring input and restore the device output when the assignment becomes usable. */
 function syncHardwareKeypad(transportChanged = false) {
   const wasConnected = gameData.keyserverConnected;
   const legacyMain = supportsKeypadAssignment === false && window.DartScoratorChannel.isMain;
-  if (bleButton) bleButton.disabled = Boolean(wlanSelected || (keypadAssignment?.channel && !keypadAssignment.here));
-  gameData.keyserverConnected = wlanSelected ? wlanOnline : Boolean(bleOutput || (keypadDeviceConnected && (keypadAssignment?.here || legacyMain)));
-  renderHardwareKeypad();
+  gameData.keyserverConnected = Boolean(wlanOnline || bleOutput || (keypadDeviceConnected && (keypadAssignment?.here || legacyMain)));
   if ((transportChanged || !wasConnected) && gameData.keyserverConnected) {
     welcomeKeyserver();
     if (window.boardMenuKey) return;
@@ -290,14 +223,6 @@ function syncHardwareKeypad(transportChanged = false) {
       if (multiplier === 2 || multiplier === 3) blinkButton(multiplier + 22, 200, 255, 255, 255, true);
     }
   }
-}
-
-/** Ask the bridge to move the keypad to this screen or release it if it is already here. */
-function toggleHardwareKeypad() {
-  if (!keypadAssignment || keypadSelectionPending || socket?.readyState !== WebSocket.OPEN) return;
-  keypadSelectionPending = true;
-  renderHardwareKeypad();
-  sendKeypadControl(keypadAssignment.here ? "scorer-release" : "scorer-use");
 }
 
 // Key characters of the Dartkeypad and what they mean. The hardware keypad (through the keyserver) and the
@@ -392,8 +317,8 @@ async function listenToRemoteKeys() {
 /** Subscribe a scoring page to assignment updates. The bridge sends USB keys only to the owner. */
 function listenToKeyserver() {
   if (socket || window.DartScoratorMatchMode?.blocked || window.DartScoratorGameEnded) return;
+  if (!selector) initPicker();
   listenWlan();
-  document.getElementById("hardwareKeypadButton")?.addEventListener("click", toggleHardwareKeypad);
   gameData.serverIP = window.location.hostname;
   const peer = new WebSocket(getWebSocketUrl());
   socket = peer;
@@ -405,17 +330,17 @@ function listenToKeyserver() {
       if (data.type === "keypad-status") {
         const joined = supportsKeypadAssignment === true;
         supportsKeypadAssignment = data.scoringAssignment === true;
-        keypadDeviceConnected = data.connected === true;
-        if (supportsKeypadAssignment && !joined) sendKeypadControl("scorer-join", { channel: window.DartScoratorChannel.channel });
-        syncHardwareKeypad();
+        usbPads = data.pads || [{ id: "legacy", name: data.activePort || "USB keypad", online: data.connected }];
+        if (supportsKeypadAssignment && !joined) sendKeypadControl("scorer-join", { channel: window.DartScoratorChannel.channel, multi: true });
+        if (selector) refreshKeypads();
+        else { keypadDeviceConnected = data.connected; syncHardwareKeypad(); }
       } else if (data.type === "keypad-assignment") {
         keypadAssignment = data;
-        // A USB-connected BLE keypad can otherwise score on two boards.
-        if (bleButton) bleButton.disabled = Boolean(wlanSelected || (data.channel && !data.here));
-        if (data.channel && !data.here) cancelBle?.();
-        keypadSelectionPending = false;
-        syncHardwareKeypad();
-      } else if (data.type === "keypress" && !wlanSelected && !bleOutput && gameData.keyserverConnected) {
+        if (pending.startsWith("usb:") && data.here) pending = "";
+        if (selector) refreshKeypads();
+        else syncHardwareKeypad();
+      } else if (data.type === "keypress" && gameData.keyserverConnected &&
+          (!selector || (desired?.startsWith("usb:") && keypadDeviceConnected && (!data.id || desired === "usb:" + data.id)))) {
         processKeypadData(data.data);
       }
     } catch (error) {
@@ -449,8 +374,13 @@ function stopListeningToKeyserver(bridgeLost = false) {
     wlanOnline = false;
     cancelBle?.();
   }
-  if (bleButton) bleButton.disabled = false;
-  keypadSelectionPending = false;
+  usbPads = bridgeLost ? [] : undefined;
+  if (pending.startsWith("usb:")) pending = "";
+  if (!bridgeLost) {
+    selector = radioPads = undefined;
+    cancelBle = bleOutput = null;
+    pending = "";
+  } else refreshKeypads();
   if (gameData) syncHardwareKeypad();
 }
 

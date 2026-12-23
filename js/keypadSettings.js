@@ -81,15 +81,129 @@
     return true;
   }
 
+  /** Reuse one editor per physical device, retaining unsaved values across status refreshes. */
+  function editor(type, pad, save) {
+    const key = type + ":" + pad.id;
+    const form = document.createElement("form");
+    form.className = "keypad-editor";
+    form.innerHTML = '<label>Keypad name<input class="form-control" maxlength="40" required></label>' +
+      '<label>Debounce · <output></output><input class="form-range" type="range" min="0" max="500" step="10"></label>' +
+      '<button class="btn btn-outline-primary" type="submit" disabled>Save</button>';
+    const [name, delay] = form.querySelectorAll("input");
+    const button = form.querySelector("button");
+    const draft = drafts.get(key) || pad;
+    name.value = draft.name;
+    delay.value = draft.debounce || 0;
+    const update = () => {
+      form.querySelector("output").textContent = delay.value + " ms";
+      button.disabled = !name.value.trim() || (name.value === pad.name && Number(delay.value) === (pad.debounce || 0));
+    };
+    update();
+    form.oninput = () => {
+      drafts.set(key, { name: name.value, debounce: Number(delay.value) });
+      update();
+    };
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!name.value.trim()) return;
+      drafts.delete(key);
+      save({ id: pad.id, name: name.value.trim(), debounce: Number(delay.value) });
+    };
+    return form;
+  }
+  const drafts = new Map();
+
+  /** List all enabled serial adapters separately from the port picker used to add another one. */
+  function renderUsb(pads) {
+    const list = document.getElementById("usb-list");
+    const snapshot = JSON.stringify(pads);
+    if (list.dataset.snapshot === snapshot) return;
+    list.dataset.snapshot = snapshot;
+    list.replaceChildren();
+    for (const pad of pads) {
+      const row = document.createElement("div");
+      row.className = "border-bottom py-3";
+      row.textContent = pad.path + " · " + (pad.online ? "Connected" : "Offline") + " · " + (pad.channel || "Unassigned");
+      row.append(editor("usb", pad, changes => sendControl("configure", changes)));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn btn-sm btn-outline-secondary mt-2";
+      remove.textContent = "Remove USB keypad";
+      remove.disabled = Boolean(pad.channel);
+      remove.onclick = () => sendControl("remove", { id: pad.id });
+      row.append(remove);
+      list.append(row);
+    }
+  }
+
+  /** Bluetooth permissions and simultaneous test connections are scoped to this browser. */
+  function bluetoothSettings() {
+    const api = window.BluetoothKeypads;
+    const add = document.getElementById("ble-add");
+    const notice = document.getElementById("ble-status");
+    const list = document.getElementById("ble-list");
+    if (!api?.available) {
+      add.disabled = true;
+      notice.textContent = "Bluetooth requires a supported browser with Web Bluetooth on localhost or HTTPS.";
+      return;
+    }
+    const tests = new Map();
+    /** Rebuild the local Bluetooth inventory, keeping independent test subscriptions. */
+    const draw = async () => {
+      const pads = await api.list();
+      list.replaceChildren();
+      for (const pad of pads) {
+        const row = document.createElement("div");
+        row.className = "py-2";
+        row.textContent = "Bluetooth · " + pad.id.slice(-6);
+        row.append(editor("ble", pad, changes => {
+          Object.assign(pad, changes);
+          api.save(pad);
+          draw();
+        }));
+        const test = document.createElement("button");
+        test.className = "btn btn-sm btn-outline-secondary mt-2";
+        test.textContent = tests.has(pad.id) ? "Stop test" : "Start test";
+        test.onclick = () => {
+          if (tests.has(pad.id)) {
+            tests.get(pad.id)();
+            tests.delete(pad.id);
+            test.textContent = "Start test";
+          } else {
+            test.textContent = "Stop test";
+            tests.set(pad.id, api.open(pad.id, code => showKeypress(code, pad.name + " · Bluetooth"),
+              (_, state) => { notice.textContent = pad.name + " · " + state; }));
+          }
+        };
+        row.append(test);
+        list.append(row);
+      }
+    };
+    add.onclick = async () => {
+      try { api.save(await api.choose()); await draw(); }
+      catch (error) { if (error.name !== "NotFoundError") notice.textContent = error.message; }
+    };
+    /** Release all test connections when the user leaves keypad settings. */
+    const stop = () => {
+      for (const release of tests.values()) release();
+      tests.clear();
+      draw();
+    };
+    window.addEventListener("pagehide", stop);
+    document.getElementById("tab-keypad").addEventListener("hidden.bs.tab", stop);
+    draw();
+  }
+
+  /** Offer only serial ports not already in use by configured keypads. */
   function renderPorts(data) {
     const priorValue = portSelect.value;
-    const ports = Array.isArray(data.ports) ? data.ports : [];
+    const ports = (data.ports || []).filter(port => !data.pads?.some(pad => pad.online && pad.path === port.path));
     portSelect.replaceChildren();
 
     if (!ports.length) {
       const option = document.createElement("option");
       option.value = "";
-      option.textContent = t("No USB serial devices found");
+      option.textContent = data.ports?.length ? "All detected ports added" : t("No USB serial devices found");
       portSelect.append(option);
       portSelect.disabled = true;
       connectButton.disabled = true;
@@ -103,12 +217,13 @@
       portSelect.append(option);
     }
 
-    const desired = data.selectedPort || priorValue;
+    const desired = priorValue || data.selectedPort;
     if (desired && ports.some((port) => port.path === desired)) portSelect.value = desired;
     portSelect.disabled = false;
     connectButton.disabled = false;
   }
 
+  /** Refresh bridge diagnostics and named devices without losing an edited profile. */
   function renderStatus(data) {
     status = data;
     clearTimeout(bridgeTimeout);
@@ -116,13 +231,18 @@
     setIndicator(bridgeStatus, "Bridge reachable", "connected");
     renderPorts(data);
 
-    if (data.connected) {
+    renderUsb(data.pads || []);
+    if (data.pads?.length) {
+      const count = data.pads.filter(pad => pad.online).length;
+      setIndicator(usbStatus, count + " of " + data.pads.length + " connected", count ? "connected" : "pending");
+      portDetails.textContent = "Only add serial ports connected to a dart keypad. Added ports are remembered after restart.";
+    } else if (data.connected) {
       setIndicator(usbStatus, t("Connected on {port}", { port: data.activePort }), "connected");
       portDetails.textContent = t("{port} is open at {baud} baud. The selection is remembered after restarts.",
         { port: data.activePort, baud: data.baudRate || 115200 });
     } else if (data.ports && data.ports.length) {
       setIndicator(usbStatus, "Device found, not connected", "pending");
-      portDetails.textContent = t("Choose the keypad's port, then select Use this port.");
+      portDetails.textContent = t("Choose the keypad's port, then select Add USB keypad.");
     } else {
       setIndicator(usbStatus, "No USB serial device found", "");
       portDetails.textContent = t("Plug in the keypad, wait a few seconds, then select Refresh.");
@@ -133,6 +253,7 @@
 
   function showBridgeUnavailable() {
     status = null;
+    renderUsb([]);
     setIndicator(bridgeStatus, "Bridge unavailable", "");
     setIndicator(usbStatus, "Cannot check USB", "");
     portSelect.replaceChildren(new Option(t("Keypad bridge is not reachable"), ""));
@@ -145,24 +266,26 @@
     showMessage(message, "danger");
   }
 
-  function showKeypress(value) {
+  /** Display the last accepted input and up to 20 recent device-labelled presses. */
+  function showKeypress(value, source = "USB") {
     const raw = String(value).trim().replace(/[\x00-\x1f\x7f-\x9f]/g, "");
     if (!raw) return;
     const name = t(keyNames[raw] || "Unknown key");
     testEmpty.classList.add("d-none");
     testCurrent.classList.remove("d-none");
     testKey.textContent = raw;
-    testName.textContent = name;
+    testName.textContent = source + " · " + name;
     testTime.textContent = t("Received {time}", { time: new Date().toLocaleTimeString(window.DartScoratorLanguage?.language) });
 
     const item = document.createElement("span");
     item.className = "keypad-test-history-key";
-    item.textContent = `${raw} · ${name}`;
+    item.textContent = `${source} · ${raw} · ${name}`;
     item.title = new Date().toLocaleString();
     testHistory.prepend(item);
     while (testHistory.children.length > 20) testHistory.lastElementChild.remove();
   }
 
+  /** Reconnect to the host serial bridge independently of the radio inventory. */
   function connect() {
     clearTimeout(reconnectTimer);
     clearTimeout(bridgeTimeout);
@@ -181,7 +304,7 @@
       try {
         const data = JSON.parse(event.data);
         if (data.type === "keypad-status") renderStatus(data);
-        if (data.type === "keypress" || (data.data !== undefined && !data.type)) showKeypress(data.data);
+        if (data.type === "keypress" || (data.data !== undefined && !data.type)) showKeypress(data.data, data.name ? data.name + " · USB" : "USB");
       } catch (_) {
         // Ignore non-JSON firmware/debug messages.
       }
@@ -204,7 +327,7 @@
     connectButton.disabled = true;
     showMessage(t("Connecting to {port}…", { port: portSelect.value }), "info");
     sendControl("select", { port: portSelect.value });
-    setTimeout(() => { connectButton.disabled = !status || !(status.ports || []).length; }, 750);
+    setTimeout(() => { connectButton.disabled = !status || !portSelect.value; }, 750);
   });
 
   clearButton.addEventListener("click", () => {
@@ -348,6 +471,7 @@
     }
 
     /** Display names as text and retain the full hardware ID for duplicate names. */
+    /** Render public WLAN profiles and show local provisioning actions only when available. */
     function render() {
       const list = field("list");
       list.replaceChildren();
@@ -372,7 +496,7 @@
             button.textContent = "Update firmware";
             button.onclick = () => choose.click();
             row.append(button);
-          } else if (pad.online) row.append(" · USB upgrade or pairing required");
+          } else if (pad.online) row.append(" · Firmware updates via USB");
 
           const forget = document.createElement("button");
           forget.type = "button";
@@ -384,6 +508,8 @@
           };
           row.append(forget);
         }
+        if (!pad.updating) row.append(editor("wifi", pad, changes =>
+          peer.send(JSON.stringify({ type: "configure", ...changes }))));
         list.append(row);
       }
       if (!pads.length) list.textContent = "No WLAN keypads paired yet.";
@@ -406,6 +532,7 @@
       peer.onmessage = ({ data }) => {
         const msg = JSON.parse(data);
         updateProgress(msg);
+        if (msg.type === "test-key") showKeypress(msg.key, (pads.find(p => p.id === msg.id)?.name || msg.id) + " · WLAN");
         if (msg.type === "setup") {
           admin = msg.admin && Boolean(navigator.serial);
           start.disabled = !admin;
@@ -472,6 +599,7 @@
     watch();
   }
 
+  bluetoothSettings();
   wlanSettings();
   connect();
 })();

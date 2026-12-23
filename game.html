@@ -69,7 +69,6 @@
             <span>Menu</span>
           </button>
           <div id="gameMenu" class="title-buttons" role="navigation" aria-label="Game menu">
-            <button type="button" class="btn btn-secondary back-button" id="bleKeypad" hidden>Connect BLE keypad</button>
             <a href="help.html#entering-darts-and-fixing-mistakes" class="btn btn-secondary back-button" target="dartscorator-help" rel="noopener" title="Open Help in a separate tab; keep this game open"><i class="fas fa-circle-question" aria-hidden="true"></i> Help</a>
             <select
               id="gameThemeSelect"
@@ -105,11 +104,7 @@
             >
               <i class="fas fa-mobile-screen-button" aria-hidden="true"></i> Connect Phone
             </button>
-            <select id="wlanKeypad" aria-label="WLAN keypad for this board" class="custom-select custom-select-sm theme-select" hidden></select>
-            <button id="hardwareKeypadButton" class="btn btn-secondary back-button" type="button" aria-pressed="false" disabled>
-              <i class="fas fa-plug" aria-hidden="true"></i>
-              <span aria-live="polite">Hardware keypad offline</span>
-            </button>
+            <select id="hardware-keypad" aria-label="Hardware keypad" class="custom-select custom-select-sm theme-select"></select>
             <button
               id="gameSoundButton"
               class="btn btn-secondary back-button"
@@ -378,6 +373,7 @@
     <script src="/js/channel.js"></script>
     <script src="/js/containerFallback.js"></script>
     <script src="/js/resultView.js"></script>
+    <script src="./js/bluetoothKeypads.js"></script>
     <script src="/js/keyserverConnect.js"></script>
     <script src="/js/audio.js"></script>
     <script src="/js/playerCards.js"></script>
