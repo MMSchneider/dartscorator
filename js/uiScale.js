@@ -32,6 +32,10 @@
   let value = normalize(preferences?.defaults.scale || 100);
   try { value = normalize(localStorage.getItem(KEY) || value); } catch (_) { /* Storage may be unavailable. */ }
 
+  // The host and its frames each have a viewport. Scaling both would compound zoom.
+  let splitView = Boolean(window.frameElement?.dataset.splitBoard);
+
+  /** Set responsive breakpoints using the effective viewport in CSS pixels. */
   function updateLayout() {
     const root = document.documentElement;
     // CSS zoom changes the room for the UI without changing viewport media queries.
@@ -43,12 +47,13 @@
     root.toggleAttribute("data-ui-short", height <= 520);
   }
 
+  /** Apply the page scale, preserving browser and server preferences in split view. */
   function apply(next, save = true) {
-    value = normalize(next);
+    value = splitView ? 100 : normalize(next);
     document.documentElement.style.zoom = `${value}%`;
     document.documentElement.style.setProperty("--ui-scale", String(value / 100));
     updateLayout();
-    if (save) {
+    if (save && !splitView) {
       try { localStorage.setItem(KEY, String(value)); } catch (_) { /* Keep the setting for this page. */ }
       preferences?.save("scale", value);
     }
@@ -67,7 +72,13 @@
     window.dispatchEvent(new CustomEvent("dartscorator:scale", { detail: { value } }));
   }
 
-  window.DartScoratorUIScale = { get: () => value, set: apply, min: MIN, max: MAX, step: STEP };
+  /** Lock the host only after the tournament confirms a valid board pair. */
+  function enterSplitView() {
+    splitView = true;
+    apply(100, false);
+  }
+
+  window.DartScoratorUIScale = { enterSplitView, get: () => value, set: apply, min: MIN, max: MAX, step: STEP };
   window.addEventListener("resize", updateLayout);
   apply(value, false);
   document.addEventListener("DOMContentLoaded", () => {

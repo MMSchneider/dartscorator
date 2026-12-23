@@ -919,16 +919,17 @@ body {
   border-radius: 12px 12px 0 0;
 }
 
+/* Commentary navigates to a page. Match the tabs without registering it as a Bootstrap pane. */
 .settings-page-link {
   display: block;
-  border: 1px solid transparent;
+  border: var(--bs-nav-tabs-border-width) solid transparent;
+  margin-bottom: calc(-1 * var(--bs-nav-tabs-border-width));
   text-decoration: none;
 }
 
 .settings-page-link:hover,
 .settings-page-link:focus-visible {
-  color: var(--text);
-  background: var(--surface);
+  border-color: var(--bs-nav-tabs-link-hover-border-color);
 }
 
 .settings-tabs .nav-link.active {
@@ -954,15 +955,6 @@ body {
     font-size: 1rem;
     padding: 0.7rem 1rem;
   }
-}
-
-.commentary-page .nav-pills .nav-link {
-  color: var(--text);
-}
-
-.commentary-page .nav-pills .nav-link.active {
-  color: var(--bg);
-  background-color: var(--accent);
 }
 
 .commentary-page .form-select {
@@ -1840,14 +1832,14 @@ body {
 
 /* Only the Settings navigation needs a wider row. Keep the game setup tabs independent. */
 .app-main-single.settings-main { max-width: 1500px; }
-#settings-tabs {
+.settings-main .settings-tabs {
   flex-wrap: nowrap;
   white-space: nowrap;
   overflow-x: auto;
 }
-#settings-tabs .nav-item { flex: none; }
+.settings-main .settings-tabs > :is(.nav-item, .nav-link) { flex: none; }
 @media (min-width: 576px) {
-  #settings-tabs :is(.nav-link, .settings-page-link) {
+  .settings-main .settings-tabs :is(.nav-link, .settings-page-link) {
     padding-inline: clamp(.65rem, 1.35vw, 1.5rem);
   }
   .dual-actions { flex: none; }

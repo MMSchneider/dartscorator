@@ -1,5 +1,6 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Configure commentary, voices, clips and playback diagnostics. -->
 <html lang="en" data-bs-theme="dark">
 <head>
     <link rel="stylesheet" href="./css/appMessages.css" />
@@ -15,8 +16,8 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
   <link rel="stylesheet" href="./css/settings.css">
 </head>
-<body class="commentary-page">
-  <main class="container py-4">
+<body class="dark-mode commentary-page">
+  <main class="app-main app-main-single settings-main">
     <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
       <h1 class="h3 mb-0">Dynamic Commentary</h1>
       <nav class="d-flex flex-wrap gap-2" aria-label="Commentary navigation">
@@ -27,7 +28,7 @@
     <p id="commentary-status" class="small" role="status" aria-live="polite">Loading commentary settings…</p>
     <p id="commentary-preparation-status" class="small" role="status" hidden></p>
     <fieldset id="commentary-controls" disabled>
-      <nav class="nav nav-pills gap-1 mb-3" role="tablist" aria-label="Commentary settings">
+      <nav class="nav nav-tabs settings-tabs" role="tablist" aria-label="Commentary settings">
         <button class="nav-link active" id="general-tab" data-bs-toggle="tab" data-bs-target="#general" type="button" role="tab" aria-controls="general" aria-selected="true">General</button>
         <button class="nav-link" id="voice-tab" data-bs-toggle="tab" data-bs-target="#voice" type="button" role="tab" aria-controls="voice" aria-selected="false">Voice</button>
         <button class="nav-link" id="library-tab" data-bs-toggle="tab" data-bs-target="#library" type="button" role="tab" aria-controls="library" aria-selected="false">Library</button>
@@ -37,8 +38,8 @@
       <div class="tab-content">
         <section class="tab-pane show active panel" id="general" role="tabpanel" aria-labelledby="general-tab">
           <form id="commentary-general">
-            <div class="d-flex flex-wrap align-items-center mb-3">
-              <label class="form-check form-switch mb-0"><input name="enabled" class="form-check-input" type="checkbox"> Enable dynamic commentary</label>
+            <div class="panel-head">
+              <label class="form-check form-switch settings-row-title mb-0"><input name="enabled" class="form-check-input" type="checkbox"> Enable dynamic commentary</label>
               <button type="button" class="info-btn" aria-label="About Dynamic commentary" data-info-title="Dynamic commentary"
                 data-info="Adds spoken reactions to the match. For example, a 180 might get “Three perfect darts!” Score calls and event sounds play first. You can override these defaults for the next game from the start page."><i class="fas fa-circle-info" aria-hidden="true"></i></button>
             </div>

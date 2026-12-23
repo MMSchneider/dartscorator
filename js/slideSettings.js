@@ -16,9 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Slides tab part of the Display settings: which slides the displays show, in which order and for how many seconds - for the
-// display of a single game and for the displays of a tournament. Stored by php/display_slides.php, used by js/displayGame.js and
-// js/displayTournament.js.
+// Live View edits the selection, order and duration of game and tournament slides.
+// The Node service stores these settings for the corresponding audience displays.
 (function () {
   "use strict";
 
@@ -269,6 +268,7 @@
     save();
   });
 
+  /** Refresh slide controls on first opening Live View and each return to it. */
   async function load() {
     try {
       config = await request();
@@ -278,7 +278,7 @@
     }
   }
 
-  const tabButton = document.getElementById("tab-display");
+  const tabButton = document.getElementById("tab-live-view");
   tabButton.addEventListener("shown.bs.tab", load);
   if (tabButton.classList.contains("active")) load();
 })();

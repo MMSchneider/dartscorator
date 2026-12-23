@@ -29,7 +29,7 @@ body.split-host { height: 100dvh; display: flex; flex-direction: column; overflo
 .split-host .app-logo { height: 36px; }
 .split-host .app-title { font-size: clamp(16px, 2vw, 26px); }
 .split-host .app-footer, .split-queue :is(.app-header,.app-footer),
-.split-game :is(#gameThemeSelect,#gameSoundButton,#titleLogoLink,.title-text) { display:none !important; }
+.split-game :is(.game-scale-control,#gameThemeSelect,#gameSoundButton,#titleLogoLink,.title-text) { display:none !important; }
 .split-host #b-root {
   display:flex;
   flex:1;
@@ -67,3 +67,16 @@ body.split-host { height: 100dvh; display: flex; flex-direction: column; overflo
 .mix-panel label { display:inline-flex; gap:8px; margin:6px; align-items:center; }
 .mix-panel form { text-align:right; margin-top:12px; }
 .mix-panel #b-keypads { margin:14px 0; }
+
+/* Each keypad dialog fits its own iframe. Keep Done outside the scrolling list. */
+.split-queue .mix-panel[open] {
+  display:flex;
+  flex-direction:column;
+  box-sizing:border-box;
+  max-height:calc(100dvh - 1rem);
+  padding:clamp(10px, 3vw, 20px);
+}
+.keypad-scroll { overflow:auto; overflow-wrap:anywhere; }
+.keypad-scroll :is(select,button,.b-qr) { max-width:100%; }
+.keypad-scroll button { white-space:normal; }
+.split-queue .mix-panel form { flex:none; }

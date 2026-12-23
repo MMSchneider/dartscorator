@@ -80,3 +80,29 @@ test("Undo cancels, assigned matches stay local and renumbering preserves the pr
   window.boardMenuKey("R");
   assert.equal(location.destination, "game.html?t=5&m=12&board=2&lane=1");
 });
+
+test("split host and embedded boards use 100% without changing the saved scale", () => {
+  for (const embedded of [false, true]) {
+    let saved = "180";
+    const style = { setProperty(key, value) { this[key] = value; } };
+    const window = {
+      frameElement: embedded ? { dataset: { splitBoard: "2" } } : null,
+      addEventListener() {}, dispatchEvent() {},
+    };
+    const document = {
+      documentElement: { style, toggleAttribute() {} },
+      querySelectorAll: () => [], getElementById: () => null, addEventListener() {},
+    };
+    vm.runInNewContext(fs.readFileSync("js/uiScale.js", "utf8"), {
+      window, document, Event, CustomEvent, localStorage: { getItem: () => saved, setItem(key, value) { saved = value; } },
+    });
+    const scale = window.DartScoratorUIScale;
+    assert.equal(style.zoom, embedded ? "100%" : "180%");
+    if (!embedded) scale.enterSplitView();
+    scale.set(80);
+    assert.equal(saved, "180");
+    assert.equal(scale.get(), 100);
+    assert.equal(style.zoom, "100%");
+    assert.equal(style["--ui-scale"], "1");
+  }
+});

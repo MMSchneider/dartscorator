@@ -31,6 +31,7 @@
         pair.some(n => !Number.isInteger(n) || n < 1 || n > tournament.boards)) return false;
     if (window.splitMixer) return true;
     const mixers = window.splitMixer = new Map();
+    window.DartScoratorUIScale.enterSplitView();
     document.body.classList.add("split-host");
     document.getElementById("b-heading").textContent = tournament.name;
     document.querySelector(".app-nav").insertAdjacentHTML("afterbegin", `
@@ -126,10 +127,11 @@
       root.innerHTML = `<div class="queue-head"><h2>Next matches</h2>
         <button class="btn btn-outline-primary">Keypads</button></div>
         <div id="pairings"></div>
-        <dialog class="mix-panel"><h2>Board ${board} · Keypads</h2>
+        <dialog class="mix-panel"><div class="keypad-scroll">
+          <h2>Board ${board} · Keypads</h2>
           <select id="wlanKeypad" aria-label="WLAN keypad" hidden></select>
           <button class="btn btn-outline-primary" id="hardwareKeypadButton" disabled><span>Hardware keypad offline</span></button>
-          <div id="b-keypads"></div><div id="b-devices"></div>
+          <div id="b-keypads"></div><div id="b-devices"></div></div>
           <form method="dialog"><button class="btn btn-primary">Done</button></form></dialog>`;
       root.querySelector("button").onclick = () => root.querySelector("dialog").showModal();
       // Reuse the scorer's bridge configuration and channel. No score is published in the queue.

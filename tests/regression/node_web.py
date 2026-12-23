@@ -124,6 +124,9 @@ def verify_node_web(browser, origin, api, stack):
         page = context.new_page()
         page.goto("/settings.html")
         page.locator("#tab-display").click()
+        assert page.locator("#pane-display > .panel > .panel-head > .panel-title").all_text_contents() == [
+            "Display scale", "Fullscreen", "Beamer display"
+        ]
         page.locator("#display-mode").select_option("1920x1080")
         page.locator("#display-apply").click()
         confirmation = page.get_by_role("dialog", name="Confirmation")
@@ -135,6 +138,7 @@ def verify_node_web(browser, origin, api, stack):
             confirmation.get_by_role("button", name="Apply", exact=True).click()
         assert applied.value.json() == {"ok": True, "changed": True}
         assert "mode=1920x1080" in screen_config.read_text()
+        page.locator("#tab-live-view").click()
         with page.expect_response(lambda response: response.url.endswith("/api/display-slides")
                                   and response.request.method == "POST") as saved:
             page.locator('#slide-settings .slide-row[data-key="live"] [data-on]').uncheck()
