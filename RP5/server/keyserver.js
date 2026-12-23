@@ -164,7 +164,7 @@ async function scanPorts() {
 /** Expose public device metadata and connection state, including unplugged profiles. */
 function statusPayload() {
   const pads = [...profiles.values()].map(p => ({
-    ...p, online: Boolean(handles.get(p.id)?.isOpen), channel: scoringClients.get(owners.get(p.id))
+    ...p, ...handles.get(p.id)?.keypadLink, online: Boolean(handles.get(p.id)?.isOpen), channel: scoringClients.get(owners.get(p.id))
   }));
   const active = pads.find(p => p.online);
   return {
@@ -218,6 +218,27 @@ async function closeSerialPort(id) {
   if (port?.isOpen) await new Promise(resolve => port.close(resolve));
 }
 
+/** A periodic, credential-free probe distinguishes a scoring host from USB power.
+ * Metadata belongs to the open handle so replugging cannot inherit another pad's identity.
+ */
+function probeKeypad(port) {
+  if (!port?.isOpen) return;
+  port.write("DS?link\n", error => {
+    if (error) lastError = "USB connection check failed: " + error.message;
+  });
+}
+
+/** Consume route reports without treating them as scoring keys. Older firmware only sends keys. */
+function serialLine(port, id, line) {
+  if (handles.get(id) !== port) return;
+  const report = /^DS:link:([A-F0-9]{12}):(usb|wlan|ble|waiting|fallback)$/.exec(line);
+  if (!report) return routeKeypress(line, id);
+  const [, hardwareId, route] = report;
+  if (port.keypadLink?.hardwareId === hardwareId && port.keypadLink.route === route) return;
+  port.keypadLink = { hardwareId, route };
+  broadcastStatus();
+}
+
 /** Open only configured ports. Ignore late events from a replaced handle. */
 function connectToPort(profile) {
   const { id, path: portPath } = profile;
@@ -236,8 +257,9 @@ function connectToPort(profile) {
     if (error) return drop(error);
     if (handles.get(id) !== port) return port.close(() => {});
     port.pipe(new ReadlineParser({ delimiter: "\n" })).on("data", line => {
-      if (handles.get(id) === port) routeKeypress(String(line).trim(), id);
+      serialLine(port, id, String(line).trim());
     });
+    probeKeypad(port);
     broadcastStatus();
   });
 }
@@ -287,7 +309,8 @@ async function maintainConnection() {
         selectedPort = profiles.get(primary()).path;
         saveSelectedPort(selectedPort);
       }
-      connectToPort(profile);
+      if (handles.has(profile.id)) probeKeypad(handles.get(profile.id));
+      else connectToPort(profile);
     }
     broadcastStatus();
   } finally { connecting = false; }

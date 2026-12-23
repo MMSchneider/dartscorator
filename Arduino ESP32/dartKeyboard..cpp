@@ -49,7 +49,7 @@
  *
  * Peripheral       Signal     S3 GPIO    Classic ESP32 GPIO
  * Onboard WS2812   DIN         48 or 38          --   (reserved, off at boot)
- * WS2811 chain     DIN            1              13   (first LED input)
+ * WS281x chain     DIN            1              13   (first LED input)
  * ST7735 TFT       CS            15              15
  *                  RST            4               4
  *                  DC / A0        2               2
@@ -322,11 +322,28 @@ byte colPins[COLS] = {12, 14, 32, 33, 25, 26, 27}; // Column pin connections
 #endif
 
 // LED setup
+#if CONFIG_IDF_TARGET_ESP32S3
 #define LED_TYPE WS2811
+#else
+// The original TFT keypad uses a WS2812 chain on GPIO13.
+#define LED_TYPE WS2812B
+#endif
 #define COLOR_ORDER GRB
 #define NUM_LEDS 26
 int brightness = 50;
 CRGB leds[NUM_LEDS];
+
+/** WS281x pixels latch their last frame. Avoid idle transfers and brightness dithering
+ * while retaining per-key highlights, blink transitions and brightness changes. */
+static void refreshStrip() {
+    static CRGB shown[NUM_LEDS];
+    static int shownBrightness = -1;
+    if (shownBrightness == brightness && memcmp(shown, leds, sizeof(leds)) == 0) return;
+    FastLED.show();
+    memcpy(shown, leds, sizeof(leds));
+    shownBrightness = brightness;
+}
+
 int lkeys[29] = {27,
 
                  6, 5, 4, 3, 2, 1, 0,
@@ -508,9 +525,10 @@ void setup()
 
     // Initialize FastLED
     FastLED.addLeds<LED_TYPE, DATA_PIN, COLOR_ORDER>(leds, NUM_LEDS).setCorrection(TypicalLEDStrip);
+    FastLED.setDither(0);
     FastLED.setBrightness(brightness);
     fill_solid(leds, NUM_LEDS, CRGB(0, 0, 0));
-    FastLED.show();
+    refreshStrip();
 
 #if DARTKEYBOARD_DISPLAY
     // Initialize the TFT display
@@ -522,11 +540,106 @@ void setup()
     welcomeScreen();
 #endif
     fill_solid(leds, NUM_LEDS, CRGB(rDefault, gDefault, bDefault));
-    FastLED.show();
+    refreshStrip();
 
     Serial.println(F("Setup complete."));
 }
 const size_t JSON_BUFFER_SIZE = 500;
+
+/** A USB-to-UART adapter alone cannot distinguish a host from a power supply.
+ * Bridge probes and existing display commands provide evidence of a wired host.
+ * Once the grace period expires, lock the route until reboot or reprovisioning.
+ */
+static Stream *wiredHost = nullptr;
+static uint32_t wiredSeen = 0;
+static bool wiredFallback = false;
+static bool usbEnabled() {
+    return wlanToken.isEmpty() || wiredFallback;
+}
+
+#if DARTKEYBOARD_WLAN
+/** Time since the last authenticated connection, including the initial join attempt. */
+static uint32_t offlineSince = 0;
+
+/** Cancel both WebSocket and Wi-Fi retries on fallback. No keys are buffered for replay. */
+static void checkFallback(uint32_t now) {
+    if (usbEnabled()) return;
+    if (wlanReady) {
+        offlineSince = now;
+        return;
+    }
+    if (!wiredHost || now - wiredSeen >= 15000 || now - offlineSince < 12000) return;
+    wiredFallback = true;
+    wlan.disconnect();
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(true, false);
+    wiredHost->println("DS:link:" + keypadId + ":fallback");
+}
+#endif
+
+/** Mirror only public identity and routing state. No credentials leave the keypad. */
+static void serialLine(Stream &port, const String &line) {
+    if (line.isEmpty()) return;
+#if DARTKEYBOARD_WLAN
+    if (setupLine(port, line)) return;
+#endif
+    const bool probe = line == "DS?link";
+    if (probe || (line.startsWith("{") && line.indexOf("\"cmd\"") >= 0)) {
+        wiredHost = &port;
+        wiredSeen = millis();
+    }
+    if (probe) {
+#if DARTKEYBOARD_WLAN
+        const char *route = wiredFallback ? "fallback" : wlanReady ? "wlan" : usbEnabled() ? "usb" : "waiting";
+#if DARTKEYBOARD_BLE
+        if (bleSubscribed) route = "ble";
+#endif
+        port.println("DS:link:" + keypadId + ":" + route);
+#endif
+        return;
+    }
+#if DARTKEYBOARD_BLE
+    if (bleSubscribed) return;
+#endif
+    if (usbEnabled()) handleJSONCommand(line);
+}
+
+/** Overlay three short full-strip pulses without modifying game colors or blocking key scans.
+ * Amber repeats while waiting for WLAN. The first press cancels a connected animation.
+ */
+static void showConnection(bool pressed) {
+    enum class Route { Initial, Waiting, Wireless, Wired, Bluetooth };
+    static Route previous = Route::Initial;
+    static uint32_t started = 0;
+    static bool done = false;
+    Route route = Route::Wired;
+#if DARTKEYBOARD_WLAN
+    if (!usbEnabled()) route = wlanReady ? Route::Wireless : Route::Waiting;
+#endif
+#if DARTKEYBOARD_BLE
+    if (bleSubscribed) route = Route::Bluetooth;
+#endif
+    const uint32_t now = millis();
+    if (route != previous) {
+        previous = route;
+        started = now;
+        done = false;
+    }
+    const uint32_t elapsed = now - started;
+    const bool waiting = route == Route::Waiting;
+    if (!waiting && (pressed || elapsed >= 1800)) done = true;
+    if (done || pressed || (waiting && elapsed % 1800 >= 200)) {
+        refreshStrip();
+        return;
+    }
+    const CRGB color = waiting ? CRGB(255, 95, 0) : route == Route::Wireless ? CRGB(0, 255, 0) :
+                       route == Route::Bluetooth ? CRGB(180, 0, 255) : CRGB(0, 60, 255);
+    CRGB saved[NUM_LEDS];
+    memcpy(saved, leds, sizeof(leds));
+    fill_solid(leds, NUM_LEDS, waiting || elapsed % 600 < 350 ? color : CRGB(0, 0, 0));
+    refreshStrip();
+    memcpy(leds, saved, sizeof(leds));
+}
 
 /** Keep separate partial lines for native USB CDC and the USB-to-UART bridge. */
 static void readCommands(Stream &port, String &serialBuffer)
@@ -536,14 +649,7 @@ static void readCommands(Stream &port, String &serialBuffer)
         char inChar = port.read();
         if (inChar == '\n')
         {
-#if DARTKEYBOARD_WLAN
-            if (!setupLine(port, serialBuffer))
-#endif
-                if (wlanToken.isEmpty()
-#if DARTKEYBOARD_BLE
-                    && !bleSubscribed
-#endif
-                ) handleJSONCommand(serialBuffer);
+            serialLine(port, serialBuffer);
             serialBuffer = "";
         }
         else
@@ -572,7 +678,7 @@ void loop()
 #endif
 
 #if DARTKEYBOARD_WLAN
-    if (!wlanToken.isEmpty()) {
+    if (!usbEnabled()) {
         static uint32_t lastJoin = 0;
         if (WiFi.isConnected()) {
             lastJoin = millis();
@@ -608,15 +714,20 @@ void loop()
         handleJSONCommand(String(command.bytes));
 #endif
 
+#if DARTKEYBOARD_WLAN
+    checkFallback(millis());
+#endif
+    bool pressed = false;
     // Handle keypad events
     while (customKeypad.available())
     {
         keypadEvent e = customKeypad.read();
         if (e.bit.EVENT == KEY_JUST_PRESSED)
         {
+            pressed = true;
             char key = (char)e.bit.KEY;
 #if DARTKEYBOARD_WLAN
-            // Never replay offline throws or send them to a different USB board.
+            // Only a server acknowledgement enables WLAN delivery.
             if (wlanReady) wlan.sendTXT(reinterpret_cast<uint8_t *>(&key), 1);
 #endif
 #if DARTKEYBOARD_BLE
@@ -624,16 +735,16 @@ void loop()
                 keyNotifications->notify(reinterpret_cast<uint8_t *>(&key), 1);
             else
 #endif
-            if (wlanToken.isEmpty()) {
-                Serial.println(key);
+            if (usbEnabled()) {
+                // Older bridges do not probe. Retain dual-port output until a host identifies itself.
+                if (wiredHost) wiredHost->println(key);
+                else {
+                    Serial.println(key);
 #if DARTKEYBOARD_DUAL_USB
-                Serial0.println(key);
+                    Serial0.println(key);
 #endif
+                }
             }
-#if DARTKEYBOARD_BLE
-            if (keyNotifications)
-                keyNotifications->notify(reinterpret_cast<const uint8_t *>(&key), 1);
-#endif
 
             for (int row = 0; row < ROWS; row++)
             {
@@ -660,7 +771,7 @@ void loop()
                     {
                         int ledNumber = row * COLS + col + 1;
                         if (ledNumber != DOUBLE_LED && ledNumber != TRIPLE_LED)
-                            ledKeyNoBlanking(ledNumber, rDefault, gDefault, bDefault); // Highlight the key with white color
+                            ledKeyNoBlanking(ledNumber, rDefault, gDefault, bDefault); // Restore the idle color on release.
                     }
                 }
             }
@@ -672,7 +783,7 @@ void loop()
         booting();
     }
     updateBlinkingLeds();
-    FastLED.show();
+    showConnection(pressed);
     delay(10);
 }
 
@@ -762,7 +873,7 @@ void handleJSONCommand(const String &jsonString)
     {
         brightness = constrain(value, 0, 255);
         FastLED.setBrightness(brightness);
-        FastLED.show();
+        refreshStrip();
     }
     else if (strcmp(cmd, "c") == 0)
     {
@@ -770,7 +881,7 @@ void handleJSONCommand(const String &jsonString)
         int g = doc["g"];
         int b = doc["b"];
         fill_solid(leds, NUM_LEDS, CRGB(r, g, b));
-        FastLED.show();
+        refreshStrip();
         ledState = NONE;
     }
     else if (strcmp(cmd, "i") == 0)
@@ -784,7 +895,7 @@ void handleJSONCommand(const String &jsonString)
         bDefault = doc["b"];
         fill_solid(leds, NUM_LEDS, CRGB(rDefault, gDefault, bDefault));
         ledState = NONE;
-        FastLED.show();
+        refreshStrip();
     }
     else if (strcmp(cmd, "l") == 0)
     {

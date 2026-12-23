@@ -2,9 +2,22 @@
 
 ## Classic ESP32 with ST7735 display
 
-Use `pio run -e keypad-classic-tft` for the ESP32-D0WD-V3 with 4 MB flash. This build uses the original keypad rows 16/22/21/17, columns 12/14/32/33/25/26/27, WS2811 data 13, and ST7735 black-tab SPI display (CS 15, reset 4, DC 2, MOSI 23, SCK 18). Verify the wiring and panel before installing. The serial adapter and ESP chip ID alone cannot identify the display.
+For the ESP32-D0WD-V3 with 4 MB flash choose one of these builds.
 
-Back up the full flash before installation. The combined `.pio/build/keypad-classic-tft/firmware.factory.bin` is a USB image for address `0x0`. It includes a new partition table. USB scoring remains available at 115200 baud. This build supports WLAN pairing and Bluetooth but has a single large application slot, so use USB for later firmware updates. Never use an S3 image on the classic ESP32.
+- `pio run -e keypad-classic-usb-wlan` supports USB serial at 115200 baud and optional WLAN pairing. An unpaired keypad uses USB only. Bluetooth is disabled.
+- `pio run -e keypad-classic-tft` also supports Bluetooth.
+
+Both use the original keypad rows 16/22/21/17, columns 12/14/32/33/25/26/27, WS2812 data 13, and ST7735 black-tab SPI display (CS 15, reset 4, DC 2, MOSI 23, SCK 18). Verify the wiring and panel before installing. The serial adapter and ESP chip ID alone cannot identify the display.
+
+Back up the full flash before installation. The combined `firmware.factory.bin` in the selected environment’s `.pio/build/` directory is a USB image for address `0x0`. It includes a new partition table. Both builds use a single large application slot. Use USB for later updates. With the same partition layout already installed, write just `firmware.bin` at `0x10000` to preserve settings and the bootloader. Never use an S3 image on the classic ESP32.
+
+## Connection signals and recovery
+
+The full keypad pulses amber while trying to reach the configured WLAN server. Three flashes indicate the active route. Green means the server accepted the keypad, blue means USB serial is ready, and purple means Bluetooth subscribed on a BLE build. A keypress ends the connected animation early. Blue alone does not confirm a game has selected the keypad.
+
+After 12 seconds without an authenticated WLAN connection, a keypad that has heard a serial probe or feedback command within the last 15 seconds stops WLAN retries and switches to USB until restart. A power cable alone leaves WLAN retries active. The paired profile survives fallback. Use **Restore USB / BLE** to clear it permanently.
+
+The updated bridge probes each configured serial port every five seconds with `DS?link`. Firmware replies with `DS:link:<hardware ID>:<route>`. A scorer with the WLAN reservation follows only the matching adapter reporting `fallback`, retaining the saved WLAN choice. Automatic handoff requires the updated bridge and scoring page.
 
 ## PlatformIO · ESP32-S3 N16R8
 
@@ -42,7 +55,7 @@ Check your board schematic before wiring. The S3 example targets a DevKitC-1 wit
 | TFT CS, reset, DC | 15, 4, 2 |
 | TFT MOSI, clock | 11, 12 |
 
-Set the switches near the top of the file before compiling. Set `DARTKEYBOARD_DISPLAY` to 0 to omit TFT support. Set `DARTKEYBOARD_BLE` to 0 to omit Bluetooth. USB serial remains at 115200 baud. The LED driver retains the existing WS2811 setting.
+Set the switches near the top of the file before compiling. Set `DARTKEYBOARD_DISPLAY` to 0 to omit TFT support. Set `DARTKEYBOARD_BLE` to 0 to omit Bluetooth. USB serial remains at 115200 baud. S3 boards retain WS2811 timing. The classic board uses WS2812B timing. Idle colors stay latched until a pixel or brightness changes.
 
 ## Preferred connection for ESP32-S3 · WLAN
 
@@ -55,7 +68,7 @@ Install **WebSockets by Markus Sattler (Links2004) 2.7.2** in Arduino Library Ma
 
 Use a trusted private network. The device uses plain WebSocket on the app port. A random device token travels over this connection, so a network observer could reuse it. The server stores its digest, the name and the separate firmware authorization key in `DARTS_DATA_DIR/wlan-keypads.json`, outside the game database. Keep that file for upgrades. Setup requires local loopback access. The device stores its profile in NVS. A new profile replaces the prior profile immediately, even if the new network is unavailable.
 
-The server checks liveness every 15 seconds and drops stale sockets after 45–60 seconds without a pong. The keypad reconnects automatically. No throws are buffered or duplicated to USB or BLE while provisioned. Check the online state after an outage and enter missed throws manually. To return to wired or BLE operation use the USB wizard's **Restore USB / BLE** button, then **Forget** the unassigned entry to revoke server access. Forget alone cannot erase a remote device.
+The server checks liveness every 15 seconds and drops stale sockets after 45–60 seconds without a pong. The keypad retries until connected or switched to USB. Throws are never buffered or sent over multiple routes. Check the online state after an outage and enter missed throws manually. To return to wired or BLE operation use the USB wizard's **Restore USB / BLE** button, then **Forget** the unassigned entry to revoke server access. Forget alone cannot erase a remote device.
 
 For hardware acceptance, pair two units, leave them idle, then press one key on each and verify one throw on the intended board. Cycle power and restart the access point. Confirm that assignments and LED feedback return and that no stale throws appear.
 

@@ -204,6 +204,16 @@ function verifyBridgeAssignment() {
     };
   }
 
+  vm.runInContext(`
+    const adapter = { isOpen: true, write: line => serialWrites.push(line) };
+    handles.set("test", adapter);
+    probeKeypad(adapter);
+    serialLine(adapter, "test", "DS:link:AABBCCDD0001:fallback");
+    handles.delete("test");
+    serialLine(adapter, "test", "DS:link:AABBCCDD0001:wlan");
+  `, bridgeContext);
+  equal(serialWrites.pop(), "DS?link\n", "the bridge probes a connected port");
+  equal(vm.runInContext("adapter.keypadLink.route", bridgeContext), "fallback", "ignore stale route reports");
   const main = connect("main");
   const first = connect("t1-b1");
   const second = connect("t1-b2");
@@ -321,6 +331,25 @@ function checkWlan() {
   inventory(id, true);
   send({ type: "key", id, key: "K" });
   equal(throws.at(-1), 25, "reconnecting restores the selected device");
+  inventory(id, false);
+  const report = route => peer.receive({ type: "keypad-status", scoringAssignment: true, connected: true,
+    pads: [{ id: "wired", name: "Left USB", hardwareId: id, route, online: true }] });
+  report("fallback");
+  equal(peer.sent.at(-1).action, "scorer-use", "request the fallback port");
+  equal(peer.sent.at(-1).id, "wired", "match the paired hardware ID");
+  peer.receive({ type: "keypad-assignment", id: "wired", channel: "t1-b2", here: true });
+  const count = throws.length;
+  inventory(id, true);
+  send({ type: "key", id, key: "J" });
+  peer.receive({ type: "keypress", id: "other", data: "J" });
+  peer.receive({ type: "keypress", id: "wired", data: "1" });
+  equal(throws.length, count + 1, "only the matching fallback port scores");
+  equal(throws.at(-1), 1, "accept wired input");
+  context.sendToKeyserver({ cmd: "home" });
+  equal(peer.sent.at(-1).cmd, "home", "feedback follows fallback");
+  report("wlan");
+  equal(peer.sent.at(-1).action, "scorer-release", "release USB after WLAN returns");
+  peer.receive({ type: "keypad-status", scoringAssignment: true, connected: true });
   equal(saved.get("dartscorator.keypad:t1-b2"), "wifi:" + id, "the saved choice is board specific");
   context.chooseKeypad("usb:legacy");
   inventory("", true);
