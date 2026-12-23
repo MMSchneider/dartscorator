@@ -168,7 +168,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
     window.addEventListener("activegame-conflict", (event) => {
       if (event.detail && event.detail.status === "gone") leaveEndedGame();
-      else if (!matchData) retireScorer();
+      else if (!matchData && event.detail?.status === "replaced") retireScorer();
+      else if (!matchData) showStatus("The server has a different score. This game is saved only in this browser.");
       else showStatus("This game is being played on another device - it is no longer saved on the server");
     });
     document.addEventListener("visibilitychange", () => {

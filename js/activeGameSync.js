@@ -24,7 +24,7 @@
 //   pull()        fetch the server copy and take it over when another device has a newer one
 //   beginNew()    a new game is started on purpose: it may overwrite a game that is saved on the server
 //
-// Every save carries the version this device saw last; the server refuses an older one (a second device is playing).
+// Every save carries the version this device saw last. A stale version alone does not prove a scorer takeover.
 (function () {
   "use strict";
 
@@ -53,6 +53,8 @@
   let version = Number(localStorage.getItem(VERSION_KEY)) || null;
   let forceNext = false;
   let latest = null;
+  // Retain this page's undo history separately from the five snapshots sent over the wire.
+  let localCheckpoint = null;
   // Keep the entire attempted checkpoint until the server confirms it, even while newer throws are queued.
   let attempt = null;
   let timer = null;
@@ -74,7 +76,7 @@
   function retire() {
     blocked = true;
     clearTimeout(timer);
-    latest = attempt = null;
+    localCheckpoint = latest = attempt = null;
   }
 
   const setVersion = (value) => {
@@ -111,6 +113,38 @@
     }
   }
 
+  /** A delayed save can leave the browser behind the server version even with newer darts.
+   * Only continue from an exact X01 undo position on the active branch of this game.
+   * Never infer ancestry from scores alone, redo entries, or another game's snapshots.
+   */
+  function continuesCheckpoint(server, local) {
+    const remote = server.state?.state;
+    const state = local?.state;
+    if (!page || match || !remote?.gameId || remote.gameId !== state?.gameId ||
+        !/^\d+01$/.test(String(remote.gameType)) || remote.gameType !== state.gameType ||
+        !Array.isArray(remote.snapshots) || !Array.isArray(state.snapshots) ||
+        !Number.isInteger(state.currentSnapshotIndex) || state.currentSnapshotIndex < 0 ||
+        state.currentSnapshotIndex >= state.snapshots.length) return false;
+    const position = remote.snapshots[remote.currentSnapshotIndex];
+    return typeof position === "string" && position.length > 0 &&
+      state.snapshots.slice(0, state.currentSnapshotIndex + 1).includes(position);
+  }
+
+  /** Read the current version under this page's existing claim. Never reclaim a displaced scorer. */
+  async function checkConflict() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch(ENDPOINT + "?key=main&page=" + encodeURIComponent(page),
+        { cache: "no-store", signal: controller.signal });
+      if (response.status === 409) return { status: "replaced" };
+      if (!response.ok) throw new Error("Could not check the current score");
+      return await response.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   /** Confirm the pending checkpoint before sending a newer score. Page-exit calls may use keepalive. */
   async function send(keepalive = false) {
     if (sending || !latest || blocked || window.DartScoratorMatchMode?.canSave?.() === false) return;
@@ -136,11 +170,26 @@
         setVersion(data.version);
         forceNext = false;
         if (latest === pending.snapshot) {
-          latest = null;
+          localCheckpoint = latest = null;
           setUnsent(false);
         }
       } else if (status === 409) {
-        // another device saved this game meanwhile, or it ended there: stop overwriting it
+        if (page && !match && data.status === "conflict") {
+          const server = await checkConflict();
+          if (attempt !== pending) return;
+          if (server.status === "replaced") data.status = "replaced";
+          else if (server.exists === false) data.status = "gone";
+          else if (Number.isSafeInteger(server.version) && server.version > 0 && server.version !== pending.base &&
+                   continuesCheckpoint(server, localCheckpoint)) {
+            // Send the newest queued darts with a compare-and-swap, never a forced write.
+            setVersion(server.version);
+            forceNext = false;
+            attempt = null;
+            delay = 0;
+            return;
+          }
+        }
+        // A divergent position stays local. Only a confirmed takeover retires the scorer.
         attempt = null;
         blocked = true;
         window.dispatchEvent(new CustomEvent("activegame-conflict", { detail: data }));
@@ -165,18 +214,21 @@
     timer = setTimeout(send, delay);
   }
 
+  /** Retain the newest local state while a previous write or ownership check is pending. */
   function push(saved) {
     setUnsent(true);
     if (blocked) return;
+    localCheckpoint = saved;
     latest = trim(saved);
     schedule();
   }
 
   /** Clear local sync state and delete a known server checkpoint after the game is discarded. */
   function remove() {
+    const protectRemote = blocked && !match;
     clearTimeout(timer);
     attempt = null;
-    latest = null;
+    localCheckpoint = latest = null;
     blocked = false;
     forceNext = false;
     const hadVersion = version !== null;
@@ -185,14 +237,14 @@
     // Only delete a known checkpoint. SQLite also checks match ownership with this device ID.
     // Tournament completion removes the checkpoint atomically with the result. A second
     // delete races that transaction and is rejected once the scoring claim has closed.
-    if (hadVersion && !(match && window.DartScoratorMatchMode?.finished)) post({ action: "delete", client_id: clientId }, true).catch(() => {});
+    if (hadVersion && !protectRemote && !(match && window.DartScoratorMatchMode?.finished)) post({ action: "delete", client_id: clientId }, true).catch(() => {});
   }
 
   /** Start a new game with permission to replace a checkpoint on its first save. */
   function beginNew() {
     clearTimeout(timer);
     attempt = null;
-    latest = null;
+    localCheckpoint = latest = null;
     blocked = false;
     forceNext = true;
     setVersion(null);
@@ -233,7 +285,11 @@
       return "own";
     }
     if (server.version === version) return "same";
-    if (!authoritative && localStorage.getItem(DIRTY_KEY)) return "kept";
+    if (!authoritative && localStorage.getItem(DIRTY_KEY)) {
+      if (!blocked && !latest && !sending && continuesCheckpoint(server, window.DartScoratorActiveGame.read()))
+        setVersion(server.version);
+      return "kept";
+    }
 
     // another device has a newer copy: it replaces the local one
     window.DartScoratorActiveGame.adopt(server.state);

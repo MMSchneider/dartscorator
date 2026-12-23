@@ -803,6 +803,7 @@ window.DartScoratorGerman = Object.freeze({
   "Game resumed - ready to play": "Spiel fortgesetzt",
   "Game started - ready to play": "Spiel gestartet",
   "This game was deleted - going back to the start page": "Das Spiel wurde gelöscht. Die Startseite wird geöffnet.",
+  "The server has a different score. This game is saved only in this browser.": "Der Server hat einen anderen Spielstand. Dieses Spiel wird nur in diesem Browser gespeichert.",
   "This game is being played on another device - it is no longer saved on the server": "Das Spiel läuft auf einem anderen Gerät. Dieses Gerät speichert keine Änderungen mehr auf dem Server.",
   "Browser sound is blocked. Click once on the page to enable it.": "Der Browser blockiert die Tonausgabe. Klicke einmal auf die Seite, um den Ton zu aktivieren.",
   "Sound is blocked by the browser. Click once on the page to enable it.": "Der Browser blockiert die Tonausgabe. Klicke einmal auf die Seite, um den Ton zu aktivieren.",
