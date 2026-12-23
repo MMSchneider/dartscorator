@@ -164,7 +164,7 @@ async function scanPorts() {
 /** Expose public device metadata and connection state, including unplugged profiles. */
 function statusPayload() {
   const pads = [...profiles.values()].map(p => ({
-    ...p, ...handles.get(p.id)?.keypadLink, online: Boolean(handles.get(p.id)?.isOpen), channel: scoringClients.get(owners.get(p.id))
+    ...p, ...handles.get(p.id)?.keypadLink, ...handles.get(p.id)?.firmware, online: Boolean(handles.get(p.id)?.isOpen), channel: scoringClients.get(owners.get(p.id))
   }));
   const active = pads.find(p => p.online);
   return {
@@ -231,6 +231,15 @@ function probeKeypad(port) {
 /** Consume route reports without treating them as scoring keys. Older firmware only sends keys. */
 function serialLine(port, id, line) {
   if (handles.get(id) !== port) return;
+  const firmware = /^DS:fw:(DartKeyboard-[A-Za-z0-9-]{1,24}):(\d{1,5}\.\d{1,5}\.\d{1,5})$/.exec(line);
+  if (firmware) {
+    const [, target, version] = firmware;
+    if (port.firmware?.target !== target || port.firmware.version !== version) {
+      port.firmware = { target, version };
+      broadcastStatus();
+    }
+    return;
+  }
   const report = /^DS:link:([A-F0-9]{12}):(usb|wlan|ble|waiting|fallback)$/.exec(line);
   if (!report) return routeKeypress(line, id);
   const [, hardwareId, route] = report;

@@ -208,10 +208,12 @@ function verifyBridgeAssignment() {
     const adapter = { isOpen: true, write: line => serialWrites.push(line) };
     handles.set("test", adapter);
     probeKeypad(adapter);
+    serialLine(adapter, "test", "DS:fw:DartKeyboard-Classic-USB-WLAN:1.0.0");
     serialLine(adapter, "test", "DS:link:AABBCCDD0001:fallback");
     handles.delete("test");
     serialLine(adapter, "test", "DS:link:AABBCCDD0001:wlan");
   `, bridgeContext);
+  equal(vm.runInContext("adapter.firmware.version", bridgeContext), "1.0.0", "read the serial firmware version");
   equal(serialWrites.pop(), "DS?link\n", "the bridge probes a connected port");
   equal(vm.runInContext("adapter.keypadLink.route", bridgeContext), "fallback", "ignore stale route reports");
   const main = connect("main");

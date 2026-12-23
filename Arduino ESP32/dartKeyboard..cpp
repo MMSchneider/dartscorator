@@ -96,6 +96,24 @@ static_assert(sizeof(OTA_PASSWORD) >= 17, "Use at least 16 characters for OTA");
 #include <atomic>
 #endif
 
+// These exact identifiers bind the release to the chip, display and radio build.
+#define KEYPAD_VERSION "1.0.0"
+#if CONFIG_IDF_TARGET_ESP32S3
+#if DARTKEYBOARD_DISPLAY
+#define KEYPAD_TARGET "DartKeyboard-S3-TFT"
+#else
+#define KEYPAD_TARGET "DartKeyboard-S3-LED"
+#endif
+#elif CONFIG_IDF_TARGET_ESP32 && DARTKEYBOARD_DISPLAY
+#if DARTKEYBOARD_BLE
+#define KEYPAD_TARGET "DartKeyboard-Classic-TFT"
+#else
+#define KEYPAD_TARGET "DartKeyboard-Classic-USB-WLAN"
+#endif
+#else
+#define KEYPAD_TARGET "Custom"
+#endif
+
 void handleJSONCommand(const String &jsonString);
 void ledKey(int ledNumber, int r, int g, int b);
 void ledKeyNoBlanking(int ledNumber, int r, int g, int b);
@@ -136,8 +154,7 @@ static String updateCapability() {
     char nonce[33];
     for (int i = 0; i < 4; ++i) snprintf(nonce + i * 8, 9, "%08lx", (unsigned long)esp_random());
     challenge = nonce;
-    return String(",\"nonce\":\"") + challenge + "\",\"capacity\":" + slot->size +
-           ",\"target\":\"" + (DARTKEYBOARD_DISPLAY ? "DartKeyboard-S3-TFT" : "DartKeyboard-S3-LED") + "\"";
+    return String(",\"nonce\":\"") + challenge + "\",\"capacity\":" + slot->size;
 }
 
 /** Discard a partial image and reconnect for a new nonce, keeping the running slot intact. */
@@ -203,7 +220,7 @@ static void wlanEvent(WStype_t type, uint8_t *payload, size_t length) {
 #if DARTKEYBOARD_WLAN_UPDATE
         auth += updateCapability();
 #endif
-        auth += "}";
+        auth += ",\"target\":\"" KEYPAD_TARGET "\",\"version\":\"" KEYPAD_VERSION "\"}";
         wlan.sendTXT(auth);
     }
 #if DARTKEYBOARD_WLAN_UPDATE
@@ -467,6 +484,9 @@ static void startKeypadBle() {
     input->setCallbacks(&feedback);
     keyNotifications = service->createCharacteristic("6e400003-b5a3-f393-e0a9-e50e24dcca9e", NIMBLE_PROPERTY::NOTIFY);
     keyNotifications->setCallbacks(&keySubscription);
+    // Optional read-only metadata keeps older UART clients compatible.
+    service->createCharacteristic("6e400004-b5a3-f393-e0a9-e50e24dcca9e", NIMBLE_PROPERTY::READ)
+        ->setValue(KEYPAD_TARGET ":" KEYPAD_VERSION);
     service->start();
     auto advertising = NimBLEDevice::getAdvertising();
 #if CONFIG_BT_NIMBLE_EXT_ADV
@@ -594,6 +614,7 @@ static void serialLine(Stream &port, const String &line) {
 #if DARTKEYBOARD_BLE
         if (bleSubscribed) route = "ble";
 #endif
+        port.println("DS:fw:" KEYPAD_TARGET ":" KEYPAD_VERSION);
         port.println("DS:link:" + keypadId + ":" + route);
 #endif
         return;

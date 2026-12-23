@@ -79,6 +79,14 @@
           presses.set(code, now);
           key(code);
         };
+        // An older UART service has no metadata characteristic. Scoring still works.
+        let firmware;
+        try {
+          const info = await service.getCharacteristic(serviceId.replace("0001-", "0004-"));
+          const [target, version] = new TextDecoder().decode(await info.readValue()).split(":");
+          firmware = { target, version };
+        } catch (_) { /* Legacy keypad. */ }
+        if (current !== generation) return;
         let writes = Promise.resolve();
         status(message => {
           const bytes = new TextEncoder().encode(JSON.stringify(message) + "\n");
@@ -86,7 +94,7 @@
             for (let i = 0; i < bytes.length && current === generation; i += 20)
               await output.writeValueWithResponse(bytes.slice(i, i + 20));
           }).catch(() => { if (current === generation) device.gatt.disconnect(); });
-        }, "Connected");
+        }, "Connected", firmware);
       } catch {
         if (current !== generation) return;
         if (device.gatt.connected) device.gatt.disconnect();

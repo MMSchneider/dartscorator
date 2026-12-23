@@ -45,6 +45,8 @@ export function wlanKeypads(directory: string) {
 
   // Bind the nonce and the transfer to a single live connection. Never resume a
   // partial image on another socket, even for the same paired hardware ID.
+  // Display metadata is independent of permission to write an inactive app slot.
+  const firmware = new WeakMap<WebSocket, { target: string; version?: string }>();
   const capabilities = new Map<WebSocket, { nonce: string; capacity: number; target: string }>();
   const uploads = new Map<string, {
     client: WebSocket; pad: WebSocket; left: number; waiting: boolean; last: number;
@@ -56,6 +58,8 @@ export function wlanKeypads(directory: string) {
     if (!job) return;
     uploads.delete(id);
     job.client.send(JSON.stringify({ type: installed ? "installed" : "failed", id }));
+    // An acknowledgement precedes the reboot. Only a fresh login can confirm the new version.
+    if (installed && devices.get(id) === job.pad) devices.delete(id);
     if (!installed) job.pad.terminate();
     publish();
   }
@@ -100,7 +104,7 @@ export function wlanKeypads(directory: string) {
   function publish() {
     const pads = [...paired].map(([id, { name, debounce = 0 }]) => ({
       id, name, debounce, online: devices.has(id), channel: owner(id)?.[1].channel, updating: uploads.has(id),
-      target: capabilities.get(devices.get(id)!)?.target,
+      ...firmware.get(devices.get(id)!),
       capacity: capabilities.get(devices.get(id)!)?.capacity
     }));
     for (const [peer, screen] of screens)
@@ -195,6 +199,10 @@ export function wlanKeypads(directory: string) {
             device = id;
             devices.get(id)?.terminate();
             devices.set(id, peer);
+            if (["DartKeyboard-S3-LED", "DartKeyboard-S3-TFT", "DartKeyboard-Classic-TFT", "DartKeyboard-Classic-USB-WLAN"].includes(msg.target)) {
+              const version = typeof msg.version === "string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(msg.version) ? msg.version : undefined;
+              firmware.set(peer, { target: msg.target, version });
+            }
             if (paired.get(id)?.updateKey && typeof msg.nonce === "string" && /^[a-f0-9]{32}$/.test(msg.nonce) &&
                 Number.isInteger(msg.capacity) && msg.capacity > 0 && msg.capacity <= 0x640000 &&
                 ["DartKeyboard-S3-LED", "DartKeyboard-S3-TFT"].includes(msg.target)) {

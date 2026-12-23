@@ -113,6 +113,71 @@
   }
   const drafts = new Map();
 
+  /** Keep completed checks across inventory refreshes without persisting stale versions between visits. */
+  const releases = new Map();
+
+  /** Offer only a device-reported build. USB and Bluetooth use verified application downloads. */
+  function firmwareControls(row, pad, install) {
+    const api = window.KeypadFirmware;
+    const line = document.createElement("div");
+    line.className = "d-flex flex-wrap gap-2 align-items-center small mt-2";
+    row.append(line);
+    if (!pad.online) return;
+    if (!api.supports(pad.target)) {
+      line.textContent = "Firmware unknown · Waiting for the keypad model. Older firmware may need a USB update first.";
+      return;
+    }
+    const installed = api.valid(pad.version) ? pad.version : "";
+    const info = document.createElement("span");
+    info.textContent = pad.target + " · Installed " + (installed ? "v" + installed : "version unknown");
+    const result = document.createElement("span");
+    result.setAttribute("role", "status");
+    /** Create a non-submitting control with a single in-flight action. */
+    function action(label, run) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-sm btn-outline-primary";
+      button.textContent = label;
+      button.onclick = async () => {
+        button.disabled = true;
+        try { await run(); }
+        catch (error) { result.textContent = error.message + " Try again."; }
+        finally { button.disabled = false; }
+      };
+      return button;
+    }
+    /** Never offer to downgrade a newer local build. */
+    function display(entry) {
+      line.replaceChildren(info, check, result);
+      if (!entry) return;
+      const order = api.compare(entry.version, installed);
+      result.textContent = order === 0 ? "Up to date" : order < 0 ? "Installed version is newer" :
+        (order === null ? "Latest v" : "Update available · v") + entry.version;
+      if (order !== null && order <= 0) return;
+      line.append(action(install ? "Install via WLAN" : "Download for USB", async () => {
+        result.textContent = "Verifying download…";
+        const file = await api.download(entry);
+        if (!line.isConnected) return;
+        result.textContent = "Verified v" + entry.version;
+        if (install) return install(file, entry.version);
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(file);
+        link.download = file.name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        result.textContent = "Application image · Use USB with the matching partition layout.";
+      }));
+    }
+    const check = action("Check for updates", async () => {
+      display();
+      result.textContent = "Checking GitHub…";
+      const entry = await api.check(pad.target);
+      releases.set(pad.target, entry);
+      display(entry);
+    });
+    display(releases.get(pad.target));
+  }
+
   /** List all enabled serial adapters separately from the port picker used to add another one. */
   function renderUsb(pads) {
     const list = document.getElementById("usb-list");
@@ -124,6 +189,7 @@
       const row = document.createElement("div");
       row.className = "border-bottom py-3";
       row.textContent = pad.path + " · " + (pad.online ? "Connected" : "Offline") + " · " + (pad.channel || "Unassigned");
+      firmwareControls(row, pad);
       row.append(editor("usb", pad, changes => sendControl("configure", changes)));
       const remove = document.createElement("button");
       remove.type = "button";
@@ -148,6 +214,7 @@
       return;
     }
     const tests = new Map();
+    const versions = new Map();
     /** Rebuild the local Bluetooth inventory, keeping independent test subscriptions. */
     const draw = async () => {
       const pads = await api.list();
@@ -156,6 +223,8 @@
         const row = document.createElement("div");
         row.className = "py-2";
         row.textContent = "Bluetooth · " + pad.id.slice(-6);
+        if (versions.has(pad.id)) firmwareControls(row, { online: true, ...versions.get(pad.id) });
+        else row.append(" · Start test to read firmware");
         row.append(editor("ble", pad, changes => {
           Object.assign(pad, changes);
           api.save(pad);
@@ -168,11 +237,18 @@
           if (tests.has(pad.id)) {
             tests.get(pad.id)();
             tests.delete(pad.id);
+            versions.delete(pad.id);
+            draw();
             test.textContent = "Start test";
           } else {
             test.textContent = "Stop test";
             tests.set(pad.id, api.open(pad.id, code => showKeypress(code, pad.name + " · Bluetooth"),
-              (_, state) => { notice.textContent = pad.name + " · " + state; }));
+              (_, state, firmware) => {
+                notice.textContent = pad.name + " · " + state;
+                if (state === "Connected") versions.set(pad.id, firmware || {});
+                else versions.delete(pad.id);
+                draw();
+              }));
           }
         };
         row.append(test);
@@ -187,6 +263,7 @@
     const stop = () => {
       for (const release of tests.values()) release();
       tests.clear();
+      versions.clear();
       draw();
     };
     window.addEventListener("pagehide", stop);
@@ -425,7 +502,7 @@
     }
 
     /** Inspect the ESP image and the build's display variant before authorizing a transfer. */
-    async function upload(pad, file) {
+    async function upload(pad, file, version) {
       if (!file || transfer || !wizard.hidden) return;
       if (file.size < 1024 || file.size > pad.capacity || !/\.bin$/i.test(file.name)) {
         status.textContent = "Choose a firmware.bin that fits the keypad’s inactive app slot.";
@@ -433,16 +510,14 @@
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
       // ESP image header, S3 chip ID, then the app descriptor after the first segment header.
-      const view = new DataView(bytes.buffer);
-      if (bytes[0] !== 0xe9 || view.getUint16(12, true) !== 9 || view.getUint32(32, true) !== 0xabcd5432 ||
-          !new TextDecoder("latin1").decode(bytes).includes(pad.target)) {
+      if (!pad.capacity || !window.KeypadFirmware.matches(bytes, pad.target, version)) {
         status.textContent = "Wrong image. Select the " + pad.target + " application firmware.bin for this keypad.";
         return;
       }
       const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
       const hash = Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
       if (!confirm("Install " + file.name + " on " + pad.name + " (" + pad.id + ")? Keep power connected until it restarts.")) return;
-      transfer = { id: pad.id, bytes, restart: false };
+      transfer = { id: pad.id, bytes, version, restart: false };
       start.disabled = true;
       progress.hidden = false;
       progress.value = 0;
@@ -470,7 +545,6 @@
       }
     }
 
-    /** Display names as text and retain the full hardware ID for duplicate names. */
     /** Render public WLAN profiles and show local provisioning actions only when available. */
     function render() {
       const list = field("list");
@@ -481,8 +555,10 @@
         row.textContent = pad.name + " · " + pad.id + " · " + (pad.online ? "Online" : "Offline") +
           " · " + (pad.channel || "Unassigned");
         if (pad.updating) row.append(" · Updating");
-        if (admin && !pad.channel && !pad.updating && !transfer && wizard.hidden) {
-          if (pad.target) {
+        const available = admin && !pad.channel && !pad.updating && !transfer && wizard.hidden;
+        firmwareControls(row, pad, available && pad.capacity ? (file, version) => upload(pad, file, version) : null);
+        if (available) {
+          if (pad.capacity) {
             const choose = document.createElement("input");
             choose.type = "file";
             choose.accept = ".bin";
@@ -493,7 +569,7 @@
             const button = document.createElement("button");
             button.type = "button";
             button.className = "btn btn-sm ms-auto btn-outline-primary";
-            button.textContent = "Update firmware";
+            button.textContent = "Install local file";
             button.onclick = () => choose.click();
             row.append(button);
           } else if (pad.online) row.append(" · Firmware updates via USB");
@@ -544,7 +620,9 @@
         if (msg.type === "pads") {
           pads = msg.pads;
           if (transfer?.restart && pads.some(p => p.id === transfer.id && p.online && p.target))
-            endUpload("Firmware installed. The keypad is back online.");
+            endUpload(transfer.version && !pads.some(p => p.id === transfer.id && p.version === transfer.version)
+              ? "Keypad restarted but did not confirm the requested firmware version."
+              : "Firmware installed. The keypad is back online.");
           render();
         }
         if (msg.type === "denied") finish("Release this keypad in the scoring menu before changing its setup.");

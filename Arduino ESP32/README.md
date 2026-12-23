@@ -1,5 +1,20 @@
 # DartKeyboard on ESP32-S3 and classic ESP32
 
+## Firmware versions and downloads
+
+Open **Settings → Keypad** and choose **Check for updates** beside a connected device. Bluetooth keypads report their version during **Start test**. For USB use the current serial bridge. An unknown version means the device has not reported one. Older WLAN firmware that reports its exact target can still request the latest matching build. If the target is unknown, identify the module, display, wiring and partition layout before updating by USB.
+
+The [GitHub firmware folder](https://github.com/MMSchneider/dartscorator/tree/keypad-firmware/firmware) contains versioned application images, build sources and SHA-256 checksums in `latest.json`. Settings checks the target, version, chip ID, application header and checksum before offering a verified file or starting a confirmed WLAN installation. Download verification requires localhost or HTTPS. USB downloads contain only the application. Do not write one at address zero. Use PlatformIO for a first installation or partition change. On an S3 with previous OTA updates, verify which slot is active before writing an application over USB.
+
+| Release target | PlatformIO environment | Hardware |
+| --- | --- | --- |
+| DartKeyboard-S3-LED | keypad-s3 | ESP32-S3 N16R8 without TFT |
+| DartKeyboard-S3-TFT | keypad-s3-tft | ESP32-S3 N16R8 with ST7735 |
+| DartKeyboard-Classic-TFT | keypad-classic-tft | ESP32 4 MB with ST7735 and BLE |
+| DartKeyboard-Classic-USB-WLAN | keypad-classic-usb-wlan | ESP32 4 MB with ST7735, BLE disabled |
+
+To publish, increase `KEYPAD_VERSION` in `dartKeyboard..cpp` using major.minor.patch. Build all four environments with PlatformIO. From the app repository root run `node scripts/package-keypad-firmware.cjs /path/to/keypad-firmware-checkout` against a separate checkout of the firmware branch. Review and commit the new folder and catalog together. Keep prior versions intact.
+
 ## Classic ESP32 with ST7735 display
 
 For the ESP32-D0WD-V3 with 4 MB flash choose one of these builds.
@@ -17,7 +32,7 @@ The full keypad pulses amber while trying to reach the configured WLAN server. T
 
 After 12 seconds without an authenticated WLAN connection, a keypad that has heard a serial probe or feedback command within the last 15 seconds stops WLAN retries and switches to USB until restart. A power cable alone leaves WLAN retries active. The paired profile survives fallback. Use **Restore USB / BLE** to clear it permanently.
 
-The updated bridge probes each configured serial port every five seconds with `DS?link`. Firmware replies with `DS:link:<hardware ID>:<route>`. A scorer with the WLAN reservation follows only the matching adapter reporting `fallback`, retaining the saved WLAN choice. Automatic handoff requires the updated bridge and scoring page.
+The updated bridge probes each configured serial port every five seconds with `DS?link`. Firmware replies with `DS:fw:<target>:<version>` followed by `DS:link:<hardware ID>:<route>`. A scorer with the WLAN reservation follows only the matching adapter reporting `fallback`, retaining the saved WLAN choice. Automatic handoff requires the updated bridge and scoring page.
 
 ## PlatformIO · ESP32-S3 N16R8
 
@@ -36,8 +51,8 @@ With several boards attached, add `--upload-port PORT` to select the intended de
 ## Update a paired keypad from Settings
 
 1. Install the two-slot PlatformIO build over USB once. Pair through **Settings → Keypad**. Repeat USB pairing for an older profile created before firmware updates were supported. Pairing supplies an independent firmware authorization key over the cable. Keep the host registry and device flash private.
-2. Build the matching environment. On the server computer, open Settings through localhost in Chrome or Edge. Release the keypad in its game's menu. Check the name and ID, then choose **Update firmware** on the online device.
-3. Select `.pio/build/keypad-s3/firmware.bin` (or the TFT environment's equivalent). Only an application image fits this workflow. The factory file, bootloader and partition table are for wired installation. Choose trusted builds only.
+2. On the server computer, open Settings through localhost in Chrome or Edge. Release the keypad in its game's menu. Check the name and ID, then choose **Check for updates** and **Install via WLAN** when available. Skip to step 4 for GitHub updates.
+3. For a local build choose **Install local file** and select `.pio/build/keypad-s3/firmware.bin` (or the TFT environment's equivalent). Only an application image fits this workflow. The factory file, bootloader and partition table are for wired installation. Choose trusted builds only.
 4. Keep power connected. The host authenticates the image digest, size and one-time device challenge using HMAC-SHA256. The keypad verifies the SHA-256 digest before switching slots. A partial transfer leaves the current application selected. Wait for the keypad to reconnect. Use USB recovery if a completed image fails to boot.
 
 ## Arduino IDE alternative

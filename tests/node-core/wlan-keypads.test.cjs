@@ -72,7 +72,7 @@ test("pair two independent WLAN boards and restore only the authenticated device
   async function pair(id, channel) {
     admin.send({ type: "pair", id, name: channel });
     const { token, updateKey } = await admin.wait("secret");
-    const auth = { type: "auth", id, token, nonce: "a".repeat(32), target: "DartKeyboard-S3-LED", capacity: 0x640000 };
+    const auth = { type: "auth", id, token, nonce: "a".repeat(32), target: "DartKeyboard-S3-LED", version: "1.0.0", capacity: 0x640000 };
     const pad = await connect(false);
     pad.send(auth);
     await pad.wait("ready");
@@ -118,6 +118,8 @@ test("pair two independent WLAN boards and restore only the authenticated device
   admin.messages.length = 0;
   admin.send({ type: "configure", id: a.id, name: "Left keypad", debounce: 500 });
   const updated = (await admin.wait("pads")).pads.find(p => p.id === a.id);
+  assert.equal(updated.version, "1.0.0");
+  assert.equal(updated.target, a.auth.target);
   assert.equal(updated.name, "Left keypad");
   assert.equal(updated.debounce, 500);
   restored.peer.send("K");
@@ -140,8 +142,16 @@ test("pair two independent WLAN boards and restore only the authenticated device
     admin.peer.send(block);
     await restored.wait(block.toString());
   }
+  admin.messages.length = 0;
   restored.peer.send("installed");
   assert.equal((await admin.wait("installed")).id, a.id);
+  const restarting = (await admin.wait("pads")).pads.find(p => p.id === a.id);
+  assert.equal(restarting.online, false);
+  assert.equal(restarting.version, undefined);
   admin.send(upload);
   await admin.wait("failed"); // a second image requires a fresh challenge
+  const reboot = await connect(false);
+  reboot.send({ ...a.auth, version: "1.1.0", nonce: "b".repeat(32) });
+  await reboot.wait("ready");
+  assert.equal((await admin.wait("pads")).pads.find(p => p.id === a.id).version, "1.1.0");
 });
