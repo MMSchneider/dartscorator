@@ -248,6 +248,24 @@ function verifyBridgeAssignment() {
   vm.runInContext('routeKeypress("J","left");routeKeypress("J","left");routeKeypress("Q","left");routeKeypress("J","right")', bridgeContext);
   equal(first.keys(), "JJQ", "USB debounces only identical keys without losing the previous assignment on conflict");
   equal(next.keys(), "KJ", "another serial keypad independently accepts the same key");
+
+  // Model a classic CP210x and an S3 UART on the same host during Web Serial setup.
+  vm.runInContext(`
+    availablePorts = [
+      { path: "/dev/ttyUSB0", vendorId: "10c4", productId: "ea60" },
+      { path: "/dev/ttyACM0", vendorId: "1a86", productId: "55d3" }
+    ];
+    profiles.get("left").path = availablePorts[1].path;
+    profiles.get("right").path = availablePorts[0].path;
+    handles.set("left", { isOpen: true, close(done) { done(); } });
+    handles.set("right", adapter);
+    handleControlMessage({ localSetup: true }, { action: "setup-usb", pause: true,
+      usbVendorId: 0x1a86, usbProductId: 0x55d3 });
+  `, bridgeContext);
+  equal(vm.runInContext('handles.has("left")', bridgeContext), false, "release the requested S3 port");
+  equal(vm.runInContext('handles.has("right")', bridgeContext), true, "keep the classic port open");
+  equal(vm.runInContext('availablePorts.map(heldForSetup).join()', bridgeContext), "false,true", "only hold the selected adapter during rescan");
+  equal(vm.runInContext('setupUntil = 0; heldForSetup(availablePorts[1])', bridgeContext), false, "expired setup permits reconnect");
 }
 
 verifyBridgeAssignment();
@@ -324,7 +342,7 @@ function checkWlan() {
   const before = throws.length;
   peer.receive({ type: "keypress", data: "J" });
   send({ type: "key", id, key: "J" });
-  equal(throws.length, before + 1, "WLAN takes priority over USB");
+  equal(throws.length, before + 1, "an unrelated USB port cannot override WLAN");
   context.sendToKeyserver({ cmd: "home" });
   equal(client.sent.at(-1).id, id, "WLAN feedback targets the selected device");
   inventory(id, false);
@@ -333,9 +351,10 @@ function checkWlan() {
   inventory(id, true);
   send({ type: "key", id, key: "K" });
   equal(throws.at(-1), 25, "reconnecting restores the selected device");
-  inventory(id, false);
+  // WLAN remains authenticated throughout the serial takeover.
   const report = route => peer.receive({ type: "keypad-status", scoringAssignment: true, connected: true,
-    pads: [{ id: "wired", name: "Left USB", hardwareId: id, route, online: true }] });
+    pads: [{ id: "other", name: "Right USB", hardwareId: "AABBCCDD0002", route: "fallback", online: true },
+      { id: "wired", name: "Left USB", hardwareId: id, route, online: true }] });
   report("fallback");
   equal(peer.sent.at(-1).action, "scorer-use", "request the fallback port");
   equal(peer.sent.at(-1).id, "wired", "match the paired hardware ID");

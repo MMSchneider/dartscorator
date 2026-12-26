@@ -50,6 +50,16 @@ let lastError = "";
 let connecting = false;
 // A short lease lets the local Web Serial wizard open the otherwise busy port.
 let setupUntil = 0;
+let setupUsb = null;
+
+/** Web Serial exposes USB IDs but no OS path. Release all identical adapters when
+ * ambiguous. Older browsers and bridges without USB metadata need the full pause. */
+function heldForSetup(port) {
+  if (Date.now() >= setupUntil) return false;
+  if (!setupUsb || !port?.vendorId || !port.productId) return true;
+  return parseInt(port.vendorId, 16) === setupUsb.usbVendorId &&
+    parseInt(port.productId, 16) === setupUsb.usbProductId;
+}
 let availablePorts = [];
 let stopping = false;
 
@@ -294,7 +304,7 @@ function addPort(port) {
 
 /** Reconcile each saved adapter independently after unplug, port renumbering or restart. */
 async function maintainConnection() {
-  if (connecting || stopping || Date.now() < setupUntil) return;
+  if (connecting || stopping) return;
   connecting = true;
   try {
     lastError = "";
@@ -310,6 +320,10 @@ async function maintainConnection() {
       const port = availablePorts.find(p => identity(p) === profile.id) ||
         availablePorts.find(p => p.path === profile.path && !profiles.has(p.path) &&
           p.serialNumber && [p.vendorId, p.productId, p.serialNumber].join(":") === profile.id);
+      if (port && heldForSetup(port)) {
+        await closeSerialPort(profile.id);
+        continue;
+      }
       if (!port || port.path !== profile.path) await closeSerialPort(profile.id);
       if (!port || used.has(port.path)) continue;
       used.add(port.path);
@@ -343,8 +357,13 @@ function sendDataToSerial(data, id = primary()) {
 async function handleControlMessage(ws, message) {
   if (message.action === "setup-usb" && ws.localSetup) {
     setupUntil = message.pause ? Date.now() + 120000 : 0;
-    if (message.pause) await closeSerialPort();
-    else await maintainConnection();
+    setupUsb = message.pause && Number.isInteger(message.usbVendorId) && Number.isInteger(message.usbProductId)
+      ? { usbVendorId: message.usbVendorId, usbProductId: message.usbProductId } : null;
+    if (message.pause) {
+      const held = [...handles.keys()].filter(id =>
+        heldForSetup(availablePorts.find(port => port.path === profiles.get(id)?.path)));
+      await Promise.all(held.map(closeSerialPort));
+    } else await maintainConnection();
     broadcastStatus();
     return;
   }

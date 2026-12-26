@@ -1,5 +1,7 @@
 # DartKeyboard on ESP32-S3 and classic ESP32
 
+Building a new keypad? Follow the [row, column and diode soldering guide](SOLDERING.md) before connecting the ESP32-S3.
+
 ## Firmware versions and downloads
 
 Open **Settings → Keypad** and choose **Check for updates** beside a connected device. Bluetooth keypads report their version during **Start test**. For USB use the current serial bridge. An unknown version means the device has not reported one. Older WLAN firmware that reports its exact target can still request the latest matching build. If the target is unknown, identify the module, display, wiring and partition layout before updating by USB.
@@ -30,13 +32,19 @@ Back up the full flash before installation. The combined `firmware.factory.bin` 
 
 The full keypad pulses amber while trying to reach the configured WLAN server. Three flashes indicate the active route. Green means the server accepted the keypad, blue means USB serial is ready, and purple means Bluetooth subscribed on a BLE build. A keypress ends the connected animation early. Blue alone does not confirm a game has selected the keypad.
 
-After 12 seconds without an authenticated WLAN connection, a keypad that has heard a serial probe or feedback command within the last 15 seconds stops WLAN retries and switches to USB until restart. A power cable alone leaves WLAN retries active. The paired profile survives fallback. Use **Restore USB / BLE** to clear it permanently.
+### Using two wired keypads
 
-The updated bridge probes each configured serial port every five seconds with `DS?link`. Firmware replies with `DS:fw:<target>:<version>` followed by `DS:link:<hardware ID>:<route>`. A scorer with the WLAN reservation follows only the matching adapter reporting `fallback`, retaining the saved WLAN choice. Automatic handoff requires the updated bridge and scoring page.
+1. In **Settings → Keypad**, use **Add USB keypad** once for each serial adapter. The bridge remembers each port independently. Switching between the UART and native USB sockets on an S3 changes the adapter identity. Add the new adapter if needed.
+2. Check both hardware IDs and press a key on each device. An open port alone does not confirm that firmware is responding. Give the keypads distinct names and choose the intended keypad in each scoring menu.
+3. For automatic switching, keep the paired WLAN entry selected in the scoring menu. The scorer follows only a serial port reporting that same hardware ID. Selecting a USB port directly pins the choice to that adapter.
+
+Starting with firmware 1.0.1, a bridge probe or serial feedback command gives USB priority for scoring and feedback even when WLAN is healthy. The bridge sends `DS?link` every five seconds. Firmware replies with `DS:fw:<target>:<version>` and `DS:link:<hardware ID>:<route>`. A paired keypad retains the existing `fallback` label for USB so older scorers can follow it. WLAN stays connected for administration and updates. After 15 seconds without serial traffic from the bridge, the paired keypad resumes WLAN scoring. USB power alone does not select serial.
 
 ## PlatformIO · ESP32-S3 N16R8
 
 Open this directory in PlatformIO. The default `keypad-s3` environment targets the displayless N16R8 with 16 MB quad flash, 8 MB octal PSRAM and two 0x640000-byte application slots. Use `keypad-s3-tft` for the ST7735. The pioarduino stable platform was tested at 61.4.0 with Arduino-ESP32 4.0.0. Verify the module before flashing. Changing the partition table can replace existing firmware and data, so back up an already-used board first.
+
+For a displayless S3 with WS2812 LEDs on GPIO 1, use `keypad-s3-ws2812` in the commands below. This local build shares the S3 LED target ID. A standard S3 LED update restores WS2811 timing.
 
 Use the USB-to-UART connector (often marked UART or COM) for the first upload and recovery. The native USB OTG connector uses USB CDC device mode. The PlatformIO builds accept serial setup on either port and do not implement USB host mode. Connect one data cable at a time. Close serial monitors and release any bridge holding the port.
 
@@ -70,20 +78,20 @@ Check your board schematic before wiring. The S3 example targets a DevKitC-1 wit
 | TFT CS, reset, DC | 15, 4, 2 |
 | TFT MOSI, clock | 11, 12 |
 
-Set the switches near the top of the file before compiling. Set `DARTKEYBOARD_DISPLAY` to 0 to omit TFT support. Set `DARTKEYBOARD_BLE` to 0 to omit Bluetooth. USB serial remains at 115200 baud. S3 boards retain WS2811 timing. The classic board uses WS2812B timing. Idle colors stay latched until a pixel or brightness changes.
+Set the switches near the top of the file before compiling. Set `DARTKEYBOARD_DISPLAY` to 0 to omit TFT support. Set `DARTKEYBOARD_BLE` to 0 to omit Bluetooth. USB serial remains at 115200 baud. Standard S3 builds retain WS2811 timing. The classic board uses WS2812B timing. Idle colors stay latched until a pixel or brightness changes.
 
-## Preferred connection for ESP32-S3 · WLAN
+## Pairing an ESP32-S3 over WLAN
 
 Install **WebSockets by Markus Sattler (Links2004) 2.7.2** in Arduino Library Manager. WLAN is enabled by default on S3. For Settings updates on N16R8 select the default 16 MB partition layout and enable `DARTKEYBOARD_WLAN_UPDATE` with Arduino-ESP32 4.0.0. Huge APP has no second slot. Set `DARTKEYBOARD_DISPLAY=0` for a displayless keypad. For a smaller WLAN + USB build set `DARTKEYBOARD_BLE=0`. Set `DARTKEYBOARD_WLAN=0` to build without the WebSockets library. Existing unpaired keypads keep USB and optional BLE operation.
 
 1. Run the native app with LAN access enabled. The keypad needs the public HTTP listener reachable over Wi-Fi. For development set `DARTSCORATOR_PUBLIC_WEB=1` and `DARTSCORATOR_CORE_HOST=0.0.0.0` on a trusted LAN. Allow the public port through the firewall and use a stable LAN address (for example a DHCP reservation).
-2. On the server computer, open **http://localhost:PORT/settings.html** in desktop Chrome or Edge, replacing PORT with the app port. Choose **Keypad → Set up a keypad**. Close Arduino Serial Monitor. Connect one keypad with a data cable, choose the USB port, and check its 12-character hardware ID. For native S3 USB, enable **USB CDC On Boot** when flashing so the sketch can use the data port. The bridge pauses USB scoring during setup.
+2. On the server computer, open **http://localhost:PORT/settings.html** in desktop Chrome or Edge, replacing PORT with the app port. Choose **Keypad → Set up a keypad**. Close Arduino Serial Monitor. Connect the keypad with a data cable, choose the USB port, and check its 12-character hardware ID. For native S3 USB, enable **USB CDC On Boot** when flashing so the sketch can use the data port. The bridge releases adapters with matching USB vendor and product IDs during setup. Identical adapters pause together. Without USB metadata all ports pause.
 3. Enter a recognizable name, confirm the server's LAN address and enter the 2.4 GHz network name and password. Select **Save and verify WLAN**. Wi-Fi credentials go straight over USB to ESP32 flash. Wait for the keypad to restart and authenticate before removing USB data. It still needs power. Repeat per keypad. If verification fails, check the address, network isolation and password, then repeat setup.
 4. **Settings → Keypad** shows names, IDs, online status and scoring channels. The main game prefers a single online keypad. For a tournament, select the named keypad in each scoring screen's **Menu**. The browser remembers the choice per channel. Select **No hardware keypad** to release it before moving it to another screen.
 
 Use a trusted private network. The device uses plain WebSocket on the app port. A random device token travels over this connection, so a network observer could reuse it. The server stores its digest, the name and the separate firmware authorization key in `DARTS_DATA_DIR/wlan-keypads.json`, outside the game database. Keep that file for upgrades. Setup requires local loopback access. The device stores its profile in NVS. A new profile replaces the prior profile immediately, even if the new network is unavailable.
 
-The server checks liveness every 15 seconds and drops stale sockets after 45–60 seconds without a pong. The keypad retries until connected or switched to USB. Throws are never buffered or sent over multiple routes. Check the online state after an outage and enter missed throws manually. To return to wired or BLE operation use the USB wizard's **Restore USB / BLE** button, then **Forget** the unassigned entry to revoke server access. Forget alone cannot erase a remote device.
+The server checks liveness every 15 seconds and drops stale sockets after 45–60 seconds without a pong. The keypad retries WLAN in the background. Throws are never buffered or sent over multiple routes. Check the online state after an outage and enter missed throws manually. To remove the saved WLAN profile and re-enable BLE on supported builds use the USB wizard's **Restore USB / BLE** button, then **Forget** the unassigned entry to revoke server access. Forget alone cannot erase a remote device.
 
 For hardware acceptance, pair two units, leave them idle, then press one key on each and verify one throw on the intended board. Cycle power and restart the access point. Confirm that assignments and LED feedback return and that no stale throws appear.
 

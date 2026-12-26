@@ -97,7 +97,7 @@ static_assert(sizeof(OTA_PASSWORD) >= 17, "Use at least 16 characters for OTA");
 #endif
 
 // These exact identifiers bind the release to the chip, display and radio build.
-#define KEYPAD_VERSION "1.0.0"
+#define KEYPAD_VERSION "1.0.1"
 #if CONFIG_IDF_TARGET_ESP32S3
 #if DARTKEYBOARD_DISPLAY
 #define KEYPAD_TARGET "DartKeyboard-S3-TFT"
@@ -134,6 +134,8 @@ void booting();
 static WebSocketsClient wlan;
 static String keypadId, wlanToken;
 static bool wlanReady = false;
+/** True while a serial host owns scoring. WLAN stays connected for pairing and updates. */
+static bool wiredFallback = false;
 
 #if DARTKEYBOARD_WLAN_UPDATE
 #include <Update.h>
@@ -237,7 +239,7 @@ static void wlanEvent(WStype_t type, uint8_t *payload, size_t length) {
             }
         }
 #endif
-        else if (wlanReady) handleJSONCommand(line);
+        else if (wlanReady && !wiredFallback) handleJSONCommand(line);
     }
 }
 
@@ -340,7 +342,9 @@ byte colPins[COLS] = {12, 14, 32, 33, 25, 26, 27}; // Column pin connections
 
 // LED setup
 #if CONFIG_IDF_TARGET_ESP32S3
+#ifndef LED_TYPE
 #define LED_TYPE WS2811
+#endif
 #else
 // The original TFT keypad uses a WS2812 chain on GPIO13.
 #define LED_TYPE WS2812B
@@ -566,36 +570,28 @@ void setup()
 }
 const size_t JSON_BUFFER_SIZE = 500;
 
-/** A USB-to-UART adapter alone cannot distinguish a host from a power supply.
- * Bridge probes and existing display commands provide evidence of a wired host.
- * Once the grace period expires, lock the route until reboot or reprovisioning.
- */
+/** Only a probe or feedback command proves that a host is listening on this stream. */
 static Stream *wiredHost = nullptr;
 static uint32_t wiredSeen = 0;
-static bool wiredFallback = false;
+
+/** Unpaired keypads retain legacy serial output, even without bridge probes. */
 static bool usbEnabled() {
-    return wlanToken.isEmpty() || wiredFallback;
-}
-
 #if DARTKEYBOARD_WLAN
-/** Time since the last authenticated connection, including the initial join attempt. */
-static uint32_t offlineSince = 0;
-
-/** Cancel both WebSocket and Wi-Fi retries on fallback. No keys are buffered for replay. */
-static void checkFallback(uint32_t now) {
-    if (usbEnabled()) return;
-    if (wlanReady) {
-        offlineSince = now;
-        return;
-    }
-    if (!wiredHost || now - wiredSeen >= 15000 || now - offlineSince < 12000) return;
-    wiredFallback = true;
-    wlan.disconnect();
-    WiFi.setAutoReconnect(false);
-    WiFi.disconnect(true, false);
-    wiredHost->println("DS:link:" + keypadId + ":fallback");
-}
+    return wlanToken.isEmpty() || wiredFallback;
+#else
+    return true;
 #endif
+}
+
+/** Release a stale host after three missed five-second probes. Unsigned subtraction
+ * tolerates millis() wraparound. Never replay a key on the other transport. */
+static void expireWiredHost(uint32_t now) {
+    if (!wiredHost || now - wiredSeen < 15000) return;
+    wiredHost = nullptr;
+#if DARTKEYBOARD_WLAN
+    wiredFallback = false;
+#endif
+}
 
 /** Mirror only public identity and routing state. No credentials leave the keypad. */
 static void serialLine(Stream &port, const String &line) {
@@ -607,6 +603,10 @@ static void serialLine(Stream &port, const String &line) {
     if (probe || (line.startsWith("{") && line.indexOf("\"cmd\"") >= 0)) {
         wiredHost = &port;
         wiredSeen = millis();
+#if DARTKEYBOARD_WLAN
+        // Keep the existing fallback wire label so paired scorers follow this hardware ID.
+        wiredFallback = !wlanToken.isEmpty();
+#endif
     }
     if (probe) {
 #if DARTKEYBOARD_WLAN
@@ -699,7 +699,7 @@ void loop()
 #endif
 
 #if DARTKEYBOARD_WLAN
-    if (!usbEnabled()) {
+    if (!wlanToken.isEmpty()) {
         static uint32_t lastJoin = 0;
         if (WiFi.isConnected()) {
             lastJoin = millis();
@@ -735,9 +735,7 @@ void loop()
         handleJSONCommand(String(command.bytes));
 #endif
 
-#if DARTKEYBOARD_WLAN
-    checkFallback(millis());
-#endif
+    expireWiredHost(millis());
     bool pressed = false;
     // Handle keypad events
     while (customKeypad.available())
@@ -749,7 +747,7 @@ void loop()
             char key = (char)e.bit.KEY;
 #if DARTKEYBOARD_WLAN
             // Only a server acknowledgement enables WLAN delivery.
-            if (wlanReady) wlan.sendTXT(reinterpret_cast<uint8_t *>(&key), 1);
+            if (wlanReady && !usbEnabled()) wlan.sendTXT(reinterpret_cast<uint8_t *>(&key), 1);
 #endif
 #if DARTKEYBOARD_BLE
             if (bleSubscribed)

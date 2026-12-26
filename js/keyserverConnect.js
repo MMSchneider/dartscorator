@@ -70,7 +70,7 @@ function chooseKeypad(value) {
   refreshKeypads();
 }
 
-/** Follow a paired WLAN keypad onto its own UART only after the firmware reports fallback.
+/** Follow the paired keypad onto its own serial adapter even while WLAN remains online.
  * Keep the WLAN reservation and saved preference. Never grab a different idle USB device.
  */
 function followWiredFallback() {
@@ -99,10 +99,10 @@ function refreshKeypads() {
         prefix === "wifi:" ? wlanSelected === pad.id : Boolean(cancelBle && desired === value);
       const busy = pad.channel && !here;
       const suffix = pads.filter(p => p.name === pad.name).length > 1 ? " · " + (pad.path || pad.id.slice(-6)) : "";
-      const state = route || (reserved ? "Reserved for WLAN fallback" : "") || (pad.updating ? "Updating" : busy ? "In use · " + pad.channel.replace(/^t\d+-b(\d+)$/, "Board $1") :
+      const state = route || (reserved ? "Reserved by paired keypad" : "") || (pad.updating ? "Updating" : busy ? "In use · " + pad.channel.replace(/^t\d+-b(\d+)$/, "Board $1") :
         pad.online === false ? "Offline" : prefix === "ble:" && here ? bleStatus : "");
       items.push({ ...pad, value, here, blocked: Boolean(busy || pad.updating || reserved || route),
-        label: pad.name + suffix + " · " + (fallback ? "USB fallback" : kind + (state ? " · " + state : "")) });
+        label: pad.name + suffix + " · " + (fallback ? "USB preferred" : kind + (state ? " · " + state : "")) });
     }
   }
   if (desired == null && window.DartScoratorChannel.isMain && items.length === 1 &&

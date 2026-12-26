@@ -188,7 +188,8 @@
     for (const pad of pads) {
       const row = document.createElement("div");
       row.className = "border-bottom py-3";
-      row.textContent = pad.path + " · " + (pad.online ? "Connected" : "Offline") + " · " + (pad.channel || "Unassigned");
+      const route = { fallback: "USB", usb: "USB", wlan: "WLAN", waiting: "Waiting for WLAN", ble: "Bluetooth" }[pad.route];
+      row.textContent = pad.path + " · " + (pad.online ? route || "Port open" : "Offline") + " · " + (pad.channel || "Unassigned");
       firmwareControls(row, pad);
       row.append(editor("usb", pad, changes => sendControl("configure", changes)));
       const remove = document.createElement("button");
@@ -643,8 +644,11 @@
       field("usb").disabled = field("cancel").disabled = true;
       try {
         port = await navigator.serial.requestPort();
-        sendControl("setup-usb", { pause: true });
-        lease = setInterval(() => sendControl("setup-usb", { pause: true }), 60000);
+        // Release only adapters matching the chosen device while Web Serial owns it.
+        const { usbVendorId, usbProductId } = port.getInfo();
+        const hold = { pause: true, usbVendorId, usbProductId };
+        sendControl("setup-usb", hold);
+        lease = setInterval(() => sendControl("setup-usb", hold), 60000);
         status.textContent = "Reading the keypad identifier…";
         await new Promise(resolve => setTimeout(resolve, 600));
         await port.open({ baudRate: 115200 });
