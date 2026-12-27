@@ -260,14 +260,30 @@
   }
 
   // ---------- page ----------
+  /** Keep the menu inside its scorer and restore the outer heading on return to the queue. */
+  function useLaneHeading(title, heading) {
+    const lane = heading.parentElement;
+    const style = parent.getComputedStyle(lane);
+    document.body.style.setProperty("--lane-accent", style.getPropertyValue("--accent"));
+    document.body.style.setProperty("--lane-background", style.backgroundColor);
+    title.textContent = heading.textContent;
+    title.classList.add("lane-title");
+    heading.hidden = true;
+    window.addEventListener("pagehide", () => { heading.hidden = false; });
+    window.addEventListener("pageshow", () => { heading.hidden = true; });
+  }
+
+  /** Label the claimed match and route navigation back to the correct board. */
   function decorate(data) {
     document.body.classList.add("match-mode");
     const title = document.querySelector(".title-text");
     if (title) {
-      title.textContent = data.tournament.name;
+      const heading = window.boardMix && window.frameElement.closest(".lane")?.querySelector("h2");
+      if (heading) useLaneHeading(title, heading);
+      else title.textContent = data.tournament.name;
       const pill = document.createElement("span");
       pill.className = "dm-pill";
-      pill.textContent = `${data.round_name} · Board ${match.board}`;
+      pill.textContent = heading ? data.round_name : `${data.round_name} · Board ${match.board}`;
       title.insertAdjacentElement("afterend", pill);
     }
     const back = document.getElementById("backButton");
