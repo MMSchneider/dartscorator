@@ -715,3 +715,16 @@ a.record:hover {
   color: inherit;
   background: rgba(76, 154, 255, 0.08);
 }
+
+/* Lifetime charts remain independent of the period-filtered panels. */
+#content.lifetime-only > :not(#field-panel) { display: none; }
+#field-sort { width: auto; }
+#field-charts { grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); }
+#field-charts .subcard { background: #111c2c; padding: clamp(8px, 1.5vw, 18px); }
+#field-charts .subcard-title { margin: 0; justify-content: center; }
+#field-charts svg { display: block; width: 100%; max-width: 520px; height: auto; margin: auto; }
+.field-summary { text-align: center; color: #b6c4d8; font-size: .9rem; margin: 4px 0 12px; }
+.field-key { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .9rem; font-weight: 650; margin-bottom: .8rem; }
+.field-key span:nth-child(1) { color: #62b6ff; }
+.field-key span:nth-child(2) { color: #50dfba; }
+.field-key span:nth-child(3) { color: #ffba65; }

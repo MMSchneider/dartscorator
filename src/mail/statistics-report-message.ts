@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Format statistics reports for HTML and plain-text mail readers. */
 import { reportDecimal, reportDuration } from "../games/game-report-insights.js";
 import { ratio } from "../games/game-statistics.js";
 import { pairFor } from "../games/head-to-head.js";
@@ -23,6 +24,7 @@ import type { StatisticsReport } from "../games/statistics-report.js";
 import type { ReportMessage } from "../services/report-smtp.js";
 import { escapeMarkup as h, mailDate, mailDay, mailNumber, mailPercent } from "./report-format.js";
 import { figures, formBoxes, mailDocument, section, table } from "./report-layout.js";
+import { fieldHitCharts, throwHeatmaps } from "./throw-heatmaps.js";
 import { trendChart } from "./trend-chart.js";
 
 const recordFormats = [
@@ -67,6 +69,7 @@ function activity(monthly: StatisticsReport["monthly"]): string {
   return section("Activity", `<table width="100%" role="presentation">${bars}</table>`, "Games per month");
 }
 
+/** Include boards for the filtered leaderboard, even when no average trend qualifies. */
 export async function statisticsReportMessage(report: StatisticsReport): Promise<ReportMessage> {
   const { periodLabel, board, totals, single, generated, bestStreak } = report;
   const subject = `Dart statistics: ${single?.name ?? "overall"} (${periodLabel})`;
@@ -74,12 +77,13 @@ export async function statisticsReportMessage(report: StatisticsReport): Promise
   const kicker = single ? "Player report" : "Statistics report";
   const generatedDate = mailDate(generated);
   const text = [title, `${periodLabel}, ${generatedDate}`, ""];
+  const fields = await fieldHitCharts(report.fieldHits);
   if (!totals.games) {
-    const empty = section("No games yet", "There are no finished games in this period, so there is nothing to report yet. Play a game and try again.");
+    const empty = section("No games in this period", "There are no finished X01 games for the selected period.");
     return {
       subject,
-      text: [...text, "No games in this period.", ""].join("\n"),
-      html: mailDocument(subject, kicker, title, `${periodLabel} · ${generatedDate}`, "No games in this period.", empty, "Sent by Dart Scorator."),
+      text: [...text, "No games in this period.", ""].join("\n") + fields.text, images: fields.images,
+      html: mailDocument(subject, kicker, title, `${periodLabel} · ${generatedDate}`, "No games in this period.", empty + fields.html, "Sent by Dart Scorator."),
     };
   }
 
@@ -103,6 +107,7 @@ export async function statisticsReportMessage(report: StatisticsReport): Promise
   const leaders = section(single ? "Results" : "Leaderboard", table([
     "Player", { label: "Games", hide: true }, "Wins", "Win %", "Avg", { label: "Form", align: "left" },
   ], leaderRows), "Ranked by wins, then win rate and average. Form: last five games, newest on the right.");
+  const heat = await throwHeatmaps(board, report.heatmaps);
   const trend = await trendChart(report.chart);
   const chart = trend ? section("Average over time", '<img src="cid:trend" alt="Average trend" width="100%">',
     "Game average of the last 15 games of each player" + (board.length > 6 ? " (six most active players)" : "")) : "";
@@ -140,7 +145,7 @@ export async function statisticsReportMessage(report: StatisticsReport): Promise
   })));
   const subtitle = `${periodLabel} · ${mailDate(totals.first)} - ${mailDate(totals.last)}`;
   const preheader = `${totals.games} games, ${totals.players} players. ${board[0].name} leads with ${board[0].wins} wins.`;
-  const body = overview + leaders + chart + scoring + records + comparisons(report) + activity(report.monthly) + recent;
-  const footer = `Sent by Dart Scorator on ${h(generatedDate)}.<br>Numbers are calculated from all finished games of the selected period.`;
-  return { subject, html: mailDocument(subject, kicker, title, subtitle, preheader, body, footer), text: [...text, ""].join("\n"), trend };
+  const body = overview + leaders + heat.html + fields.html + chart + scoring + records + comparisons(report) + activity(report.monthly) + recent;
+  const footer = `Sent by Dart Scorator on ${h(generatedDate)}.<br>Period statistics use finished games. All-time hit counts use every recorded X01 dart.`;
+  return { subject, html: mailDocument(subject, kicker, title, subtitle, preheader, body, footer), text: [...text, ""].join("\n") + heat.text + fields.text, trend, images: [...heat.images, ...fields.images] };
 }

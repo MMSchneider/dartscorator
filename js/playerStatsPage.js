@@ -78,10 +78,13 @@
     $("loading").classList.add("d-none");
   }
 
+  /** Keep lifetime counts available when a selected period contains no games. */
   function renderAll() {
     renderControls();
     const none = data.profiles.length === 0;
-    $("content").hidden = none;
+    renderFieldCharts();
+    $("content").classList.toggle("lifetime-only", none);
+    $("content").hidden = none && $("field-panel").hidden;
     $("empty").classList.toggle("d-none", !none);
     if (none) {
       $("empty-title").textContent = "No games to show";
@@ -337,6 +340,29 @@
       grid.append(card);
     }
   }
+
+  /** Render the same field chart as the email, with optional sorting and accessible counts. */
+  function renderFieldCharts() {
+    const grid = $("field-charts");
+    grid.replaceChildren();
+    $("field-panel").hidden = !data.field_hits?.length;
+    const t = source => window.DartScoratorLanguage?.text(source) ?? source;
+    for (const player of data.field_hits || []) {
+      const chart = window.DartHeatmap.fieldChart(player.bins, $("field-sort").value === "hits");
+      const card = document.createElement("article");
+      card.className = "subcard";
+      card.style.setProperty("--pc", colorOf(player.id));
+      card.innerHTML = `<div class="subcard-title"><span class="swatch"></span>${playerLink(player)}</div>
+        <div class="field-summary">${num(chart.total - chart.misses)} ${escapeHtml(t("hits"))} · ${escapeHtml(t("Misses"))} ${num(chart.misses)}</div>
+        ${chart.svg}`;
+      const svg = card.querySelector("svg");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", chart.rows.map(row =>
+        `${row.field} · ${row.sum} · S ${row.counts[0]} D ${row.counts[1]} T ${row.counts[2]}`).join(", "));
+      grid.append(card);
+    }
+  }
+  $("field-sort").addEventListener("change", renderFieldCharts);
 
   function renderScoring() {
     const rows = data.profiles

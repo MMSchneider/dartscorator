@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Compare X01 results, throw heatmaps and opponents for the selected period. -->
+<!-- Compare period results and heatmaps alongside lifetime X01 hit counts. -->
 <html lang="en" data-bs-theme="dark">
   <head>
     <script src="./js/appApi.js"></script>
@@ -99,6 +99,19 @@
           <h2 class="panel-title">Throw heatmap</h2>
           <p class="muted-note">Recorded X01 darts in this period. Warmer colours show more hits on each board. Tap a segment for its count. Both single beds share one count.</p>
           <div id="player-heatmaps" class="card-grid"></div>
+        </section>
+
+        <section class="panel" id="field-panel" hidden>
+          <div class="panel-head">
+            <h2 class="panel-title">All-time hits by field</h2>
+            <select class="form-select form-select-sm" id="field-sort" aria-label="Sort by">
+              <option value="number">Field number</option>
+              <option value="hits">Most hits</option>
+            </select>
+          </div>
+          <p class="muted-note">All recorded X01 darts, regardless of the period above. Each dart counts once. Bull includes outer (S) and inner (D) hits.</p>
+          <div class="field-key"><span>S · Singles</span><span>D · Doubles</span><span>T · Triples</span><span>Σ · Total</span></div>
+          <div id="field-charts" class="card-grid"></div>
         </section>
 
         <section class="panel">

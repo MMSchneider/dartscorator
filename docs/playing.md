@@ -372,7 +372,9 @@ In **Player Statistics**, each board combines recorded X01 darts from finished g
 - **Checkout rate / CO%:** how often recorded finishing opportunities became successful finishes.
 - **Win rate:** the share of completed games won.
 
-Use **E-mail report** or the statistics mail controls when you want to share results and your organiser has configured mail. E-mail addresses are optional for playing.
+**All-time hits by field** counts recorded X01 darts across all dates, even when you select a shorter period. Each row shows singles, doubles, triples and the total. For example, a triple 20 counts as one hit on 20. The Bull row includes outer bull as a single and inner bull as a double. Misses appear separately. Choose **Most hits** to rank fields by frequency. Statistics emails include the same chart in field number order.
+
+Use **E-mail report** or the statistics mail controls when you want to share results and your organiser has configured mail. Game reports include a throw heatmap for each player with recorded darts in that game. Statistics emails show recorded X01 throws for the selected players and period. The boards are embedded images, so you can view them offline. Older results without individual throws still count toward the statistics. E-mail addresses are optional for playing.
 
 ## Settings, updates and backups
 

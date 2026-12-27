@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Shared segment-frequency board for scoring cards, result snapshots and SQLite player profiles.
+// Shared segment-frequency board for scoring cards, results, profiles and email reports.
 (function () {
   "use strict";
   const order = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
@@ -54,8 +54,8 @@
       'L' + point(inner, angle + 9) + 'A' + inner + ' ' + inner + ' 0 0 0 ' + point(inner, angle - 9) + 'Z';
   }
 
-  /** Draw validated numeric bins only. Live cards reserve a blank board before the first dart. */
-  function draw(host, bins, showEmpty = false) {
+  /** Validate counts once for both the dartboard and field chart. */
+  function readBins(bins) {
     const hits = new Map();
     for (const bin of Array.isArray(bins) ? bins : []) {
       if (!bin) continue;
@@ -65,12 +65,55 @@
       hits.set(n === 0 ? "M" : ["", "S", "D", "T"][m] + n, count);
     }
     const total = [...hits.values()].reduce((a, b) => a + b, 0);
-    if (!total && !showEmpty) {
-      host.textContent = t("No recorded darts");
-      return;
-    }
     const misses = hits.get("M") || 0;
     hits.delete("M");
+    return { hits, total, misses };
+  }
+
+  /** Group X01 throws by field. A triple is one hit, and a miss never fills a bar. */
+  function fieldChart(bins, mostHits = false) {
+    const { hits, misses, total } = readBins(bins);
+    const rows = [...Array.from({ length: 20 }, (_, i) => 20 - i), 25].map(n => {
+      const counts = ["S", "D", "T"].map(prefix => hits.get(prefix + n) || 0);
+      return { field: n === 25 ? "Bull" : String(n), counts, sum: counts.reduce((a, b) => a + b, 0) };
+    });
+    if (mostHits) rows.sort((a, b) => b.sum - a.sum);
+    const max = Math.max(1, ...rows.map(row => row.sum));
+    const colors = ["#62b6ff", "#50dfba", "#ffba65"];
+    const width = 480;
+    const height = 28 * (rows.length + 1);
+    // Keep exact counts legible even when a small segment is too narrow to see.
+    const digits = Math.max(4, String(max).length);
+    const column = Math.min(77, digits * 10 + 9);
+    const track = width - 4 * column - 56;
+    const right = i => width - 6 - (3 - i) * column;
+    const size = Math.min(16, (column - 6) / digits / .65);
+    let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 2}" height="${height * 2}" viewBox="0 0 ${width} ${height}" font-family="DejaVu Sans, sans-serif" font-size="${size}" fill="#f2f6fc" text-anchor="end">
+      <rect width="100%" height="100%" fill="#111c2c"/>
+      <text x="6" y="20" text-anchor="start" fill="#abbdd1">#</text>`;
+    ["S", "D", "T", "Σ"].forEach((label, i) => {
+      svg += `<text x="${right(i)}" y="20" font-weight="bold" fill="${colors[i] || "#f2f6fc"}">${label}</text>`;
+    });
+    rows.forEach(({ field, counts, sum }, index) => {
+      const y = (index + 1) * 28;
+      if (index % 2 === 0) svg += `<rect y="${y}" width="100%" height="28" fill="#18273a"/>`;
+      svg += `<text x="6" y="${y + 20}" text-anchor="start">${field}</text>
+        <rect x="46" y="${y + 8}" width="${track}" height="12" fill="#28394d"/>`;
+      let x = 46;
+      counts.forEach((value, i) => {
+        const length = track * value / max;
+        if (value) svg += `<rect x="${x}" y="${y + 8}" width="${length}" height="12" fill="${colors[i]}"/>`;
+        x += length;
+        svg += `<text x="${right(i)}" y="${y + 20}" fill="${value ? colors[i] : "#8396ab"}">${field === "Bull" && i === 2 ? "–" : value}</text>`;
+      });
+      svg += `<text x="${right(3)}" y="${y + 20}" font-weight="bold">${sum}</text>`;
+    });
+    return { svg: svg + "</svg>", rows, misses, total };
+  }
+
+  /** Build a standalone board from validated numeric bins for both the browser and PNG mail renderer. */
+  function heatmapBoard(bins, standalone = false) {
+    const { hits, total, misses } = readBins(bins);
     const peak = Math.max(0, ...hits.values());
     const top = [...hits.keys()].filter(k => hits.get(k) === peak);
     /** Colours are relative to the most frequently hit bed on this board. */
@@ -79,7 +122,10 @@
       const color = count ? palette[peak === 1 ? palette.length - 1 : Math.round((count - 1) / (peak - 1) * (palette.length - 1))] : base;
       return `data-bed="${key}" fill="${color}"`;
     };
-    let svg = '<svg viewBox="-207 -207 414 414" role="img"><circle r="204" fill="#0c121c" stroke="#39485e" stroke-width="2"/>';
+    // The mail renderer has no page stylesheet. Draw at twice the displayed width.
+    const size = standalone ? 'width="496" height="496" font-family="DejaVu Sans"' : "";
+    const wires = standalone ? '<style>[data-bed]{stroke:#8290a4;stroke-width:.8}</style>' : "";
+    let svg = `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="-207 -207 414 414" role="img">${wires}<circle r="204" fill="#0c121c" stroke="#39485e" stroke-width="2"/>`;
     order.forEach((n, i) => {
       const angle = i * 18;
       const [x, y] = point(187, angle);
@@ -90,6 +136,16 @@
       }
     });
     svg += `<circle r="16" ${fill("S25", "#21544e")}/><circle r="7" ${fill("D25", "#643648")}/></svg>`;
+    return { svg, hits, total, misses, peak, top };
+  }
+
+  /** Live cards reserve a blank board before the first dart. */
+  function draw(host, bins, showEmpty = false) {
+    const { svg, hits, total, misses, peak, top } = heatmapBoard(bins);
+    if (!total && !showEmpty) {
+      host.textContent = t("No recorded darts");
+      return;
+    }
     host.innerHTML = svg + '<div class="dh-info"><strong></strong><span></span><div class="dh-scale"></div></div>';
     const board = host.querySelector("svg");
     board.setAttribute("aria-label", t("Throw heatmap") + " · " + [...hits].map(([key, n]) => key + " × " + n).join(", "));
@@ -125,5 +181,6 @@
     select.onchange = () => draw(board, rows[select.selectedIndex].heatmap);
     select.onchange();
   }
-  window.DartHeatmap = { counts, draw, result };
+  if (typeof module !== "undefined" && module.exports) module.exports = { heatmapBoard, fieldChart };
+  else window.DartHeatmap = { counts, draw, result, fieldChart };
 })();

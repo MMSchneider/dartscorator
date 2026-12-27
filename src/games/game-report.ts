@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Read game results and the additional comparisons and throw counts used in email. */
+import { throwHeatmapReader } from "./throw-heatmaps.js";
 import type { DatabaseSync } from "node:sqlite";
 import { readTransaction } from "../database/transaction.js";
 import { HttpError } from "../server/http-error.js";
@@ -160,7 +162,9 @@ function cricketReport(game: ScoredGame, requestId: string, ids: string[], detai
   };
 }
 
+/** Read game-specific mail data in the same snapshot as the scoreboard. */
 export function gameReportReader(db: DatabaseSync) {
+  const heat = throwHeatmapReader(db);
   const loadGames = scoredGamesReader(db);
   const playerDetails = db.prepare(`
     SELECT g.game_id, s.player_id, p.email, c.marks, c.target_hits
@@ -175,20 +179,22 @@ export function gameReportReader(db: DatabaseSync) {
     SELECT game_id FROM game_history WHERE game_type = 'cricket' ORDER BY game_end_datetime, game_id
   `);
   function load(requestedId: string, forMail: boolean) {
-    const { games, details, target, ids } = readTransaction(db, () => {
+    const { games, details, target, ids, heatmaps } = readTransaction(db, () => {
       const games = loadGames();
       const details = requestedId ? playerDetails.all(requestedId, Number(forMail)) as unknown as TargetPlayerDetails[] : [];
       const target = games.find(game => game.id === details[0]?.game_id);
       const ids = target?.type === "cricket" ? cricketIds.all().map(row => String(row.game_id)) : [];
-      return { games, details, target, ids };
+      const heatmaps = new Map(forMail && target ? target.players.map(player =>
+        [player.id, heat.game(target.id, player.id)]) : []);
+      return { games, details, target, ids, heatmaps };
     });
     if (target?.type === "around" && target.id === requestedId) {
       const report = aroundReport(target, games, details);
-      return { mode: "around" as const, report, emails: report.players.map(player => player.email) };
+      return { mode: "around" as const, report, heatmaps, emails: report.players.map(player => player.email) };
     }
     if (target?.type === "cricket") {
       const report = cricketReport(target, requestedId, ids, details);
-      return { mode: "cricket" as const, report, emails: report.players.map(player => player.email) };
+      return { mode: "cricket" as const, report, heatmaps, emails: report.players.map(player => player.email) };
     }
 
     const x01Games = games.filter(game => game.is_x01);
@@ -202,7 +208,7 @@ export function gameReportReader(db: DatabaseSync) {
     }) : [];
     const addresses = new Map(details.map(player => [player.player_id, player.email]));
     const emails = comparisons.map(player => addresses.get(player.id) ?? "");
-    return { mode: "x01" as const, report, comparisons, standings, avgDuration, chart, emails };
+    return { mode: "x01" as const, report, heatmaps, comparisons, standings, avgDuration, chart, emails };
   }
   return {
     read: (requestedId: string) => load(requestedId, false).report,

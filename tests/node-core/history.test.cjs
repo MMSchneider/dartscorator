@@ -213,6 +213,21 @@ test("X01 reports bound the browser trend and render the email chart as a PNG", 
 
   const messageData = reports.forMail("game-21");
   assert.equal(messageData.chart[0].points.length, 12);
+  assert.doesNotMatch((await gameReportMessage(reports.forMail("game-20"))).html, /Throw heatmaps/);
+  db.exec(`INSERT INTO game_throws VALUES
+    ('game-21',1,19,1,1,1,20,3), ('game-21',2,19,1,1,1,20,3), ('game-21',3,19,1,1,1,0,1),
+    ('game-21',4,20,1,1,1,25,2), ('game-22',1,19,1,1,1,20,3)`);
+  const mapped = await gameReportMessage(reports.forMail("game-21"));
+  assert.match(mapped.html, /src="cid:heatmap-19"/);
+  assert.match(mapped.html, /src="cid:heatmap-20"/);
+  assert.match(mapped.html, /src="cid:trend"/);
+  assert.match(mapped.text, /Alpha: 3 recorded darts · 1 miss · T20 × 2/);
+  assert.match(mapped.text, /Bravo: 1 recorded dart · 0 misses · D25 × 1/);
+  assert.deepEqual(mapped.images.map(image => image.cid), ["heatmap-19", "heatmap-20"]);
+  for (const { content } of mapped.images) {
+    assert.equal(content.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.deepEqual([content.readUInt32BE(16), content.readUInt32BE(20)], [496, 496]);
+  }
   const message = await gameReportMessage(messageData);
   assert.match(message.html, /src="cid:trend"/);
   assert.equal(message.trend.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
@@ -294,6 +309,17 @@ test("statistics mail bounds chart data and distinguishes report periods from pl
   const read = statisticsReportReader(db);
   const now = Date.parse("2026-03-20T12:00:00Z");
   const overall = { mode: "overall", toPlayers: true };
+  db.exec(`INSERT INTO game_throws VALUES
+    ('501-2025-01-01',1,1,1,1,1,10,1), ('501-2025-01-01',2,8,1,1,1,25,2), ('cricket-2026-03-18',1,1,1,1,1,20,2),
+    ('501-2026-03-01',1,1,1,1,1,10,1), ('501-2026-03-17',1,1,1,1,1,10,1),
+    ('501-2026-03-17',2,2,1,1,1,0,1)`);
+  const selected = await statisticsReportMessage(read("30d", [1], { mode: "player", playerId: 1 }, now));
+  assert.match(selected.text, /Player <1>: 2 recorded darts · 0 misses · S10 × 2/);
+  assert.match(selected.html, /alt="Player &lt;1&gt; throw heatmap"/);
+  assert.deepEqual(selected.images.map(image => image.cid), ["heatmap-1", "fields-1"]);
+  assert.match(selected.html, /src="cid:fields-1"/);
+  assert.match(selected.text, /10 \| 3 \| 0 \| 0 \| 3/);
+  assert.equal(selected.images[1].content.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
   const recent = read("30d", [], overall, now);
   assert.deepEqual([
     recent.totals.games, read("12m", [], overall, now).totals.games, read("all", [], overall, now).totals.games,
@@ -314,7 +340,11 @@ test("statistics mail bounds chart data and distinguishes report periods from pl
   const empty = await statisticsReportMessage(idle);
   assert.match(empty.text, /No games in this period\./);
   assert.equal(empty.trend, undefined);
+  assert.deepEqual(empty.images.map(image => image.cid), ["fields-8"]);
+  assert.match(empty.text, /Bull \| 0 \| 1 \| 0 \| 1/);
   const message = await statisticsReportMessage(recent);
+  assert.deepEqual(message.images.map(image => image.cid).sort(), ["fields-1", "fields-2", "heatmap-1", "heatmap-2"]);
+  assert.match(message.text, /Player <2>: 1 recorded dart · 1 miss · No board hits/);
   assert.match(message.html, /Player &lt;1&gt;/);
   assert.match(message.html, /Game average of the last 15 games of each player \(six most active players\)/);
   assert.equal(message.trend.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
@@ -398,7 +428,11 @@ test("individual darts preserve play order, including misses, and feed only the 
   record({ ...info, gameId: "other", gameType: "cricket" }, rows);
   assert.equal(ordered.all().length, 12);
   const now = Date.parse("2026-12-18T12:00:00Z");
-  const profiles = read("19,23", "30d", now).profiles;
+  const { profiles, field_hits } = read("19,23", "30d", now);
+  assert.deepEqual(field_hits[0].bins.map(Object.values).sort((a, b) => a[0] - b[0]),
+    [[0, 1, 2], [20, 3, 2], [25, 2, 2]]);
+  assert.deepEqual(field_hits[1].bins.map(Object.values), [[25, 1, 2]]);
+  assert.deepEqual(read("19,23", "30d", Date.parse("2028-01-01")).field_hits, field_hits);
   assert.deepEqual(profiles[0].heatmap.map(Object.values).sort((a, b) => a[0] - b[0]),
     [[0, 1, 1], [20, 3, 1], [25, 2, 1]]);
   assert.deepEqual(profiles[1].heatmap.map(Object.values), [[25, 1, 1]]);
@@ -412,4 +446,19 @@ test("individual darts preserve play order, including misses, and feed only the 
   resultDeleter(db)("ordered");
   assert.equal(ordered.all().length, 8);
   assert.equal(read("19", "all", now).profiles[0].heatmap[0].hits, 1);
+});
+
+test("field bars count darts once, split both bulls, and rank hits independently of misses", () => {
+  const { fieldChart } = require("../../dist/core/js/dartHeatmap.js");
+  const bins = [[0, 1, 20], [5, 1, 6], [5, 2, 2], [5, 3, 1], [25, 1, 3], [25, 2, 1]]
+    .map(([segment, multiplier, hits]) => ({ segment, multiplier, hits }));
+  const { rows, misses, total } = fieldChart(bins, true);
+  assert.equal(rows.length, 21);
+  assert.deepEqual(rows.slice(0, 2), [
+    { field: "5", counts: [6, 2, 1], sum: 9 },
+    { field: "Bull", counts: [3, 1, 0], sum: 4 },
+  ]);
+  assert.equal(total - misses, 13);
+  assert.equal(fieldChart(bins).rows[0].field, "20");
+  assert.doesNotMatch(fieldChart([{ segment: 0, multiplier: 1, hits: 9 }]).svg, /NaN|Infinity/);
 });

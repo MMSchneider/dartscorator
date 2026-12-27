@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Build X01 statistics email data for the requested period and player selection. */
+import { throwHeatmapReader } from "./throw-heatmaps.js";
 import type { DatabaseSync } from "node:sqlite";
 import { readTransaction } from "../database/transaction.js";
 import { HttpError } from "../server/http-error.js";
@@ -28,10 +30,12 @@ interface PerformanceRecord { value: number; who: string; ts: number }
 interface ChartPoint { ts: number; avg: number }
 type Audience = { mode: "player"; playerId: number } | { mode: "overall"; toPlayers: boolean };
 
+/** Read period results and lifetime hits for the report audience. */
 export function statisticsReportReader(db: DatabaseSync) {
+  const heat = throwHeatmapReader(db);
   const loadGames = scoredGamesReader(db);
   const roster = db.prepare("SELECT player_id FROM selected_players ORDER BY position, id");
-  const addresses = db.prepare("SELECT id, email FROM players ORDER BY id");
+  const addresses = db.prepare("SELECT id, name, email FROM players ORDER BY id");
   return (period: StatsPeriod, requested: number[], audience: Audience, now = Date.now()) => readTransaction(db, () => {
     let focus = requested;
     if (audience.mode === "player" && !focus.length) {
@@ -108,11 +112,17 @@ export function statisticsReportReader(db: DatabaseSync) {
 
     // Overall mail includes only people with results in the period. Player mail also reaches idle selections.
     const emailIds = audience.mode === "player" ? focusIds : new Set(audience.toPlayers ? aggregates.keys() : []);
-    const playerEmails = new Map(emailIds.size ? addresses.all()
-      .filter(row => emailIds.has(Number(row.id))).map(row => [Number(row.id), String(row.email)] as const) : []);
+    const contacts = emailIds.size ? addresses.all() : [];
+    const playerEmails = new Map(contacts
+      .filter(row => emailIds.has(Number(row.id))).map(row => [Number(row.id), String(row.email)] as const));
     const emails = audience.mode === "player" ? [...playerEmails.values()]
       : [...emailIds].map(id => playerEmails.get(id) ?? "");
+    // Explicit player reports also show lifetime hits when the requested period has no games.
+    const chartPlayers = audience.mode === "player"
+      ? contacts.filter(row => focusIds.has(Number(row.id))).map(row => ({ id: Number(row.id), name: String(row.name) }))
+      : board;
     return {
+      ...heat.statistics(chartPlayers, calendar.since),
       periodLabel: statsPeriods[period], generated: Math.floor(now / 1000), emails,
       board, single, chart, mostActive, pairs, opponents, records, bestStreak,
       monthly: [...monthly.values()], recent: games.slice(-8).reverse(),

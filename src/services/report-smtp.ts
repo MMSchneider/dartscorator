@@ -16,16 +16,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Deliver multipart reports with embedded images and private player recipient lists. */
 import { createTransport } from "nodemailer";
 import { HttpError } from "../server/http-error.js";
 import { log } from "../server/logger.js";
 import { smtpSettings, validMailAddress, type SmtpConfig } from "./mail-settings.js";
 
+/** Image identifiers match cid references in the HTML body. */
 export interface ReportMessage {
   subject: string;
   html: string;
   text: string;
   trend?: Buffer;
+  images?: { cid: string; content: Buffer }[];
 }
 
 function recipients(admin: string, from: string, playerEmails: string[]) {
@@ -44,6 +47,7 @@ function recipients(admin: string, from: string, playerEmails: string[]) {
   return { to, bcc: [...bcc.values()] };
 }
 
+/** Send only in-memory attachments and return the number of accepted recipients. */
 export async function sendSmtpMessage(config: SmtpConfig, message: ReportMessage, to: string, bcc: string[] = [], timeLimit?: number) {
   const timeout = timeLimit ?? 30_000;
   const transport = createTransport({
@@ -68,7 +72,10 @@ export async function sendSmtpMessage(config: SmtpConfig, message: ReportMessage
       html: message.html,
       text: message.text,
       signal: timeLimit === undefined ? undefined : AbortSignal.timeout(timeLimit),
-      attachments: message.trend ? [{ filename: "trend.png", content: message.trend, cid: "trend", contentType: "image/png" }] : [],
+      attachments: [
+        ...(message.trend ? [{ cid: "trend", content: message.trend }] : []),
+        ...(message.images ?? []),
+      ].map(({ cid, content }) => ({ filename: `${cid}.png`, content, cid, contentType: "image/png" })),
     });
     if (rejected.length) throw new Error("Some recipients were rejected");
     return accepted.length;

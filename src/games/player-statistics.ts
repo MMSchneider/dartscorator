@@ -17,6 +17,7 @@
  */
 
 /** Build period-filtered player profiles and comparisons from game history. */
+import { throwHeatmapReader } from "./throw-heatmaps.js";
 import type { DatabaseSync } from "node:sqlite";
 import { readTransaction } from "../database/transaction.js";
 import { legacyIntCast, legacyRound } from "../services/legacy-scalars.js";
@@ -190,14 +191,7 @@ function recentGames(games: ScoredGame[]) {
 /** Read profile totals and tracking coverage from the same period and database snapshot. */
 export function playerStatsReader(db: DatabaseSync) {
   const scoredGames = scoredGamesReader(db);
-  // Mirror the X01 scope and end-date filter used by the rest of the profile.
-  const heat = db.prepare(`
-    SELECT d.segment, d.multiplier, COUNT(*) AS hits
-    FROM game_throws d JOIN game_history g ON g.game_id = d.game_id
-    WHERE d.player_id = ? AND COALESCE(unixepoch(g.game_end_datetime), 0) >= ?
-      AND g.game_type NOT IN ('connect4', 'cricket', 'around', 'royale', 'arcade')
-    GROUP BY d.segment, d.multiplier
-  `);
+  const heat = throwHeatmapReader(db);
   const visits = db.prepare(`
     SELECT s.player_id, COUNT(*) AS tracked, SUM(v.classic) AS classic, SUM(v.shanghai) AS shanghai,
            SUM(v.champagne) AS champagne, SUM(v.big_fish) AS big_fish
@@ -214,7 +208,7 @@ export function playerStatsReader(db: DatabaseSync) {
     const period = normalizeStatsPeriod(periodQuery);
     const calendar = statsCalendar(period, now);
     const requested = [...new Set(playersQuery.split(",").map(legacyIntCast).filter(Boolean))];
-    const { games, aggregate, allPlayers, selection, source, shown, tournaments, signatures, heatmaps } = readTransaction(db, () => {
+    const { games, aggregate, allPlayers, selection, source, shown, tournaments, signatures, heatmaps, fieldHits } = readTransaction(db, () => {
       const games = scoredGames().filter(game => game.is_x01 && (calendar.since === null || game.end_ts >= calendar.since));
       const aggregate = new Map<number, PlayerAggregate>();
       for (const { players } of games) {
@@ -227,12 +221,12 @@ export function playerStatsReader(db: DatabaseSync) {
       const source = requested.length ? "url" : rosterIds.length ? "selected" : "active";
       const ids = requested.length ? requested : rosterIds.length ? rosterIds : [...aggregate.values()]
         .sort((a, b) => b.games - a.games).slice(0, 3).map(player => player.id);
-      const known = new Set(allPlayers.map(player => player.id));
-      const selection = ids.filter(id => known.has(id));
+      const byId = new Map(allPlayers.map(player => [player.id, player]));
+      const selection = ids.filter(id => byId.has(id));
       const shown = new Set(selection.filter(id => aggregate.has(id)));
       const signatures = new Map(visits.all(calendar.since ?? Number.MIN_SAFE_INTEGER).map(row => [Number(row.player_id), row]));
-      const heatmaps = new Map([...shown].map(id => [id, heat.all(id, calendar.since ?? Number.MIN_SAFE_INTEGER)]));
-      return { games, aggregate, allPlayers, selection, source, shown, signatures, heatmaps, tournaments: tournamentRecords(shown) };
+      const { heatmaps, fieldHits } = heat.statistics(selection.map(id => byId.get(id)!), calendar.since);
+      return { games, aggregate, allPlayers, selection, source, shown, signatures, heatmaps, fieldHits, tournaments: tournamentRecords(shown) };
     });
 
     const pairs = headToHead(games, (a, b) => shown.has(a) || shown.has(b));
@@ -254,7 +248,7 @@ export function playerStatsReader(db: DatabaseSync) {
     });
 
     return {
-      period, periods: statsPeriods, source, all_players: allPlayers, selected: selection, profiles, tournaments,
+      period, periods: statsPeriods, source, all_players: allPlayers, selected: selection, profiles, tournaments, field_hits: fieldHits,
       pairs: [...pairs.values()].filter(pair => shown.has(pair.a) && shown.has(pair.b)),
       activity: [...activity.values()], recent: recentGames(relevantGames), server_time: Math.floor(now / 1000),
     };

@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Rasterize the average trend and throw boards with the bundled font for portable email. */
 import { readFile } from "node:fs/promises";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import { chartDate, escapeMarkup, reportPalette } from "./report-format.js";
@@ -27,6 +28,7 @@ interface Series {
 
 let fontReady: Promise<Uint8Array<ArrayBuffer>> | undefined;
 
+/** Initialize the WebAssembly renderer once, including concurrent mail requests. */
 function chartFont() {
   fontReady ??= Promise.all([
     readFile(require.resolve("@resvg/resvg-wasm/index_bg.wasm")).then(wasm => initWasm(wasm)),
@@ -51,6 +53,7 @@ function label(x: number, y: number, text: string | number, anchor = "start") {
   return `<text x="${x}" y="${y}" text-anchor="${anchor}">${escapeMarkup(xmlText)}</text>`;
 }
 
+/** Skip the trend when the report has no qualifying averages. */
 export async function trendChart(series: Series[]): Promise<Buffer | undefined> {
   if (!series.length) return undefined;
   const points = series.flatMap(player => player.points);
@@ -92,6 +95,11 @@ export async function trendChart(series: Series[]): Promise<Buffer | undefined> 
     <rect width="100%" height="100%" fill="white"/>
     <g font-family="DejaVu Sans" font-size="21" fill="#464e5c">${lines.join("")}</g>
   </svg>`;
+  return renderPng(svg);
+}
+
+/** Render trusted report SVG and release both WebAssembly handles before the next image. */
+export async function renderPng(svg: string): Promise<Buffer> {
   const renderer = new Resvg(svg, { font: { fontBuffers: [await chartFont()], defaultFontFamily: "DejaVu Sans" } });
   try {
     const image = renderer.render();
