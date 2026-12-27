@@ -415,6 +415,10 @@
         this.refuse(REFUSALS[result.reason] || byPhase[r.phase] || "Not possible now");
         return;
       }
+      // The engine identifies the actual thrower for duels and minigames.
+      for (const event of result.events) {
+        if (event.type === "dart") this.recordDart(event.player, event.dart.n, { S: 1, D: 2, T: 3 }[event.dart.m]);
+      }
       this.syncCurrent();
       this._animatePoints = result.events.some((event) => POINT_CARD_EVENTS.has(event.type)
         || (event.type === "loss" && ["tax", "halfIt", "thief"].includes(event.cause)));

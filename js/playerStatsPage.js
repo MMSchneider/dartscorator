@@ -94,6 +94,7 @@
     renderHighlights();
     renderTrend();
     renderCompare();
+    renderHeatmaps();
     renderScoring();
     renderSignatures();
     renderByType();
@@ -322,6 +323,21 @@
   }
 
   // Scoring profile -----------------------------------------------------------
+  /** Reuse the result board for every selected profile, including untracked historical games. */
+  function renderHeatmaps() {
+    const grid = $("player-heatmaps");
+    grid.replaceChildren();
+    for (const player of data.profiles) {
+      const card = document.createElement("article");
+      card.className = "subcard";
+      card.style.setProperty("--pc", colorOf(player.id));
+      card.innerHTML = `<div class="subcard-title"><span class="swatch"></span>${playerLink(player)}</div>
+        <div class="dart-heatmap"></div>`;
+      window.DartHeatmap.draw(card.lastElementChild, player.heatmap);
+      grid.append(card);
+    }
+  }
+
   function renderScoring() {
     const rows = data.profiles
       .map((p) => {

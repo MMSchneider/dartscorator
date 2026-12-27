@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Compare X01 results, throw heatmaps and opponents for the selected period. -->
 <html lang="en" data-bs-theme="dark">
   <head>
     <script src="./js/appApi.js"></script>
@@ -20,8 +21,8 @@
     <link rel="stylesheet" href="./css/settings.css" />
     <link rel="stylesheet" href="./css/history.css" />
     <link rel="stylesheet" href="./css/playerstats.css" />
+    <link rel="stylesheet" href="./css/dartHeatmap.css" />
   </head>
-  <!-- Compare X01 results, signature visits and opponents for the selected period. -->
   <body class="dark-mode">
     <header class="app-header">
       <div class="app-header-inner">
@@ -95,6 +96,12 @@
         </section>
 
         <section class="panel">
+          <h2 class="panel-title">Throw heatmap</h2>
+          <p class="muted-note">Recorded X01 darts in this period. Warmer colours show more hits on each board. Tap a segment for its count. Both single beds share one count.</p>
+          <div id="player-heatmaps" class="card-grid"></div>
+        </section>
+
+        <section class="panel">
           <div class="panel-head"><h2 class="panel-title">Scoring profile</h2><span class="panel-hint-inline">Share of all rounds by score.</span></div>
           <div id="scoring"></div>
         </section>
@@ -142,6 +149,7 @@
 
     <script src="./js/locales/de.js"></script>
     <script src="./js/appLanguage.js"></script>
+    <script src="./js/dartHeatmap.js"></script>
     <script src="./js/playerStatsPage.js"></script>
     <script src="./js/updateNotice.js"></script>
   </body>

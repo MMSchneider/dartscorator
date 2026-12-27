@@ -69,6 +69,7 @@
       }
       const result = rules.throwDart(this.around, number, multiplier);
       if (!result) return;
+      this.recordDart(result.player, value, this.currentMultiplier);
       window.DartScoratorCommentary?.markDart(this);
       if (this.undoActive) blinkingOff();
       this.undoActive = false;

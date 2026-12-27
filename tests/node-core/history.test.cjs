@@ -374,3 +374,42 @@ test("signature visits follow game dates, retries and deletes, with no invented 
   assert.equal(read("19", "all", now).profiles[0].signature_visits, null);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM signature_visits").get().n, 0);
 });
+
+test("individual darts preserve play order, including misses, and feed only the matching X01 period", t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  db.exec("INSERT INTO players (id, name, email) VALUES (19, 'Alpha', ''), (23, 'Bravo', '')");
+  const record = resultRecorder(db);
+  const read = playerStatsReader(db);
+  const info = { gameId: "ordered", gameType: "501", gameFormat: "First to", winnerId: 19,
+    checkinRule: "Straight", checkoutRule: "Double", numSets: 2, numLegs: 2, gameEndDateTime: "2026-12-15T12:00:00Z" };
+  const rows = [
+    { id: 19, playerStats: { currentGameThrows: 4, dartLog: [[1, 1, 1, 1, 20, 3], [2, 1, 1, 1, 0, 1], [4, 2, 1, 1, 25, 2]] } },
+    { id: 23, playerStats: { currentGameThrows: 1, dartLog: [[3, 1, 2, 1, 25, 1]] } },
+  ];
+  record(info, rows);
+  record(info, rows);
+  const ordered = db.prepare("SELECT player_id, set_no, leg_no, segment, multiplier FROM game_throws ORDER BY ordinal");
+  assert.deepEqual(ordered.all().map(Object.values), [
+    [19, 1, 1, 20, 3], [19, 1, 1, 0, 1], [23, 1, 2, 25, 1], [19, 2, 1, 25, 2],
+  ]);
+  record({ ...info, gameId: "older", gameEndDateTime: "2025-01-01T10:00:00Z" }, rows);
+  record({ ...info, gameId: "other", gameType: "cricket" }, rows);
+  assert.equal(ordered.all().length, 12);
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  const profiles = read("19,23", "30d", now).profiles;
+  assert.deepEqual(profiles[0].heatmap.map(Object.values).sort((a, b) => a[0] - b[0]),
+    [[0, 1, 1], [20, 3, 1], [25, 2, 1]]);
+  assert.deepEqual(profiles[1].heatmap.map(Object.values), [[25, 1, 1]]);
+  assert.equal(read("19", "all", now).profiles[0].heatmap.find(b => b.segment === 20).hits, 2);
+
+  for (const bad of [[3, 1, 1, 1, 25, 3], [1, 1, 1, 1, 8, 1], [3, 1, 1, 1, 0, 2]]) {
+    assert.throws(() => record({ ...info, gameId: "invalid" },
+      [rows[0], { id: 23, playerStats: { currentGameThrows: 1, dartLog: [bad] } }]), /Invalid dart/);
+    assert.equal(db.prepare("SELECT 1 FROM game_history WHERE game_id='invalid'").get(), undefined);
+  }
+  resultDeleter(db)("ordered");
+  assert.equal(ordered.all().length, 8);
+  assert.equal(read("19", "all", now).profiles[0].heatmap[0].hits, 1);
+});

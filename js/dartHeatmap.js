@@ -1,0 +1,129 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Shared segment-frequency board for live result snapshots and SQLite player profiles.
+(function () {
+  "use strict";
+  const order = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+  const palette = ["#3695bc", "#36c9bf", "#ffda69", "#ff964c", "#ff5147"];
+  const t = text => window.DartScoratorLanguage?.text(text) ?? text;
+
+  /** Freeze only counts for the finished scope. The next set can start before this dialog closes. */
+  function counts(player, game, type, index) {
+    const bins = new Map();
+    let darts = player.playerStats?.dartLog || [];
+    if (game.gameType === "connect4" && (type === "leg" || type === "draw")) {
+      // Draws replay the same leg number. The current matrix owns only its latest darts.
+      darts = darts.slice(darts.length - game.connect.darts[index]);
+    }
+    for (const [, set, leg, , segment, multiplier] of darts) {
+      if (type !== "game" && set !== game.currentSet) continue;
+      if (type !== "game" && type !== "set" && leg !== game.currentLeg) continue;
+      const key = segment * 4 + multiplier;
+      if (!bins.has(key)) bins.set(key, { segment, multiplier, hits: 0 });
+      bins.get(key).hits++;
+    }
+    return [...bins.values()];
+  }
+
+  /** Convert clockwise angles from the 20 at twelve o'clock to centred SVG coordinates. */
+  function point(radius, degrees) {
+    const radians = degrees * Math.PI / 180;
+    return [radius * Math.sin(radians), -radius * Math.cos(radians)].map(n => n.toFixed(2));
+  }
+
+  /** One scoring bed between two circular wires. Singles share a count across both beds. */
+  function wedge(angle, inner, outer) {
+    return 'M' + point(inner, angle - 9) + 'L' + point(outer, angle - 9) +
+      'A' + outer + ' ' + outer + ' 0 0 1 ' + point(outer, angle + 9) +
+      'L' + point(inner, angle + 9) + 'A' + inner + ' ' + inner + ' 0 0 0 ' + point(inner, angle - 9) + 'Z';
+  }
+
+  /** Draw validated numeric bins only. A miss contributes to the tally but has no board position. */
+  function draw(host, bins) {
+    const hits = new Map();
+    for (const bin of Array.isArray(bins) ? bins : []) {
+      if (!bin) continue;
+      const { segment: n, multiplier: m, hits: count } = bin;
+      if (![n, m, count].every(Number.isSafeInteger) || count < 1 || n < 0 || (n > 20 && n !== 25) ||
+          m < 1 || m > (n === 0 ? 1 : n === 25 ? 2 : 3)) continue;
+      hits.set(n === 0 ? "M" : ["", "S", "D", "T"][m] + n, count);
+    }
+    const total = [...hits.values()].reduce((a, b) => a + b, 0);
+    if (!total) {
+      host.textContent = t("No recorded darts");
+      return;
+    }
+    const misses = hits.get("M") || 0;
+    hits.delete("M");
+    const peak = Math.max(0, ...hits.values());
+    const top = [...hits.keys()].filter(k => hits.get(k) === peak);
+    /** Colours are relative to the most frequently hit bed on this board. */
+    const fill = (key, base) => {
+      const count = hits.get(key);
+      const color = count ? palette[peak === 1 ? palette.length - 1 : Math.round((count - 1) / (peak - 1) * (palette.length - 1))] : base;
+      return `data-bed="${key}" fill="${color}"`;
+    };
+    let svg = '<svg viewBox="-207 -207 414 414" role="img"><circle r="204" fill="#0c121c" stroke="#39485e" stroke-width="2"/>';
+    order.forEach((n, i) => {
+      const angle = i * 18;
+      const [x, y] = point(187, angle);
+      svg += `<text x="${x}" y="${y}" dy=".35em" text-anchor="middle" fill="#f3f6fb" font-size="21" font-weight="650">${n}</text>`;
+      for (const [bed, inner, outer] of [["S", 16, 97], ["T", 97, 107], ["S", 107, 160], ["D", 160, 170]]) {
+        const base = bed === "S" ? (i % 2 ? "#485468" : "#1d293a") : (i % 2 ? "#21544e" : "#643648");
+        svg += `<path d="${wedge(angle, inner, outer)}" ${fill(bed + n, base)}/>`;
+      }
+    });
+    svg += `<circle r="16" ${fill("S25", "#21544e")}/><circle r="7" ${fill("D25", "#643648")}/></svg>`;
+    host.innerHTML = svg + '<div class="dh-info"><strong></strong><span></span><div class="dh-scale"></div></div>';
+    const board = host.querySelector("svg");
+    board.setAttribute("aria-label", t("Throw heatmap") + " · " + [...hits].map(([key, n]) => key + " × " + n).join(", "));
+    const detail = host.querySelector("strong");
+    const summary = top.length ? top.slice(0, 3).join(" / ") + (top.length > 3 ? " …" : "") + " × " + peak : t("No board hits");
+    detail.textContent = summary;
+    host.querySelector("span").textContent = total + " " + t("darts") + " · " + t("Misses") + " " + misses;
+    const scale = host.querySelector(".dh-scale");
+    if (peak > 1) {
+      scale.textContent = "1";
+      const strip = document.createElement("i");
+      strip.style.background = "linear-gradient(90deg," + palette.join(",") + ")";
+      scale.append(strip, String(peak));
+    }
+    /** Show an exact count on touch or hover, including zero and both single beds. */
+    const inspect = event => {
+      const key = event.target.dataset.bed;
+      detail.textContent = key ? key + " × " + (hits.get(key) || 0) : summary;
+      board.querySelectorAll("[data-bed]").forEach(el => el.classList.toggle("dh-focus", !!key && el.dataset.bed === key));
+    };
+    board.onpointerover = board.onclick = board.onpointerleave = inspect;
+  }
+
+  /** Default to the winner and let the viewer inspect every player without changing scoring state. */
+  function result(host, rows) {
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", t("Throw heatmap"));
+    rows.forEach((row, i) => select.add(new Option(row.name, String(i))));
+    select.selectedIndex = Math.max(0, rows.findIndex(row => row.winner));
+    const board = document.createElement("div");
+    board.className = "dart-heatmap";
+    host.replaceChildren(select, board);
+    select.onchange = () => draw(board, rows[select.selectedIndex].heatmap);
+    select.onchange();
+  }
+  window.DartHeatmap = { counts, draw, result };
+})();

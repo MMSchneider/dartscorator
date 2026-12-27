@@ -362,6 +362,10 @@ For a normal match, return to the start page and use **Resume Game** to continue
 
 **Game History** lets you find finished games, filter them and open their details. **Player Statistics** and **Compare Players** show averages, results, records and recent form. The player picker also provides access to player statistics. An average describes scoring performance; it is not a percentage of games won.
 
+**Throw heatmap** shows where each player hit during the leg, set or game just won. Choose a player above the board and tap a segment to see its count. Warmer colours mean more hits relative to that player's busiest segment. Both single areas of each number share one count because the score alone cannot distinguish them. Misses appear below the board. A dart that busts counts, but unused darts do not.
+
+In **Player Statistics**, each board combines recorded X01 darts from finished games in the selected period. Older results without individual throws still count toward the other statistics.
+
 - **3-dart average:** the average points scored per three darts.
 - **Checkout rate / CO%:** how often recorded finishing opportunities became successful finishes.
 - **Win rate:** the share of completed games won.

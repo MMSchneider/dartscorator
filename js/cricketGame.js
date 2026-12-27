@@ -126,6 +126,7 @@
       }
       const result = K.throwDart(this.cricket, this.cricketConfig, this.players.length, Number(value), MULTIPLIER[this.currentMultiplier] || "S");
       if (!result.ok) return;
+      this.recordDart(result.player, value, this.currentMultiplier);
       window.DartScoratorCommentary?.markDart(this);
       this.resetMultiplier();
       this.afterEvent(result);

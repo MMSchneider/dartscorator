@@ -90,3 +90,32 @@ function checkSignatures() {
   ]) assert.equal(GameData.prototype.signatureVisit.call({ throwListText: darts }), expected);
 }
 checkSignatures();
+
+/** Replacing an undone dart must reuse its ordinal. Wins see only their own leg, set or game. */
+function checkDartHistory() {
+  const context = vm.createContext({ window: { location: {} }, console: { log() {} },
+    clearLastDisplayedCards() {}, updatePlayerCards() {}, blinkingOff() {}, DartScoratorResult: { hide() {} } });
+  for (const file of ["GameData", "dartHeatmap"]) {
+    vm.runInContext(fs.readFileSync("js/" + file + ".js", "utf8"), context);
+  }
+  const game = context.gameData = new context.window.GameData();
+  game.players = [{ id: 1, name: "Alpha" }, { id: 2, name: "Bravo" }];
+  game.gameInit(501);
+  game.recordDart(0, 20, 3);
+  const snapshot = JSON.stringify(game.getCurrentState());
+  game.recordDart(1, 3, 1);
+  game.restoreState(snapshot);
+  game.recordDart(1, 0, 3);
+  assert.deepEqual(Array.from(game.players[1].playerStats.dartLog[0]), [2, 1, 1, 1, 0, 1]);
+  game.currentSet++;
+  game.recordDart(0, 20, 2);
+  game.currentLeg++;
+  game.recordDart(0, 20, 3);
+  const bins = type => context.window.DartHeatmap.counts(game.players[0], game, type, 0);
+  assert.equal(bins("leg").length, 1);
+  assert.equal(bins("set").length, 2);
+  assert.equal(bins("game").find(b => b.multiplier === 3).hits, 2);
+  game.resetGame();
+  assert.equal(bins("game").length, 0);
+}
+checkDartHistory();

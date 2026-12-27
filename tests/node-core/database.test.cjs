@@ -75,7 +75,7 @@ test("a fresh file installs the complete schema and opens every connection with 
   const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
     .all().map(({ name }) => name);
   assert.deepEqual(tables, [
-    "active_games", "cricket_player_stats", "game_history", "game_player_stats", "game_settings",
+    "active_games", "cricket_player_stats", "game_history", "game_player_stats", "game_settings", "game_throws",
     "player_averages", "player_name_audio", "players", "remote_key_queues", "remote_key_receipts", "royale_minigame_records", "royale_player_stats", "selected_players", "signature_visits",
     "tournament_board_clients", "tournament_board_publishers", "tournament_matches", "tournament_players",
     "tournament_token_key", "tournaments",
@@ -126,6 +126,7 @@ test("the receipt migration preserves the version 4 keypad queue and cursor", as
   const old = open(file);
   old.exec(`
     DROP TRIGGER touch_game_settings;
+    DROP TABLE game_throws;
     DROP TABLE signature_visits;
     DROP TABLE royale_minigame_records;
     DROP TABLE royale_player_stats;
@@ -153,6 +154,7 @@ test("the display migration preserves the newest running claim on each already a
   const old = open(file);
   old.exec(`
     DROP TRIGGER touch_game_settings;
+    DROP TABLE game_throws;
     DROP TABLE signature_visits;
     DROP TABLE royale_minigame_records;
     DROP TABLE royale_player_stats;

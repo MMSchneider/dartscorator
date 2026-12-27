@@ -307,7 +307,17 @@
     };
   }
 
+  /** Keep each player's segment counts in the result snapshot, never the full dart history. */
   function build(g, type) {
+    const data = buildSummary(g, type);
+    data.rows.forEach((row, i) => {
+      row.heatmap = window.DartHeatmap.counts(g.players[i], g, type, i);
+    });
+    return data;
+  }
+
+  /** Select the appropriate result columns and highlights for this game mode. */
+  function buildSummary(g, type) {
     if (g.gameType === "royale") return buildRoyale(g);
     if (g.gameType === "arcade") return buildArcade(g);
     if (g.gameType === "connect4") return buildConnect(g, type);
@@ -434,7 +444,7 @@
     }
     const { type, winner, context, sets } = result;
     const rows = result.rows.map(row => ({
-      name: row.name, winner: !!row.winner,
+      name: row.name, winner: !!row.winner, heatmap: Array.isArray(row.heatmap) ? row.heatmap : [],
       ...Object.fromEntries(["sets", "legs", "legAvg", "setAvg", "gameAvg", "darts", "gameDarts", "high", "n180", "checkout"]
         .map(key => [key, esc(row[key])])),
     }));
@@ -456,6 +466,7 @@
     const okLabel = data.type === "game" && match ? "Back to board" : NEXT[data.type];
     // a finished game is saved on the server (and moves the winner of a tournament match on): it cannot be undone
     const canUndo = data.type !== "game";
+    const heat = data.rows.some(row => row.heatmap?.length);
     el.dataset.type = data.type;
     el.dataset.many = data.rows.length > 2 ? "1" : "0";
     el.style.setProperty("--rv-rows", data.rows.length);
@@ -472,7 +483,8 @@
           <div class="rv-score-label">${esc(t(data.scoreLabel))}</div>
         </div>
       </header>
-      <div class="rv-body${data.board ? " has-board" : ""}">
+      <div class="rv-body${data.board ? " has-board" : ""}${heat ? " has-heat" : ""}">
+        ${heat ? '<aside class="rv-heat" aria-label="Throw heatmap"></aside>' : ""}
         <div class="rv-highlights${data.board ? " has-board" : ""}">${boardCard(data.board)}${data.highlights
           .map((h, i) => `<article class="rv-card-h" style="--i:${i}"><div class="rv-h-icon"><i class="fas ${h.icon}"></i></div><div><strong>${esc(t(h.title))}</strong><span>${esc(h.text)}</span></div></article>`)
           .join("")}</div>
@@ -484,6 +496,7 @@
         <button type="button" class="rv-btn rv-ok" id="rv-ok">${data.type === "game" && match ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-check"></i>'}${esc(t(okLabel))}<small>OK</small></button>
       </footer>
     </div>`;
+    if (heat) window.DartHeatmap.result(el.querySelector(".rv-heat"), data.rows);
     position();
     el.hidden = false;
     document.body.classList.add("rv-open");

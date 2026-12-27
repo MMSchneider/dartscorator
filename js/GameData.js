@@ -152,6 +152,17 @@ class GameData {
         ],
     };
   }
+  /** Append one physical dart before the win/bust snapshot. Player stats travel with undo,
+   * resume and the finish queue. The ordinal reconstructs play across players, even in duels.
+   * Tuples are [ordinal, set, leg, round, segment, multiplier]. Misses are always 0 × 1.
+   */
+  recordDart(index, segment, multiplier) {
+    const stats = this.players[index].playerStats;
+    const ordinal = 1 + this.players.reduce((n, p) => n + (p.playerStats.dartLog?.length || 0), 0);
+    (stats.dartLog ||= []).push([ordinal, this.currentSet, this.currentLeg, this.currentRound || 1,
+      Number(segment), Number(segment) === 0 ? 1 : Number(multiplier)]);
+  }
+
   /** A fresh set of counters distinguishes a tracked game from a legacy result. */
   emptySignatureVisits() {
     return { classic: 0, shanghai: 0, champagne: 0, big_fish: 0 };
@@ -163,6 +174,7 @@ class GameData {
       currentGamePlayedAgainst: this.players.filter(other => other !== player).map(other => other.name),
       currentGameThrows: 0,
       signatureVisits: this.emptySignatureVisits(),
+      dartLog: [],
       currentTotalGamePoints: 0,
       currentNumberOf180s: 0,
       currentNumberOf140s: 0,
@@ -438,6 +450,7 @@ class GameData {
 
     // Every dart that is thrown counts for the throw statistics, a busting dart too
     if (value >= 0 && value <= 25) {
+      this.recordDart(this.currentPlayerIndex, value, multiplier);
       const multiplierIndex = multiplier - 1;
       this.throwStats[this.currentPlayerIndex][value][multiplierIndex] += 1;
       this.setThrowStats[this.currentPlayerIndex][value][multiplierIndex] += 1;

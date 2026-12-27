@@ -149,6 +149,10 @@ export function resultRecorder(db: DatabaseSync) {
     INSERT INTO game_player_stats (game_id, player_id, ${gameColumns.join(", ")})
     VALUES (?, ?, ${gameColumns.map(() => "?").join(", ")})
   `);
+  const dart = db.prepare(`
+    INSERT INTO game_throws (game_id, ordinal, player_id, set_no, leg_no, round_no, segment, multiplier)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
   const signatures = db.prepare("INSERT INTO signature_visits (result_id, classic, shanghai, champagne, big_fish) VALUES (?, ?, ?, ?, ?)");
   const cricket = db.prepare("INSERT INTO cricket_player_stats VALUES (?, ?, ?, ?)");
   const royale = db.prepare("INSERT INTO royale_player_stats VALUES (?, ?, ?, ?)");
@@ -187,6 +191,7 @@ export function resultRecorder(db: DatabaseSync) {
         });
         if (records.length) minigames.run(id, JSON.stringify(records));
       }
+      const ordinals = new Set<number>();
       let recorded = 0;
       for (const entry of players) {
         const row = jsonObject(entry);
@@ -199,6 +204,22 @@ export function resultRecorder(db: DatabaseSync) {
         const fields = jsonObject(row.playerStats);
         const values = gameStats(fields);
         const result = stats.run(id, playerId, ...Object.values(values));
+        // Old clients have no log. A bust can charge more darts than were physically thrown.
+        // Validate the entire submitted log inside the result transaction, including duplicate ordinals.
+        if (fields.dartLog !== undefined) {
+          const log = fields.dartLog;
+          if (!Array.isArray(log) || log.length > values.game_throws) throw new HttpError(400, "Invalid dart count");
+          for (const item of log) {
+            if (!Array.isArray(item) || item.length !== 6 || !item.every(Number.isSafeInteger) ||
+                item.slice(0, 4).some(n => n < 1)) throw new HttpError(400, "Invalid dart record");
+            const [ordinal, set, leg, round, segment, multiplier] = item;
+            if (ordinals.has(ordinal) || segment < 0 || (segment > 20 && segment !== 25) ||
+                multiplier < 1 || multiplier > (segment === 0 ? 1 : segment === 25 ? 2 : 3))
+              throw new HttpError(400, "Invalid dart sequence or segment");
+            ordinals.add(ordinal);
+            dart.run(id, ordinal, playerId, set, leg, round, segment, multiplier);
+          }
+        }
         if (!nonCareerGameTypes.includes(gameType)) {
           const counts = signatureCounts(fields, values.game_throws);
           if (counts) signatures.run(result.lastInsertRowid, ...counts);

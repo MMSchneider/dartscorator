@@ -1,0 +1,115 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* Shared scoring-bed heatmap with a local intensity scale and touch readout. */
+.dart-heatmap {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: .45rem;
+  text-align: center;
+  align-items: center;
+  justify-items: center;
+  color: #b6c4d8;
+  min-height: 0;
+  min-width: 0;
+}
+.dart-heatmap svg { width: 100%; height: 100%; min-height: 0; max-width: 100%; }
+.dart-heatmap [data-bed] { stroke: #8290a4; stroke-width: .8; cursor: crosshair; }
+.dart-heatmap .dh-focus { stroke: white; stroke-width: 2.5; }
+.dh-info { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .2em .8em; font-variant-numeric: tabular-nums; }
+.dh-info strong { color: #fff; }
+.dh-scale { display: flex; align-items: center; gap: .45em; font-size: .82em; }
+.dh-scale:empty { display: none; }
+.dh-scale i { width: 5em; height: .55em; border-radius: 1em; }
+#player-heatmaps .dart-heatmap { height: clamp(280px, 35vw, 430px); margin-top: .8rem; }
+#player-heatmaps .dart-heatmap:not(:has(svg)) { height: auto; }
+.rv-body.has-heat {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr);
+  grid-template-rows: minmax(0, 1fr) minmax(0, 2.6fr);
+  grid-template-areas: "heat features" "heat scores";
+}
+.rv-heat {
+  grid-area: heat;
+  padding: clamp(6px, 1.3vh, 16px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: .5em;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 16px;
+  background: #171b22;
+  border: 1px solid #2a303b;
+  font-size: clamp(12px, 1.8vh, 20px);
+}
+.rv-heat select {
+  color: #edf4ff;
+  background: #243043;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-weight: 650;
+  border: 1px solid #40516a;
+  border-radius: .6em;
+  padding: .35em .65em;
+}
+.has-heat .rv-table-wrap { grid-area: scores; }
+.has-heat .rv-highlights { grid-area: features; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+.has-heat .rv-card-h { padding: .7em; overflow: hidden; }
+.has-heat .rv-h-icon { display: none; }
+.has-heat .rv-card-h span { font-size: clamp(13px, min(1.35vw, 2.3vh), 26px); }
+.has-heat .rv-card-h strong { font-size: clamp(10px, 1.35vh, 16px); }
+@media (orientation: portrait), (max-width: 900px) and (min-height: 521px) {
+  .rv-body.has-heat {
+    grid-template-areas: "heat features" "scores scores";
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+  .has-heat .rv-highlights { grid-auto-flow: row; }
+  .rv-heat .dh-scale { display: none; }
+}
+@media (max-height: 560px) {
+  .rv-body.has-heat { grid-template-areas: "heat scores"; grid-template-rows: minmax(0, 1fr); }
+  .has-heat .rv-highlights, .rv-heat .dh-scale { display: none; }
+  .rv-heat { font-size: 11px; }
+}
+/* Keep the winning Connect Four matrix alongside the board and score table. */
+.rv-body.has-heat.has-board {
+  grid-template-areas: "features heat" "features scores";
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1.6fr) minmax(0, 1fr);
+}
+.has-heat.has-board .rv-highlights { display: grid; grid-auto-flow: row; }
+.has-heat.has-board .rv-table-wrap { height: auto; }
+/* Give the board room on phones without pushing the OK button off screen. */
+@media (max-width: 600px) and (orientation: portrait) {
+  .rv-card:has(.rv-heat) { gap: 8px; }
+  .rv-card:has(.rv-heat) .rv-hero { padding: 8px 12px; }
+  .rv-card:has(.rv-heat) .rv-winner { font-size: clamp(24px, 4.5vh, 38px); }
+  .rv-card:has(.rv-heat) .rv-trophy { width: 44px; height: 44px; font-size: 22px; }
+  .rv-card:has(.rv-heat) .rv-pill { flex-direction: row; gap: .45em; min-width: 0; padding: 3px 8px; }
+  .rv-card:has(.rv-heat) .rv-pill b { font-size: 18px; }
+  .rv-card:has(.rv-heat) .rv-context { font-size: 13px; }
+  .rv-body.has-heat:not(.has-board) {
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    grid-template-areas: "heat features" "scores scores";
+    grid-template-rows: minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .rv-heat { padding: 6px; font-size: 12px; }
+  .has-heat .rv-card-h { padding: 6px; }
+}

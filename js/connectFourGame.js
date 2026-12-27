@@ -134,6 +134,8 @@
       if (this.pendingWin || this.gameFinished || !this.connect) return; // the result of a leg / set / game is on screen until OK
       const leg = this.connect;
       const players = this.players.length;
+      // A choice can resolve an earlier dart. Never record the selection key as a throw.
+      const dart = leg.pending || { n: Number(value), m: MULTIPLIER[this.currentMultiplier] || "S" };
       const alreadyClaimed = leg.pending?.claimed?.length ?? 0;
       let result;
       if (leg.mode === C.MODE.SELECT) {
@@ -151,6 +153,7 @@
         result = C.throwDart(leg, this.connectConfig, players, Number(value), MULTIPLIER[this.currentMultiplier] || "S");
         if (!result.ok) return;
       }
+      if (result.type !== "select") this.recordDart(result.player, dart.n, { S: 1, D: 2, T: 3 }[dart.m]);
       window.DartScoratorCommentary?.markDart(this);
       this.resetMultiplier();
       if (result.complete) clearGameAudio();
