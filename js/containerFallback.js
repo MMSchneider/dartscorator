@@ -27,14 +27,18 @@
 
   // Design canvases of the card layouts (js/playerLayout.js PLAYER_CARD_LAYOUTS)
   const CANVAS = { tall: [100, 145], medium: [100, 74], wide: [190, 50] };
+  // Without aspect-ratio queries, medium cards always share the bottom row with stats.
+  const HEAT_CANVAS = { tall: [100, 128], medium: [100, 100], wide: [240, 50] };
   const clamp = (min, value, max) => Math.max(min, Math.min(max, value));
 
+  /** Match the active card layout in pixels when container units are unavailable. */
   function fitCard(card) {
     const pc = card.firstElementChild;
     const width = card.clientWidth;
     const height = card.clientHeight;
     if (!pc || !width || !height) return;
-    const [w, h] = CANVAS[card.dataset.layout] || CANVAS.medium;
+    const sizes = pc.classList.contains("with-heat") ? HEAT_CANVAS : CANVAS;
+    const [w, h] = sizes[card.dataset.layout] || sizes.medium;
     pc.style.setProperty("--u", Math.min(width / w, height / h).toFixed(3) + "px");
   }
 

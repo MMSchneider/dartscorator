@@ -119,3 +119,33 @@ function checkDartHistory() {
   assert.equal(bins("game").length, 0);
 }
 checkDartHistory();
+
+/** Live board scope survives a new game without becoming part of the scoring state. */
+function checkLiveHeatmapPreference() {
+  let stored = "unsupported";
+  let redraws = 0;
+  const select = { blur() {} };
+  const context = vm.createContext({
+    document: { getElementById: () => select },
+    localStorage: {
+      getItem: () => stored,
+      setItem(key, value) {
+        assert.equal(key, "x01Heatmap");
+        stored = value;
+      },
+    },
+    updatePlayerCards() { redraws++; },
+  });
+  vm.runInContext(fs.readFileSync("js/playerCards.js", "utf8"), context);
+  context.setupLiveHeatmap();
+  assert.equal(select.value, "off");
+  for (const scope of ["leg", "set", "game", "off"]) {
+    select.value = scope;
+    select.onchange();
+    select.value = "";
+    context.setupLiveHeatmap();
+    assert.equal(select.value, scope);
+  }
+  assert.equal(redraws, 4);
+}
+checkLiveHeatmapPreference();

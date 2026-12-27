@@ -440,7 +440,7 @@ body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
 }
 
 /* Tall: everything stacked (canvas 100 x 145) */
-.pcard[data-layout="tall"] .pc {
+.pcard[data-layout="tall"] .pc:not(.with-heat) {
   --u: min(calc(100cqw / 100), calc(100cqh / 145));
   --f-name: 10;
   --f-sl: 7;
@@ -538,7 +538,7 @@ body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
   gap: calc(var(--u) * 2);
 }
 
-.pcard[data-layout="tall"] .pc-score {
+.pcard[data-layout="tall"] .pc:not(.with-heat) .pc-score {
   flex-direction: row;
   align-items: center;
 }
@@ -656,7 +656,7 @@ body:not(.c4-mode):not(.cr-mode):not(.aw-mode) :is(.title-card, .status-card) {
 }
 
 .pcard[data-layout="wide"] .pc-stats,
-.pcard[data-layout="tall"] .pc-stats {
+.pcard[data-layout="tall"] .pc:not(.with-heat) .pc-stats {
   grid-template-columns: 1fr 1fr;
 }
 
@@ -808,3 +808,77 @@ body.video-clean #players.video-theme { border-radius: 0; }
 }
 #video-header-toggle[aria-pressed="true"]::before { transform: translateY(2px) rotate(225deg); }
 #video-header-toggle:hover, #video-header-toggle:focus-visible { background: #103c32; color: #99ffb5; border-color: currentColor; }
+
+/* The scope is a display preference, grouped with the X01 rules. */
+#live-heatmap-control[hidden] { display: none; }
+#live-heatmap-control {
+  flex: none;
+  margin: 0;
+  border-color: var(--board-label, #94a6fa);
+  cursor: pointer;
+}
+#live-heatmap {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+#live-heatmap option { background: var(--surface); color: var(--text); }
+
+/* Preserve a recognizable target when narrow screens hide setting labels. */
+@media (max-width: 700px) {
+  .settings-content:has(#live-heatmap-control:not([hidden])) { gap: 3px; }
+  .settings-content:has(#live-heatmap-control:not([hidden])) .settings-group { padding-inline: .35em; }
+  #live-heatmap-control::before {
+    content: "";
+    width: 1em;
+    height: 1em;
+    align-self: center;
+    border-radius: 50%;
+    background: radial-gradient(circle, currentColor 18%, transparent 20% 35%, currentColor 37% 45%, transparent 47% 56%, currentColor 58%);
+  }
+}
+
+/* In near-square cards share the lower half with the four stats. */
+.pc-heat {
+  grid-area: heat;
+  container-type: size;
+  font-size: calc(3.2 * var(--u));
+  gap: 0;
+}
+.pc-heat .dh-info { max-width: 100%; white-space: nowrap; }
+.pc-heat strong { overflow: hidden; text-overflow: ellipsis; }
+.pc-heat .dh-info span, .pc-heat .dh-scale { display: none; }
+.pcard[data-layout="medium"] .pc.with-heat {
+  --u: min(1cqw, 1cqh);
+  grid-template-areas: "head head" "score throws" "heat stats";
+  grid-template-rows: calc(11 * var(--u)) calc(36 * var(--u)) minmax(0, 1fr);
+}
+.pcard[data-layout="medium"] .with-heat .pc-stats { grid-template-columns: 1fr 1.2fr; }
+
+/* Portrait cards can fit a full-width board between the visit and the stats. */
+.pcard[data-layout="tall"] .pc.with-heat {
+  --u: min(1cqw, .78cqh);
+  grid-template-rows: calc(11 * var(--u)) calc(36 * var(--u)) minmax(0, 1fr) calc(19 * var(--u));
+  grid-template-areas: "head head" "score throws" "heat heat" "stats stats";
+}
+.pcard[data-layout="tall"] .pc-heat .dh-info span { display: inline; }
+
+/* Landscape cards have spare width instead of spare height. */
+@container (min-aspect-ratio: 6/5) {
+  .pcard[data-layout="medium"] .pc.with-heat {
+    --u: min(.65cqw, 1.35cqh);
+    grid-template-columns: 45fr 55fr 50fr;
+    grid-template-rows: 11fr 36fr 19fr;
+    grid-template-areas: "head head heat" "score throws heat" "stats stats heat";
+  }
+  .pcard[data-layout="medium"] .with-heat .pc-stats { grid-template-columns: 1fr 1fr 1fr 1.25fr; }
+}
+.pcard[data-layout="wide"] .pc.with-heat {
+  --u: min(calc(100cqw / 240), 2cqh);
+  --f-score: 23;
+  grid-template-columns: 38fr 48fr 42fr 48fr 56fr;
+  grid-template-areas: "head score throws heat stats";
+}

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Shared by the card themes 2 and 3
+// Render X01 scoring cards and optional live throw boards for the grid and focus themes.
 const emptyCardState = (score) => ({
   score,
   roundSum: 0,
@@ -50,6 +50,7 @@ function perfectLegBadge(darts, t) {
   return `<span class="pc-nine" role="img" aria-label="${title}" title="${title}">${label}</span>`;
 }
 
+/** Build the score, checkout and statistics markup for one player. */
 function buildPlayerCardInner(player) {
   const t = (source) => escapeHtml(window.DartScoratorLanguage?.text(source) ?? source);
   const latestCard =
@@ -123,6 +124,43 @@ function buildPlayerCardInner(player) {
       </div>`;
 }
 
+// Keep the scope local to the scoring browser, outside game snapshots and undo history.
+let liveHeatmapScope = "off";
+const liveBoards = new WeakMap();
+
+/** Restore a supported scope and redraw the cards when the scorer changes it. */
+function setupLiveHeatmap() {
+  const select = document.getElementById("live-heatmap");
+  const saved = localStorage.getItem("x01Heatmap");
+  liveHeatmapScope = ["leg", "set", "game"].includes(saved) ? saved : "off";
+  select.value = liveHeatmapScope;
+  select.onchange = () => {
+    liveHeatmapScope = select.value;
+    localStorage.setItem("x01Heatmap", liveHeatmapScope);
+    select.blur();
+    updatePlayerCards();
+  };
+}
+
+/** Reuse unchanged SVG boards across card rebuilds, including focus changes and undo. */
+function renderPlayerCard(card, player, index) {
+  card.innerHTML = buildPlayerCardInner(player);
+  if (liveHeatmapScope === "off") return;
+  const bins = window.DartHeatmap.counts(player, gameData, liveHeatmapScope, index);
+  const key = JSON.stringify(bins);
+  let board = liveBoards.get(player);
+  if (board?.key !== key) {
+    const host = document.createElement("div");
+    host.className = "pc-heat dart-heatmap";
+    window.DartHeatmap.draw(host, bins, true);
+    board = { key, host };
+    liveBoards.set(player, board);
+  }
+  card.firstElementChild.classList.add("with-heat");
+  card.firstElementChild.append(board.host);
+}
+
+/** Refresh the equal-sized grid and fit its cards to the available space. */
 function updatePlayerCards2() {
   gameData.updateCheckoutQuote();
 
@@ -138,7 +176,7 @@ function updatePlayerCards2() {
     playerCard.className = `pcard ${
       gameData.currentPlayerIndex === index ? "active-player" : ""
     }`;
-    playerCard.innerHTML = buildPlayerCardInner(player);
+    renderPlayerCard(playerCard, player, index);
     playerCard.dataset.player = index;
     playersDiv.appendChild(playerCard);
   });
@@ -184,6 +222,7 @@ function animateScoreChanges() {
 // player can be animated: every card glides (FLIP technique) from its old to its new position and size.
 const focusCards = [];
 
+/** Refresh the focus layout while preserving card identities for turn animations. */
 function updatePlayerCards3() {
   gameData.updateCheckoutQuote();
 
@@ -218,7 +257,7 @@ function updatePlayerCards3() {
   players.forEach((player, index) => {
     const card = focusCards[index];
     card.className = `pcard ${current === index ? "active-player" : ""}`;
-    card.innerHTML = buildPlayerCardInner(player);
+    renderPlayerCard(card, player, index);
     card.dataset.player = index;
   });
 

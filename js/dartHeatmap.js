@@ -16,14 +16,14 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Shared segment-frequency board for live result snapshots and SQLite player profiles.
+// Shared segment-frequency board for scoring cards, result snapshots and SQLite player profiles.
 (function () {
   "use strict";
   const order = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
   const palette = ["#3695bc", "#36c9bf", "#ffda69", "#ff964c", "#ff5147"];
   const t = text => window.DartScoratorLanguage?.text(text) ?? text;
 
-  /** Freeze only counts for the finished scope. The next set can start before this dialog closes. */
+  /** Group throws for a live card or freeze counts for a result. The next set can start before this dialog closes. */
   function counts(player, game, type, index) {
     const bins = new Map();
     let darts = player.playerStats?.dartLog || [];
@@ -54,8 +54,8 @@
       'L' + point(inner, angle + 9) + 'A' + inner + ' ' + inner + ' 0 0 0 ' + point(inner, angle - 9) + 'Z';
   }
 
-  /** Draw validated numeric bins only. A miss contributes to the tally but has no board position. */
-  function draw(host, bins) {
+  /** Draw validated numeric bins only. Live cards reserve a blank board before the first dart. */
+  function draw(host, bins, showEmpty = false) {
     const hits = new Map();
     for (const bin of Array.isArray(bins) ? bins : []) {
       if (!bin) continue;
@@ -65,7 +65,7 @@
       hits.set(n === 0 ? "M" : ["", "S", "D", "T"][m] + n, count);
     }
     const total = [...hits.values()].reduce((a, b) => a + b, 0);
-    if (!total) {
+    if (!total && !showEmpty) {
       host.textContent = t("No recorded darts");
       return;
     }
@@ -94,7 +94,7 @@
     const board = host.querySelector("svg");
     board.setAttribute("aria-label", t("Throw heatmap") + " · " + [...hits].map(([key, n]) => key + " × " + n).join(", "));
     const detail = host.querySelector("strong");
-    const summary = top.length ? top.slice(0, 3).join(" / ") + (top.length > 3 ? " …" : "") + " × " + peak : t("No board hits");
+    const summary = top.length ? top.slice(0, 3).join(" / ") + (top.length > 3 ? " …" : "") + " × " + peak : t(total ? "No board hits" : "No recorded darts");
     detail.textContent = summary;
     host.querySelector("span").textContent = total + " " + t("darts") + " · " + t("Misses") + " " + misses;
     const scale = host.querySelector(".dh-scale");

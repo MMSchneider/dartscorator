@@ -112,6 +112,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const soundButton = document.getElementById("gameSoundButton");
     if (soundButton) soundButton.hidden = !isX01Game();
     updateGameSettings();
+    if (isX01Game()) setupLiveHeatmap();
     updatePlayerCards();
     // a game that was left while the popup of a won leg / set was open shows the popup again
     if (resumed) gameData.syncWinnerModal();
@@ -477,6 +478,8 @@ function updatePlayerCards() {
     pushLiveState();
     return;
   }
+  const heatmapControl = document.getElementById("live-heatmap-control");
+  if (heatmapControl) heatmapControl.hidden = gameData.playerCardsTemplate === 4;
   if (!updateVideoTheme()) {
     if (gameData.playerCardsTemplate === 3) updatePlayerCards3();
     else updatePlayerCards2();

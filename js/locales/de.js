@@ -281,6 +281,7 @@ window.DartScoratorGerman = Object.freeze({
   "Sets Won": "Gewonnene Sätze",
   "avg": "Ø",
   "darts": "Darts",
+  "Heatmap": "Heatmap",
   "Throw heatmap": "Wurf-Heatmap",
   "No recorded darts": "Keine erfassten Würfe",
   "No board hits": "Keine Treffer",
