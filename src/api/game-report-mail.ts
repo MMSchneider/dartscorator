@@ -16,14 +16,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Deliver game reports using the installation’s shared heatmap appearance. */
 import type { Request, Response } from "express";
 import type { GameMailData } from "../games/game-report.js";
 import { gameReportMessage } from "../mail/game-report-message.js";
 import { HttpError } from "../server/http-error.js";
 import { legacyText } from "../services/legacy-scalars.js";
+import { loadUiPreferences } from "../services/ui-preferences.js";
 import { reportMailer } from "../services/report-smtp.js";
 import { reportMailRequest } from "./report-mail-request.js";
 
+/** Read the latest style when the user requests a report. */
 export function gameReportMailHandler(loadReport: (id: string) => GameMailData, dataDirectory: string) {
   const send = reportMailer(dataDirectory);
   return async (request: Request, response: Response) => {
@@ -31,7 +34,7 @@ export function gameReportMailHandler(loadReport: (id: string) => GameMailData, 
     const gameId = legacyText(data.gameId).trim();
     if (!gameId) throw new HttpError(400, "No game ID provided");
     const report = loadReport(gameId);
-    const recipients = await send(() => gameReportMessage(report), report.emails);
+    const recipients = await send(async () => gameReportMessage(report, (await loadUiPreferences(dataDirectory)).heatmap), report.emails);
     response.json({ success: true, message: "Email sent successfully", recipients });
   };
 }

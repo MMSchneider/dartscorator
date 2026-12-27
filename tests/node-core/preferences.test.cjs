@@ -27,6 +27,26 @@ const { loadConfig } = require("../../dist/core/src/configuration/core-config.js
 const { createApp } = require("../../dist/core/src/server/app.js");
 const { normalizeUiPreferences } = require("../../dist/core/src/services/ui-preferences.js");
 
+const { heatmapBoard } = require("../../dist/core/js/dartHeatmap.js");
+const heatmap = { gradient: "Custom", custom: ["#000011", "#334466", "#446677", "#88aaee", "#ffeeaa"],
+  wireColor: "#e1ddc2", wireWidth: 3.2 };
+
+test("heatmap colours and wire settings are validated for browser and standalone SVG", () => {
+  for (const invalid of [{ wireWidth: 0 }, { wireWidth: 4.1 }, { gradient: "__proto__" },
+    { wireColor: 'red" onclick="bad' }, { custom: ["#abcdef"] }, { custom: [...heatmap.custom.slice(1), "<svg>"] }]) {
+    assert.deepEqual(normalizeUiPreferences({ heatmap: { ...heatmap, ...invalid } }), {});
+  }
+  const bins = [1, 2, 9].map((hits, i) => ({ segment: 20, multiplier: i + 1, hits }));
+  for (const standalone of [true, false]) {
+    const { svg } = heatmapBoard(bins, standalone, heatmap);
+    assert.match(svg, /data-bed="S20" fill="#000011" stroke="#e1ddc2" stroke-width="3.2"/);
+    assert.match(svg, /data-bed="D20" fill="#1a223c"/);
+    assert.match(svg, /data-bed="T20" fill="#ffeeaa"/);
+    assert.match(heatmapBoard(bins, standalone, { ...heatmap, gradient: "Ocean" }).svg, /data-bed="T20" fill="#bcffed"/);
+    assert.match(heatmapBoard(bins, standalone).svg, /stroke="#c5d3e6" stroke-width="2.2"/);
+  }
+});
+
 test("preferences keep only valid, recognized values", () => {
   assert.deepEqual(normalizeUiPreferences({ scale: "134", language: "de", theme: "3", dateFormat: "browser", extra: 1 }),
     { scale: 130, language: "de", theme: 3, dateFormat: "browser" });
@@ -50,7 +70,9 @@ test("saved preferences merge, persist and are served as JSON and as a page scri
   assert.equal((await post({ scale: 140 })).status, 200);
   assert.equal((await post({ language: "de", theme: 3 })).status, 200);
   assert.equal((await post({ language: "fr", unknown: true })).status, 400);
-  const saved = { scale: 140, language: "de", theme: 3 };
+  assert.equal((await post({ heatmap })).status, 200);
+  assert.equal((await post({ heatmap: { ...heatmap, wireWidth: -1 } })).status, 400);
+  const saved = { scale: 140, language: "de", theme: 3, heatmap };
   assert.deepEqual(await (await fetch(`${base}/api/ui-preferences`)).json(), saved);
   assert.deepEqual(JSON.parse(await readFile(join(data, "ui_preferences.json"), "utf8")), saved);
 

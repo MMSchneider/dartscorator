@@ -17,11 +17,10 @@
  */
 
 /**
- * Server-side defaults for the preferences a browser otherwise keeps only in its own storage: page scale, language,
- * scoreboard layout and history date format. A browser's own choice always wins. The defaults apply to browsers that
- * never chose, such as a cleared kiosk profile, a new origin after a reinstall, or a restored backup.
+ * Save defaults for page scale, language, scoreboard layout and history dates when a browser has no local choice.
+ * Heatmap appearance is shared by all browsers and email reports. Backups include both kinds of settings.
  */
-
+import { normalizeHeatmapStyle } from "../../js/dartHeatmap.js";
 import { join } from "node:path";
 import { jsonObject } from "../api/request-json.js";
 import { readJsonFile, writeJsonFile } from "./json-file.js";
@@ -30,6 +29,8 @@ import { readJsonFile, writeJsonFile } from "./json-file.js";
 export interface UiPreferences {
   /** Page scale in percent, from 80 to 180 in steps of 10. */
   scale?: number;
+  /** Five colour stops and wire width in the 414-unit board viewBox. */
+  heatmap?: ReturnType<typeof normalizeHeatmapStyle>;
   language?: "en" | "de";
   /** Scoreboard layout, 2 or 3. */
   theme?: 2 | 3;
@@ -51,6 +52,8 @@ export function normalizeUiPreferences(value: unknown): UiPreferences {
   const theme = Number(input.theme);
   if (input.theme !== null && input.theme !== "" && (theme === 2 || theme === 3)) result.theme = theme;
   if (input.dateFormat === "german" || input.dateFormat === "browser") result.dateFormat = input.dateFormat;
+  const heatmap = normalizeHeatmapStyle(input.heatmap);
+  if (heatmap) result.heatmap = heatmap;
   return result;
 }
 

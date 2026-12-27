@@ -20,7 +20,43 @@
 (function () {
   "use strict";
   const order = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
-  const palette = ["#3695bc", "#36c9bf", "#ffda69", "#ff964c", "#ff5147"];
+  // Five evenly spaced stops from one hit to the busiest field on each board.
+  const gradients = {
+    Classic: ["#3695bc", "#36c9bf", "#ffda69", "#ff964c", "#ff5147"],
+    Ocean: ["#34319a", "#345eff", "#169ff6", "#1de1da", "#bcffed"],
+    Sunset: ["#6534a3", "#ba3c9b", "#f65165", "#ff963f", "#fff18a"],
+    Forest: ["#124a57", "#117969", "#35b779", "#90d743", "#f9ee68"],
+    Ember: ["#762143", "#ba2e3e", "#ff5b24", "#ffb12b", "#fff2bf"],
+  };
+  const defaults = { gradient: "Classic", custom: gradients.Classic, wireColor: "#c5d3e6", wireWidth: 2.2 };
+
+  /** @typedef {{gradient: string, custom: string[], wireColor: string, wireWidth: number}} HeatmapStyle */
+
+  /**
+   * Whitelist every value before it enters the SVG or the server preference script.
+   * @returns {HeatmapStyle | undefined} A fresh style, or undefined for invalid or missing preferences.
+   */
+  function normalizeHeatmapStyle(value) {
+    const hex = color => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color);
+    if (!value || typeof value.gradient !== "string" ||
+        !(value.gradient === "Custom" || Object.prototype.hasOwnProperty.call(gradients, value.gradient)) ||
+        !Array.isArray(value.custom) || value.custom.length !== 5 || !value.custom.every(hex) ||
+        !hex(value.wireColor) || !Number.isFinite(value.wireWidth) || value.wireWidth < .5 || value.wireWidth > 4) return;
+    return { gradient: value.gradient, custom: value.custom.slice(), wireColor: value.wireColor,
+      wireWidth: Math.round(value.wireWidth * 10) / 10 };
+  }
+
+  /** Interpolate the same RGB stops as the legend. A single level uses the hottest colour. */
+  function hitColour(palette, count, peak) {
+    if (count === peak) return palette[4];
+    const position = (count - 1) * 4 / (peak - 1);
+    const i = Math.floor(position);
+    return "#" + [1, 3, 5].map(offset => {
+      const a = parseInt(palette[i].slice(offset, offset + 2), 16);
+      const b = parseInt(palette[i + 1].slice(offset, offset + 2), 16);
+      return Math.round(a + (b - a) * (position - i)).toString(16).padStart(2, "0");
+    }).join("");
+  }
   const t = text => window.DartScoratorLanguage?.text(text) ?? text;
 
   /** Group throws for a live card or freeze counts for a result. The next set can start before this dialog closes. */
@@ -111,21 +147,27 @@
     return { svg: svg + "</svg>", rows, misses, total };
   }
 
-  /** Build a standalone board from validated numeric bins for both the browser and PNG mail renderer. */
-  function heatmapBoard(bins, standalone = false) {
+  /**
+   * Build the browser or standalone mail board from numeric hit counts.
+   * @param {Array} bins Scoring segments, multipliers and hit counts.
+   * @param {boolean} standalone Embed the mail renderer's font and dimensions.
+   * @param {HeatmapStyle} [appearance] Shared gradient and wire settings.
+   */
+  function heatmapBoard(bins, standalone = false, appearance = undefined) {
+    const style = normalizeHeatmapStyle(appearance) || defaults;
+    const palette = gradients[style.gradient] || style.custom;
     const { hits, total, misses } = readBins(bins);
     const peak = Math.max(0, ...hits.values());
     const top = [...hits.keys()].filter(k => hits.get(k) === peak);
     /** Colours are relative to the most frequently hit bed on this board. */
     const fill = (key, base) => {
       const count = hits.get(key);
-      const color = count ? palette[peak === 1 ? palette.length - 1 : Math.round((count - 1) / (peak - 1) * (palette.length - 1))] : base;
-      return `data-bed="${key}" fill="${color}"`;
+      const color = count ? hitColour(palette, count, peak) : base;
+      return `data-bed="${key}" fill="${color}" stroke="${style.wireColor}" stroke-width="${style.wireWidth}"`;
     };
     // The mail renderer has no page stylesheet. Draw at twice the displayed width.
     const size = standalone ? 'width="496" height="496" font-family="DejaVu Sans"' : "";
-    const wires = standalone ? '<style>[data-bed]{stroke:#8290a4;stroke-width:.8}</style>' : "";
-    let svg = `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="-207 -207 414 414" role="img">${wires}<circle r="204" fill="#0c121c" stroke="#39485e" stroke-width="2"/>`;
+    let svg = `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="-207 -207 414 414" role="img"><circle r="204" fill="#0c121c" stroke="#39485e" stroke-width="2"/>`;
     order.forEach((n, i) => {
       const angle = i * 18;
       const [x, y] = point(187, angle);
@@ -136,12 +178,12 @@
       }
     });
     svg += `<circle r="16" ${fill("S25", "#21544e")}/><circle r="7" ${fill("D25", "#643648")}/></svg>`;
-    return { svg, hits, total, misses, peak, top };
+    return { svg, hits, total, misses, peak, top, palette };
   }
 
   /** Live cards reserve a blank board before the first dart. */
-  function draw(host, bins, showEmpty = false) {
-    const { svg, hits, total, misses, peak, top } = heatmapBoard(bins);
+  function draw(host, bins, showEmpty = false, appearance = window.DartScoratorServerPreferences?.heatmap) {
+    const { svg, hits, total, misses, peak, top, palette } = heatmapBoard(bins, false, appearance);
     if (!total && !showEmpty) {
       host.textContent = t("No recorded darts");
       return;
@@ -181,6 +223,6 @@
     select.onchange = () => draw(board, rows[select.selectedIndex].heatmap);
     select.onchange();
   }
-  if (typeof module !== "undefined" && module.exports) module.exports = { heatmapBoard, fieldChart };
-  else window.DartHeatmap = { counts, draw, result, fieldChart };
+  if (typeof module !== "undefined" && module.exports) module.exports = { heatmapBoard, fieldChart, normalizeHeatmapStyle };
+  else window.DartHeatmap = { counts, draw, result, fieldChart, gradients, defaults, normalizeHeatmapStyle };
 })();

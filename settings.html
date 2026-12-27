@@ -22,6 +22,7 @@
     />
     <link rel="stylesheet" href="./css/settings.css" />
     <link rel="stylesheet" href="./css/vision31.css" />
+    <link rel="stylesheet" href="./css/dartHeatmap.css" />
     <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.min.js"></script>
   </head>
@@ -80,6 +81,14 @@
             role="tab"
           >
             <i class="fas fa-desktop me-2"></i>Display
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button
+            class="nav-link"
+            id="tab-heatmap" data-bs-toggle="tab" data-bs-target="#pane-heatmap"
+            type="button" role="tab" aria-controls="pane-heatmap">
+            <i class="fas fa-bullseye me-2" aria-hidden="true"></i>Heatmap
           </button>
         </li>
         <li class="nav-item" role="presentation">
@@ -383,6 +392,37 @@
           </section>
 
           <div id="display-controls"></div>
+        </div>
+
+        <div class="tab-pane fade" id="pane-heatmap" role="tabpanel" aria-labelledby="tab-heatmap">
+          <section class="panel hm-editor">
+            <form id="hm-form">
+              <h2 class="panel-title">Heatmap appearance</h2>
+              <p class="hm-note">Applies to scoring, results, player statistics and email reports on this server.</p>
+              <fieldset>
+                <legend>Hit gradient</legend>
+                <div class="hm-scale"><span>Fewer hits</span><span>More hits</span></div>
+                <div id="hm-presets"></div>
+                <div id="hm-stops" hidden></div>
+              </fieldset>
+              <fieldset class="hm-wires">
+                <legend>Board wires</legend>
+                <label class="hm-colour"><input type="color" id="hm-wire" />Wire colour</label>
+                <label for="hm-width">Thickness <output id="hm-size" for="hm-width"></output></label>
+                <input type="range" class="form-range" id="hm-width" min="0.5" max="4" step="0.1" />
+              </fieldset>
+              <div class="panel-actions">
+                <button class="btn btn-primary" type="submit" id="hm-save">Save changes</button>
+                <button class="btn btn-outline-secondary" type="button" id="hm-reset">Restore defaults</button>
+              </div>
+              <div id="hm-status" role="status"></div>
+            </form>
+            <div class="hm-preview">
+              <h3>Live preview</h3>
+              <div id="hm-board" class="dart-heatmap"></div>
+              <small>Sample throws · Tap a field to see its count.</small>
+            </div>
+          </section>
         </div>
 
         <!-- Live View -->
@@ -839,6 +879,8 @@
     <script src="./js/infoPopovers.js"></script>
     <script src="./js/soundSettings.js"></script>
     <script src="./js/displaySettings.js"></script>
+    <script src="./js/dartHeatmap.js"></script>
+    <script src="./js/heatmapSettings.js"></script>
     <script src="./js/slideSettings.js"></script>
     <script src="./js/bluetoothKeypads.js"></script>
     <script src="./js/keypadFirmware.js"></script>

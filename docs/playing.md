@@ -364,7 +364,7 @@ For a normal match, return to the start page and use **Resume Game** to continue
 
 During X01 scoring, choose **Heatmap** in the settings strip to show a board on each player card. Select **Leg**, **Set** or **Game** to count throws in the current leg, set or whole game. Choose **Off** to return to the original layout. This browser remembers your choice.
 
-**Throw heatmap** shows where each player hit during the leg, set or game just won. Choose a player above the board and tap a segment to see its count. Warmer colours mean more hits relative to that player's busiest segment. Both single areas of each number share one count because the score alone cannot distinguish them. Misses appear below the board. A dart that busts counts, but unused darts do not.
+**Throw heatmap** shows where each player hit during the leg, set or game just won. Choose a player above the board and tap a segment to see its count. The scale runs from one hit on the left to that player’s highest count on the right. Both single areas of each number share one count because the score alone cannot distinguish them. Misses appear below the board. A dart that busts counts, but unused darts do not.
 
 In **Player Statistics**, each board combines recorded X01 darts from finished games in the selected period. Older results without individual throws still count toward the other statistics.
 
@@ -385,6 +385,7 @@ Open **Settings** from the start page.
 | **General** | Choose English or German under **App language**. The choice is saved in this browser. Check for the newest published version and install it. Preview changes and older versions are under **Other versions and preview changes**. |
 | **Sounds** | Choose a caller pack, event sounds, score announcement mode, output and volume. AI voice needs extra software and models. |
 | **Dynamic Commentary** | Set match remarks, voices, phrases and playback. |
+| **Heatmap** | Pick a gradient or choose **Custom** to edit five colours from low to high counts. Adjust wire colour and thickness in the live preview, then select **Save changes**. Reload open boards to see the new style. The setting also applies to email reports and is included in backups. |
 | **Display** | Choose audience slides. On a managed kiosk, change screen resolution, rotation and mouse pointer behaviour. |
 | **Vision** | Set up cameras, calibrate the board and run experimental scoring tests. |
 | **Mail** | Enter the mail account settings and send a test message. Ask the person who manages your mail account if you do not know them. |

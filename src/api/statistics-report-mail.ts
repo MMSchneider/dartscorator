@@ -16,11 +16,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Deliver statistics reports using the installation’s shared heatmap appearance. */
 import type { Request, Response } from "express";
 import { normalizeStatsPeriod } from "../games/statistics-calendar.js";
 import type { statisticsReportReader } from "../games/statistics-report.js";
 import { statisticsReportMessage } from "../mail/statistics-report-message.js";
 import { legacyBool, legacyIntCast } from "../services/legacy-scalars.js";
+import { loadUiPreferences } from "../services/ui-preferences.js";
 import { reportMailer } from "../services/report-smtp.js";
 import { reportMailRequest } from "./report-mail-request.js";
 
@@ -30,6 +32,7 @@ function playerIds(value: unknown): number[] {
   return entries.map(legacyIntCast).filter(Boolean);
 }
 
+/** Read the latest style when the user requests a report. */
 export function statisticsReportMailHandler(loadReport: ReturnType<typeof statisticsReportReader>,
   dataDirectory: string, mode: "player" | "overall") {
   const send = reportMailer(dataDirectory);
@@ -40,7 +43,7 @@ export function statisticsReportMailHandler(loadReport: ReturnType<typeof statis
     const report = mode === "player"
       ? loadReport(period, [...new Set(requested)], { mode, playerId: legacyIntCast(data.playerId) })
       : loadReport(period, requested, { mode, toPlayers: legacyBool(data.to_players) === true });
-    const recipients = await send(() => statisticsReportMessage(report), report.emails);
+    const recipients = await send(async () => statisticsReportMessage(report, (await loadUiPreferences(dataDirectory)).heatmap), report.emails);
     response.json({ success: true, message: "Email sent successfully", recipients });
   };
 }

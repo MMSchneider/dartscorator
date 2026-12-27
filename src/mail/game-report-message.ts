@@ -20,6 +20,7 @@
 import type { GameMailData } from "../games/game-report.js";
 import { reportDecimal, reportDuration, reportOrdinal } from "../games/game-report-insights.js";
 import { minDartsForBestAverage, ratio } from "../games/game-statistics.js";
+import type { UiPreferences } from "../services/ui-preferences.js";
 import type { ReportMessage } from "../services/report-smtp.js";
 import { escapeMarkup as h, mailDate, mailNumber, mailPercent, reportPalette } from "./report-format.js";
 import { figures, formBoxes, mailDocument, section, table } from "./report-layout.js";
@@ -175,8 +176,8 @@ async function x01Message({ report, comparisons: players, standings, avgDuration
 }
 
 /** Render only boards belonging to players in the requested game. */
-export async function gameReportMessage(data: GameMailData): Promise<ReportMessage> {
-  const heat = await throwHeatmaps(data.report.players, data.heatmaps);
+export async function gameReportMessage(data: GameMailData, appearance?: UiPreferences["heatmap"]): Promise<ReportMessage> {
+  const heat = await throwHeatmaps(data.report.players, data.heatmaps, appearance);
   if (data.mode === "around") return aroundMessage(data, heat);
   if (data.mode === "cricket") return cricketMessage(data, heat);
   return x01Message(data, heat);

@@ -19,32 +19,35 @@
 /** Build inline dartboard PNGs and matching text summaries without remote image requests. */
 import { fieldChart, heatmapBoard } from "../../js/dartHeatmap.js";
 import type { ThrowBin } from "../games/throw-heatmaps.js";
+import type { UiPreferences } from "../services/ui-preferences.js";
 import { escapeMarkup as h } from "./report-format.js";
 import { section } from "./report-layout.js";
 import { renderPng } from "./trend-chart.js";
 
 /** Preserve report order and omit players whose earlier results have no recorded throws. */
-export async function throwHeatmaps(players: { id: number; name: string }[], bins: Map<number, ThrowBin[]>) {
+export async function throwHeatmaps(players: { id: number; name: string }[], bins: Map<number, ThrowBin[]>, appearance?: UiPreferences["heatmap"]) {
   const images: { cid: string; content: Buffer }[] = [];
   const cards: string[] = [];
   const lines: string[] = [];
   for (const player of players) {
-    const { svg, total, misses, peak, top } = heatmapBoard(bins.get(player.id), true);
+    const { svg, total, misses, peak, top, palette } = heatmapBoard(bins.get(player.id) ?? [], true, appearance);
     if (!total) continue;
     const cid = `heatmap-${player.id}`;
     images.push({ cid, content: await renderPng(svg) });
     const best = peak ? top.slice(0, 3).join(" / ") + (top.length > 3 ? " …" : "") + " × " + peak : "No board hits";
     const count = `${total} recorded ${total === 1 ? "dart" : "darts"} · ${misses} ${misses === 1 ? "miss" : "misses"}`;
+    const scale = peak > 1 ? `<div style="font-size:12px;margin:6px auto">1 &nbsp;${palette.map((colour: string) =>
+      `<span style="display:inline-block;width:25px;height:9px;background:${colour}"></span>`).join("")}&nbsp; ${peak}</div>` : "";
     lines.push(`${player.name}: ${count} · ${best}`);
     cards.push(`<div style="display:inline-block;vertical-align:top;width:280px;max-width:100%;padding-bottom:8px">
       <div style="background:#111c2c;color:#fff;border-radius:12px;margin:0 4px;padding:14px 12px;font-size:16px;overflow-wrap:anywhere">
       <strong>${h(player.name)}</strong>
       <img src="cid:${cid}" width="248" style="display:block;width:100%;max-width:248px;height:auto;margin:8px auto" alt="${h(player.name)} throw heatmap">
-      <strong style="color:#ffda69">${h(best)}</strong>
+      ${scale}<strong style="color:#ffda69">${h(best)}</strong>
       <div style="color:#c3d3e6;font-size:13px;padding-top:5px">${count}</div></div></div>`);
   }
   const html = cards.length ? section("Throw heatmaps", `<div style="text-align:center;font-size:0">${cards.join("")}</div>`,
-    "Warmer colours show more hits on each board. Both single areas share a count. Only recorded darts are included.") : "";
+    "Each board uses its own hit scale. Both single areas share a count. Only recorded darts are included.") : "";
   return { html, text: lines.length ? "\nThrow heatmaps\n" + lines.join("\n") + "\n" : "", images };
 }
 

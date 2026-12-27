@@ -106,7 +106,7 @@ export function installationRoutes(config: CoreConfig): Router {
       log("error", "ui-preferences-write-failed");
       throw new HttpError(500, "Cannot store the preferences (no write permission for the data folder)");
     });
-    if (!saved) throw new HttpError(400, "Send a valid scale, language, theme or date format.");
+    if (!saved) throw new HttpError(400, "Send a valid scale, language, theme, date format or heatmap style.");
     response.json(saved);
   });
   router.all(preferenceRoutes, async (request, response) => {

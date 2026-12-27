@@ -21,6 +21,7 @@ import { reportDecimal, reportDuration } from "../games/game-report-insights.js"
 import { ratio } from "../games/game-statistics.js";
 import { pairFor } from "../games/head-to-head.js";
 import type { StatisticsReport } from "../games/statistics-report.js";
+import type { UiPreferences } from "../services/ui-preferences.js";
 import type { ReportMessage } from "../services/report-smtp.js";
 import { escapeMarkup as h, mailDate, mailDay, mailNumber, mailPercent } from "./report-format.js";
 import { figures, formBoxes, mailDocument, section, table } from "./report-layout.js";
@@ -70,7 +71,7 @@ function activity(monthly: StatisticsReport["monthly"]): string {
 }
 
 /** Include boards for the filtered leaderboard, even when no average trend qualifies. */
-export async function statisticsReportMessage(report: StatisticsReport): Promise<ReportMessage> {
+export async function statisticsReportMessage(report: StatisticsReport, appearance?: UiPreferences["heatmap"]): Promise<ReportMessage> {
   const { periodLabel, board, totals, single, generated, bestStreak } = report;
   const subject = `Dart statistics: ${single?.name ?? "overall"} (${periodLabel})`;
   const title = single ? `${single.name} - player statistics` : "Overall statistics";
@@ -107,7 +108,7 @@ export async function statisticsReportMessage(report: StatisticsReport): Promise
   const leaders = section(single ? "Results" : "Leaderboard", table([
     "Player", { label: "Games", hide: true }, "Wins", "Win %", "Avg", { label: "Form", align: "left" },
   ], leaderRows), "Ranked by wins, then win rate and average. Form: last five games, newest on the right.");
-  const heat = await throwHeatmaps(board, report.heatmaps);
+  const heat = await throwHeatmaps(board, report.heatmaps, appearance);
   const trend = await trendChart(report.chart);
   const chart = trend ? section("Average over time", '<img src="cid:trend" alt="Average trend" width="100%">',
     "Game average of the last 15 games of each player" + (board.length > 6 ? " (six most active players)" : "")) : "";

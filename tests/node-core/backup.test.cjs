@@ -96,7 +96,9 @@ test("ZIP restores live SQLite, sound files and settings, with an independent sa
   await writeFile(join(data, "sound_settings.json"), '{"_volume":54}');
   await writeFile(join(data, "mail_settings.json"), '{"smtp_host":"backup.example.test","smtp_password":"fixture-secret"}');
   await writeFile(join(data, "display_slides.json"), '{"home":{"on":true}}');
-  const preferences = '{"scale":130,"language":"de","theme":3,"dateFormat":"browser"}';
+  const preferences = JSON.stringify({ scale: 130, language: "de", theme: 3, dateFormat: "browser",
+    heatmap: { gradient: "Ocean", wireColor: "#aabbcc", wireWidth: 2.5,
+      custom: ["#111111", "#222222", "#333333", "#444444", "#555555"] } });
   await writeFile(join(data, "ui_preferences.json"), preferences);
   db.exec("INSERT INTO players (id, name, email) VALUES (10, 'Saved player', '')");
   db.exec("INSERT INTO tournaments (id,name,format,admin_pin_hash,settings) VALUES (3,'Fixture Cup','single_elim','','{}')");
