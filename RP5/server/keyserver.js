@@ -51,11 +51,13 @@ let connecting = false;
 // A short lease lets the local Web Serial wizard open the otherwise busy port.
 let setupUntil = 0;
 let setupUsb = null;
+let setupId = "";
 
-/** Web Serial exposes USB IDs but no OS path. Release all identical adapters when
- * ambiguous. Older browsers and bridges without USB metadata need the full pause. */
-function heldForSetup(port) {
+/** Release only the selected profile during migration. The pairing wizard has
+ * no hardware ID yet, so it must release adapters matching the Web Serial IDs. */
+function heldForSetup(port, id) {
   if (Date.now() >= setupUntil) return false;
+  if (setupId) return id === setupId;
   if (!setupUsb || !port?.vendorId || !port.productId) return true;
   return parseInt(port.vendorId, 16) === setupUsb.usbVendorId &&
     parseInt(port.productId, 16) === setupUsb.usbProductId;
@@ -173,9 +175,13 @@ async function scanPorts() {
 
 /** Expose public device metadata and connection state, including unplugged profiles. */
 function statusPayload() {
-  const pads = [...profiles.values()].map(p => ({
-    ...p, ...handles.get(p.id)?.keypadLink, ...handles.get(p.id)?.firmware, online: Boolean(handles.get(p.id)?.isOpen), channel: scoringClients.get(owners.get(p.id))
-  }));
+  const pads = [...profiles.values()].map(profile => {
+    const port = handles.get(profile.id);
+    return {
+      ...profile, panel: port?.panel, ...port?.keypadLink, ...port?.firmware,
+      online: Boolean(port?.isOpen), channel: scoringClients.get(owners.get(profile.id))
+    };
+  });
   const active = pads.find(p => p.online);
   return {
     type: STATUS_TYPE, bridge: true, scoringAssignment: true, pads,
@@ -241,6 +247,13 @@ function probeKeypad(port) {
 /** Consume route reports without treating them as scoring keys. Older firmware only sends keys. */
 function serialLine(port, id, line) {
   if (handles.get(id) !== port) return;
+  if (line.startsWith("DS:panel:")) {
+    if (validPanel(line) && port.panel !== line) {
+      port.panel = line;
+      broadcastStatus();
+    }
+    return;
+  }
   const firmware = /^DS:fw:(DartKeyboard-[A-Za-z0-9-]{1,24}):(\d{1,5}\.\d{1,5}\.\d{1,5})$/.exec(line);
   if (firmware) {
     const [, target, version] = firmware;
@@ -320,7 +333,7 @@ async function maintainConnection() {
       const port = availablePorts.find(p => identity(p) === profile.id) ||
         availablePorts.find(p => p.path === profile.path && !profiles.has(p.path) &&
           p.serialNumber && [p.vendorId, p.productId, p.serialNumber].join(":") === profile.id);
-      if (port && heldForSetup(port)) {
+      if (port && heldForSetup(port, profile.id)) {
         await closeSerialPort(profile.id);
         continue;
       }
@@ -342,7 +355,7 @@ async function maintainConnection() {
 /** Forward one newline-delimited payload to the open device and report write failures to clients. */
 function sendDataToSerial(data, id = primary()) {
   // Reserve setup lines for direct USB access, including embedded newlines.
-  if (/(?:^|[\r\n])DS[?!]/.test(data)) return;
+  if (/(?:^|[\r\n])DS(?:[?!]|:panel:)/.test(data)) return;
   const port = handles.get(id);
   if (!port?.isOpen) return;
   port.write(`${data}\n`, (error) => {
@@ -353,15 +366,23 @@ function sendDataToSerial(data, id = primary()) {
   });
 }
 
+/** Bound the intensity byte, packed RGB and preferred link before forwarding to hardware. */
+function validPanel(line) {
+  const match = typeof line === "string" && /^DS:panel:(\d{1,3}):(\d{1,8}):(usb|wlan)$/.exec(line);
+  return Boolean(match && +match[1] <= 255 && +match[2] <= 0xffffff);
+}
+
 /** Handle serial configuration and atomic scorer handoffs on the bridge's event loop. */
 async function handleControlMessage(ws, message) {
   if (message.action === "setup-usb" && ws.localSetup) {
+    if (message.pause && message.id && (!profiles.has(message.id) || owners.has(message.id))) return;
+    setupId = message.pause && message.id ? message.id : "";
     setupUntil = message.pause ? Date.now() + 120000 : 0;
     setupUsb = message.pause && Number.isInteger(message.usbVendorId) && Number.isInteger(message.usbProductId)
       ? { usbVendorId: message.usbVendorId, usbProductId: message.usbProductId } : null;
     if (message.pause) {
       const held = [...handles.keys()].filter(id =>
-        heldForSetup(availablePorts.find(port => port.path === profiles.get(id)?.path)));
+        heldForSetup(availablePorts.find(port => port.path === profiles.get(id)?.path), id));
       await Promise.all(held.map(closeSerialPort));
     } else await maintainConnection();
     broadcastStatus();
@@ -399,6 +420,22 @@ async function handleControlMessage(ws, message) {
     saveSelectedPort(selectedPort);
     await closeSerialPort(message.id);
     broadcastStatus();
+    return;
+  }
+  if (message.action === "panel") {
+    const port = handles.get(message.id);
+    if (!port?.isOpen || owners.has(message.id) || !validPanel(message.panel)) return;
+    if (port.panel) port.write(message.panel + "\n", error => {
+      if (!error) return;
+      lastError = "Could not apply keypad settings: " + error.message;
+      broadcastStatus();
+    });
+    else if (port.firmware) {
+      // Older boards understand temporary LED commands but have no saved route preference.
+      const [, , value, rgb] = message.panel.split(":").map(Number);
+      sendDataToSerial(JSON.stringify({ cmd: "b", value }), message.id);
+      sendDataToSerial(JSON.stringify({ cmd: "bg", r: rgb >> 16, g: (rgb >> 8) & 255, b: rgb & 255 }), message.id);
+    }
     return;
   }
   if (message.action === "configure" && profiles.has(message.id) &&

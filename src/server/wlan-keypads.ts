@@ -23,6 +23,12 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 
+/** Bound the intensity byte, packed RGB and preferred link before forwarding to hardware. */
+function validPanel(line: unknown) {
+  const match = typeof line === "string" && /^DS:panel:(\d{1,3}):(\d{1,8}):(usb|wlan)$/.exec(line);
+  return Boolean(match && Number(match[1]) <= 255 && Number(match[2]) <= 0xffffff);
+}
+
 /** The separate firmware authorization key is shared over USB only. Older pairings lack it. */
 interface Pairing { name: string; debounce?: number; digest: string; updateKey?: string }
 /** A scorer can reserve one keypad through temporary device outages. */
@@ -46,6 +52,7 @@ export function wlanKeypads(directory: string) {
   // Bind the nonce and the transfer to a single live connection. Never resume a
   // partial image on another socket, even for the same paired hardware ID.
   // Display metadata is independent of permission to write an inactive app slot.
+  const panels = new WeakMap<WebSocket, string>();
   const firmware = new WeakMap<WebSocket, { target: string; version?: string }>();
   const capabilities = new Map<WebSocket, { nonce: string; capacity: number; target: string }>();
   const uploads = new Map<string, {
@@ -104,6 +111,7 @@ export function wlanKeypads(directory: string) {
   function publish() {
     const pads = [...paired].map(([id, { name, debounce = 0 }]) => ({
       id, name, debounce, online: devices.has(id), channel: owner(id)?.[1].channel, updating: uploads.has(id),
+      panel: panels.get(devices.get(id)!),
       ...firmware.get(devices.get(id)!),
       capacity: capabilities.get(devices.get(id)!)?.capacity
     }));
@@ -169,6 +177,10 @@ export function wlanKeypads(directory: string) {
           }
           return;
         }
+        if (devices.get(device) === peer && validPanel(line) && panels.get(peer) !== line) {
+          panels.set(peer, line);
+          publish();
+        }
         if (devices.get(device) === peer && /^[0-9A-RZ]$/.test(line)) {
           const now = Date.now();
           if (now - (presses.get(line) ?? 0) < (paired.get(device)?.debounce ?? 0)) return;
@@ -204,8 +216,8 @@ export function wlanKeypads(directory: string) {
               firmware.set(peer, { target: msg.target, version });
             }
             if (paired.get(id)?.updateKey && typeof msg.nonce === "string" && /^[a-f0-9]{32}$/.test(msg.nonce) &&
-                Number.isInteger(msg.capacity) && msg.capacity > 0 && msg.capacity <= 0x640000 &&
-                ["DartKeyboard-S3-LED", "DartKeyboard-S3-TFT"].includes(msg.target)) {
+                Number.isInteger(msg.capacity) && msg.capacity > 0 && firmware.has(peer) &&
+                msg.capacity <= (msg.target.startsWith("DartKeyboard-Classic-") ? 0x1f0000 : 0x640000)) {
               capabilities.set(peer, { nonce: msg.nonce, capacity: msg.capacity, target: msg.target });
             }
             peer.send("ready");
@@ -223,6 +235,17 @@ export function wlanKeypads(directory: string) {
           return startUpload(peer, id, msg.size, msg.hash, msg.target);
         } else if (id && uploads.has(id)) {
           peer.send(JSON.stringify({ type: "denied" }));
+        } else if (!screen.channel && msg.type === "panel" && validPanel(msg.panel) && !owner(id)) {
+          const pad = devices.get(id);
+          if (!pad || !firmware.has(pad)) return peer.send(JSON.stringify({ type: "denied" }));
+          if (panels.has(pad)) pad.send(msg.panel);
+          else {
+            // Legacy firmware supports volatile brightness and background commands only.
+            const [, , value, rgb] = msg.panel.split(":").map(Number);
+            pad.send(JSON.stringify({ cmd: "b", value }));
+            pad.send(JSON.stringify({ cmd: "bg", r: rgb >> 16, g: (rgb >> 8) & 255, b: rgb & 255 }));
+          }
+          return;
         } else if (!screen.channel && paired.has(id) && msg.type === "configure" &&
                    typeof msg.name === "string" && msg.name.trim() && msg.name.length <= 40 &&
                    Number.isInteger(msg.debounce) && msg.debounce >= 0 && msg.debounce <= 500) {

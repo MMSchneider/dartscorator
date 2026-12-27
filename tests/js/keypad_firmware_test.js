@@ -68,3 +68,18 @@ test("only download the verified target from a fixed release path", async t => {
   bytes[1000] = 1;
   await assert.rejects(firmware.download(entry), /checksum/);
 });
+
+test("USB migration requires the exact classic model, release and intact application digest", async () => {
+  const model = "DartKeyboard-Classic-USB-WLAN";
+  const bytes = image(model, 0);
+  bytes[23] = 1;
+  createHash("sha256").update(bytes.subarray(0, -32)).digest().copy(bytes, bytes.length - 32);
+  assert.equal(await firmware.classicImage(bytes, model), true);
+  assert.equal(await firmware.classicImage(bytes, "DartKeyboard-Classic-TFT"), false);
+  assert.equal(await firmware.classicImage(bytes, target), false);
+  bytes[500] = 1;
+  assert.equal(await firmware.classicImage(bytes, model), false);
+  bytes.write("1.0.0\0", bytes.indexOf(version));
+  createHash("sha256").update(bytes.subarray(0, -32)).digest().copy(bytes, bytes.length - 32);
+  assert.equal(await firmware.classicImage(bytes, model), false);
+});

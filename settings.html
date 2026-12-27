@@ -411,89 +411,104 @@
 
         <!-- Keypad -->
         <div class="tab-pane fade" id="pane-keypad" role="tabpanel">
-          <p class="panel-hint">Name each keypad here, then select it in the game menu or on a tournament board. Debounce ignores repeated presses of the same key for the chosen time. Start at 0 ms and increase it only if a press registers twice.</p>
-          <section class="panel">
-            <div class="panel-head"><h2 class="panel-title">WLAN keypads</h2></div>
-            <p class="panel-hint">Each Wi-Fi keypad can serve one board at a time. Use USB for initial pairing.</p>
-            <ul id="wlan-list" class="list-group list-group-flush mb-3"></ul>
-            <details class="panel-hint mb-3">
-              <summary>Updating firmware over Wi-Fi</summary>
-              <p>Choose Check for updates to compare the installed version with GitHub. To install over WLAN, release the keypad in the game menu and use Settings on the server computer. Install local file accepts a matching PlatformIO firmware.bin. Keep power connected. The first installation requires USB.</p>
-            </details>
-            <progress id="wlan-progress" class="w-100" aria-label="Firmware upload" hidden></progress>
-            <p id="wlan-status" role="status">Connecting to DartScorator…</p>
-            <button type="button" class="btn btn-primary" id="wlan-start" disabled>Set up WLAN keypad</button>
-            <div id="wlan-wizard" hidden>
-              <h3 class="h5">1 · Connect by USB</h3>
-              <p>Plug the keypad into this computer with a USB data cable. Choose its serial port. This temporarily pauses USB scoring.</p>
-              <button type="button" id="wlan-usb" class="btn btn-outline-primary">Choose USB keypad</button>
-              <form id="wlan-form" class="mt-3" hidden>
-                <h3 class="h5">2 · Name the keypad and join Wi-Fi</h3>
-                <div class="row g-2">
-                  <label class="col-md-6">Keypad name<input class="form-control" id="wlan-name" maxlength="40" required placeholder="Board 1"></label>
-                  <label class="col-md-6">DartScorator LAN address<input class="form-control" id="wlan-host" list="wlan-hosts" maxlength="100" required pattern="[a-zA-Z0-9.\-]+"></label>
-                  <datalist id="wlan-hosts"></datalist>
-                  <label class="col-md-6">Wi-Fi name (2.4 GHz)<input class="form-control" id="wlan-ssid" maxlength="32" required autocomplete="off"></label>
-                  <label class="col-md-6">Wi-Fi password<input class="form-control" type="password" id="wlan-password" maxlength="63" autocomplete="new-password"></label>
-                </div>
-                <p class="panel-hint my-2">Use a trusted private network. The password travels over USB only. WLAN scoring uses an unencrypted connection.</p>
-                <button class="btn btn-primary" id="wlan-pair">3 · Save and verify WLAN</button>
-                <button class="btn btn-outline-secondary" type="button" id="wlan-reset">Restore USB / BLE</button>
-              </form>
-              <button type="button" class="btn btn-link mt-2" id="wlan-cancel">Cancel</button>
-            </div>
-          </section>
-          <section class="panel">
-            <div class="panel-head keypad-panel-head">
-              <div>
-                <h2 class="panel-title">USB dart keypads</h2>
-                <p class="panel-hint mb-0">Add each serial port once. Connected keypads can be used on different boards at the same time.</p>
-              </div>
-              <button type="button" class="btn btn-outline-primary" id="keypad-refresh">
-                <i class="fas fa-rotate me-2" aria-hidden="true"></i>Refresh
-              </button>
-            </div>
-
-            <div class="keypad-status-grid" aria-live="polite">
-              <div class="keypad-status-card">
-                <span class="keypad-status-label">Keypad bridge</span>
-                <strong id="keypad-bridge-status" class="keypad-status-value">
-                  <span class="keypad-status-dot pending"></span>Checking…
-                </strong>
-              </div>
-              <div class="keypad-status-card">
-                <span class="keypad-status-label">USB connection</span>
-                <strong id="keypad-usb-status" class="keypad-status-value">
-                  <span class="keypad-status-dot pending"></span>Checking…
-                </strong>
-              </div>
-            </div>
-
-            <div id="keypad-message" class="alert d-none mt-3 mb-0" role="alert"></div>
-            <div id="usb-list" class="my-3"></div>
-            <div class="settings-row align-items-end">
-              <div class="flex-grow-1 keypad-port-field">
-                <label for="keypad-port" class="form-label settings-row-title">Serial port</label>
-                <select id="keypad-port" class="form-select" disabled>
-                  <option value="">Looking for USB serial devices…</option>
-                </select>
-                <div id="keypad-port-details" class="panel-hint mt-2 mb-0">The selected port is remembered after restarts.</div>
-              </div>
-              <button type="button" class="btn btn-primary" id="keypad-connect" disabled>
-                <i class="fas fa-plug me-2" aria-hidden="true"></i>Add USB keypad
-              </button>
-            </div>
-          </section>
-
-          <section class="panel">
+          <section class="panel pad-inventory">
             <div class="panel-head">
-              <h2 class="panel-title">Bluetooth keypads</h2>
-              <button type="button" class="btn btn-outline-primary" id="ble-add">Add Bluetooth keypad</button>
+              <h2 class="panel-title">Your keypads <span id="wlan-count"></span></h2>
+              <div class="panel-actions">
+                <a class="btn btn-outline-primary" href="#pad-test"><i class="fas fa-keyboard me-2"></i>Test keys</a>
+                <a class="btn btn-primary" href="#pad-add"><i class="fas fa-plus me-2"></i>Add keypad</a>
+              </div>
             </div>
-            <p class="panel-hint" id="ble-status">Bluetooth names and access are saved in this browser. Disconnect USB data when using Bluetooth to avoid duplicate input.</p>
-            <div id="ble-list"></div>
+            <p class="panel-hint">Select a keypad by name in the game menu. Increase debounce if a single press registers twice.</p>
+            <div id="wlan-notice" role="status"></div>
+            <progress id="wlan-progress" class="w-100" aria-label="Firmware upload" hidden></progress>
+            <div id="wlan-status" role="status">Connecting to DartScorator…</div>
+            <div id="wlan-list"></div>
           </section>
-          <section class="panel">
+          <section class="panel" id="pad-add">
+            <div class="panel-head">
+              <h2 class="panel-title">Add a keypad</h2>
+              <nav class="panel-actions" aria-label="Connection types">
+                <a class="btn btn-outline-primary" href="#pad-usb"><i class="fab fa-usb me-2"></i>USB serial</a>
+                <a class="btn btn-outline-primary" href="#pad-wlan"><i class="fas fa-wifi me-2"></i>WLAN</a>
+                <a class="btn btn-outline-primary" href="#pad-ble"><i class="fab fa-bluetooth-b me-2"></i>Bluetooth</a>
+              </nav>
+            </div>
+            <div id="pad-usb">
+              <div class="panel-head keypad-panel-head">
+                <div>
+                  <h3>Connect via USB</h3>
+                  <p class="panel-hint mb-0">Add each serial port once. Connected keypads can be used on different boards at the same time.</p>
+                </div>
+                <button type="button" class="btn btn-outline-primary" id="keypad-refresh">
+                  <i class="fas fa-rotate me-2" aria-hidden="true"></i>Refresh
+                </button>
+              </div>
+
+              <div class="keypad-status-grid" aria-live="polite">
+                <div class="keypad-status-card">
+                  <span class="keypad-status-label">Keypad bridge</span>
+                  <strong id="keypad-bridge-status" class="keypad-status-value">
+                    <span class="keypad-status-dot pending"></span>Checking…
+                  </strong>
+                </div>
+                <div class="keypad-status-card">
+                  <span class="keypad-status-label">USB connection</span>
+                  <strong id="keypad-usb-status" class="keypad-status-value">
+                    <span class="keypad-status-dot pending"></span>Checking…
+                  </strong>
+                </div>
+              </div>
+
+              <div id="keypad-message" class="alert d-none mt-3 mb-0" role="alert"></div>
+
+              <div class="settings-row align-items-end">
+                <div class="flex-grow-1 keypad-port-field">
+                  <label for="keypad-port" class="form-label settings-row-title">Serial port</label>
+                  <select id="keypad-port" class="form-select" disabled>
+                    <option value="">Looking for USB serial devices…</option>
+                  </select>
+                  <div id="keypad-port-details" class="panel-hint mt-2 mb-0">The selected port is remembered after restarts.</div>
+                </div>
+                <button type="button" class="btn btn-primary" id="keypad-connect" disabled>
+                  <i class="fas fa-plug me-2" aria-hidden="true"></i>Add USB keypad
+                </button>
+              </div>
+            </div>
+            <div id="pad-wlan">
+              <h3>Pair over WLAN</h3>
+              <p class="panel-hint" id="wlan-help"></p>
+              <button type="button" class="btn btn-primary" id="wlan-start" disabled>Set up WLAN keypad</button>
+              <div id="wlan-wizard" hidden>
+                <h3 class="h5">1 · Connect by USB</h3>
+                <p>Plug the keypad into this computer with a USB data cable. Choose its serial port. This temporarily pauses USB scoring.</p>
+                <button type="button" id="wlan-usb" class="btn btn-outline-primary">Choose USB keypad</button>
+                <form id="wlan-form" class="mt-3" hidden>
+                  <h3 class="h5">2 · Name the keypad and join Wi-Fi</h3>
+                  <div class="row g-2">
+                    <label class="col-md-6">Keypad name<input class="form-control" id="wlan-name" maxlength="40" required placeholder="Board 1"></label>
+                    <label class="col-md-6">DartScorator LAN address<input class="form-control" id="wlan-host" list="wlan-hosts" maxlength="100" required pattern="[a-zA-Z0-9.\-]+"></label>
+                    <datalist id="wlan-hosts"></datalist>
+                    <label class="col-md-6">Wi-Fi name (2.4 GHz)<input class="form-control" id="wlan-ssid" maxlength="32" required autocomplete="off"></label>
+                    <label class="col-md-6">Wi-Fi password<input class="form-control" type="password" id="wlan-password" maxlength="63" autocomplete="new-password"></label>
+                  </div>
+                  <p class="panel-hint my-2">Use a trusted private network. The password travels over USB only. WLAN scoring uses an unencrypted connection.</p>
+                  <button class="btn btn-primary" id="wlan-pair">3 · Save and verify WLAN</button>
+                  <button class="btn btn-outline-secondary" type="button" id="wlan-reset">Restore USB / BLE</button>
+                </form>
+                <button type="button" class="btn btn-link mt-2" id="wlan-cancel">Cancel</button>
+              </div>
+            </div>
+            <div id="pad-ble">
+              <div class="panel-head">
+                <h3>Connect via Bluetooth</h3>
+                <button type="button" class="btn btn-outline-primary" id="ble-add">Add Bluetooth keypad</button>
+              </div>
+              <p class="panel-hint" id="ble-status">Bluetooth names and access are saved in this browser. Disconnect USB data when using Bluetooth to avoid duplicate input.</p>
+              <div id="ble-list"></div>
+            </div>
+          </section>
+          <section class="panel" id="pad-test">
             <div class="panel-head">
               <div>
                 <h2 class="panel-title">Key test · all keypads</h2>

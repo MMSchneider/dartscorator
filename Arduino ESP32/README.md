@@ -6,7 +6,7 @@ Building a new keypad? Follow the [row, column and diode soldering guide](SOLDER
 
 Open **Settings → Keypad** and choose **Check for updates** beside a connected device. Bluetooth keypads report their version during **Start test**. For USB use the current serial bridge. An unknown version means the device has not reported one. Older WLAN firmware that reports its exact target can still request the latest matching build. If the target is unknown, identify the module, display, wiring and partition layout before updating by USB.
 
-The [GitHub firmware folder](https://github.com/MMSchneider/dartscorator/tree/keypad-firmware/firmware) contains versioned application images, build sources and SHA-256 checksums in `latest.json`. Settings checks the target, version, chip ID, application header and checksum before offering a verified file or starting a confirmed WLAN installation. Download verification requires localhost or HTTPS. USB downloads contain only the application. Do not write one at address zero. Use PlatformIO for a first installation or partition change. On an S3 with previous OTA updates, verify which slot is active before writing an application over USB.
+The [GitHub firmware folder](https://github.com/MMSchneider/dartscorator/tree/keypad-firmware/firmware) contains versioned application images, build sources and SHA-256 checksums in `latest.json`. Settings checks the target, version, chip ID, application header and checksum before offering a verified file or starting a confirmed WLAN installation. Download verification requires localhost or HTTPS. USB downloads contain only the application. Do not write one at address zero. Use PlatformIO for a blank board or custom partition layout. On an S3 with previous OTA updates, verify which slot is active before writing an application over USB.
 
 | Release target | PlatformIO environment | Hardware |
 | --- | --- | --- |
@@ -26,7 +26,22 @@ For the ESP32-D0WD-V3 with 4 MB flash choose one of these builds.
 
 Both use the original keypad rows 16/22/21/17, columns 12/14/32/33/25/26/27, WS2812 data 13, and ST7735 black-tab SPI display (CS 15, reset 4, DC 2, MOSI 23, SCK 18). Verify the wiring and panel before installing. The serial adapter and ESP chip ID alone cannot identify the display.
 
-Back up the full flash before installation. The combined `firmware.factory.bin` in the selected environment’s `.pio/build/` directory is a USB image for address `0x0`. It includes a new partition table. Both builds use a single large application slot. Use USB for later updates. With the same partition layout already installed, write just `firmware.bin` at `0x10000` to preserve settings and the bootloader. Never use an S3 image on the classic ESP32.
+Both classic builds from 1.1.0 use two 0x1F0000-byte application slots on 4 MB flash. Back up the full flash before installation. For a new board, use PlatformIO or flash the matching combined `firmware.factory.bin` at address `0x0`.
+
+### Upgrade an existing classic keypad
+
+1. On the server computer open Settings through localhost in Chrome or Edge. Release the keypad in the scoring menu. Connect its USB data cable and add its serial port if needed.
+2. On the keypad card choose **Upload via USB**. Choose the trusted **application** `firmware.bin` from the exact classic environment above, version 1.1.0 or later. A factory image will be rejected. Check the name and select the corresponding port.
+3. Confirm only after making a backup. The browser checks the application digest, model, physical MAC, flash size and old `huge_app.csv` table. It replaces the running application, resets the boot slot and installs the dual-slot table. This repurposes the old filesystem space and preserves NVS and the bootloader. Keep power connected. An interrupted migration can require PlatformIO recovery.
+4. Wait for the new version to appear. If WLAN is offline or the update button is missing, pair again via USB to refresh the credentials and update key. Use **Upload via WLAN** for subsequent application updates.
+
+The browser uses the unmodified Apache-2.0 `esptool-js@0.8.0` npm bundle in `js/lib/esptool.js`. Its third-party notices are in `js/lib/esptool.LICENSE.txt`.
+
+### Adjust LEDs and input
+
+Settings groups the USB port and paired WLAN entry by hardware ID. Release the keypad before changing lighting or its preferred link. **Save changes** applies the sliders and idle colour. Brightness controls the LEDs, independently of the TFT backlight. Firmware 1.1.0 saves the intensity, colour and connection preference in NVS. On older builds and during Bluetooth tests, LED changes last until restart. Debounce filters repeated presses of the same key on the host. Start at 0 ms.
+
+When both links are online, select **USB serial** or **WLAN** as the preferred connection. A healthy serial bridge takes over if WLAN drops. Select the paired WLAN entry in the game to follow these handoffs. The bridges exchange `DS:panel:<0–255>:<decimal RGB>:<usb|wlan>` with the device for saved controls. The reported link shows which connection is currently active.
 
 ## Connection signals and recovery
 
@@ -38,7 +53,7 @@ The full keypad pulses amber while trying to reach the configured WLAN server. T
 2. Check both hardware IDs and press a key on each device. An open port alone does not confirm that firmware is responding. Give the keypads distinct names and choose the intended keypad in each scoring menu.
 3. For automatic switching, keep the paired WLAN entry selected in the scoring menu. The scorer follows only a serial port reporting that same hardware ID. Selecting a USB port directly pins the choice to that adapter.
 
-Starting with firmware 1.0.1, a bridge probe or serial feedback command gives USB priority for scoring and feedback even when WLAN is healthy. The bridge sends `DS?link` every five seconds. Firmware replies with `DS:fw:<target>:<version>` and `DS:link:<hardware ID>:<route>`. A paired keypad retains the existing `fallback` label for USB so older scorers can follow it. WLAN stays connected for administration and updates. After 15 seconds without serial traffic from the bridge, the paired keypad resumes WLAN scoring. USB power alone does not select serial.
+By default, starting with firmware 1.0.1, a bridge probe or serial feedback command gives USB priority for scoring and feedback even when WLAN is healthy. The bridge sends `DS?link` every five seconds. Firmware replies with `DS:fw:<target>:<version>` and `DS:link:<hardware ID>:<route>`. A paired keypad retains the existing `fallback` label for USB so older scorers can follow it. WLAN stays connected for administration and updates. After 15 seconds without serial traffic from the bridge, the paired keypad resumes WLAN scoring. USB power alone does not select serial.
 
 ## PlatformIO · ESP32-S3 N16R8
 
@@ -60,7 +75,7 @@ With several boards attached, add `--upload-port PORT` to select the intended de
 
 1. Install the two-slot PlatformIO build over USB once. Pair through **Settings → Keypad**. Repeat USB pairing for an older profile created before firmware updates were supported. Pairing supplies an independent firmware authorization key over the cable. Keep the host registry and device flash private.
 2. On the server computer, open Settings through localhost in Chrome or Edge. Release the keypad in its game's menu. Check the name and ID, then choose **Check for updates** and **Install via WLAN** when available. Skip to step 4 for GitHub updates.
-3. For a local build choose **Install local file** and select `.pio/build/keypad-s3/firmware.bin` (or the TFT environment's equivalent). Only an application image fits this workflow. The factory file, bootloader and partition table are for wired installation. Choose trusted builds only.
+3. For a local build choose **Upload via WLAN** and select `.pio/build/keypad-s3/firmware.bin` (or the TFT environment's equivalent). Only an application image fits this workflow. The factory file, bootloader and partition table are for wired installation. Choose trusted builds only.
 4. Keep power connected. The host authenticates the image digest, size and one-time device challenge using HMAC-SHA256. The keypad verifies the SHA-256 digest before switching slots. A partial transfer leaves the current application selected. Wait for the keypad to reconnect. Use USB recovery if a completed image fails to boot.
 
 ## Arduino IDE alternative

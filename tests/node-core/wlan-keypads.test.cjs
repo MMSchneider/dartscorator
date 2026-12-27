@@ -151,7 +151,21 @@ test("pair two independent WLAN boards and restore only the authenticated device
   admin.send(upload);
   await admin.wait("failed"); // a second image requires a fresh challenge
   const reboot = await connect(false);
-  reboot.send({ ...a.auth, version: "1.1.0", nonce: "b".repeat(32) });
+  const classic = "DartKeyboard-Classic-USB-WLAN";
+  reboot.send({ ...a.auth, target: classic, capacity: 0x1f0000, version: "1.1.0", nonce: "b".repeat(32) });
   await reboot.wait("ready");
-  assert.equal((await admin.wait("pads")).pads.find(p => p.id === a.id).version, "1.1.0");
+  const profile = (await admin.wait("pads")).pads.find(p => p.id === a.id);
+  assert.equal(profile.version, "1.1.0");
+  assert.equal(profile.capacity, 0x1f0000);
+  reboot.peer.send("DS:panel:255:16777215:usb");
+  assert.equal((await admin.wait("pads")).pads.find(p => p.id === a.id).panel, "DS:panel:255:16777215:usb");
+  admin.send({ type: "panel", id: a.id, panel: "DS:panel:256:0:usb" });
+  await admin.wait("denied");
+  admin.send({ type: "panel", id: a.id, panel: "DS:panel:20:0:wlan" });
+  await reboot.wait("DS:panel:20:0:wlan");
+  admin.send({ ...upload, target: classic, size: 0x1f0001 });
+  await admin.wait("failed");
+  admin.send({ ...upload, target: classic });
+  const signature = createHmac("sha256", a.updateKey).update("b".repeat(32) + ":4300:" + hash).digest("hex");
+  await reboot.wait("OTA:" + JSON.stringify({ size: 4300, hash, mac: signature }));
 });

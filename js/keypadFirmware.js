@@ -62,12 +62,59 @@
     if (!response.ok) throw Error("Download failed.");
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (!matches(bytes, target, version)) throw Error("Firmware model or version mismatch.");
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    if (Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") !== sha256) throw Error("Firmware checksum mismatch.");
+    if (await sha(bytes) !== sha256) throw Error("Firmware checksum mismatch.");
     return new File([bytes], name, { type: "application/octet-stream" });
   }
 
-  const api = { supports: target => targets.has(target), valid, compare, matches, check, download };
+  /** Compute a lower-case SHA-256 digest for local image and partition checks. */
+  async function sha(bytes) {
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+      byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  /** Accept only complete classic application images with the new dual-slot firmware. */
+  async function classicImage(bytes, target) {
+    if (!targets.has(target) || !target.startsWith("DartKeyboard-Classic-") || bytes.length > 0x1f0000 ||
+        !matches(bytes, target) || bytes[23] !== 1) return false;
+    const metadata = new TextDecoder("latin1").decode(bytes).match(/DS:fw:([\w-]+):([\d.]+)\0/);
+    return metadata?.[1] === target && valid(metadata[2]) && compare(metadata[2], "1.1.0") >= 0 &&
+      await sha(bytes.subarray(0, -32)) === Array.from(bytes.slice(-32), b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  /** Migrate only a known single-slot ESP32. Preserve the bootloader and NVS.
+   * Write and verify app0 before changing the partition map. An erased OTA selector boots app0.
+   * The table below is gen_esp32part.py output for ota_nofs_4MB.csv without trailing FF padding.
+   */
+  async function migrateClassic(port, hardwareId, bytes, report) {
+    const { ESPLoader, Transport } = await import("./lib/esptool.js");
+    const transport = new Transport(port);
+    const loader = new ESPLoader({ transport, baudrate: 460800 });
+    try {
+      await loader.main();
+      if (loader.chip.CHIP_NAME !== "ESP32" || await loader.detectFlashSize() !== "4MB")
+        throw Error("Expected a classic 4 MB ESP32.");
+      // ESP.getEfuseMac() formats the six MAC bytes as a little-endian integer.
+      const id = (await loader.chip.readMac(loader)).split(":").reverse().join("").toUpperCase();
+      if (id !== hardwareId) throw Error("USB port belongs to another keypad.");
+      const current = await loader.readFlash(0x8000, 3072);
+      if (await sha(current) !== "aaae2888c5a6a348004b5b436f47abb25ae32e72d9003902955a998eda723edd")
+        throw Error("Expected the original huge_app layout. Use WLAN or PlatformIO for this board.");
+      const table = new Uint8Array(3072).fill(255);
+      table.set(Uint8Array.from(atob("qlABAgCQAAAAUAAAbnZzAAAAAAAAAAAAAAAAAAAAAACqUAEAAOAAAAAgAABvdGFkYXRhAAAAAAAAAAAAAAAAAKpQABAAAAEAAAAfAGFwcDAAAAAAAAAAAAAAAAAAAAAAqlAAEQAAIAAAAB8AYXBwMQAAAAAAAAAAAAAAAAAAAACqUAEDAAA/AAAAAQBjb3JlZHVtcAAAAAAAAAAAAAAAAOvr//////////////////9uY81VeUH5qw4LtIwCIFkb"), c => c.charCodeAt(0)));
+      await loader.writeFlash({
+        fileArray: [{ address: 0x10000, data: bytes }, { address: 0xe000, data: new Uint8Array(8192).fill(255) },
+          { address: 0x8000, data: table }],
+        flashSize: "keep", flashMode: "keep", flashFreq: "keep", compress: true, eraseAll: false,
+        reportProgress: (index, written, total) => report(index ? "Finishing USB upgrade…" :
+          "Uploading via USB · " + Math.floor(100 * written / total) + "%")
+      });
+    } finally {
+      try { if (loader.chip) await loader.after(); }
+      finally { await transport.disconnect(); }
+    }
+  }
+
+  const api = { migrateClassic, classicImage, sha, supports: target => targets.has(target), valid, compare, matches, check, download };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else window.KeypadFirmware = api;
 })();

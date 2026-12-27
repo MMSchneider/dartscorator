@@ -1857,3 +1857,80 @@ body {
 .keypad-editor label { flex: 1 1 14rem; min-width: 0; }
 .keypad-editor output { font-variant-numeric: tabular-nums; }
 .keypad-editor .form-range { display: block; min-height: 2.4rem; }
+
+/* Keypads use a single inventory, with setup and diagnostics below it. */
+#pane-keypad { --pad-green: #63dfb2; }
+#pane-keypad .panel { scroll-margin-top: 6rem; }
+#wlan-count, .pad-card header strong {
+  display: inline-flex;
+  align-items: center;
+  font-size: .86rem;
+  font-weight: 600;
+  color: var(--muted);
+  padding: .36rem .7rem;
+  border-radius: 2rem;
+  background: var(--surface);
+  white-space: nowrap;
+}
+#wlan-count { margin-left: .5rem; background: var(--surface-2); vertical-align: middle; }
+#wlan-list { display: grid; gap: 1rem; }
+#wlan-status:not(:empty), #wlan-notice:not(:empty) {
+  padding: .75rem 1rem;
+  margin-bottom: .8rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.pad-card {
+  min-width: 0;
+  padding: 1.15rem 1.3rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: .9rem;
+  overflow-wrap: anywhere;
+}
+.pad-card header { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; }
+.pad-card header div { flex: 1 1 11rem; }
+.pad-card header i { color: var(--accent); font-size: 1.55rem; }
+.pad-card h3 { margin: 0; font-weight: 650; font-size: 1.2rem; }
+.pad-card small, .pad-card summary { color: var(--muted); font-size: .88rem; }
+.pad-card header strong::before {
+  content: "";
+  margin-right: .5rem;
+  background: currentColor;
+  width: .48rem;
+  height: .48rem;
+  border-radius: 50%;
+}
+.pad-card header strong.online { color: var(--pad-green); background: #103b36; }
+.pad-card .keypad-editor { margin: 1.15rem 0; gap: .9rem 1.2rem; }
+.pad-card .keypad-editor label, .pad-route legend { font-size: .92rem; font-weight: 600; }
+.pad-card .keypad-editor label { flex-basis: 11rem; }
+.pad-card .keypad-editor label:has(.form-control-color) { flex: 0 1 6rem; }
+.pad-card .form-control-color { width: 100%; padding: .25rem; }
+.pad-card input { margin-top: .35rem; }
+.pad-card output { color: #84beff; float: right; }
+.pad-route { display: flex; gap: .2rem; }
+.pad-route legend { float: none; margin-bottom: .35rem; }
+.pad-card .pad-route label { position: relative; cursor: pointer; flex: 1 0 auto; text-align: center; }
+.pad-route input { position: absolute; opacity: 0; }
+.pad-route span { display: block; padding: .5rem .85rem; background: var(--surface); border-radius: .45rem; white-space: nowrap; }
+.pad-route input:checked + span { background: #204779; color: #cde5ff; box-shadow: inset 0 0 0 1px var(--accent); }
+.pad-route input:focus-visible + span { outline: 2px solid white; }
+.pad-tools { border-top: 1px solid #ffffff18; padding-top: .9rem; display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.pad-tools small { width: 100%; }
+.pad-tools > div:empty { display: none !important; }
+.pad-tools:has(> div:only-child:empty) { display: none; }
+.pad-card summary { margin: .7rem 0 .25rem; width: fit-content; }
+.pad-card details button { margin: .5rem .75rem 0 0; }
+@media (max-width: 650px) {
+  #pane-keypad .panel, .pad-card { padding: .9rem; }
+  .pad-card header i { display: none; }
+  .pad-card .keypad-editor > label, .pad-card .keypad-editor > button { flex: 1 1 100%; }
+  .pad-card .pad-route { flex: 1 1 100%; text-align: center; }
+  .pad-route legend { text-align: left; }
+}
+.pad-offline summary { color: var(--muted); padding: .5rem; overflow-wrap: anywhere; }
+#pad-add > div[id] { padding-top: 1.1rem; border-top: 1px solid var(--border); scroll-margin-top: 6rem; }
+#pad-add > div[id] + div { margin-top: 1.3rem; }
+#pad-add h3 { font-weight: 600; font-size: 1.15rem; }

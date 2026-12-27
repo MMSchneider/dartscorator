@@ -97,7 +97,7 @@ static_assert(sizeof(OTA_PASSWORD) >= 17, "Use at least 16 characters for OTA");
 #endif
 
 // These exact identifiers bind the release to the chip, display and radio build.
-#define KEYPAD_VERSION "1.0.1"
+#define KEYPAD_VERSION "1.1.0"
 #if CONFIG_IDF_TARGET_ESP32S3
 #if DARTKEYBOARD_DISPLAY
 #define KEYPAD_TARGET "DartKeyboard-S3-TFT"
@@ -136,6 +136,10 @@ static String keypadId, wlanToken;
 static bool wlanReady = false;
 /** True while a serial host owns scoring. WLAN stays connected for pairing and updates. */
 static bool wiredFallback = false;
+// A manual WLAN preference only takes effect after authentication. USB remains a rescue path.
+static bool preferWlan = false;
+static String panelReport();
+static void applyPanel(const String &line, bool restore = false);
 
 #if DARTKEYBOARD_WLAN_UPDATE
 #include <Update.h>
@@ -230,7 +234,12 @@ static void wlanEvent(WStype_t type, uint8_t *payload, size_t length) {
 #endif
     if (type == WStype_TEXT && length <= 512) {
         String line(reinterpret_cast<const char *>(payload), length);
-        if (line == "ready") wlanReady = true;
+        if (line == "ready") {
+            wlanReady = true;
+            String report = panelReport();
+            wlan.sendTXT(report);
+        }
+        else if (wlanReady && line.startsWith("DS:panel:")) applyPanel(line);
 #if DARTKEYBOARD_WLAN_UPDATE
         else if (wlanReady && line.startsWith("OTA:")) {
             if (!beginUpload(line.substring(4))) {
@@ -239,7 +248,7 @@ static void wlanEvent(WStype_t type, uint8_t *payload, size_t length) {
             }
         }
 #endif
-        else if (wlanReady && !wiredFallback) handleJSONCommand(line);
+        else if (wlanReady && (!wiredFallback || preferWlan)) handleJSONCommand(line);
     }
 }
 
@@ -416,6 +425,45 @@ int rDefault = 100;
 int gDefault = 160;
 int bDefault = 160;
 
+#if DARTKEYBOARD_WLAN
+/** The saved idle RGB and strip intensity are separate from temporary game effects. */
+static uint32_t panelColor = 0x64a0a0;
+static uint8_t panelBrightness = 50;
+
+/** Return the saved controls in the same format on both management links. */
+static String panelReport() {
+    return "DS:panel:" + String(panelBrightness) + ":" + String(panelColor) + ":" + (preferWlan ? "wlan" : "usb");
+}
+
+/** Validate a complete profile and commit it once, never on a slider's intermediate steps. */
+static void applyPanel(const String &line, bool restore) {
+    unsigned level, color;
+    char mode[6] = {};
+    if (sscanf(line.c_str(), "DS:panel:%u:%u:%5s", &level, &color, mode) != 3 ||
+        level > 255 || color > 0xffffff || (strcmp(mode, "usb") && strcmp(mode, "wlan"))) return;
+    if (!restore && line != panelReport()) {
+        Preferences prefs;
+        if (!prefs.begin("dartpanel", false)) return;
+        bool saved = prefs.putString("settings", line) == line.length();
+        prefs.end();
+        if (!saved) return;
+    }
+    preferWlan = !strcmp(mode, "wlan");
+    panelColor = color;
+    brightness = panelBrightness = level;
+    rDefault = color >> 16;
+    gDefault = (color >> 8) & 255;
+    bDefault = color & 255;
+    FastLED.setBrightness(brightness);
+    fill_solid(leds, NUM_LEDS, CRGB(rDefault, gDefault, bDefault));
+    refreshStrip();
+    if (wlanReady) {
+        String report = panelReport();
+        wlan.sendTXT(report);
+    }
+}
+#endif
+
 #if DARTKEYBOARD_BLE
 // Nordic UART service. Transfer complete lines to the Arduino loop so the BLE
 // task never touches the display, FastLED or shared command state.
@@ -550,6 +598,13 @@ void setup()
     // Initialize FastLED
     FastLED.addLeds<LED_TYPE, DATA_PIN, COLOR_ORDER>(leds, NUM_LEDS).setCorrection(TypicalLEDStrip);
     FastLED.setDither(0);
+#if DARTKEYBOARD_WLAN
+    Preferences panel;
+    if (panel.begin("dartpanel", true)) {
+        applyPanel(panel.getString("settings", ""), true);
+        panel.end();
+    }
+#endif
     FastLED.setBrightness(brightness);
     fill_solid(leds, NUM_LEDS, CRGB(0, 0, 0));
     refreshStrip();
@@ -577,7 +632,7 @@ static uint32_t wiredSeen = 0;
 /** Unpaired keypads retain legacy serial output, even without bridge probes. */
 static bool usbEnabled() {
 #if DARTKEYBOARD_WLAN
-    return wlanToken.isEmpty() || wiredFallback;
+    return wlanToken.isEmpty() || (wiredFallback && !(preferWlan && wlanReady));
 #else
     return true;
 #endif
@@ -598,6 +653,11 @@ static void serialLine(Stream &port, const String &line) {
     if (line.isEmpty()) return;
 #if DARTKEYBOARD_WLAN
     if (setupLine(port, line)) return;
+    if (line.startsWith("DS:panel:")) {
+        applyPanel(line);
+        serialLine(port, "DS?link");
+        return;
+    }
 #endif
     const bool probe = line == "DS?link";
     if (probe || (line.startsWith("{") && line.indexOf("\"cmd\"") >= 0)) {
@@ -610,10 +670,11 @@ static void serialLine(Stream &port, const String &line) {
     }
     if (probe) {
 #if DARTKEYBOARD_WLAN
-        const char *route = wiredFallback ? "fallback" : wlanReady ? "wlan" : usbEnabled() ? "usb" : "waiting";
+        const char *route = wiredFallback && usbEnabled() ? "fallback" : wlanReady ? "wlan" : usbEnabled() ? "usb" : "waiting";
 #if DARTKEYBOARD_BLE
         if (bleSubscribed) route = "ble";
 #endif
+        port.println(panelReport());
         port.println("DS:fw:" KEYPAD_TARGET ":" KEYPAD_VERSION);
         port.println("DS:link:" + keypadId + ":" + route);
 #endif

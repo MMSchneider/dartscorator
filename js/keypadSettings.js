@@ -50,6 +50,7 @@
   let bridgeTimeout = null;
   let status = null;
 
+  /** Use the public proxy when the bridge is behind the same origin. */
   function websocketUrl() {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
     const proxy = window.DartScoratorConfig?.keyserverProxyPath;
@@ -58,6 +59,7 @@
     return `${scheme}//${location.hostname}:${port}`;
   }
 
+  /** Show a text label alongside the connection dot for non-colour cues. */
   function setIndicator(element, text, state) {
     element.replaceChildren();
     const dot = document.createElement("span");
@@ -65,53 +67,99 @@
     element.append(dot, document.createTextNode(t(text)));
   }
 
+  /** Publish a USB connection notice in the diagnostics region. */
   function showMessage(text, kind) {
     message.textContent = text;
     message.className = `alert alert-${kind || "info"} mt-3 mb-0`;
   }
 
+  /** Clear stale USB errors once the next inventory arrives. */
   function hideMessage() {
     message.className = "alert d-none mt-3 mb-0";
     message.textContent = "";
   }
 
+  /** Return false while the serial bridge is offline, without queueing stale changes. */
   function sendControl(action, extra) {
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
     socket.send(JSON.stringify({ type: "keypad-control", action, ...(extra || {}) }));
     return true;
   }
 
-  /** Reuse one editor per physical device, retaining unsaved values across status refreshes. */
+  /** Keep edits scoped to the hardware across live route and assignment changes. */
   function editor(type, pad, save) {
     const key = type + ":" + pad.id;
     const form = document.createElement("form");
     form.className = "keypad-editor";
-    form.innerHTML = '<label>Keypad name<input class="form-control" maxlength="40" required></label>' +
-      '<label>Debounce · <output></output><input class="form-range" type="range" min="0" max="500" step="10"></label>' +
-      '<button class="btn btn-outline-primary" type="submit" disabled>Save</button>';
-    const [name, delay] = form.querySelectorAll("input");
+    form.innerHTML = `<label>Keypad name<input name="title" class="form-control" maxlength="40" required></label>
+      <label>Debounce <output></output><input name="delay" class="form-range" type="range" min="0" max="500" step="10"></label>
+      <button class="btn btn-primary" type="submit" disabled>Save changes</button>`;
     const button = form.querySelector("button");
+    const lighting = pad.online && window.KeypadFirmware.supports(pad.target) && !pad.channel && pad.route !== "ble";
+    if (lighting) {
+      button.insertAdjacentHTML("beforebegin", `<label>LED brightness <output></output>
+        <input name="level" type="range" class="form-range" min="0" max="255"></label>
+        <label>Idle colour<input name="shade" type="color" class="form-control form-control-color"></label>`);
+      if (pad.switchable) button.insertAdjacentHTML("beforebegin", `<fieldset class="pad-route">
+        <legend>Preferred connection</legend>
+        <label><input type="radio" name="route" value="usb"><span>USB serial</span></label>
+        <label><input type="radio" name="route" value="wlan"><span>WLAN</span></label></fieldset>`);
+    }
+    const fields = form.elements;
+    // Older builds do not echo LED state. Start with the firmware defaults (50, #64a0a0).
+    let initial = pad.panel || temporary.get(key) || "DS:panel:50:6594720:usb";
     const draft = drafts.get(key) || pad;
-    name.value = draft.name;
-    delay.value = draft.debounce || 0;
+    fields.title.value = draft.name;
+    fields.delay.value = draft.debounce || 0;
+    const [, , level, color, route] = (draft.panel || initial).split(":");
+    if (lighting) {
+      fields.level.value = level;
+      fields.shade.value = "#" + Number(color).toString(16).padStart(6, "0");
+      if (fields.route) fields.route.value = route;
+    }
+    /** Serialize the same complete profile for either bridge. */
+    const values = () => ({
+      name: fields.title.value, debounce: Number(fields.delay.value),
+      panel: lighting ? ["DS", "panel", fields.level.value, parseInt(fields.shade.value.slice(1), 16),
+        fields.route?.value || initial.split(":")[4]].join(":") : initial
+    });
+    /** Display slider values in user units and avoid redundant writes to the keypad. */
     const update = () => {
-      form.querySelector("output").textContent = delay.value + " ms";
-      button.disabled = !name.value.trim() || (name.value === pad.name && Number(delay.value) === (pad.debounce || 0));
+      const current = values();
+      const outputs = form.querySelectorAll("output");
+      outputs[0].textContent = current.debounce + " ms";
+      if (lighting) {
+        outputs[1].textContent = Math.round(fields.level.value * 100 / 255) + "%";
+        fields.level.setAttribute("aria-valuetext", outputs[1].textContent);
+      }
+      fields.delay.setAttribute("aria-valuetext", outputs[0].textContent);
+      button.disabled = !current.name.trim() || (current.name.trim() === pad.name &&
+        current.debounce === (pad.debounce || 0) && current.panel === initial);
     };
     update();
     form.oninput = () => {
-      drafts.set(key, { name: name.value, debounce: Number(delay.value) });
+      drafts.set(key, values());
       update();
     };
     form.onsubmit = event => {
       event.preventDefault();
-      if (!name.value.trim()) return;
+      if (button.disabled) return;
+      const { name, debounce, panel } = values();
       drafts.delete(key);
-      save({ id: pad.id, name: name.value.trim(), debounce: Number(delay.value) });
+      const changed = panel !== initial;
+      if (!pad.panel && lighting) {
+        temporary.set(key, panel);
+        initial = panel;
+      }
+      save({ id: pad.id, name: name.trim(), debounce }, changed ? panel : null);
+      button.disabled = true;
     };
     return form;
   }
   const drafts = new Map();
+  const temporary = new Map();
+  let usbPads = [];
+  let renderDevices = () => {};
 
   /** Keep completed checks across inventory refreshes without persisting stale versions between visits. */
   const releases = new Map();
@@ -120,7 +168,7 @@
   function firmwareControls(row, pad, install) {
     const api = window.KeypadFirmware;
     const line = document.createElement("div");
-    line.className = "d-flex flex-wrap gap-2 align-items-center small mt-2";
+    line.className = "d-flex flex-wrap gap-2 align-items-center small";
     row.append(line);
     if (!pad.online) return;
     if (!api.supports(pad.target)) {
@@ -178,31 +226,6 @@
     display(releases.get(pad.target));
   }
 
-  /** List all enabled serial adapters separately from the port picker used to add another one. */
-  function renderUsb(pads) {
-    const list = document.getElementById("usb-list");
-    const snapshot = JSON.stringify(pads);
-    if (list.dataset.snapshot === snapshot) return;
-    list.dataset.snapshot = snapshot;
-    list.replaceChildren();
-    for (const pad of pads) {
-      const row = document.createElement("div");
-      row.className = "border-bottom py-3";
-      const route = { fallback: "USB", usb: "USB", wlan: "WLAN", waiting: "Waiting for WLAN", ble: "Bluetooth" }[pad.route];
-      row.textContent = pad.path + " · " + (pad.online ? route || "Port open" : "Offline") + " · " + (pad.channel || "Unassigned");
-      firmwareControls(row, pad);
-      row.append(editor("usb", pad, changes => sendControl("configure", changes)));
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "btn btn-sm btn-outline-secondary mt-2";
-      remove.textContent = "Remove USB keypad";
-      remove.disabled = Boolean(pad.channel);
-      remove.onclick = () => sendControl("remove", { id: pad.id });
-      row.append(remove);
-      list.append(row);
-    }
-  }
-
   /** Bluetooth permissions and simultaneous test connections are scoped to this browser. */
   function bluetoothSettings() {
     const api = window.BluetoothKeypads;
@@ -226,7 +249,14 @@
         row.textContent = "Bluetooth · " + pad.id.slice(-6);
         if (versions.has(pad.id)) firmwareControls(row, { online: true, ...versions.get(pad.id) });
         else row.append(" · Start test to read firmware");
-        row.append(editor("ble", pad, changes => {
+        const ble = versions.get(pad.id);
+        row.append(editor("ble", { ...pad, ...ble, online: !!ble }, (changes, panel) => {
+          if (panel && ble?.send) {
+            const [, , value, rgb] = panel.split(":").map(Number);
+            ble.send({ cmd: "b", value });
+            ble.send({ cmd: "bg", r: rgb >> 16, g: (rgb >> 8) & 255, b: rgb & 255 });
+            notice.textContent = pad.name + " · Bluetooth LED changes last until restart.";
+          }
           Object.assign(pad, changes);
           api.save(pad);
           draw();
@@ -244,9 +274,9 @@
           } else {
             test.textContent = "Stop test";
             tests.set(pad.id, api.open(pad.id, code => showKeypress(code, pad.name + " · Bluetooth"),
-              (_, state, firmware) => {
+              (send, state, firmware) => {
                 notice.textContent = pad.name + " · " + state;
-                if (state === "Connected") versions.set(pad.id, firmware || {});
+                if (state === "Connected") versions.set(pad.id, { ...firmware, send });
                 else versions.delete(pad.id);
                 draw();
               }));
@@ -309,7 +339,8 @@
     setIndicator(bridgeStatus, "Bridge reachable", "connected");
     renderPorts(data);
 
-    renderUsb(data.pads || []);
+    usbPads = data.pads || [];
+    renderDevices();
     if (data.pads?.length) {
       const count = data.pads.filter(pad => pad.online).length;
       setIndicator(usbStatus, count + " of " + data.pads.length + " connected", count ? "connected" : "pending");
@@ -331,7 +362,8 @@
 
   function showBridgeUnavailable() {
     status = null;
-    renderUsb([]);
+    usbPads = [];
+    renderDevices();
     setIndicator(bridgeStatus, "Bridge unavailable", "");
     setIndicator(usbStatus, "Cannot check USB", "");
     portSelect.replaceChildren(new Option(t("Keypad bridge is not reachable"), ""));
@@ -418,6 +450,8 @@
   function wlanSettings() {
     const field = name => document.getElementById("wlan-" + name);
     const status = field("status");
+    // Keep progress near the active task, including on narrow screens with several saved devices.
+    const home = status.parentElement;
     const start = field("start");
     const wizard = field("wizard");
     const form = field("form");
@@ -432,6 +466,7 @@
       id = "";
       form.reset();
       form.hidden = wizard.hidden = true;
+      home.insertBefore(status, field("list"));
       status.textContent = message;
       const previous = port;
       port = null;
@@ -439,7 +474,7 @@
       sendControl("setup-usb", { pause: false });
       render();
       start.hidden = false;
-      start.disabled = !admin;
+      start.disabled = !admin || flashing;
     }
 
     /** Exchange one newline-delimited command with a bounded wait for the firmware acknowledgement. */
@@ -476,7 +511,7 @@
         field("password").value = "";
         field("cancel").disabled = true;
         await exchange("DS!" + JSON.stringify(profile), /DS:(OK)\r?\n/);
-        if (!token) return finish("USB / BLE restored. You can forget the old WLAN entry below.");
+        if (!token) return finish("USB / BLE restored. Use Manage connections to forget the WLAN entry.");
         if (!id) return;
         form.hidden = true;
         status.textContent = "Waiting for " + id + " to join Wi-Fi and sign in…";
@@ -498,25 +533,25 @@
       transfer = null;
       progress.hidden = true;
       status.textContent = message;
-      start.disabled = !admin;
+      start.disabled = !admin || flashing;
       render();
     }
 
     /** Inspect the ESP image and the build's display variant before authorizing a transfer. */
     async function upload(pad, file, version) {
-      if (!file || transfer || !wizard.hidden) return;
+      if (!file || transfer || flashing || !wizard.hidden) return;
+      home.scrollIntoView({ block: "start" });
       if (file.size < 1024 || file.size > pad.capacity || !/\.bin$/i.test(file.name)) {
         status.textContent = "Choose a firmware.bin that fits the keypad’s inactive app slot.";
         return;
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
-      // ESP image header, S3 chip ID, then the app descriptor after the first segment header.
+      // ESP image header, chip ID, then the app descriptor after the first segment header.
       if (!pad.capacity || !window.KeypadFirmware.matches(bytes, pad.target, version)) {
         status.textContent = "Wrong image. Select the " + pad.target + " application firmware.bin for this keypad.";
         return;
       }
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-      const hash = Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+      const hash = await window.KeypadFirmware.sha(bytes);
       if (!confirm("Install " + file.name + " on " + pad.name + " (" + pad.id + ")? Keep power connected until it restarts.")) return;
       transfer = { id: pad.id, bytes, version, restart: false };
       start.disabled = true;
@@ -546,51 +581,171 @@
       }
     }
 
-    /** Render public WLAN profiles and show local provisioning actions only when available. */
+    let flashing = false;
+    /** Validate before pausing scoring. The second click grants Web Serial a fresh user gesture. */
+    async function prepareUsb(usb, file) {
+      if (file.size > 0x1f0000 || !/\.bin$/i.test(file.name)) throw Error("Select the matching application firmware.bin.");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!await window.KeypadFirmware.classicImage(bytes, usb.target))
+        throw Error("Choose " + usb.target + " firmware.bin v1.1.0 or newer. Factory images are not accepted.");
+      const button = document.createElement("button");
+      button.className = "btn btn-primary ms-2";
+      button.textContent = "Choose USB port";
+      status.textContent = file.name + " · Keep power connected. Back up flash before changing partitions.";
+      status.append(button);
+      status.scrollIntoView({ block: "center" });
+      button.onclick = async () => {
+        if (flashing || transfer || !wizard.hidden || !admin || !usbPads.some(p => p.online && !p.channel &&
+            p.hardwareId === usb.hardwareId && p.target === usb.target) || pads.some(p => p.id === usb.hardwareId && (p.channel || p.updating)))
+          return status.textContent = "Keypad unavailable. Release it and try again.";
+
+        flashing = start.disabled = true;
+        render();
+        let renewal;
+        try {
+          const device = await navigator.serial.requestPort();
+          if (!confirm("Replace the single application slot on " + usb.path + " with two slots and install " +
+            file.name + "? The previous filesystem will be lost. Do not disconnect power.")) return;
+          const { usbVendorId, usbProductId } = device.getInfo();
+          if (!Number.isInteger(usbVendorId) || !Number.isInteger(usbProductId)) throw Error("Select the USB serial adapter.");
+          const hold = { pause: true, usbVendorId, usbProductId, id: usb.id };
+          if (!sendControl("setup-usb", hold)) throw Error("USB bridge unavailable.");
+          renewal = setInterval(() => sendControl("setup-usb", hold), 60000);
+          status.textContent = "Checking the USB keypad and partition layout…";
+          await new Promise(resolve => setTimeout(resolve, 750));
+          await window.KeypadFirmware.migrateClassic(device, usb.hardwareId, bytes, text => status.textContent = text);
+          status.textContent = "USB write verified. Wait for restart, then pair over WLAN if needed.";
+        } catch (error) {
+          status.textContent = "USB upgrade stopped. " + error.message;
+        } finally {
+          clearInterval(renewal);
+          if (renewal) sendControl("setup-usb", { pause: false });
+          flashing = false;
+          start.disabled = !admin || flashing;
+          render();
+        }
+      };
+    }
+
+    /** Pair radio and wired profiles only when firmware reports the same physical ID. */
     function render() {
       const list = field("list");
+      const snapshot = JSON.stringify([pads, usbPads, admin, wizard.hidden, !!transfer, flashing]);
+      if (list.dataset.snapshot === snapshot) return;
+      list.dataset.snapshot = snapshot;
+      const devices = pads.map(wifi => ({ wifi, usb: usbPads.find(u => u.hardwareId === wifi.id) }));
+      for (const usb of usbPads) if (!devices.some(d => d.usb === usb)) devices.push({ usb });
+      devices.sort((a, b) => Number(!!(b.usb?.online || b.wifi?.online)) - Number(!!(a.usb?.online || a.wifi?.online)));
+      field("count").textContent = devices.filter(d => d.usb?.online || d.wifi?.online).length + " online";
       list.replaceChildren();
-      for (const pad of pads) {
-        const row = document.createElement("li");
-        row.className = "list-group-item d-flex align-items-center gap-2 flex-wrap";
-        row.textContent = pad.name + " · " + pad.id + " · " + (pad.online ? "Online" : "Offline") +
-          " · " + (pad.channel || "Unassigned");
-        if (pad.updating) row.append(" · Updating");
-        const available = admin && !pad.channel && !pad.updating && !transfer && wizard.hidden;
-        firmwareControls(row, pad, available && pad.capacity ? (file, version) => upload(pad, file, version) : null);
-        if (available) {
-          if (pad.capacity) {
+      for (const { wifi, usb } of devices) {
+        const wired = usb?.online && !["wlan", "waiting", "ble"].includes(usb.route);
+        const live = wired ? usb : wifi?.online ? wifi : usb || wifi;
+        const pad = { ...live, name: wifi?.name || usb.name, id: wifi?.id || usb.id,
+          channel: usb?.channel || wifi?.channel, switchable: !!(usb?.online && wifi?.online && live.panel) };
+        const row = document.createElement("article");
+        row.className = "pad-card";
+        row.innerHTML = `<header><i class="fas fa-keyboard" aria-hidden="true"></i><div>
+          <h3></h3><small></small></div><strong></strong></header>`;
+        row.querySelector("h3").textContent = pad.name;
+        row.querySelector("small").textContent = [usb?.path, wifi && "WLAN " + (wifi.online ? "online" : "offline"),
+          wifi?.id || usb.hardwareId, pad.channel && "In use · " + pad.channel].filter(Boolean).join("  ·  ");
+        const badge = row.querySelector("strong");
+        badge.textContent = wifi?.updating ? "Updating" : !pad.online ? "Offline" : wired ? "USB serial" :
+          wifi?.online ? "WLAN" : usb.route === "ble" ? "Bluetooth" : "Waiting for WLAN";
+        badge.classList.toggle("online", !!pad.online);
+        if (!wifi?.updating) row.append(editor("device", pad, (changes, panel) => {
+          if (panel) {
+            if (wired || usb?.panel) sendControl("panel", { id: usb.id, panel });
+            else if (wifi?.online) peer.send(JSON.stringify({ type: "panel", id: wifi.id, panel }));
+          }
+          // Keep the scorer's independent USB and WLAN profiles in sync after a handoff.
+          if (changes.name !== pad.name || changes.debounce !== (pad.debounce || 0)) {
+            if (usb) sendControl("configure", { ...changes, id: usb.id });
+            if (wifi) peer.send(JSON.stringify({ type: "configure", ...changes }));
+          }
+          field("notice").textContent = panel && !pad.panel ? "LED changes last until restart on this firmware." :
+            "Settings sent to " + changes.name + ".";
+        }));
+        const tools = document.createElement("div");
+        tools.className = "pad-tools";
+        row.append(tools);
+        const available = !pad.channel && !wifi?.updating && !transfer && wizard.hidden && !flashing;
+        const ota = available && admin && wifi?.capacity;
+        const classic = pad.target?.startsWith("DartKeyboard-Classic-") && !wifi?.capacity &&
+          window.KeypadFirmware.compare(pad.version, "1.1.0") < 0;
+        const migrate = classic && available && admin && usb?.online && usb.hardwareId;
+        firmwareControls(tools, pad, ota ? (file, version) => upload(wifi, file, version) : null);
+        /** Attach one device-specific action without interpolating user-controlled names. */
+        const action = (label, run, disabled = false, parent = tools) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = parent === tools ? "btn btn-sm btn-outline-primary" : "btn btn-sm btn-outline-secondary";
+          button.textContent = label;
+          button.disabled = disabled;
+          button.onclick = run;
+          parent.append(button);
+        };
+        if (classic || wifi?.capacity) {
+          action(classic ? "Upload via USB" : "Upload via WLAN", () => {
             const choose = document.createElement("input");
             choose.type = "file";
             choose.accept = ".bin";
-            choose.onchange = () => upload(pad, choose.files[0]).catch(() => {
-              endUpload("Could not start firmware upload.");
-              status.textContent = "Could not read the file or reach the keypad.";
-            });
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "btn btn-sm ms-auto btn-outline-primary";
-            button.textContent = "Install local file";
-            button.onclick = () => choose.click();
-            row.append(button);
-          } else if (pad.online) row.append(" · Firmware updates via USB");
-
-          const forget = document.createElement("button");
-          forget.type = "button";
-          forget.className = "btn btn-sm ms-auto btn-outline-danger";
-          forget.textContent = "Forget";
-          forget.onclick = () => {
-            if (confirm("Revoke WLAN access for " + pad.name + "? Restore USB / BLE separately using a cable."))
-              peer.send(JSON.stringify({ type: "forget", id: pad.id }));
-          };
-          row.append(forget);
+            choose.onchange = async () => {
+              const file = choose.files[0];
+              if (!file) return;
+              try {
+                if (classic) await prepareUsb(usb, file);
+                else await upload(wifi, file);
+              } catch (error) {
+                endUpload("Upload failed.");
+                status.textContent = error.message;
+              }
+            };
+            choose.click();
+          }, !(ota || migrate));
         }
-        if (!pad.updating) row.append(editor("wifi", pad, changes =>
-          peer.send(JSON.stringify({ type: "configure", ...changes }))));
-        list.append(row);
+        const hints = [];
+        if (pad.channel) hints.push("Release in the scoring menu to change LEDs, connection or firmware.");
+        else if (pad.online && pad.target && !pad.panel) hints.push("LED changes reset on restart. Update to 1.1.0 to save them.");
+        if (pad.switchable && !pad.channel) hints.push("If this link drops, the keypad uses the other connection. Select the WLAN entry in the game for automatic switching.");
+        if (classic) hints.push("Use USB once with the matching firmware.bin (1.1.0 or later) to enable WLAN updates.");
+        if (classic && !usb?.online) hints.push("Add this keypad’s USB port below.");
+        if ((classic || wifi?.capacity) && !admin) hints.push("For uploads, open http://localhost:" +
+          (location.port || 80) + "/settings.html in Chrome or Edge on the server.");
+        if (wifi?.online && !wifi.capacity && !classic) hints.push("No update slot reported. Check firmware and pair again over USB.");
+        if (hints.length) {
+          const hint = document.createElement("small");
+          hint.textContent = hints.join(" ");
+          tools.append(hint);
+        }
+        if (usb || (admin && wifi)) {
+          const manage = document.createElement("details");
+          manage.innerHTML = "<summary>Manage connections</summary>";
+          row.append(manage);
+          if (usb) {
+            action("Remove USB port", () => sendControl("remove", { id: usb.id }), !available, manage);
+          }
+          if (wifi && admin) {
+            action("Forget WLAN", () => {
+              if (confirm("Revoke WLAN access for " + wifi.name + "? Restore USB / BLE separately using a cable."))
+                peer.send(JSON.stringify({ type: "forget", id: wifi.id }));
+            }, !available, manage);
+          }
+        }
+        if (pad.online) list.append(row);
+        else {
+          const saved = document.createElement("details");
+          saved.className = "pad-offline";
+          const title = document.createElement("summary");
+          title.textContent = pad.name + " · Offline";
+          saved.append(title, row);
+          list.append(saved);
+        }
       }
-      if (!pads.length) list.textContent = "No WLAN keypads paired yet.";
+      if (!devices.length) list.textContent = "No saved keypads. Add a USB port or pair a wireless keypad below.";
     }
+    renderDevices = render;
 
     /** Reconnect the live inventory independently of the optional USB bridge. */
     function watch() {
@@ -600,7 +755,8 @@
         admin = false;
         endUpload("Connection lost during upload.");
         start.disabled = true;
-        field("list").replaceChildren();
+        pads = [];
+        render();
         const notice = "WLAN service unavailable. Reconnecting…";
         if (!wizard.hidden) finish(notice);
         else status.textContent = notice;
@@ -612,9 +768,10 @@
         if (msg.type === "test-key") showKeypress(msg.key, (pads.find(p => p.id === msg.id)?.name || msg.id) + " · WLAN");
         if (msg.type === "setup") {
           admin = msg.admin && Boolean(navigator.serial);
-          start.disabled = !admin;
-          status.textContent = admin ? "Use a data cable for initial setup or to change networks." :
+          start.disabled = !admin || flashing;
+          field("help").textContent = admin ? "Use a data cable for initial setup or to change networks." :
             "For setup, open Settings on the server computer in Chrome or Edge at http://localhost:" + (location.port || 80) + "/settings.html.";
+          if (!flashing) status.textContent = "";
           field("hosts").replaceChildren(...msg.hosts.map(host => new Option(host, host)));
           field("host").defaultValue = msg.hosts[0] || "";
         }
@@ -626,7 +783,11 @@
               : "Firmware installed. The keypad is back online.");
           render();
         }
-        if (msg.type === "denied") finish("Release this keypad in the scoring menu before changing its setup.");
+        if (msg.type === "denied") {
+          const reason = "Release this keypad in the scoring menu before changing its setup.";
+          if (!wizard.hidden) finish(reason);
+          else field("notice").textContent = reason;
+        }
         if (msg.type === "secret" && id && msg.id === id) provision(msg.token, msg.updateKey);
         if (msg.type === "paired" && id && msg.id === id)
           finish("Connected over WLAN · " + id + ". Keep it powered and choose it in the scoring menu.");
@@ -634,6 +795,7 @@
     }
 
     start.onclick = () => {
+      wizard.prepend(status);
       start.hidden = form.hidden = true;
       wizard.hidden = field("usb").disabled = field("pair").disabled = field("reset").disabled = false;
       render();

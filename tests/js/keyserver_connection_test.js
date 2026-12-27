@@ -210,10 +210,16 @@ function verifyBridgeAssignment() {
     probeKeypad(adapter);
     serialLine(adapter, "test", "DS:fw:DartKeyboard-Classic-USB-WLAN:1.0.0");
     serialLine(adapter, "test", "DS:link:AABBCCDD0001:fallback");
+    serialLine(adapter, "test", "DS:panel:100:123456:wlan");
+    serialLine(adapter, "test", "DS:panel:256:0:usb");
+    handleControlMessage({}, { action: "panel", id: "test", panel: "DS:panel:0:0:usb" });
+    handleControlMessage({}, { action: "panel", id: "test", panel: "DS:panel:0:16777216:usb" });
     handles.delete("test");
     serialLine(adapter, "test", "DS:link:AABBCCDD0001:wlan");
   `, bridgeContext);
   equal(vm.runInContext("adapter.firmware.version", bridgeContext), "1.0.0", "read the serial firmware version");
+  equal(vm.runInContext("adapter.panel", bridgeContext), "DS:panel:100:123456:wlan", "ignore invalid LED reports");
+  equal(serialWrites.pop(), "DS:panel:0:0:usb\n", "forward validated preferences only");
   equal(serialWrites.pop(), "DS?link\n", "the bridge probes a connected port");
   equal(vm.runInContext("adapter.keypadLink.route", bridgeContext), "fallback", "ignore stale route reports");
   const main = connect("main");
@@ -265,6 +271,10 @@ function verifyBridgeAssignment() {
   equal(vm.runInContext('handles.has("left")', bridgeContext), false, "release the requested S3 port");
   equal(vm.runInContext('handles.has("right")', bridgeContext), true, "keep the classic port open");
   equal(vm.runInContext('availablePorts.map(heldForSetup).join()', bridgeContext), "false,true", "only hold the selected adapter during rescan");
+  equal(vm.runInContext('setupId = "right"; heldForSetup(availablePorts[1], "left")', bridgeContext), false,
+    "a firmware upgrade does not hold a different profile with matching USB IDs");
+  equal(vm.runInContext('heldForSetup(availablePorts[0], "right")', bridgeContext), true,
+    "a firmware upgrade holds the identified keypad");
   equal(vm.runInContext('setupUntil = 0; heldForSetup(availablePorts[1])', bridgeContext), false, "expired setup permits reconnect");
 }
 
