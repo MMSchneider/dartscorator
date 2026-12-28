@@ -16,7 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Shared checkout rules and route checks for the scorer and training replay. */
 export type CheckoutRule = "Straight" | "Double" | "Bulls";
 
 export function route(score: number, dartsLeft: number, rule: CheckoutRule): string[];
 export function isDartAtFinish(score: number, rule: CheckoutRule): boolean;
+/** Whether a legal route exists within the specified dart budget. */
+export function canFinish(score: number, dartsLeft: number, rule: CheckoutRule): boolean;
+/** Validate an actual sequence of scoring labels under the requested finish rule. */
+export function isValidRoute(labels: string[], score: number, rule: CheckoutRule): boolean;

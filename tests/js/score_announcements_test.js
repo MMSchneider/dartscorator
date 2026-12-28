@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Verify recorded, AI and hybrid announcements against the shared score voice helpers. */
 const assert = require("node:assert/strict");
 const { existsSync, readFileSync } = require("node:fs");
 const path = require("node:path");
@@ -47,6 +48,7 @@ const context = vm.createContext({
 vm.runInContext(readFileSync(path.join(root, "js/GameData.js"), "utf8"), context);
 vm.runInContext(readFileSync(path.join(root, "js/finishes.js"), "utf8"), context);
 vm.runInContext("window.DartFinishes = DartFinishes", context);
+vm.runInContext(readFileSync(path.join(root, "js/audio.js"), "utf8"), context);
 vm.runInContext(readFileSync(path.join(root, "js/game.js"), "utf8"), context);
 vm.runInContext(`
   gameData = { speechType: "WAV" };

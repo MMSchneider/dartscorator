@@ -1,0 +1,313 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* Dashboard tab strip and the self-contained Training workspace. Keep match and tournament panels intact. */
+.home-main { grid-template-areas: "tabs" "start" "selected" "settings"; }
+#game-tabs { grid-area: tabs; margin: 0; }
+#game-tabs button { min-height: 46px; }
+@media (min-width:1100px) and (orientation:landscape) {
+  .home-main { grid-template-areas: "tabs tabs" "start start" "settings selected"; }
+}
+.training-open :is(.area-selected,.area-start), .training-open #pane-match,
+.training-open #pane-tournament, .training-live :is(.app-header,.home-footer,#game-tabs) { display:none !important; }
+.training-open .home-main { grid-template: "tabs" auto "settings" auto / minmax(0,1fr); }
+.training-open .area-settings { background:none; padding:0; border:0; box-shadow:none; min-width:0; }
+#pane-training { --mint:#66e3c2; --dim:#afc0d4; color:#f0f5fc; overflow-wrap:anywhere; }
+#pane-training [hidden] { display:none !important; }
+#pane-training :is(button,select,summary) { min-height:44px; }
+#pane-training :is(button,select,summary):focus-visible, #game-tabs button:focus-visible {
+  outline:3px solid #ffd36b; outline-offset:3px;
+}
+#pane-training button { border-radius:11px; font-weight:650; }
+#pane-training .btn-success { background:var(--mint); color:#06291f; border-color:transparent; }
+#pane-training .btn-success:hover { background:#98f5dc; }
+#pane-training .btn-outline-success { color:var(--mint); border-color:#397e70; }
+#pane-training .btn-outline-success:hover { background:#153d38; }
+.tr-toolbar,.tr-toolbar label,.tr-toolbar nav,.tr-filters,.tr-livehead {
+  display:flex; flex-wrap:wrap; gap:.65rem; align-items:center;
+}
+.tr-toolbar,.tr-livehead { justify-content:space-between; }
+.tr-toolbar label { min-width:0; color:var(--dim); font-weight:600; }
+.tr-toolbar select { width:min(19rem,60vw); font-weight:700; }
+.tr-toolbar button { background:var(--surface-2); color:#d5e5fb; border:1px solid #354354; padding:.45rem 1rem; }
+.tr-toolbar button:hover,#tr-keys button:hover { border-color:#73afff; }
+#tr-status { color:#ffd894; }
+#tr-status:not(:empty) { margin-top:.75rem; }
+.tr-layout,.tr-evidence,.tr-tips { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:1.2rem; }
+.tr-layout, #tr-home > details { margin-top:1.1rem; }
+.tr-hero,.tr-panel { border:1px solid #334052; border-radius:var(--radius); padding:clamp(1rem,2.4vw,2.2rem); background:var(--surface); min-width:0; }
+.tr-hero { background:linear-gradient(112deg,#18364a,#122533 64%,#113435); border-color:#34556a; }
+.tr-caption { color:var(--mint); font-weight:750; font-size:.86rem; letter-spacing:.11em; text-transform:uppercase; }
+.tr-caption i { margin-right:.4rem; }
+#pane-training h2 { font-size:clamp(2rem,4vw,3.8rem); font-weight:800; letter-spacing:-.03em; margin:.4rem 0; }
+#pane-training h3 { font-size:1.35rem; font-weight:700; }
+#pane-training h4 { font-size:1.08rem; margin-top:1.3rem; }
+.tr-budget { font-size:1rem; color:#c6d9ea; font-weight:600; }
+#tr-reason { font-size:clamp(1rem,1.5vw,1.25rem); max-width:56ch; margin:.9rem 0 1.2rem; }
+#tr-start { min-height:54px; padding:.75rem 1.6rem; font-size:1.2rem; }
+#tr-start i { margin-right:.5rem; }
+.tr-sequence { display:grid; grid-template-columns:repeat(3,1fr); padding:0; gap:.7rem; margin:1.45rem 0 .65rem; }
+.tr-sequence li { display:flex; flex-direction:column-reverse; text-align:center; padding:.75rem; background:#0b1928ab; border:1px solid #3c596a; border-radius:12px; }
+.tr-sequence strong { font-size:1.8rem; line-height:1.2; }
+#pane-training :is(small,.tr-rule,.tr-sequence span), #tr-progress p,.tr-panel p { color:var(--dim); }
+.tr-rule { margin:0; }
+.tr-panel { scroll-margin-top:8rem; }
+#tr-progress b { display:block; font-size:2rem; margin:.8rem 0 .25rem; font-variant-numeric:tabular-nums; }
+#tr-last { margin:1.25rem 0; }
+#tr-average:not(:empty) { border-top:1px solid #364153; padding-top:1rem; }
+#tr-home > details { padding-block:.7rem; }
+#tr-home details[open] { padding-bottom:1.4rem; }
+#tr-home summary { font-weight:650; line-height:44px; font-size:1.12rem; }
+#tr-home details[open] > summary { margin-bottom:.7rem; color:var(--mint); }
+.tr-filters { margin-bottom:1rem; }
+.tr-filters label { flex:1; min-width:min(100%,190px); max-width:340px; }
+.tr-evidence { margin:1.3rem 0; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.tr-evidence dl,.tr-bars>div { display:grid; align-items:center; gap:.6rem; margin:1rem 0; grid-template-columns:1fr auto; }
+.tr-evidence dt { color:var(--dim); font-weight:500; }
+.tr-evidence dd { margin:0; text-align:right; }
+.tr-bars>div { grid-template-columns:auto 1fr 4ch; }
+.tr-bars i { display:block; background:#2b3849; height:12px; border-radius:5px; }
+.tr-bars i i { background:#61bdff; }
+.tr-evidence .dart-heatmap { height:clamp(270px,38vw,410px); }
+#tr-analysis table { width:100%; font-variant-numeric:tabular-nums; }
+#tr-analysis :is(td,th) { padding:.55rem .2rem; border-bottom:1px solid var(--border); }
+.training-live { padding-bottom:env(safe-area-inset-bottom); }
+.training-live .home-main { display:block; max-width:1060px; padding:clamp(.65rem,2vw,1.4rem); }
+.tr-livehead strong { font-size:1.2rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:60%; }
+.tr-score { display:flex; justify-content:space-evenly; align-items:center; gap:1rem; text-align:center; margin:1rem 0; padding:1.25rem; background:#13283a; border:1px solid #35536b; border-radius:16px; }
+#tr-target { display:block; font-size:clamp(5rem,16vh,10rem); line-height:1.05; }
+.tr-visit { font-weight:600; font-variant-numeric:tabular-nums; }
+#tr-boxes { display:flex; justify-content:center; gap:.55rem; margin:.6rem 0; }
+#tr-boxes span { display:grid; place-items:center; width:clamp(60px,10vw,112px); height:clamp(55px,9vh,94px); background:#0a1623; border:1px dashed #5e708a; font-size:clamp(1rem,2.5vw,2rem); border-radius:10px; }
+#tr-boxes .tr-hit { border:2px solid var(--mint); color:var(--mint); }
+#tr-feedback { min-height:1.5em; color:#c0dcfb; }
+#tr-keys { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:clamp(5px,.8vw,10px); }
+#tr-keys button { font-size:clamp(1.05rem,2.4vw,1.7rem); height:clamp(48px,9vh,86px); color:#f4f8ff; background:#1b3653; border:1px solid #36567a; }
+#tr-keys button:nth-child(n+21) { background:#202a38; }
+#tr-keys button:nth-child(n+23) { grid-column:span 2; }
+#tr-keys button:nth-child(n+25) { color:#ffda8b; font-size:1.05rem; }
+#tr-keys button[aria-pressed=true] { background:#8cc9ff; color:#0a1823; box-shadow:inset 0 0 0 3px white; }
+#tr-summary { text-align:center; margin:5vh auto; max-width:780px; }
+#tr-summary button { margin:.3rem; }
+@media(max-width:780px) {
+  .tr-layout,.tr-evidence,.tr-tips { grid-template-columns:minmax(0,1fr); }
+  .tr-toolbar nav { width:100%; gap:.35rem; }
+  .tr-toolbar button { flex:1; padding-inline:4px; font-size:.9rem; }
+  #tr-start { width:100%; }
+  .tr-layout { margin-top:.65rem; }
+  .tr-sequence { margin-top:1rem; }
+  #tr-home>details { margin-top:.8rem; }
+}
+@media(max-width:640px) {
+  .home-main { padding: .65rem; gap:.65rem; }
+  #game-tabs { display:grid; grid-template-columns:auto auto auto; overflow:visible; }
+  #game-tabs .nav-link { padding:.5rem .15rem; width:100%; font-size:.95rem; }
+  #game-tabs i { display:none; }
+  .training-open .app-header { position:static; }
+  #tr-keys { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  #tr-keys button { height:clamp(46px,7vh,65px); }
+  #tr-keys button:nth-child(n+23) { grid-column:auto; }
+  #tr-keys button:nth-child(n+25) { grid-column:span 2; }
+  #tr-keys button[data-key=R] { grid-column:span 3; }
+  .tr-score { padding:.7rem; gap:.5rem; flex-direction:column; margin:.65rem 0; }
+  #tr-target { font-size:4.5rem; }
+  .tr-sequence li { padding:.6rem .25rem; }
+}
+@media(max-height:650px) and (orientation:landscape) {
+  .training-live .home-main { padding:6px 12px; }
+  .tr-score { padding:.4rem; margin:.3rem 0; flex-direction:row; }
+  #tr-target { font-size:4rem; }
+  #tr-boxes { margin:.2rem 0; }
+  #tr-boxes span { height:42px; }
+  #tr-keys { grid-template-columns:repeat(10,minmax(0,1fr)); gap:5px; }
+  #tr-keys button { height:clamp(44px,13vh,60px); }
+  #tr-keys button:nth-child(n+23),#tr-keys button[data-key=R] { grid-column:span 2; }
+  #tr-summary { margin:0 auto; }
+  #tr-summary p { margin:.35rem; }
+  .training-open .app-header { position:static; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .home-main *, #pane-training * { transition:none !important; animation:none !important; }
+}
+
+/* Keep navigation reachable above the exercise and leave the sticky footer clear. */
+@media(max-width:1050px) {
+  .app-header-inner { gap:.45rem; padding:.45rem .65rem; }
+  .app-nav { gap:.35rem; }
+  .app-nav .btn { font-size:.9rem; padding:.4rem .55rem; min-height:44px; align-content:center; }
+  .training-open .home-main { gap:.6rem; }
+  #tr-keys button[data-key=M], #tr-boxes span { font-size:.9rem; padding:0; }
+}
+@media(max-width:640px) {
+  #tr-keys button[data-key=M] { grid-column:span 2; font-size:1rem; }
+  #tr-feedback { min-height:3em; }
+  .tr-visit { width:100%; }
+}
+@media(max-height:500px) and (min-width:641px) {
+  .app-header-inner { padding-block:.2rem; }
+  .app-logo { height:40px; }
+  .app-title { font-size:1rem; }
+  .app-version,.app-nav i { display:none; }
+  .training-open .home-main { padding:.35rem .7rem; gap:.3rem; }
+  .tr-layout { margin-top:.4rem; }
+  .tr-hero,.tr-panel { padding:.75rem; }
+  .tr-hero { display:grid; grid-template-columns:1fr auto; align-content:start; }
+  .tr-hero > * { grid-column:1/-1; }
+  .tr-hero :is(.tr-caption,h2,.tr-budget) { grid-column:1; }
+  #tr-start { grid-area:1/2/4/3; align-self:center; font-size:1rem; padding:.5rem; }
+  #tr-reason { margin:.5rem 0; }
+  .tr-visit { width:55%; }
+}
+
+/* Comparable samples stay beside the exercise they support, including on narrow screens. */
+#tr-priorities { margin-top:1rem; }
+.tr-findings { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr)); gap:1.4rem; }
+.tr-findings article { display:flex; flex-direction:column; align-items:flex-start; }
+.tr-findings h4 { color:var(--mint); }
+.tr-findings p { margin:.6rem 0; color:inherit; }
+.tr-findings button { margin-top:auto; }
+#tr-analysis>p { margin:.6rem 0; }
+/* Give the frozen exercise its own line so long player names cannot hide the task. */
+.tr-livehead strong { display:grid; white-space:normal; line-height:1.2; }
+#tr-name span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#tr-name small { font-size:.9rem; }
+
+/* Session previews wrap into two columns on tablets and a compact list on phones. */
+.tr-duration, .tr-duration label, #tr-blocks label {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.55rem;
+}
+.tr-duration { display:inline-flex; margin:.6rem 0 0 .75rem; vertical-align:middle; }
+.tr-duration:has(#tr-duration[hidden]) { display:none; }
+.tr-duration :is(select,input) { width:auto; min-height:44px; }
+#tr-custom { width:6rem; }
+.tr-hero .tr-sequence.tr-plan { grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:.55rem; }
+.tr-plan li { flex-direction:column; gap:.35rem; padding:.75rem .45rem; }
+.tr-plan strong { font-size:1.04rem; margin-block:auto; }
+.tr-plan li span { font-size:.88rem; }
+#tr-options { margin-top:.7rem; }
+#tr-options summary { cursor:pointer; }
+#tr-blocks section { border-top:1px solid #476575; padding-block:.8rem; }
+#tr-blocks label { justify-content:space-between; }
+#tr-blocks select { width:min(100%,16rem); }
+#tr-blocks p { margin:.5rem 0 0; color:#d5e5fb; }
+#tr-repeat-plan { margin-bottom:.8rem; }
+.tr-results { text-align:left; margin:1rem auto; max-width:32rem; }
+.tr-results :is(summary,h4) { color:var(--mint); font-weight:650; margin:.45rem 0; }
+.tr-results ol { margin-bottom:.8rem; }
+#tr-name small { line-height:1.2; }
+#tr-custom:focus-visible { outline:3px solid #ffd36b; outline-offset:3px; }
+@media(max-width:780px) {
+  .tr-duration { display:flex; margin:.7rem 0 0; justify-content:space-between; }
+  .tr-hero .tr-sequence.tr-plan { grid-template-columns:1fr; }
+  .tr-plan li { display:grid; grid-template-columns:1fr auto; text-align:left; padding:.6rem .8rem; }
+  .tr-plan li span:last-child { grid-column:2; grid-row:1/3; align-self:center; }
+  #tr-blocks select { width:100%; }
+}
+@media(min-width:781px) and (max-width:1220px) {
+  .tr-hero .tr-sequence.tr-plan:has(:nth-child(4)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-height:500px) and (min-width:641px) {
+  .tr-duration { margin-left:0; }
+}
+/* Keep controls clear of the fixed dashboard footer while reviewing a session. */
+.training-open .home-footer { position:static; }
+.training-open:not(.training-live) { padding-bottom:env(safe-area-inset-bottom); }
+.tr-plan li[aria-current=step] { border-color:var(--mint); }
+
+/* The library uses one labelled group filter and compact rows with independent launch actions. */
+#tr-library > label { display:grid; gap:.3rem; max-width:22rem; }
+#tr-single { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap:1.6rem; margin:1.6rem 0; }
+#tr-single h3 { color:var(--mint); }
+#tr-single article { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.9rem 0; border-top:1px solid #354354; }
+#tr-single h4 { margin:0; }
+#tr-single p { font-size:.94rem; margin:.25rem 0 0; }
+#tr-single button { flex-shrink:0; }
+#tr-draft { display:flex; flex-wrap:wrap; gap:.6rem; margin-bottom:.8rem; }
+#tr-label { font-size:.82rem; }
+#tr-count { font-variant-numeric:tabular-nums; }
+@media(max-width:640px) {
+  #tr-count { font-size:.9rem; }
+  #tr-single article { gap:.6rem; }
+}
+/* Reserve enough space for “Fehlwurf” without a line break or a moving keypad. */
+#tr-boxes span { width:clamp(72px,10vw,112px); font-size:clamp(.9rem,1.8vw,1.35rem); }
+#tr-keys button[data-key=M] { padding-inline:0; font-size:clamp(.87rem,1.6vw,1.22rem); }
+@media(max-width:640px) {
+  #tr-keys button[data-key=M] { font-size:1rem; }
+}
+
+/* Comparable rounds and observed attempts use separate units. Retain numeric labels on tiny screens. */
+#tr-history-body { font-variant-numeric:tabular-nums; }
+#tr-choice { display:grid; gap:.4rem; width:min(100%,32rem); margin-bottom:1rem; }
+#tr-challenge { min-width:0; }
+.tr-progress-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:clamp(1rem,4vw,4rem); }
+.tr-progress-grid dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:.7rem; }
+.tr-progress-grid dd { text-align:right; margin:0; color:var(--mint); font-weight:650; }
+#tr-history table { width:100%; }
+#tr-history :is(th,td) { text-align:right; padding:.55rem .25rem; border-bottom:1px solid #354354; }
+#tr-history th:first-child { text-align:left; }
+#tr-history .tr-progress-grid h4:first-child { margin-top:0; }
+.tr-rate { display:inline-block; width:clamp(3rem,8vw,9rem); margin-right:.6rem; height:.5rem; border-radius:.25rem; background:#344354; }
+.tr-rate i { display:block; height:100%; background:var(--mint); border-radius:inherit; }
+.tr-next { padding:1rem; margin-block:1rem; background:#122533; border-left:3px solid var(--mint); border-radius:.4rem; }
+.tr-next button, #tr-progress [data-section] { margin:0 .4rem .5rem 0; }
+#tr-recent ul { padding:0; list-style:none; }
+#tr-recent li { display:grid; grid-template-columns:minmax(10rem,1fr) minmax(0,4fr); gap:.75rem; border-top:1px solid #354354; padding:.75rem 0; }
+#tr-recent time { color:var(--dim); }
+@media(max-width:780px) {
+  .tr-progress-grid,#tr-recent li { grid-template-columns:minmax(0,1fr); gap:.35rem; }
+  .tr-rate { display:none; }
+  #tr-history table { font-size:.9rem; }
+  #tr-history summary { line-height:1.45; padding-block:.7rem; }
+}
+
+/* Reserve route and evidence lines so a changed leave never moves the keys. */
+#tr-guide { width:15rem; max-width:100%; }
+#tr-route,#tr-basis { display:block; min-height:1.5em; line-height:1.5; }
+#tr-route { color:#ffda8b; font-size:1.4rem; margin-top:.25rem; }
+#tr-basis { color:#c0dcfb; font-size:.84rem; }
+@media(max-width:740px) {
+  .tr-score:has(#tr-guide:not([hidden])) { flex-wrap:wrap; flex-direction:row; }
+  .tr-score:has(#tr-guide:not([hidden])) .tr-visit { width:100%; }
+  #tr-guide { width:12.5rem; }
+  #tr-guidance { font-size:.91rem; }
+  #tr-route { font-size:1.1rem; }
+  #tr-basis { font-size:.78rem; }
+}
+
+/* Coaching stays secondary to the target, with a fixed touch area even when muted. */
+.tr-speech { display:flex; align-items:center; gap:.65rem; min-height:44px; margin-top:.6rem; font-weight:600; cursor:pointer; }
+#tr-speech { width:1.25rem; height:1.25rem; accent-color:var(--mint); }
+#tr-speech:focus-visible { outline:3px solid #ffd36b; outline-offset:3px; }
+#tr-speech-info { display:block; color:var(--dim); }
+#tr-live .tr-livehead { display:grid; grid-template-columns:minmax(0,1fr) auto auto; }
+#tr-name { max-width:100%; min-width:0; }
+#tr-voice { width:46px; padding:0; }
+#tr-voice[aria-pressed=true] { color:var(--mint); border-color:currentColor; }
+#tr-voice[data-silent=true] { color:#ffda8b; }
+
+/* The observed distribution and optional repeat estimates share a full-sample scale. */
+.tr-patterns label { display:flex; align-items:center; gap:1rem; font-weight:600; }
+#tr-number { width:6rem; }
+.tr-patterns .tr-bars { max-width:42rem; font-variant-numeric:tabular-nums; }
+.tr-patterns .tr-bars>div { grid-template-columns:6rem minmax(0,1fr) minmax(4rem,auto); }
+.tr-patterns .tr-bars strong { text-align:right; }
+.tr-patterns summary { padding-block:.65rem; }
+#tr-estimates { border-left:3px solid #ffda8b; padding-left:1rem; }
+#tr-estimates summary { color:#ffda8b; }
+#tr-estimates section { padding-top:1rem; border-top:1px solid #354354; }

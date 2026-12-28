@@ -906,11 +906,6 @@ function customSoundAssignment(event) {
   return event && event.selected !== "default";
 }
 
-function germanSpeech(settings, language) {
-  if (settings?.score_tts_voice) return settings.score_tts_voice === "de_DE-thorsten-high";
-  return settings?.name_tts_engine !== "kokoro" && language === "Deutsch";
-}
-
 function scoreSpeech(message, name, german) {
   const score = Number(message);
   if (!Number.isInteger(score)) return String(message);
@@ -1041,36 +1036,6 @@ function playEventSound(eventId, playerName, { replace = ["bust", "leg_win", "se
     if (mode === "AI") return speech(text, signal, expiresAt).then((file) => file ?? fallback);
     return withHybridName(settings, player, speechLanguage, fallback, fallback, signal, expiresAt);
   });
-}
-
-function localSpeechClip(language) {
-  let file;
-  return async (text, signal, expiresAt = Infinity) => {
-    if (file !== undefined) return file;
-    if (signal?.aborted || Date.now() >= expiresAt) return null;
-    const controller = new AbortController();
-    const stop = () => controller.abort();
-    signal?.addEventListener("abort", stop, { once: true });
-    const timer = setTimeout(stop, Math.min(55000, Math.max(0, expiresAt - Date.now())));
-    try {
-      const response = await fetch("./php/audio/announceScoreAI.php", {
-        method: "POST",
-        body: new URLSearchParams({ text, language: language || "English" }),
-        signal: controller.signal,
-      });
-      const data = await response.json();
-      if (!response.ok || typeof data.file !== "string") throw new Error(data.error || "Speech generation failed");
-      file = data.file;
-    } catch (error) {
-      if (controller.signal.aborted) return null;
-      console.warn("Local voice announcement:", error);
-      file = null;
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", stop);
-    }
-    return file;
-  };
 }
 
 // Returning home keeps the active-game checkpoint available for Resume.

@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// One player for all display modes: serialize events so announcements cannot overlap.
+// Serialize display announcements and optional local practice cues without overlapping playback.
 (function () {
   "use strict";
   const player = new Audio();
@@ -50,7 +50,8 @@
   });
   player.addEventListener("error", () => {
     if (!current || !player.error) return;
-    if (!current?.fallback) notice("Display audio could not load. Check the sound file and TV volume.");
+    if (current.coaching) current.failed();
+    else if (!current.fallback) notice("Display audio could not load. Check the sound file and TV volume.");
     finish(current, false);
   });
   function next() {
@@ -60,10 +61,15 @@
     current = event;
     player.src = event.url;
     player.volume = event.volume;
-    timer = setTimeout(() => { player.pause(); finish(event, false); }, 40000);
+    // A slow media load must not start a practice cue after its target has expired.
+    const timeout = event.coaching ? Math.max(0,event.expiresAt - Date.now()) : 40000;
+    timer = setTimeout(() => { player.pause(); finish(event, false); }, timeout);
     player.play().catch(error => {
       if (current !== event) return;
-      if (error.name === "NotAllowedError") {
+      if (event.coaching) {
+        event.failed();
+        finish(event, false);
+      } else if (error.name === "NotAllowedError") {
         clearTimeout(timer);
         current = null;
         if (!event.commentary) queue.unshift(event);
@@ -125,6 +131,7 @@
     if (expiresAt <= now) return;
     prune();
     if (commentary && (blocked || current?.commentary || queue.some((entry) => entry.commentary))) return;
+    if (current?.coaching) stop("training");
     if (!commentary) stopCommentary();
     if (queue.length >= 30) queue.shift();
     const fallback = wavUrl(event.fallbackAudio);
@@ -138,6 +145,16 @@
     queue.push(entry);
     next();
   }
+  /** Practice is expendable. Never wait behind a score, retry after autoplay denial or
+   * publish to a remote display. An ordinary call can immediately interrupt this clip. */
+  function coach(path, volume, expiresAt, failed) {
+    const url = wavUrl(path);
+    prune();
+    if (!url || current || blocked || queue.length || expiresAt <= Date.now()) return;
+    queue.push({url, volume, expiresAt, failed, source:"training", coaching:true});
+    next();
+  }
+
   function unlock() { blocked = false; next(); }
   document.addEventListener("pointerdown", unlock);
   document.addEventListener("keydown", unlock);
@@ -160,5 +177,5 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     notice("Playing a test tone. For game audio enable Settings → Sounds → Also play on the display.");
   }
-  window.DartScoratorDisplayAudio = { play, stop, stopCommentary, unlock, test };
+  window.DartScoratorDisplayAudio = { play, stop, stopCommentary, unlock, test, coach };
 })();

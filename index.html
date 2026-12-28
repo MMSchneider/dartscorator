@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Start page for match setup, independent Training sessions and tournament management. -->
 <html lang="en" data-bs-theme="dark">
   <head>
     <script src="./js/appApi.js"></script>
@@ -26,6 +27,8 @@
     <link rel="stylesheet" href="./css/minigameCards.css" />
     <link rel="stylesheet" href="./css/tournament.css" />
     <link rel="stylesheet" href="./css/powerMenu.css" />
+    <link rel="stylesheet" href="./css/dartHeatmap.css" />
+    <link rel="stylesheet" href="./css/training.css" />
     <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.6/dist/umd/popper.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.min.js"></script>
   </head>
@@ -57,7 +60,25 @@
       </div>
     </header>
 
-    <main class="app-main">
+    <main class="app-main home-main">
+        <ul class="nav nav-tabs settings-tabs" id="game-tabs" role="tablist">
+          <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="tab-match" data-bs-toggle="tab" data-bs-target="#pane-match" type="button" role="tab" aria-controls="pane-match" aria-selected="true">
+              <i class="fas fa-bullseye me-2"></i>Match
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-training" data-bs-toggle="tab" data-bs-target="#pane-training" type="button" role="tab" aria-controls="pane-training" aria-selected="false">
+              <i class="fas fa-crosshairs me-2" aria-hidden="true"></i>Training
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-tournament" data-bs-toggle="tab" data-bs-target="#pane-tournament" type="button" role="tab" aria-controls="pane-tournament" aria-selected="false">
+              <i class="fas fa-trophy me-2"></i>Tournament
+            </button>
+          </li>
+        </ul>
+
       <!-- Start / resume the game -->
       <section class="area-start" id="settings-output">
         <div id="running-tournaments"></div>
@@ -140,18 +161,6 @@
 
       <!-- Game Settings -->
       <section class="panel area-settings">
-        <ul class="nav nav-tabs settings-tabs" id="game-tabs" role="tablist">
-          <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="tab-match" data-bs-toggle="tab" data-bs-target="#pane-match" type="button" role="tab" aria-controls="pane-match" aria-selected="true">
-              <i class="fas fa-bullseye me-2"></i>Match
-            </button>
-          </li>
-          <li class="nav-item" role="presentation">
-            <button class="nav-link" id="tab-tournament" data-bs-toggle="tab" data-bs-target="#pane-tournament" type="button" role="tab" aria-controls="pane-tournament" aria-selected="false">
-              <i class="fas fa-trophy me-2"></i>Tournament
-            </button>
-          </li>
-        </ul>
         <div class="tab-content">
         <div class="tab-pane fade show active" id="pane-match" role="tabpanel" aria-labelledby="tab-match">
         <form id="settings-form">
@@ -565,6 +574,133 @@
             </div>
           </div>
         </form>
+        </div>
+
+        <div class="tab-pane" id="pane-training" role="tabpanel" aria-labelledby="tab-training">
+          <div id="tr-home">
+            <div class="tr-toolbar">
+              <label><span>Player</span><select id="tr-player" class="form-select"><option value="0">Guest</option></select></label>
+              <nav aria-label="Training">
+                <button data-section="exercise">Exercises</button>
+                <button data-section="history">Progress</button>
+                <button data-section="insights">Insights</button>
+              </nav>
+            </div>
+            <div id="tr-status" role="status"></div>
+            <div class="tr-layout">
+              <section class="tr-hero">
+                <div class="tr-caption"><i class="fas fa-crosshairs"></i> <span id="tr-caption">Starter session</span></div>
+                <h2 id="tr-title">Three targets</h2>
+                <div class="tr-budget"><span id="tr-budget">9 darts</span> · <span id="tr-estimate">About 10 min</span></div>
+                <p id="tr-reason"></p>
+                <button id="tr-start" class="btn btn-success"><i class="fas fa-play"></i> <span>Start training</span></button>
+                <div class="tr-duration">
+                  <label id="tr-duration"><span>Duration</span>
+                    <select class="form-select" id="tr-minutes">
+                      <option value="5">5 min</option><option value="10" selected>10 min</option>
+                      <option value="20">20 min</option><option value="30">30 min</option>
+                      <option value="60">60 min</option><option value="custom">Custom</option>
+                    </select>
+                  </label>
+                  <label id="tr-custom-wrap" hidden><span>Minutes</span>
+                    <input id="tr-custom" class="form-control" type="number" inputmode="numeric" min="1" max="180" required value="15">
+                  </label>
+                </div>
+                <label class="tr-speech">
+                  <input id="tr-speech" type="checkbox" aria-describedby="tr-speech-info">
+                  <span>Spoken coaching</span>
+                </label>
+                <small id="tr-speech-info">Uses the AI score voice on this browser. Check Settings → Sounds if silent.</small>
+                <ol class="tr-sequence"></ol>
+                <p class="tr-rule">Three darts per number. Any multiplier counts as one hit.</p>
+                <details id="tr-options">
+                  <summary>Rules and swaps</summary>
+                  <div id="tr-blocks"></div>
+                  <button class="btn btn-outline-light" id="tr-reset">Restore recommendation</button>
+                </details>
+              </section>
+              <aside id="tr-progress" class="tr-panel" tabindex="-1">
+                <h3>Recent progress</h3>
+                <div id="tr-last"></div>
+                <button id="tr-repeat-plan" class="btn btn-outline-success" hidden>Repeat last plan</button>
+                <div id="tr-draft" hidden>
+                  <button class="btn btn-outline-light" id="tr-restart">Restart session</button>
+                  <button class="btn btn-outline-warning" id="tr-abandon">Abandon session</button>
+                </div>
+                <button class="btn btn-outline-light" data-section="history">View progress</button>
+                <div id="tr-average"></div>
+              </aside>
+            </div>
+            <section id="tr-priorities" class="tr-panel" hidden></section>
+            <details id="tr-history" class="tr-panel">
+              <summary>Progress</summary>
+              <div id="tr-history-body">
+                <label id="tr-choice"><span>Exercise and challenge</span>
+                  <select class="form-select" id="tr-challenge"></select>
+                </label>
+                <div id="tr-comparison" aria-live="polite"></div>
+                <div id="tr-recent"></div>
+                <details>
+                  <summary>How progress is measured</summary>
+                  <p>Only confirmed rounds with the same rules, goals and dart budget are compared. The record is your best round. Trends compare equal groups of up to three sessions, weighted by rounds.</p>
+                  <p>Misses count as attempts. A checkout is one opportunity per visit. Abandoned sessions never affect results or targets.</p>
+                  <p>Minimum Score and Consistency King move by five points after three sessions at the same level. Reach the floor in at least two thirds of visits each time to raise it. One third or less each time lowers it.</p>
+                  <p>Before your first Minimum Score session, three Nine Darts sessions averaging at least five points above or below the floor can adjust it. Targets stay between 5 and 180.</p>
+                  <p>This browser keeps the latest 100 completed and 100 abandoned sessions per player. Older undated results stay separate.</p>
+                </details>
+              </div>
+            </details>
+            <details id="tr-exercise" class="tr-panel">
+              <summary>Exercises</summary>
+              <div id="tr-library">
+                <label><span>Exercise group</span>
+                  <select class="form-select" id="tr-group">
+                    <option value="all">All exercises</option>
+                    <option value="aim">Accuracy</option>
+                    <option value="score">Scoring</option>
+                    <option value="finish">Finishing</option>
+                  </select>
+                </label>
+                <div id="tr-single"></div>
+                <h3>Three targets</h3>
+              <p>Throw three darts at 20, then 19, then 18. Enter the field you actually hit. Choose 2× or 3× before the number for a double or triple. Use 25 for outer bull and 2× then 25 for inner bull.</p>
+              <div class="tr-tips">
+                <div><strong>First visit</strong><p>Keep the same target for all three darts, even after a miss.</p></div>
+                <div><strong>Next two visits</strong><p>Follow the target change. Try to hit each new number at least once.</p></div>
+              </div>
+              <button class="btn btn-outline-success tr-practise">Start training</button>
+              </div>
+              <p id="tr-paused" hidden>Resume or abandon the current session to choose another exercise.</p>
+            </details>
+            <details id="tr-insights" class="tr-panel">
+              <summary>Insights</summary>
+              <div class="tr-filters">
+                <label>Period<select id="tr-period" class="form-select"><option value="all">All time</option><option value="30d">Last 30 days</option><option value="12m">Last 12 months</option></select></label>
+                <label>Game<select id="tr-mode" class="form-select"><option value="all">All X01</option><option>301</option><option>501</option><option>701</option></select></label>
+              </div>
+              <div id="tr-analysis"></div>
+            </details>
+          </div>
+          <section id="tr-live" hidden aria-label="Training">
+            <div class="tr-livehead"><strong id="tr-name"></strong>
+              <button id="tr-voice" class="btn btn-outline-light" aria-label="Spoken coaching" aria-pressed="false"><i class="fas fa-volume-mute" aria-hidden="true"></i></button>
+              <button class="btn btn-outline-light" id="tr-pause"><i class="fas fa-pause"></i> <span>Pause</span></button></div>
+            <div class="tr-score">
+              <div aria-live="polite"><div class="tr-caption" id="tr-label">Target</div><strong id="tr-target"></strong></div>
+              <div id="tr-guide" hidden>
+                <select id="tr-guidance" class="form-select" aria-label="Checkout guidance">
+                  <option value="standard">Standard route</option>
+                  <option value="personal">Personalised route</option>
+                  <option value="off">Hints off</option>
+                </select>
+                <div role="status" aria-atomic="true"><strong id="tr-route"></strong><small id="tr-basis"></small></div>
+              </div>
+              <div class="tr-visit"><div id="tr-count"></div><div id="tr-boxes"><span></span><span></span><span></span></div>
+                <div role="status" id="tr-feedback"></div></div>
+            </div>
+            <div id="tr-keys" role="group" aria-label="Scoring keypad"></div>
+          </section>
+          <section id="tr-summary" class="tr-panel" hidden tabindex="-1"></section>
         </div>
 
         <!-- Tournament -->
@@ -1034,6 +1170,17 @@
     <script src="./js/hostAddress.js"></script>
     <script src="./js/keypadQr.js"></script>
     <script src="./js/displayMenu.js"></script>
+    <script src="./js/dartHeatmap.js"></script>
+    <script src="./js/finishes.js"></script>
+    <script src="./js/trainingStarter.js"></script>
+    <script src="./js/trainingPlan.js"></script>
+    <script src="./js/trainingProgress.js"></script>
+    <script src="./js/trainingProgressView.js"></script>
+    <script src="./js/trainingCheckout.js"></script>
+    <script src="./js/audio.js"></script>
+    <script src="./js/displayAudio.js"></script>
+    <script src="./js/trainingCoach.js"></script>
+    <script src="./js/training.js"></script>
     <script src="./js/homeQuickActions.js"></script>
     <script src="./js/statsMail.js"></script>
     <script src="./js/activeGameSync.js"></script>

@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+/** Check that the home keypad routes input to visible shortcuts or active practice. */
 const fs = require("fs");
 const vm = require("vm");
 
@@ -137,6 +138,13 @@ equal(test.resume.clicks, 1, "key 2 resumes the game");
 test = page(true);
 equal(test.context.window.DartScoratorHomeQuickActions.handleKey("1"), false, "a modal blocks home shortcuts");
 equal(test.score.clicks, 0, "blocked shortcuts do not navigate");
+
+test = page();
+const trainingKeys = [];
+test.context.window.DartTraining = { active: () => true, key: key => trainingKeys.push(key) };
+["1\r\n", "O", "J", "M", "Q", "R"].some(test.context.window.DartScoratorHomeQuickActions.handleKey);
+equal(trainingKeys, ["1", "O", "J", "M", "Q", "R"], "training consumes the entire keypad batch");
+equal(test.score.clicks, 0, "training input never starts a match");
 
 console.log(`home quick actions: ${checks} checks, ${failures} failures`);
 process.exitCode = failures ? 1 : 0;

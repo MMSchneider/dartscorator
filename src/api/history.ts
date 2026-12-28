@@ -23,6 +23,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { resultDeleter } from "../games/delete-result.js";
 import { displayRecordsReader } from "../games/display-records.js";
 import { gameReportReader } from "../games/game-report.js";
+import { trainingReader } from "../games/training.js";
 import { historyReader } from "../games/history.js";
 import { playerStatsReader } from "../games/player-statistics.js";
 import { statisticsReportReader } from "../games/statistics-report.js";
@@ -43,6 +44,11 @@ export function historyRoutes(db: DatabaseSync, dataDirectory: string): Router {
   const deleteResult = resultDeleter(db);
   const reports = gameReportReader(db);
   const playerStats = playerStatsReader(db);
+  const training = trainingReader(db);
+  router.get("/api/training", (request, response) => {
+    response.set("Cache-Control", "no-store").json(training(queryField(request, "player"),
+      queryField(request, "period"), queryField(request, "mode")));
+  });
   const statisticsReport = statisticsReportReader(db);
   router.all("/php/gameHistory.php", (_request, response) => {
     response.json(loadHistory());

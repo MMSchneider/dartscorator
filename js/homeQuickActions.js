@@ -75,9 +75,14 @@
     }
   }
 
+  /** Return true only for navigation. Practice must consume every key in a phone poll batch. */
   function handleKey(value) {
     const key = cleanKey(value);
     if (navigating || document.visibilityState !== "visible" || document.querySelector(".modal.show") || document.querySelector("dialog[open]")) return false;
+    if (window.DartTraining?.active()) {
+      window.DartTraining.key(key);
+      return false;
+    }
     const action = actions.get(key);
     if (!action || !isVisible(action)) return false;
     navigating = true;
