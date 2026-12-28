@@ -213,7 +213,11 @@ A compatible Dartkeypad provides physical buttons for the same scoring actions. 
 
 In **Settings → Keypad**, add each USB serial port, set up WLAN, or pair a Bluetooth keypad. Give each device a name, such as **Left board**, and select **Save**. If one press sometimes scores twice, increase that device’s **Debounce** interval in small steps. It filters repeats of the same key. Too high a value can drop intentional repeats.
 
-Choose the device by name in the game menu or in **Keypads** on each half of a split screen. This browser remembers the choice per board. Select **No hardware keypad** before moving a device or testing it. The combined key test shows input from unassigned USB and WLAN devices. For Bluetooth, select **Start test** and then **Stop test** when finished. Bluetooth requires a supported browser on localhost or HTTPS and may ask you to pair again.
+Open **Hardware keypads** in the game menu or **Keypads** on either half of a split screen. Tick every keypad you want to use. Each can enter darts for the current player, so enter each dart only once. The browser remembers your choices per board. Clear a checkbox before moving or testing that device.
+
+Give each physical keypad a unique name and use that same name on all its connections, including Bluetooth. The game shows each name once and automatically follows the active connection. A keypad reserved by another board cannot be selected.
+
+The combined key test shows input from unassigned USB and WLAN devices. For Bluetooth, select **Start test** and then **Stop test** when finished. Bluetooth requires a supported browser on localhost or HTTPS and may ask you to pair again.
 
 ### Pair with a tournament board
 
@@ -366,7 +370,7 @@ For a normal match, return to the start page and use **Resume Game** to continue
 
 During X01 scoring, choose **Heatmap** in the settings strip to show a board on each player card. Select **Leg**, **Set** or **Game** to count throws in the current leg, set or whole game. Choose **Off** to return to the original layout. This browser remembers your choice.
 
-**Throw heatmap** shows where each player hit during the leg, set or game just won. Choose a player above the board and tap a segment to see its count. The scale runs from one hit on the left to that player’s highest count on the right. Both single areas of each number share one count because the score alone cannot distinguish them. Misses appear below the board. A dart that busts counts, but unused darts do not.
+**Throw heatmap** shows where each player hit during the leg, set or game just won. Choose a player above the board and tap a segment to see its count. The scale runs from the lowest nonzero count to that player’s highest count. It spreads out similar counts so the differences stay visible even when one field dominates. Equal counts share a colour. Both single areas of each number share one count because the score alone cannot distinguish them. Misses appear below the board. A dart that busts counts, but unused darts do not.
 
 In **Player Statistics**, each board combines recorded X01 darts from finished games in the selected period. Older results without individual throws still count toward the other statistics.
 

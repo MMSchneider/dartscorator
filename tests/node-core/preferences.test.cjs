@@ -40,11 +40,30 @@ test("heatmap colours and wire settings are validated for browser and standalone
   for (const standalone of [true, false]) {
     const { svg } = heatmapBoard(bins, standalone, heatmap);
     assert.match(svg, /data-bed="S20" fill="#000011" stroke="#e1ddc2" stroke-width="3.2"/);
-    assert.match(svg, /data-bed="D20" fill="#1a223c"/);
+    assert.match(svg, /data-bed="D20" fill="#394f6c"/);
     assert.match(svg, /data-bed="T20" fill="#ffeeaa"/);
     assert.match(heatmapBoard(bins, standalone, { ...heatmap, gradient: "Ocean" }).svg, /data-bed="T20" fill="#bcffed"/);
     assert.match(heatmapBoard(bins, standalone).svg, /stroke="#c5d3e6" stroke-width="2.2"/);
   }
+});
+
+test("heatmap separates clustered counts, preserves ties and excludes misses", () => {
+  const bins = [1, 2, 3, 98, 99, 99, 100].map((hits, i) => ({ segment: i + 1, multiplier: 1, hits }));
+  bins.push({ segment: 0, multiplier: 1, hits: 800 });
+  const board = heatmapBoard(bins);
+  assert.equal(board.peak, 100);
+  assert.equal(board.positions.size, 6);
+  assert.equal(board.positions.get(1), 0);
+  assert.equal(board.positions.get(100), 1);
+  assert.ok(board.positions.get(2) > .1);
+  assert.ok(board.positions.get(99) < .9);
+  const colours = [...board.svg.matchAll(/data-bed="S(\d+)" fill="(#[0-9a-f]{6})"/g)];
+  const fields = new Map(colours.map(([, field, colour]) => [Number(field), colour]));
+  assert.equal(fields.get(5), fields.get(6));
+  assert.equal(new Set(bins.slice(0, -1).map(bin => fields.get(bin.segment))).size, 6);
+  assert.equal(heatmapBoard([bins[2]]).positions.get(3), 1);
+  assert.equal(heatmapBoard([]).positions.size, 0);
+  assert.equal(heatmapBoard(bins, true).positions.get(98), board.positions.get(98));
 });
 
 test("preferences keep only valid, recognized values", () => {

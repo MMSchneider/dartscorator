@@ -20,9 +20,9 @@
 (function () {
   "use strict";
   const order = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
-  // Five evenly spaced stops from one hit to the busiest field on each board.
+  // Five colour stops from the least to the most frequently hit field.
   const gradients = {
-    Classic: ["#3695bc", "#36c9bf", "#ffda69", "#ff964c", "#ff5147"],
+    Classic: ["#3675de", "#12dfcf", "#ffed79", "#ff934e", "#ed0029"],
     Ocean: ["#34319a", "#345eff", "#169ff6", "#1de1da", "#bcffed"],
     Sunset: ["#6534a3", "#ba3c9b", "#f65165", "#ff963f", "#fff18a"],
     Forest: ["#124a57", "#117969", "#35b779", "#90d743", "#f9ee68"],
@@ -46,10 +46,22 @@
       wireWidth: Math.round(value.wireWidth * 10) / 10 };
   }
 
-  /** Interpolate the same RGB stops as the legend. A single level uses the hottest colour. */
-  function hitColour(palette, count, peak) {
-    if (count === peak) return palette[4];
-    const position = (count - 1) * 4 / (peak - 1);
+  /**
+   * Blend relative frequency with the rank of each distinct count. This expands
+   * crowded parts of the scale without making a large gap count as a single step.
+   * Shared counts always match, and a board with only one level uses the peak.
+   */
+  function heatPositions(hits) {
+    const levels = [...new Set(hits.values())].sort((a, b) => a - b);
+    const peak = levels.at(-1);
+    return new Map(levels.map((count, i) => [count, count === peak ? 1 :
+      .45 * (count - levels[0]) / (peak - levels[0]) + .55 * i / (levels.length - 1)]));
+  }
+
+  /** Interpolate the legend's RGB stops at a normalized position from zero to one. */
+  function hitColour(palette, fraction) {
+    if (fraction >= 1) return palette[4];
+    const position = fraction * 4;
     const i = Math.floor(position);
     return "#" + [1, 3, 5].map(offset => {
       const a = parseInt(palette[i].slice(offset, offset + 2), 16);
@@ -158,11 +170,12 @@
     const palette = gradients[style.gradient] || style.custom;
     const { hits, total, misses } = readBins(bins);
     const peak = Math.max(0, ...hits.values());
+    const positions = heatPositions(hits);
     const top = [...hits.keys()].filter(k => hits.get(k) === peak);
     /** Colours are relative to the most frequently hit bed on this board. */
     const fill = (key, base) => {
       const count = hits.get(key);
-      const color = count ? hitColour(palette, count, peak) : base;
+      const color = count ? hitColour(palette, positions.get(count)) : base;
       return `data-bed="${key}" fill="${color}" stroke="${style.wireColor}" stroke-width="${style.wireWidth}"`;
     };
     // The mail renderer has no page stylesheet. Draw at twice the displayed width.
@@ -178,12 +191,12 @@
       }
     });
     svg += `<circle r="16" ${fill("S25", "#21544e")}/><circle r="7" ${fill("D25", "#643648")}/></svg>`;
-    return { svg, hits, total, misses, peak, top, palette };
+    return { svg, hits, total, misses, peak, top, palette, positions };
   }
 
   /** Live cards reserve a blank board before the first dart. */
   function draw(host, bins, showEmpty = false, appearance = window.DartScoratorServerPreferences?.heatmap) {
-    const { svg, hits, total, misses, peak, top, palette } = heatmapBoard(bins, false, appearance);
+    const { svg, hits, total, misses, peak, top, palette, positions } = heatmapBoard(bins, false, appearance);
     if (!total && !showEmpty) {
       host.textContent = t("No recorded darts");
       return;
@@ -196,10 +209,16 @@
     detail.textContent = summary;
     host.querySelector("span").textContent = total + " " + t("darts") + " · " + t("Misses") + " " + misses;
     const scale = host.querySelector(".dh-scale");
-    if (peak > 1) {
-      scale.textContent = "1";
+    if (positions.size > 1) {
+      scale.textContent = String(positions.keys().next().value);
       const strip = document.createElement("i");
       strip.style.background = "linear-gradient(90deg," + palette.join(",") + ")";
+      // Mark actual levels on the adaptive legend, keeping the endpoints legible.
+      for (const fraction of positions.values()) {
+        const tick = document.createElement("b");
+        tick.style.left = (100 * fraction) + "%";
+        strip.append(tick);
+      }
       scale.append(strip, String(peak));
     }
     /** Show an exact count on touch or hover, including zero and both single beds. */

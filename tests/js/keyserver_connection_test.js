@@ -78,6 +78,12 @@ class FakeWebSocket {
     this.emit("message", { data: JSON.stringify(message) });
   }
 
+  /** Simulate a clean disconnect when a single checkbox is cleared. */
+  close() {
+    this.readyState = FakeWebSocket.CLOSED;
+    this.emit("close");
+  }
+
   send(message) {
     this.sent.push(JSON.parse(message));
   }
@@ -144,15 +150,28 @@ equal(peer.sent[0].channel, "t1-b2", "the subscription identifies its own board"
 peer.receive({ type: "keypad-assignment", channel: "t1-b1", here: false });
 peer.receive({ type: "keypress", data: "J" });
 equal(throws.length, 0, "Board 2 ignores input while Board 1 owns the keypad");
-const selector = { replaceChildren() {}, add() {} };
+/** Minimal checkbox DOM for exercising actual picker events and label text. */
+function element() {
+  return { dataset: {}, children: [], append(...items) { this.children.push(...items); },
+    replaceChildren() { this.children = []; } };
+}
+const selector = element();
+context.document.createElement = element;
+const boxes = () => selector.children.filter(row => row.children.length).map(row => row.children[0]);
+/** Exercise the checkbox event, including rerenders after a claim. */
+function check(name, checked = true) {
+  const box = boxes().find(item => item.value === name);
+  if (!box || box.disabled) throw new Error("Missing or unavailable checkbox " + name);
+  box.checked = checked;
+  box.onchange();
+}
 context.document.getElementById = name => name === "hardware-keypad" ? selector : null;
-context.Option = class {};
+
 context.location = { protocol: "http:", host: "localhost:3000" };
 const saved = new Map();
 context.localStorage = context.sessionStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
 context.initPicker();
-selector.value = "usb:legacy";
-selector.onchange();
+check("USB keypad");
 equal(peer.sent.at(-1).action, "scorer-use", "the picker asks the bridge to move the keypad here");
 peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
 peer.receive({ type: "keypress", data: "J\r\n" });
@@ -285,7 +304,7 @@ async function checkBluetooth() {
   throws.length = 0;
   peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
   peer.receive({ type: "keypress", data: "J" });
-  context.chooseKeypad("");
+  check("USB keypad", false);
   const input = { async startNotifications() {} };
   const writes = [];
   const output = { async writeValueWithResponse(bytes) { writes.push(bytes); } };
@@ -304,8 +323,7 @@ async function checkBluetooth() {
   context.window.navigator = { bluetooth: { async requestDevice() { return device; } } };
   context.navigator = context.window.navigator;
   vm.runInContext(fs.readFileSync("js/bluetoothKeypads.js", "utf8"), context);
-  selector.value = "pair";
-  await selector.onchange();
+  await context.pairBluetoothKeypad();
   await new Promise(setImmediate);
   const event = { target: { value: new DataView(Uint8Array.of(74).buffer) } };
   input.oncharacteristicvaluechanged(event);
@@ -325,7 +343,7 @@ async function checkBluetooth() {
   await reconnect();
   input.oncharacteristicvaluechanged(event);
   equal(throws[2], 20, "reconnect restores notifications");
-  context.chooseKeypad("");
+  check("Blue", false);
   equal(reconnect, null, "manual disconnect cancels retries");
   input.oncharacteristicvaluechanged(event);
   equal(throws.length, 3, "released Bluetooth devices cannot score");
@@ -334,18 +352,17 @@ async function checkBluetooth() {
 
 /** Verify exclusive scoring and feedback through a radio outage with a connected USB bridge. */
 function checkWlan() {
-  context.listenWlan();
+  context.listenToKeyserver();
   const client = FakeWebSocket.instances.at(-1);
   client.readyState = FakeWebSocket.OPEN;
   client.onopen();
   equal(client.sent[0].channel, "t1-b2", "WLAN registers the scoring channel");
   const id = "AABBCCDD0001";
-  const send = msg => client.onmessage({ data: JSON.stringify(msg) });
+  const send = msg => client.receive(msg);
   const inventory = (selected, online) => send({ type: "pads", selected, pads: [{ name: "Left", id, online }] });
   inventory("", true);
   equal(client.sent.length, 1, "a tournament screen must explicitly select its keypad");
-  selector.value = "wifi:" + id;
-  selector.onchange();
+  check("Left");
   equal(client.sent.at(-1).id, id, "selection uses the stable ID");
   inventory(id, true);
   peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
@@ -366,6 +383,7 @@ function checkWlan() {
     pads: [{ id: "other", name: "Right USB", hardwareId: "AABBCCDD0002", route: "fallback", online: true },
       { id: "wired", name: "Left USB", hardwareId: id, route, online: true }] });
   report("fallback");
+  equal(boxes().filter(box => box.value.startsWith("Left")).length, 1, "one checkbox for the physical device");
   equal(peer.sent.at(-1).action, "scorer-use", "request the fallback port");
   equal(peer.sent.at(-1).id, "wired", "match the paired hardware ID");
   peer.receive({ type: "keypad-assignment", id: "wired", channel: "t1-b2", here: true });
@@ -379,18 +397,79 @@ function checkWlan() {
   context.sendToKeyserver({ cmd: "home" });
   equal(peer.sent.at(-1).cmd, "home", "feedback follows fallback");
   report("wlan");
-  equal(peer.sent.at(-1).action, "scorer-release", "release USB after WLAN returns");
+  equal(peer.sent.filter(msg => msg.action).at(-1).action, "scorer-release", "release USB after WLAN returns");
+  peer.receive({ type: "keypad-status", scoringAssignment: true,
+    pads: [{ id: "wired", name: "Left USB", online: false }] });
+  equal(boxes().filter(box => box.value.startsWith("Left")).length, 1, "an unplugged adapter retains its paired name");
   peer.receive({ type: "keypad-status", scoringAssignment: true, connected: true });
-  equal(saved.get("dartscorator.keypad:t1-b2"), "wifi:" + id, "the saved choice is board specific");
-  context.chooseKeypad("usb:legacy");
+  equal(JSON.parse(saved.get("dartscorator.keypad:t1-b2"))[0].ids[0], "wifi:" + id, "the saved choice is board specific");
+  check("Left", false);
+  check("USB keypad");
   inventory("", true);
   peer.receive({ type: "keypad-assignment", channel: "t1-b2", here: true });
   peer.receive({ type: "keypress", data: "1" });
   equal(throws.at(-1), 1, "releasing WLAN restores USB");
 }
 
+/** Two ports and two radios may feed a game, with feedback and independent releases. */
+function checkMultiple() {
+  check("USB keypad", false);
+  const radio = FakeWebSocket.instances.at(-1);
+  const usbStatus = { type: "keypad-status", scoringAssignment: true, pads: [
+    { id: "p1", name: "One", online: true }, { id: "p2", name: "Two", online: true },
+    { id: "p3", name: "Busy", channel: "t1-b1", online: true }] };
+  peer.receive(usbStatus);
+  const pads = [{ id: "r1", name: "Three", online: true }, { id: "r2", name: "Four", online: true }];
+  radio.receive({ type: "pads", selected: "", pads });
+  equal(boxes().find(item => item.value === "Busy").disabled, true, "cannot steal another board's device");
+  check("One");
+  peer.receive({ type: "keypad-assignment", id: "p1", here: true });
+  check("Two");
+  const extra = FakeWebSocket.instances.at(-1);
+  extra.readyState = FakeWebSocket.OPEN;
+  extra.receive(usbStatus);
+  equal(extra.sent.at(-1).id, "p2", "additional subscription requests its own port");
+  extra.receive({ type: "keypad-assignment", id: "p2", here: true });
+  check("Three");
+  radio.receive({ type: "pads", selected: "r1", pads });
+  check("Four");
+  const extraRadio = FakeWebSocket.instances.at(-1);
+  extraRadio.readyState = FakeWebSocket.OPEN;
+  extraRadio.onopen();
+  extraRadio.receive({ type: "pads", selected: "", pads });
+  extraRadio.receive({ type: "pads", selected: "r2", pads });
+  const start = throws.length;
+  peer.receive({ type: "keypress", id: "p1", data: "1" });
+  extra.receive({ type: "keypress", id: "p2", data: "2" });
+  radio.receive({ type: "key", id: "r1", key: "3" });
+  extraRadio.receive({ type: "key", id: "r2", key: "4" });
+  equal(throws.slice(start).join(), "1,2,3,4", "four active devices score in order");
+  context.sendToKeyserver({ cmd: "test" });
+  for (const link of [peer, extra, radio, extraRadio]) {
+    const last = link.sent.at(-1);
+    equal((last.data || last).cmd, "test", "every active device receives feedback");
+  }
+  check("Two", false);
+  check("Three", false);
+  extra.receive({ type: "keypress", id: "p2", data: "2" });
+  radio.receive({ type: "key", id: "r1", key: "3" });
+  extraRadio.receive({ type: "key", id: "r2", key: "4" });
+  equal(throws.slice(start).join(), "1,2,3,4,4", "late input from released devices is ignored");
+  context.initPicker();
+  equal(boxes().filter(b => b.checked).map(b => b.value).sort().join(), "Four,One", "reload restores both choices");
+  radio.close();
+  extraRadio.receive({ type: "key", id: "r2", key: "5" });
+  equal(throws.at(-1), 5, "a surviving subscription keeps scoring when discovery disconnects");
+  saved.set("dartscorator.keypad:t1-b2", "usb:p1");
+  context.initPicker();
+  equal(boxes().filter(b => b.checked).map(b => b.value).join(), "One", "legacy single choices migrate by ID");
+  context.stopListeningToKeyserver();
+  equal(context.gameData.keyserverConnected, false, "closing a board releases all links");
+}
+
 checkBluetooth().then(() => {
   checkWlan();
+  checkMultiple();
   console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
   process.exitCode = failures ? 1 : 0;
 });

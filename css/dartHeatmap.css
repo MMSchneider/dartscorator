@@ -35,7 +35,8 @@
 .dh-info strong { color: #fff; }
 .dh-scale { display: flex; align-items: center; gap: .45em; font-size: .82em; }
 .dh-scale:empty { display: none; }
-.dh-scale i { width: 5em; height: .55em; border-radius: 1em; }
+.dh-scale i { position: relative; width: 6em; height: .65em; border-radius: 1em; }
+.dh-scale b { position: absolute; bottom: -.24em; height: .24em; width: 1px; background: currentColor; }
 #player-heatmaps .dart-heatmap { height: clamp(280px, 35vw, 430px); margin-top: .8rem; }
 #player-heatmaps .dart-heatmap:not(:has(svg)) { height: auto; }
 .rv-body.has-heat {

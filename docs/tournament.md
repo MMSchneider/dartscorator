@@ -180,9 +180,9 @@ Rules:
    queue per key (`data/remote_keys.json` becomes one file/table row per key; the default key `main` keeps the current
    single-game behaviour). A keypad stays valid while matches on the board change; whoever currently runs the board's match
    consumes the keys.
-2. **Each hardware keypad serves one board at a time.** Select the device by name in the game menu.
+2. **Each hardware keypad serves one board at a time.** Select one or more devices under **Hardware keypads** in the game menu.
    USB and WLAN devices route keys and feedback to their selected scorer. Bluetooth connects through the browser.
-   The browser remembers the choice per board. Select **No hardware keypad** before moving it to another board.
+   The browser remembers the choices per board. Clear a device’s checkbox before moving it to another board.
    Each scoring page polls its own board's phone keypad channel.
 3. **Pairing a keypad with a board.** Which methods are offered is a tournament setup option `keypad_pairing` =
    `qr` | `chooser` | `both` (default `both`):

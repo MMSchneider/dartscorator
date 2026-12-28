@@ -41,7 +41,7 @@ The browser uses the unmodified Apache-2.0 `esptool-js@0.8.0` npm bundle in `js/
 
 Settings groups the USB port and paired WLAN entry by hardware ID. Release the keypad before changing lighting or its preferred link. **Save changes** applies the sliders and idle colour. Brightness controls the LEDs, independently of the TFT backlight. Firmware 1.1.0 saves the intensity, colour and connection preference in NVS. On older builds and during Bluetooth tests, LED changes last until restart. Debounce filters repeated presses of the same key on the host. Start at 0 ms.
 
-When both links are online, select **USB serial** or **WLAN** as the preferred connection. A healthy serial bridge takes over if WLAN drops. Select the paired WLAN entry in the game to follow these handoffs. The bridges exchange `DS:panel:<0–255>:<decimal RGB>:<usb|wlan>` with the device for saved controls. The reported link shows which connection is currently active.
+When both links are online, select **USB serial** or **WLAN** as the preferred connection. A healthy serial bridge takes over if WLAN drops. The game follows the active link automatically. The bridges exchange `DS:panel:<0–255>:<decimal RGB>:<usb|wlan>` with the device for saved controls. The reported link shows which connection is currently active.
 
 ## Connection signals and recovery
 
@@ -51,7 +51,7 @@ The full keypad pulses amber while trying to reach the configured WLAN server. T
 
 1. In **Settings → Keypad**, use **Add USB keypad** once for each serial adapter. The bridge remembers each port independently. Switching between the UART and native USB sockets on an S3 changes the adapter identity. Add the new adapter if needed.
 2. Check both hardware IDs and press a key on each device. An open port alone does not confirm that firmware is responding. Give the keypads distinct names and choose the intended keypad in each scoring menu.
-3. For automatic switching, keep the paired WLAN entry selected in the scoring menu. The scorer follows only a serial port reporting that same hardware ID. Selecting a USB port directly pins the choice to that adapter.
+3. Under **Hardware keypads**, tick each device you want to use. The scorer matches USB and WLAN by hardware ID and groups connections with the same configured name. Use a distinct name per physical keypad, including its Bluetooth alias.
 
 By default, starting with firmware 1.0.1, a bridge probe or serial feedback command gives USB priority for scoring and feedback even when WLAN is healthy. The bridge sends `DS?link` every five seconds. Firmware replies with `DS:fw:<target>:<version>` and `DS:link:<hardware ID>:<route>`. A paired keypad retains the existing `fallback` label for USB so older scorers can follow it. WLAN stays connected for administration and updates. After 15 seconds without serial traffic from the bridge, the paired keypad resumes WLAN scoring. USB power alone does not select serial.
 
@@ -102,7 +102,7 @@ Install **WebSockets by Markus Sattler (Links2004) 2.7.2** in Arduino Library Ma
 1. Run the native app with LAN access enabled. The keypad needs the public HTTP listener reachable over Wi-Fi. For development set `DARTSCORATOR_PUBLIC_WEB=1` and `DARTSCORATOR_CORE_HOST=0.0.0.0` on a trusted LAN. Allow the public port through the firewall and use a stable LAN address (for example a DHCP reservation).
 2. On the server computer, open **http://localhost:PORT/settings.html** in desktop Chrome or Edge, replacing PORT with the app port. Choose **Keypad → Set up a keypad**. Close Arduino Serial Monitor. Connect the keypad with a data cable, choose the USB port, and check its 12-character hardware ID. For native S3 USB, enable **USB CDC On Boot** when flashing so the sketch can use the data port. The bridge releases adapters with matching USB vendor and product IDs during setup. Identical adapters pause together. Without USB metadata all ports pause.
 3. Enter a recognizable name, confirm the server's LAN address and enter the 2.4 GHz network name and password. Select **Save and verify WLAN**. Wi-Fi credentials go straight over USB to ESP32 flash. Wait for the keypad to restart and authenticate before removing USB data. It still needs power. Repeat per keypad. If verification fails, check the address, network isolation and password, then repeat setup.
-4. **Settings → Keypad** shows names, IDs, online status and scoring channels. The main game prefers a single online keypad. For a tournament, select the named keypad in each scoring screen's **Menu**. The browser remembers the choice per channel. Select **No hardware keypad** to release it before moving it to another screen.
+4. **Settings → Keypad** shows names, IDs, online status and scoring channels. The main game prefers a single online keypad. For a tournament, select the named keypad in each scoring screen's **Menu**. The browser remembers the choices per channel. Clear a device’s checkbox before moving it to another screen.
 
 Use a trusted private network. The device uses plain WebSocket on the app port. A random device token travels over this connection, so a network observer could reuse it. The server stores its digest, the name and the separate firmware authorization key in `DARTS_DATA_DIR/wlan-keypads.json`, outside the game database. Keep that file for upgrades. Setup requires local loopback access. The device stores its profile in NVS. A new profile replaces the prior profile immediately, even if the new network is unavailable.
 
@@ -112,7 +112,7 @@ For hardware acceptance, pair two units, leave them idle, then press one key on 
 
 ## Connect over BLE
 
-In a browser with Web Bluetooth on localhost or HTTPS, choose **Pair Bluetooth keypad** from the game menu, or **Add Bluetooth keypad** in Settings. Select the matching DartKeyboard suffix. Bluetooth aliases and debounce intervals belong to this browser. Automatic reconnection after a page reload depends on the browser retaining device permission and supporting device enumeration. You may need to select the keypad again. Choose **No hardware keypad** to release it.
+In a browser with Web Bluetooth on localhost or HTTPS, choose **Pair Bluetooth keypad** from the game menu, or **Add Bluetooth keypad** in Settings. Select the matching DartKeyboard suffix. Bluetooth aliases and debounce intervals belong to this browser. Automatic reconnection after a page reload depends on the browser retaining device permission and supporting device enumeration. You may need to select the keypad again. Clear its checkbox under **Hardware keypads** to release it.
 
 The browser connects directly using Nordic UART. One-byte key notifications go to the scorer. Feedback uses newline-delimited UTF-8 JSON up to 512 bytes per line. While subscribed, current firmware suppresses duplicate serial input. A lost connection triggers Bluetooth retries every three seconds while the page is running. Missed presses are not replayed. Test by disconnecting USB data, cycling keypad power and checking that a press scores once after reconnection. Repeat after idle and host sleep. BLE does not require a passkey, so use it in a trusted environment.
 

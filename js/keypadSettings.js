@@ -708,7 +708,7 @@
         const hints = [];
         if (pad.channel) hints.push("Release in the scoring menu to change LEDs, connection or firmware.");
         else if (pad.online && pad.target && !pad.panel) hints.push("LED changes reset on restart. Update to 1.1.0 to save them.");
-        if (pad.switchable && !pad.channel) hints.push("If this link drops, the keypad uses the other connection. Select the WLAN entry in the game for automatic switching.");
+        if (pad.switchable && !pad.channel) hints.push(t("Select this keypad once in the game. It switches connections automatically."));
         if (classic) hints.push("Use USB once with the matching firmware.bin (1.1.0 or later) to enable WLAN updates.");
         if (classic && !usb?.online) hints.push("Add this keypad’s USB port below.");
         if ((classic || wifi?.capacity) && !admin) hints.push("For uploads, open http://localhost:" +

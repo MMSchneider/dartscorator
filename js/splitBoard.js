@@ -133,9 +133,8 @@
             <input class="form-check-input m-0" type="checkbox" role="switch" id="screen-keypad">
             <span>Show on-screen keypad during matches</span>
           </label>
-          <label class="d-block mx-0">Hardware keypad
-            <select id="hardware-keypad" class="form-select mt-1"></select>
-          </label>
+          <h3 class="h6 mt-3" id="hardware-title">Hardware keypads</h3>
+          <div id="hardware-keypad" role="group" aria-labelledby="hardware-title"></div>
           <div id="b-keypads"></div><div id="b-devices"></div></div>
           <form method="dialog"><button class="btn btn-primary">Done</button></form></dialog>`;
       const screenKeypad = root.querySelector("#screen-keypad");

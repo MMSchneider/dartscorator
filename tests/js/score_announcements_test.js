@@ -27,10 +27,9 @@ const queued = [];
 const liveEvents = [];
 const synthesisRequests = [];
 const context = vm.createContext({
-  window: { location: {} },
+  window: { location: {}, DartScoratorResult: { hide() {} } },
   document: { addEventListener() {}, getElementById() { return null; } },
   console: { log() {}, warn() {} },
-  DartScoratorResult: { hide() {} },
   blinkButton() {},
   blinkingOff() {},
   updatePlayerCards2() {},

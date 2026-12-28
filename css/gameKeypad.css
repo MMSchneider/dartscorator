@@ -16,17 +16,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/* "Connect Phone" dialog of the scoring page (js/gameKeypad.js): QR code and address of the keypad */
+/* Scoring controls, compact game menu and dialogs for hardware and phone keypads. */
 
-#gameKeypadModal .modal-content {
+:is(#gameKeypadModal, #hardwareModal) .modal-content {
   background: #171b22;
   color: #e8eaed;
   border: 1px solid #2a303b;
   border-radius: 18px;
 }
 
-#gameKeypadModal .modal-header,
-#gameKeypadModal .modal-footer {
+:is(#gameKeypadModal, #hardwareModal) .modal-header,
+:is(#gameKeypadModal, #hardwareModal) .modal-footer {
   border-color: #2a303b;
 }
 
@@ -78,8 +78,12 @@
   }
 }
 
-/* Keep long user-assigned names inside compact game menus. */
-#hardware-keypad { width: min(17rem, 100%); min-width: 0; text-overflow: ellipsis; }
+#hardwareModal .close { color: inherit; text-shadow: none; }
+#hardwareModal .form-check-input { position: static; width: 1.25rem; height: 1.25rem; accent-color: #3a97ed; }
+#hardwareModal label { gap: .85rem; overflow-wrap: anywhere; min-height: 46px; cursor: pointer; border: 1px solid #394658; }
+#hardwareModal label:has(:checked) { background: #193958; border-color: #589ee2; }
+#hardwareModal label:has(:disabled) { opacity: .6; cursor: default; }
+#hardwareModal label:focus-within { outline: 2px solid #9ed5ff; }
 
 /* Compact game menu. The body prefix makes these rules win over every dynamically loaded game theme. */
 .game-menu-toggle {
