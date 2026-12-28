@@ -521,7 +521,7 @@ body.rv-open {
     font-size: 0.95rem;
   }
 
-  .rv-save {
+  .rv-actions:not(.rv-final) .rv-save {
     display: none;
   }
 
@@ -582,3 +582,28 @@ body.rv-open {
 .game-scale-control { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; }
 .game-scale-control .btn { min-width: 2.4em; padding-inline: .5em !important; font-weight: 800; }
 .game-scale-control output { min-width: 3.4em; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Final results need a deliberate destination before OK. Keep both choices and Undo reachable. */
+.rv-final {
+  display: grid;
+  grid-template-columns: auto auto minmax(12rem, 1fr) auto auto;
+  gap: clamp(.4rem, 1vw, 1rem);
+}
+.rv-final .rv-btn {
+  min-width: 0;
+  padding-inline: clamp(.45rem, 1vw, 1.2rem);
+  font-size: clamp(.92rem, 1.5vw, 1.4rem);
+  min-height: clamp(44px, 7vh, 68px);
+  white-space: normal;
+}
+.rv-final .rv-save { line-height: 1.35; margin: 0; }
+.rv-final .rv-choice b { border: 1px solid currentColor; border-radius: .4rem; padding: .08em .38em; }
+.rv-final .rv-choice[aria-pressed=true] { color: #141007; background: #ffda76; }
+.rv-final .rv-choice[aria-pressed=true] b::after { content: " ✓"; }
+.rv-final .rv-btn:disabled { opacity: .53; cursor: default; }
+.rv-final:not(:has(.rv-choice)) { grid-template-columns: minmax(0, 1fr) auto auto; }
+@media (max-width: 760px) {
+  .rv-final, .rv-final:not(:has(.rv-choice)) { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .rv-final .rv-save { grid-column: 1 / -1; min-height: 4.1em; font-size: .85rem; }
+  .rv-final .rv-btn { font-size: .9rem; gap: .35rem; padding-inline: .3rem; }
+}

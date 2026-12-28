@@ -116,7 +116,7 @@
     if (c.mode === "LEG_COMPLETE" && c.winner !== null && state.players[c.winner]) {
       const name = state.players[c.winner].name.toUpperCase();
       return state.finished
-        ? { main: `${name} WINS THE GAME`, sub: "Press OK for a new game", mode: c.mode }
+        ? { main: `${name} WINS THE GAME`, sub: window.DartScoratorLanguage?.text("Review the result") ?? "Review the result", mode: c.mode }
         : { main: `${name} WINS THE LEG`, sub: "Press OK to go on", mode: c.mode };
     }
     return { main: "ENTER DART", sub: `${player.name} · Dart ${Math.min(c.dart + 1, 3)}/3`, mode: c.mode };

@@ -120,7 +120,7 @@
   function actionsHtml(r) {
     const btn = (act, cls, title, sub) =>
       `<button type="button" class="ry-btn ${cls}" data-act="${act}"><b>${esc(title)}</b><small>${esc(sub)}</small></button>`;
-    if (r.over) return `<p class="ry-hint">${esc(t("Press OK on the result to start a new game"))}</p>`;
+    if (r.over) return `<p class="ry-hint">${esc(t("Choose 1 or 2, then press OK to save. You can still undo."))}</p>`;
     if (r.retrieve) return btn("retrieved", "is-continue ry-wide", t("Darts are out"), t("Press OK or this button"));
     if (r.mini) {
       if (r.mini.view.stage === "done") return "";

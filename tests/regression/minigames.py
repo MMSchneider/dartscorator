@@ -118,18 +118,23 @@ def verify_minigames(browser, origin, api, players):
         page.wait_for_function("() => gameData.royale.mini.m.done && gameData.royale.players[0].banked === 5")
         expect(keypad.locator("#ok-action")).to_contain_text("Continue", timeout=20000)
         keypad.locator("#ok-action").tap()
-        page.wait_for_function("() => gameData.gameFinished")
+        page.wait_for_function("() => gameData.pendingWin === 'game' && !gameData.gameFinished")
         expect(page.locator("#royaleMinigameDialog")).to_be_hidden()
         expect(page.locator("#rv-ok")).to_be_in_viewport()
         keypad.set_viewport_size({"width": 844, "height": 390})
         notice = keypad.locator("#notice")
-        expect(notice).to_contain_text("wins the game")
+        expect(notice).to_contain_text("1 New game")
         notice_bounds = notice.bounding_box()
         ok_bounds = keypad.locator("#ok-action").bounding_box()
         assert (notice_bounds["x"] + notice_bounds["width"] <= ok_bounds["x"]
                 or notice_bounds["y"] + notice_bounds["height"] <= ok_bounds["y"])
         assert not errors, errors
-        return page.evaluate("gameData.gameId")
+        game_id = page.evaluate("gameData.gameId")
+        keypad.locator('.pad [data-key="2"]').tap()
+        expect(keypad.locator("#ok-action")).to_contain_text("Main menu")
+        keypad.locator("#ok-action").tap()
+        page.wait_for_url("**/index.html")
+        return game_id
 
 
 def verify_royale_interruption(browser, origin, api, players, drawer_wins=True):
@@ -221,7 +226,9 @@ def verify_royale_interruption(browser, origin, api, players, drawer_wins=True):
         page.wait_for_function("() => performance.now() - gameData._lastKeypadDecision.at > 250")
         page.evaluate("processKeypadData('0'); processKeypadData('M')")
         assert page.evaluate("gameData.royale.events.filter(e => e.type === 'dart').slice(-2).every((e, i) => e.dart.n === [10, 0][i])")
-        page.wait_for_function("() => gameData.gameFinished")
+        page.wait_for_function("() => gameData.pendingWin === 'game' && !gameData.gameFinished")
+        page.evaluate("processKeypadData('2'); processKeypadData('R')")
+        page.wait_for_url("**/index.html")
         assert not errors, errors
 
 

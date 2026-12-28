@@ -289,6 +289,13 @@ function processKeypadData(value, hardware = true) {
   // a match that another device took over is not scored here any more, a finished match is final (js/matchMode.js)
   const matchMode = window.DartScoratorMatchMode;
   if (matchMode && (matchMode.blocked || (matchMode.finished && dataString !== "R"))) return;
+  // Reserve the result keys before Royale decisions or normal dart decoding.
+  if (gameData.pendingWin === "game") {
+    if (dataString === "Q") gameData.undo();
+    else if (dataString === "R") DartScoratorResult.ok();
+    else if (dataString === "1" || dataString === "2") gameData.chooseFinish(dataString);
+    return;
+  }
   if (gameData.isRoyale && gameData.handleKeypadDecision(dataString, hardware)) return;
   const canMultiply = !gameData.isRoyale || !gameData.royale || window.Royale.actions(gameData.royale).canThrow;
 

@@ -56,7 +56,7 @@
     bust: ["Bust", "bad"],
     leg_win: ["Leg won - press OK to continue", "good"],
     set_win: ["Set won - press OK to continue", "good"],
-    game_win: ["Game won - press OK for a new game", "good"],
+    game_win: ["Game won", "good"],
     score_180: ["180!", "good"],
     score_140: ["140!", "good"],
     classical: ["Klassiker!", "good"],
@@ -89,11 +89,17 @@
 
   // Connect Four: while a field is chosen only its numbers and Undo (= cancel) are keys; the others are dimmed and ignored
   let selectionKeys = [];
+  let finishReview = null;
   const fieldKey = (key) => key >= "1" && key <= "9" ? Number(key) : key === "0" ? 10 : key >= "A" && key <= "J" ? key.charCodeAt(0) - 54 : 0;
   // Dart Royale: while the decision, the gamble or the darts out of the board is open only Bank (the 0 key), OK and Undo are keys
   let royaleLocked = false;
   let royaleBank = false;
+  /** A pending result reserves the number keys. Only OK can retry after confirmation. */
   function pressable(key) {
+    if (finishReview) {
+      if (key === "R") return !els.ok.disabled;
+      return !finishReview.saving && !finishReview.retry && (key === "Q" || selectionKeys.includes(fieldKey(key)));
+    }
     if (key === "Z") return !document.getElementById("keypad-redo").disabled;
     if (royaleLocked) return key === "Q" || key === "R" || (key === "M" && royaleBank);
     if (!selectionKeys.length) return true;
@@ -128,7 +134,10 @@
     redo.textContent = t("Redo");
     royaleLocked = Boolean(royale && !state.finished && (royale.retrieve || royale.phase === "DECISION" || royale.phase === "GAMBLE_OFFER" || (mini && !miniDart && !miniChoices.length)));
     royaleBank = Boolean(royale && !state.finished && !royale.retrieve && (royale.canBank || royale.phase === "GAMBLE_OFFER" || miniZero));
-    if (royale && royale.phase === "CHOOSE_OPPONENT" && royale.options) {
+    finishReview = state.finish_review;
+    if (finishReview) {
+      selectionKeys = finishReview.tournament ? [] : [1, 2];
+    } else if (royale && royale.phase === "CHOOSE_OPPONENT" && royale.options) {
       selectionKeys = royale.options.map((index) => index + 1);
     } else if (miniChoices.length) {
       selectionKeys = miniChoices;
@@ -141,11 +150,11 @@
     app.dataset.mode = connect ? connect.mode : "";
     document.querySelectorAll(".pad .k[data-key], .actions .undo").forEach((button) => {
       const key = button.dataset.key;
-      const allowed = (!connect && !bullOff && !royale) || pressable(key);
+      const allowed = (!state.finish_review && !connect && !bullOff && !royale) || pressable(key);
       button.classList.toggle("off", !allowed);
       button.classList.toggle("choice", button.classList.contains("num") && selectionKeys.includes(fieldKey(key)));
     });
-    document.querySelector(".actions .undo").textContent = t(selecting && !bullOff && !royale ? "Cancel" : "Undo");
+    document.querySelector(".actions .undo").textContent = t(selecting && !state.finish_review && !bullOff && !royale ? "Cancel" : "Undo");
     const text = (x) => (x && x.key ? t(x.key, x.values) : String(x || ""));
     showBankKey(!royaleBank ? null
       : miniZero ? { main: text(miniZero.label), sub: "0" }
@@ -667,6 +676,10 @@
     const players = state.players || [];
     const stale = state.server_time && state.updated_at && state.server_time - state.updated_at > STALE_SECONDS;
     const running = state.active !== false && players.length > 0 && !stale;
+    if (els.notice.dataset.review && (!running || !state.finish_review)) {
+      els.notice.hidden = true;
+      delete els.notice.dataset.review;
+    }
     renderOkAction(running ? state : null);
 
     if (!running) {
@@ -741,7 +754,14 @@
       const who = event.player && known ? `${event.player}: ` : "";
       showNotice(who + text, known ? known[1] : "");
     });
-    if (state.finished && state.winner) {
+    const review = state.finish_review;
+    if (review) {
+      const hint = review.saving ? "Saving the game..." : review.retry ? "Save unconfirmed. Press OK to retry. Undo is no longer available."
+        : review.tournament || review.choice ? "OK saves this match. You cannot undo afterwards."
+        : "1 New game · 2 Main menu · Undo";
+      els.notice.dataset.review = "1";
+      showNotice(t(hint), "good", 0);
+    } else if (state.finished && state.winner) {
       showNotice(t("{player} wins the game - press OK for a new game", { player: state.winner }), "good", 0);
     }
   }

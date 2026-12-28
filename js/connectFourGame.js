@@ -289,11 +289,11 @@
       updatePlayerCards();
     }
 
-    async handleGameWin() {
+    /** Prepare the winning snapshot for review before recording the result. */
+    handleGameWin() {
       const winner = this.currentPlayer;
       this.pendingWin = "game";
       this.pendingWinnerIndex = this.currentPlayerIndex;
-      this.gameFinished = true;
       const message = `Game Over! ${winner.name} wins!`;
       this.statusMessage = message;
       showStatus(message);
@@ -311,16 +311,7 @@
       this.gameEndDateTime = new Date().toISOString();
       this.gameDuration = Math.floor((new Date(this.gameEndDateTime) - new Date(this.gameStartDateTime)) / 1000);
 
-      // the game is shown at once and sent to the server meanwhile
-      this.pendingResult = window.DartScoratorResult.build(this, "game");
-      window.DartScoratorResult.setSave("saving");
-      window.DartScoratorResult.render(this.pendingResult);
-      updatePlayerCards();
-      this.createSnapshot();
-      const saved = await finishGameOnServer();
-      window.DartScoratorResult.setSave(saved ? "saved" : "retry");
-      if (!saved) showStatus("Game not saved yet - it will be sent again automatically");
-      updatePlayerCards();
+      this.reviewGameWin();
     }
 
     // OK of a won leg or of a drawn leg (a drawn leg is played again: same leg number, new matrix, the other player starts)
@@ -381,12 +372,6 @@
       this.connect = JSON.parse(snapshot).connect;
       super.restoreState(snapshot);
       this.syncCurrent();
-    }
-
-    syncWinnerModal() {
-      const showing = ["leg", "set", "draw"].includes(this.pendingWin) && this.pendingResult;
-      if (showing) window.DartScoratorResult.render(this.pendingResult);
-      else window.DartScoratorResult.hide();
     }
 
     // ------------------------------------------------------------ views

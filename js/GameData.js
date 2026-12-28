@@ -84,7 +84,9 @@ class GameData {
     this.snapshots = []; // Initialize snapshots array to store game states
     this.currentSnapshotIndex = -1; // Initialize currentSnapshotIndex to track the current snapshot
 
-    this.gameFinished = false; // Initialize gameFinished
+    this.gameFinished = false; // Locked only after explicit confirmation.
+    this.savingFinish = false; // Ignore repeated OK presses during delivery.
+    this.finishChoice = null; // Never persist an unconfirmed navigation choice.
     // "leg" | "set" | "game" while the popup of a won leg / set / game is waiting for OK: no dart is accepted before
     this.pendingWin = null;
     this.pendingWinnerIndex = null;
@@ -561,7 +563,7 @@ class GameData {
     // Calculate averages
     this.calculateAverages(this.currentPlayer);
 
-    // Count before a winning dart submits the result. Busts returned before throwListText changed.
+    // Count before a winning dart opens the result. Busts returned before throwListText changed.
     // Old checkpoints without tracking stay untracked unless this is the player's first visit.
     const stats = this.currentPlayer.playerStats;
     if (!stats.signatureVisits && stats.currentGameThrows === 1) stats.signatureVisits = this.emptySignatureVisits();
@@ -1189,13 +1191,10 @@ class GameData {
     updatePlayerCards();
   }
 
-  /** Record the completed X01 game even if OK starts a rematch while the save is pending. */
-  async handleGameWin() {
-    // The game is over from this moment, not only after it was saved on the server: no more darts, no undo (the saved
-    // game is final)
+  /** Apply provisional X01 totals to the undoable state. Career stats wait for confirmation. */
+  handleGameWin() {
     this.pendingWin = "game";
     this.pendingWinnerIndex = this.currentPlayerIndex;
-    this.gameFinished = true;
     const format = this.gameFormat === "First to" ? "First to" : "Best of";
     let message = `Game Over! ${this.currentPlayer.name} wins ${format} ${this.numSets} sets!`;
     showStatus(message);
@@ -1236,53 +1235,68 @@ class GameData {
       }
     });
 
-    // Show the result of the game at once; the game is sent to the server meanwhile (js/resultView.js)
-    this.pendingResult = DartScoratorResult.build(this, "game");
-    DartScoratorResult.setSave("saving");
-    DartScoratorResult.render(this.pendingResult);
-    updatePlayersAllTimeStats();
-
-    // One call records the game and all statistics on the server; it is kept and re-sent until the server has it
-    const finishedId = this.gameId;
-    const gameSaved = await finishGameOnServer();
-    if (this.emailSummary && gameSaved) sendGameStatEmail(finishedId);
-    // A late response must never finish the rematch or advance its starting player.
-    if (this.gameId !== finishedId) return;
-    if (!gameSaved) {
-      showStatus("Game not saved yet - it will be sent again automatically");
-    }
-    DartScoratorResult.setSave(gameSaved ? "saved" : "retry");
-    message = `${this.currentPlayer.name} won the game!`;
-    showStatus(message, "{player} won the game!", { player: this.currentPlayer.name });
-    console.log(message);
-
-    // Display final stats
-    this.players.forEach((player) => {
-      console.log(`${player.name} stats:
-        Sets Won: ${player.numberOfSetsWon}
-        Legs Won: ${player.numberOfLegsWon}
-        Game Average: ${player.gameAverage.toFixed(2)}`);
-    });
-
-    // if (this.currentPlayer.playerStats.allTimeAverage > 0) {
-    //   this.currentPlayer.playerStats.allTimeAverage =
-    //     (this.currentPlayer.playerStats.allTimeAverage +
-    //       this.currentPlayer.gameAverage) /
-    //     2;
-    // } else {
-    //   this.currentPlayer.playerStats.allTimeAverage =
-    //     this.currentPlayer.gameAverage;
-    // }
-    // console.log(
-    //   "Setting all time average to",
-    //   this.currentPlayer.playerStats.allTimeAverage
-    // );
-
-    updatePlayerCards();
-    this.createSnapshot();
-    this.nextPlayerLegSet();
     this.resetMultiplier();
-    //this.resetGame();
+    this.reviewGameWin();
+  }
+
+  /** Keep the winning action in the regular checkpoint until the player accepts the result. */
+  reviewGameWin() {
+    this.finishChoice = null;
+    this.pendingResult = window.DartScoratorResult.build(this, "game");
+    this.createSnapshot();
+    updatePlayerCards();
+    window.DartScoratorResult.render(this.pendingResult);
+  }
+
+  /** Choosing a destination is reversible and never counts as a throw or a confirmation. */
+  chooseFinish(key) {
+    if (this.pendingWin !== "game" || this.gameFinished || window.DartScoratorMatchMode?.active ||
+        !["1", "2"].includes(key)) return;
+    this.finishChoice = key;
+    window.DartScoratorResult.selection(key);
+    if (typeof pushLiveState === "function") pushLiveState();
+  }
+
+  /** Lock before awaiting the existing durable finish queue. A failed request may already have
+   * reached the server, so retry the same game ID without reopening Undo or counting totals twice. */
+  async confirmFinish() {
+    const match = window.DartScoratorMatchMode;
+    if (this.pendingWin !== "game" || this.savingFinish || match?.blocked ||
+        window.DartScoratorGameEnded || (!match?.active && !this.finishChoice)) return;
+    const id = this.gameId;
+    this.savingFinish = true;
+    this.gameFinished = true;
+    const result = window.DartScoratorResult;
+    result.setSave("saving");
+    // Tournament checkpoints close atomically with advancement. Ordinary games use the retry queue.
+    if (!match?.active) window.DartScoratorActiveGame?.clear();
+    if (typeof pushLiveState === "function") pushLiveState();
+    let saved = false;
+    try {
+      saved = await finishGameOnServer();
+    } catch (error) {
+      console.error("Could not save result", error);
+    }
+    if (this.gameId !== id || match?.blocked || window.DartScoratorGameEnded) return;
+    if (!saved) {
+      this.savingFinish = false;
+      result.setSave("retry");
+      if (typeof pushLiveState === "function") pushLiveState();
+      return;
+    }
+    if (!this.isRoyale && !this.isCricket && !this.isConnectFour && !this.isAroundWorld) updatePlayersAllTimeStats();
+    if (this.emailSummary && !this.isRoyale && !this.isConnectFour) await sendGameStatEmail(id);
+    if (this.gameId !== id || match?.blocked || window.DartScoratorGameEnded) return;
+    if (match?.active) {
+      window.DartScoratorActiveGame?.clear();
+      return match.leave();
+    }
+    if (this.finishChoice === "2") {
+      window.location.replace("index.html");
+      return;
+    }
+    window.DartScoratorActiveGameSync?.beginNew();
+    startNewGame();
   }
 
   // Multiplier
@@ -1338,6 +1352,8 @@ class GameData {
       checkinRule: this.checkinRule,
       checkoutRule: this.checkoutRule,
       gameFinished: this.gameFinished,
+      gameEndDateTime: this.gameEndDateTime,
+      gameDuration: this.gameDuration,
       pendingWin: this.pendingWin,
       pendingWinnerIndex: this.pendingWinnerIndex,
       pendingResult: this.pendingResult,
@@ -1354,7 +1370,7 @@ class GameData {
       window.DartScoratorBullOff.undo(this);
       return;
     }
-    // A finished game is saved on the server and final: undoing its last dart would only change what is shown here
+    // A confirmed result may already be on the server, even if its acknowledgement was lost.
     if (this.gameFinished) {
       showStatus("The game is over and saved - start a new game");
       return;
@@ -1364,6 +1380,7 @@ class GameData {
     console.log(gameData);
 
     if (this.currentSnapshotIndex > 0) {
+      if (this.pendingWin === "game" && typeof clearGameAudio === "function") clearGameAudio();
       window.DartScoratorVisits?.restore(this.snapshots[this.currentSnapshotIndex], true);
       this.currentSnapshotIndex--;
       this.restoreState(this.snapshots[this.currentSnapshotIndex]);
@@ -1393,12 +1410,10 @@ class GameData {
     DartScoratorResult.hide();
   }
 
-  // After undo / redo or a resume: a state in which a leg or set was just won shows its result again (the next dart is only
-  // accepted after OK), every other state has none. The data of the result is part of the state, so it looks as it did.
+  /** Resume the result before accepting any more darts. Always require a fresh selection. */
   syncWinnerModal() {
-    const showing = (this.pendingWin === "leg" || this.pendingWin === "set") && this.pendingResult;
-    if (showing) DartScoratorResult.render(this.pendingResult);
-    else DartScoratorResult.hide();
+    if (this.pendingWin && this.pendingResult) window.DartScoratorResult.render(this.pendingResult);
+    else window.DartScoratorResult.hide();
   }
 
   restoreState(snapshot) {
@@ -1413,6 +1428,9 @@ class GameData {
     this.checkinRule = state.checkinRule;
     this.checkoutRule = state.checkoutRule;
     this.gameFinished = state.gameFinished || false;
+    this.gameEndDateTime = state.gameEndDateTime || null;
+    this.gameDuration = state.gameDuration || 0;
+    this.finishChoice = null;
     this.pendingWin = state.pendingWin || null;
     this.pendingWinnerIndex = state.pendingWinnerIndex ?? null;
     this.pendingResult = state.pendingResult || null;
@@ -1535,6 +1553,8 @@ class GameData {
     this.currentLeg = 1;
     this.currentSet = 1;
     this.gameFinished = false;
+    this.savingFinish = false;
+    this.finishChoice = null;
     this.pendingWin = null;
     this.pendingWinnerIndex = null;
     this.pendingResult = null;

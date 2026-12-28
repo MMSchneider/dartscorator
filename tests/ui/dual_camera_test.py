@@ -228,7 +228,7 @@ def check_camera_decisions(browser):
             window.dispatchEvent(new CustomEvent("dart-state"));
           };
           window.bull = picked => publish({bull_off:{players:["A","B","C"],picked}});
-          window.win = type => publish({finished:type==="game",result:{
+          window.win = (type,choice) => publish({finished:type==="game",result:{choice,
             type,winner:"A <B>",rows:[{name:"A",legs:"<b>1</b>"}],score:[],highlights:[]
           }});
           bull([]);
@@ -249,13 +249,17 @@ def check_camera_decisions(browser):
         page.locator("#rv-ok").click()
         page.wait_for_function("presses.length === 4")
         page.evaluate("win('game')")
-        expect(page.locator("#rv-undo")).to_have_count(0)
-        page.keyboard.press("Enter")
-        page.keyboard.press("Enter")
+        expect(page.locator("#rv-undo")).to_be_enabled()
+        expect(page.locator("#rv-ok")).to_be_disabled()
+        page.keyboard.press("1")
         page.wait_for_function("presses.length === 5")
+        page.evaluate("win('game','1')")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        page.wait_for_function("presses.length === 6")
         page.evaluate("bull([])")
         expect(page.locator("#resultView")).to_be_hidden()
-        assert page.evaluate("presses") == ["2", "Q", "Q", "R", "R"]
+        assert page.evaluate("presses") == ["2", "Q", "Q", "R", "1", "R"]
 
 
 def check_camera_rotation(browser):

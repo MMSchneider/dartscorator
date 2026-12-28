@@ -451,7 +451,9 @@
     const score = result.score.map(item => ({ name: item.name, winner: !!item.winner, value: esc(item.value) }));
     const highlights = result.highlights.slice(0, 3).map(item => ({ title: item.title, text: item.text, icon: "fa-star" }));
     remoteAction = action;
-    render({ type, winner, context, sets, rows, score, highlights, kicker: KIND[type], scoreLabel: type === "leg" ? "Legs" : "Sets" });
+    render({ type, winner, context, sets, rows, score, highlights,
+      choice: ["1","2"].includes(result.choice) ? result.choice : null,
+      tournament: result.tournament === true, saving: result.saving === true, retry: result.retry === true, kicker: KIND[type], scoreLabel: type === "leg" ? "Legs" : "Sets" });
     // Camera displays work offline without the scoring page's icon font.
     root().querySelector(".rv-trophy").textContent = type === "game" ? "🏆" : type === "set" ? "🏅" : "🏁";
     root().querySelectorAll(".rv-h-icon").forEach(icon => { icon.textContent = "★"; });
@@ -462,10 +464,10 @@
     const el = root();
     if (!el || !data) return;
     current = data;
-    const match = window.DartScoratorMatchMode && window.DartScoratorMatchMode.active;
-    const okLabel = data.type === "game" && match ? "Back to board" : NEXT[data.type];
-    // a finished game is saved on the server (and moves the winner of a tournament match on): it cannot be undone
-    const canUndo = data.type !== "game";
+    const final = data.type === "game";
+    const match = remoteAction ? data.tournament : window.DartScoratorMatchMode?.active;
+    const okLabel = final ? match ? "Save and return to board" : "Confirm" : NEXT[data.type];
+    const choose = final && !match;
     const heat = data.rows.some(row => row.heatmap?.length);
     el.dataset.type = data.type;
     el.dataset.many = data.rows.length > 2 ? "1" : "0";
@@ -490,19 +492,47 @@
           .join("")}</div>
         <div class="rv-table-wrap"><table class="rv-table"><thead><tr>${tableHead(data)}</tr></thead><tbody>${data.rows.map((r) => tableRow(data, r)).join("")}</tbody></table></div>
       </div>
-      <footer class="rv-actions">
-        <span class="rv-save" id="rv-save" role="status"></span>
-        ${canUndo ? `<button type="button" class="rv-btn rv-undo" id="rv-undo"><i class="fas fa-rotate-left"></i>${esc(t("Undo"))}</button>` : ""}
-        <button type="button" class="rv-btn rv-ok" id="rv-ok">${data.type === "game" && match ? '<i class="fas fa-trophy"></i>' : '<i class="fas fa-check"></i>'}${esc(t(okLabel))}<small>OK</small></button>
+      <footer class="rv-actions${final ? " rv-final" : ""}">
+        ${choose ? `<button type="button" class="rv-btn rv-choice" data-finish="1" aria-pressed="false"><b>1</b>${esc(t("New game"))}</button>
+        <button type="button" class="rv-btn rv-choice" data-finish="2" aria-pressed="false"><b>2</b>${esc(t("Main menu"))}</button>` : ""}
+        <span class="rv-save" id="rv-save" role="status" tabindex="-1"></span>
+        <button type="button" class="rv-btn rv-undo" id="rv-undo"><i class="fas fa-rotate-left"></i>${esc(t("Undo"))}</button>
+        <button type="button" class="rv-btn rv-ok" id="rv-ok" ${choose ? "disabled" : ""} aria-describedby="rv-save">${esc(t(okLabel))}<small>OK</small></button>
       </footer>
     </div>`;
     if (heat) window.DartHeatmap.result(el.querySelector(".rv-heat"), data.rows);
     position();
     el.hidden = false;
     document.body.classList.add("rv-open");
-    setSave(saveState);
+    if (final) {
+      selection(data.choice);
+      if (data.saving || data.retry) setSave(data.retry ? "retry" : "saving");
+    } else setSave("");
+    const focus = el.querySelector("#rv-ok:enabled") || el.querySelector("#rv-save");
+    focus?.focus({ preventScroll: true });
+  }
+
+  /** Selection never saves. Keep the warning visible until the separate OK action. */
+  function selection(key) {
+    const choices = root().querySelectorAll(".rv-choice");
+    for (const button of choices) button.setAttribute("aria-pressed", String(button.dataset.finish === key));
     const ok = document.getElementById("rv-ok");
-    if (ok) ok.focus({ preventScroll: true });
+    ok.disabled = !!choices.length && !key;
+    const message = !choices.length ? "OK saves this match. You cannot undo afterwards."
+      : key === "1" ? "OK saves and starts a new game with the same players and settings. You cannot undo afterwards."
+      : key === "2" ? "OK saves and returns to the main menu. You cannot undo afterwards."
+      : "Choose 1 or 2, then press OK to save. You can still undo.";
+    document.getElementById("rv-save").textContent = t(message);
+    if (key) ok.focus({ preventScroll: true });
+  }
+
+  /** Route local and mirrored display choices through the scorer. */
+  function choose(key) {
+    if (current?.type !== "game" || !root().querySelector(".rv-choice:enabled")) return;
+    // A repeated remote selection has no new live-state token to release the input lock.
+    if (remoteAction) {
+      if (current.choice !== key) remoteAction(key);
+    } else gameData.chooseFinish(key);
   }
 
   function hide() {
@@ -519,32 +549,55 @@
   const SAVE_TEXT = {
     saving: ["saving", "Saving the game..."],
     saved: ["saved", "Game saved"],
-    retry: ["retry", "Not saved yet - it is sent again automatically"],
+    retry: ["retry", "Save unconfirmed. Press OK to retry. Undo is no longer available."],
   };
+  /** After OK the only permitted action is retrying an unconfirmed save. */
   function setSave(state) {
     saveState = state || "";
     const el = document.getElementById("rv-save");
     if (!el) return;
+    if (current?.type === "game" && saveState) {
+      for (const button of root().querySelectorAll(".rv-btn")) button.disabled = true;
+      if (saveState === "retry") document.getElementById("rv-ok").disabled = false;
+    }
     const [kind, text] = SAVE_TEXT[saveState] || ["", ""];
     el.dataset.state = kind;
     el.textContent = t(text);
   }
 
-  // OK = the next leg / set / a new game; Undo = back to before the winning dart
+  /** Advance a leg or set immediately. Confirm a final result only after the required choice. */
   function ok() {
+    if (document.getElementById("rv-ok")?.disabled) return;
     if (remoteAction) return remoteAction("R");
     const type = typeof gameData !== "undefined" && gameData ? gameData.pendingWin : null;
     if (type === "leg" || type === "draw") startNewLeg();
     else if (type === "set") startNewSet();
-    else if (type === "game") startNewGame();
+    else if (type === "game") return gameData.confirmFinish();
   }
 
   document.addEventListener("click", (event) => {
-    if (event.target.closest("#rv-ok")) ok();
+    const option = event.target.closest("[data-finish]");
+    if (option) choose(option.dataset.finish);
+    else if (event.target.closest("#rv-ok")) ok();
     else if (event.target.closest("#rv-undo") && remoteAction) remoteAction("Q");
     else if (event.target.closest("#rv-undo") && typeof gameData !== "undefined" && gameData) gameData.undo();
   });
+  document.addEventListener("keydown", event => {
+    if (current?.type !== "game" || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey ||
+        event.target.closest("input, textarea, select, [contenteditable]")) return;
+    const key = event.key.toUpperCase();
+    if (key === "1" || key === "2") {
+      event.preventDefault();
+      if (!event.repeat) choose(key);
+    } else if (key === "U") {
+      event.preventDefault();
+      if (!event.repeat) document.getElementById("rv-undo")?.click();
+    } else if (key === "ENTER" && (event.repeat || !event.target.closest("button"))) {
+      event.preventDefault();
+      if (!event.repeat) ok();
+    }
+  });
   window.addEventListener("resize", () => root() && !root().hidden && position());
 
-  window.DartScoratorResult = { build, render, renderLive, hide, setSave, ok, visible: () => Boolean(root() && !root().hidden), data: () => current };
+  window.DartScoratorResult = { build, render, renderLive, hide, setSave, selection, ok, visible: () => Boolean(root() && !root().hidden), data: () => current };
 })();

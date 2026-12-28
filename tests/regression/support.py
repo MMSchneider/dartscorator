@@ -14,6 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+"""Shared API and browser helpers for isolated scoring regressions."""
+
 import re
 import time
 
@@ -84,17 +86,41 @@ class Scorer:
     def scores(self):
         return self.read("gameData.players.map(player => player.score)")
 
-    def capture_finish(self, last_dart, route="finishGame"):
-        with self.page.expect_response(
-            lambda response: response.url.endswith(f"/php/{route}.php")
-            and response.request.method == "POST"
-            and (
-                route != "tournament"
-                or response.request.post_data_json.get("action") == "finish_match"
-            ),
-        ) as captured:
-            last_dart()
-        response = captured.value
-        assert response.status == 200 and response.json()["status"] == "recorded", response.text()
-        self.page.wait_for_function("() => !DartScoratorFinish.hasPending()")
-        return response.request.post_data_json, response.json()
+    def capture_finish(self, last_dart, route="finishGame", choice="2"):
+        """Confirm the provisional result and capture its single server submission."""
+        last_dart()
+        assert self.read("gameData.pendingWin") == "game"
+        assert not self.read("gameData.gameFinished || DartScoratorFinish.hasPending()")
+        if route != "tournament":
+            self.keys("R")
+            assert self.read("gameData.pendingWin === 'game' && !gameData.gameFinished")
+            self.keys(choice)
+            assert self.read("gameData.finishChoice") == choice
+        # Navigation can release Chrome's response body immediately. Read the actual server
+        # response before delivering it to the scorer, including for automatic menu returns.
+        endpoint = f"**/php/{route}.php"
+        captured = {}
+
+        def record(request_route):
+            """Pass unrelated board heartbeats through unchanged."""
+            request = request_route.request
+            if request.method != "POST" or (route == "tournament" and
+                    request.post_data_json.get("action") != "finish_match"):
+                request_route.continue_()
+                return
+            response = request_route.fetch()
+            captured.update(payload=request.post_data_json, result=response.json(), status=response.status)
+            request_route.fulfill(response=response)
+
+        self.page.route(endpoint, record)
+        self.keys("R")
+        self.page.wait_for_function("() => !window.DartScoratorFinish?.hasPending()")
+        self.page.unroute(endpoint, record)
+        assert captured["status"] == 200 and captured["result"]["status"] == "recorded", captured
+        if route == "tournament":
+            self.page.wait_for_url("**/board.html*")
+        elif choice == "2":
+            self.page.wait_for_url("**/index.html")
+        else:
+            self.page.wait_for_function("() => !gameData.pendingWin && !DartScoratorFinish.hasPending()")
+        return captured["payload"], captured["result"]

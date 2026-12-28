@@ -250,8 +250,9 @@ def verify_x01_resume(browser, origin, api, players, stack, frontend=False, *, r
 
 
 def replay_finish(api, stack, scorer, last_dart, mode, winner, players, *, restart=False):
+    """Verify final history and navigation for both numbered choices."""
     game_id = scorer.game_id
-    request, response = scorer.capture_finish(last_dart)
+    request, response = scorer.capture_finish(last_dart, choice="1" if restart else "2")
     assert request.keys() == {"gameInfo", "players"}
     game_info = request["gameInfo"]
     assert (game_info["gameId"], game_info["gameType"], game_info["winnerId"]) == (game_id, mode, winner)
@@ -261,16 +262,12 @@ def replay_finish(api, stack, scorer, last_dart, mode, winner, players, *, resta
         (mode, str(winner)),
     ]
     assert stack.sql(f"SELECT COUNT(*) FROM game_player_stats WHERE game_id = '{game_id}'") == [(str(len(players)),)]
-    assert scorer.read("gameData.pendingWin") == "game"
     if restart:
-        scorer.keys("R")
         assert scorer.game_id != game_id and scorer.scores == [int(mode)] * len(players)
         assert scorer.read("gameData.pendingWin") is None
         scorer.page.goto("/")
         scorer.page.locator('[data-bs-target="#newGameConfirmationModal"]').click()
         scorer.page.get_by_role("button", name="Discard only", exact=False).click()
-    else:
-        scorer.page.goto("/")
     eventually(lambda: php(api, "active_game"), lambda answer: answer == {"exists": False}, "closed game")
     return game_id
 
@@ -321,6 +318,16 @@ def verify_x01_results(browser, origin, api, players, stack):
         assert scorer.scores == [701]
         scorer.keys("OJ" * 9 + "OJOG")
         assert scorer.scores == [50]
+        scorer.keys("NK1")
+        expect(scorer.page.locator("#rv-save")).to_contain_text("cannot undo")
+        scorer.page.reload()
+        expect(scorer.page.locator("#rv-ok")).to_be_disabled()
+        scorer.keys("Q")
+        assert scorer.scores == [50]
+        scorer.keys("R")
+        expect(scorer.page.locator("#rv-ok")).to_be_disabled()
+        scorer.keys("Q")
+        assert stack.sql(f"SELECT COUNT(*) FROM game_history WHERE game_id = '{scorer.game_id}'") == [("0",)]
         replay_finish(api, stack, scorer, lambda: scorer.keys("NK"), "701", first, [first])
 
     with game(browser, origin, api, [first], "501") as scorer:
@@ -330,17 +337,20 @@ def verify_x01_results(browser, origin, api, players, stack):
         game_id = scorer.game_id
         eventually(lambda: php(api, "active_game"), lambda row: row.get("game_id") == game_id
                    and row["state"]["state"]["players"][0]["score"] == 1, "checkpoint before result retry")
-        # Fail the transport once and let the existing browser queue deliver the same finish.
+        # Fail both initial delivery attempts and let the existing browser queue deliver the same finish.
         route = "**/php/finishGame.php"
-        scorer.page.route(route, lambda request: request.fulfill(status=503, json={"error": "fixture"}), times=1)
+        scorer.page.route(route, lambda request: request.fulfill(status=503, json={"error": "fixture"}), times=2)
         with scorer.page.expect_response(lambda response: response.url.endswith("/php/finishGame.php")) as failed:
-            scorer.keys("1")
+            scorer.keys("12R")
         assert failed.value.status == 503
+        expect(scorer.page.locator("#rv-undo")).to_be_disabled()
+        expect(scorer.page.locator("#rv-ok")).to_be_enabled()
         assert scorer.read("DartScoratorFinish.hasPending()")
-        replay_finish(
-            api, stack, scorer, lambda: scorer.page.evaluate("dispatchEvent(new Event('online'))"),
-            "501", first, [first],
-        )
+        scorer.page.evaluate("dispatchEvent(new Event('online'))")
+        scorer.page.wait_for_function("() => !DartScoratorFinish.hasPending()")
+        scorer.keys("R")
+        scorer.page.wait_for_url("**/index.html")
+        assert stack.sql(f"SELECT COUNT(*) FROM game_history WHERE game_id = '{game_id}'") == [("1",)]
     print("  301 sets and double-out bust, 701 bull finish, 501 retry and career stats passed", flush=True)
 
 

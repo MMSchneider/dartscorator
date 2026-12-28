@@ -544,7 +544,8 @@
       });
     }
 
-    async finishGame() {
+    /** Prepare all tied winners for review before recording the result. */
+    finishGame() {
       const r = this.royale;
       const winners = r.winners.map((index) => this.players[index]);
       const winner = winners[0];
@@ -552,7 +553,6 @@
       this.currentPlayer = winner;
       this.pendingWin = "game";
       this.pendingWinnerIndex = r.winners[0];
-      this.gameFinished = true;
       this.statusMessage = `Game Over! ${winners.map((p) => p.name).join(" & ")} ${winners.length === 1 ? "wins" : "win"}!`;
       winners.forEach((player) => {
         player.numberOfGamesWon = (player.numberOfGamesWon || 0) + 1;
@@ -570,16 +570,7 @@
       this.writeGameStats();
       this.gameEndDateTime = new Date().toISOString();
       this.gameDuration = Math.floor((new Date(this.gameEndDateTime) - new Date(this.gameStartDateTime)) / 1000);
-      // the game is shown at once and sent to the server meanwhile
-      this.pendingResult = window.DartScoratorResult.build(this, "game");
-      window.DartScoratorResult.setSave("saving");
-      window.DartScoratorResult.render(this.pendingResult);
-      updatePlayerCards();
-      this.createSnapshot();
-      const saved = await finishGameOnServer();
-      window.DartScoratorResult.setSave(saved ? "saved" : "retry");
-      if (!saved) showStatus("Game not saved yet - it will be sent again automatically");
-      updatePlayerCards();
+      this.reviewGameWin();
     }
 
     // ------------------------------------------------------------ state: snapshots, saved game, resume
@@ -602,10 +593,6 @@
       this.royale = R.restoreMinigames(this.royale);
       this.syncRetrieve();
       this.syncCurrent();
-    }
-
-    syncWinnerModal() {
-      window.DartScoratorResult.hide();
     }
 
     // ------------------------------------------------------------ views

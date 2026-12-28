@@ -143,9 +143,10 @@ def finish_game(browser, origin, api, players, *, check_reconnect=False):
             scorer.keys(THREE_MISSES)
         scorer.keys(LEAVE_DOUBLE_TWO_FROM_121)
         assert scorer.scores[0] == 4
+        game_id = scorer.game_id
         result, _ = scorer.capture_finish(lambda: scorer.keys(DOUBLE_TWO))
         assert post(api, "/php/finishGame.php", result) == {"success": True, "status": "duplicate", "players": 0}
-        return scorer.game_id
+        return game_id
 
 
 def history_entry(api, game_id):

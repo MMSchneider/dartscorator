@@ -306,8 +306,6 @@
         window.open(`display.html?t=${match.tournament}&board=${match.board}`, `dartscorator-display-${match.board}`)
       );
     }
-    // the result is stored on the server and moves the winner on: it cannot be undone here (js/resultView.js shows no Undo and
-    // labels OK "Back to the board" for the game of a match)
   }
 
   Object.assign(mode, { start, finishRequest, markFinished, leave, canSave, hubUrl });

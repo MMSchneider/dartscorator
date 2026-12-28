@@ -228,11 +228,12 @@ def verify_tournament(browser, origin, api, stack, *, query=None):
     def finish_match(scorer, match):
         winner = match["p1_id"]
         scorer.keys(THREE_TRIPLE_TWENTIES + THREE_MISSES + LEAVE_DOUBLE_TWO_FROM_121)
+        game_id = scorer.game_id
         request, response = scorer.capture_finish(lambda: scorer.keys(DOUBLE_TWO), "tournament")
         assert response["winner_id"] == winner and request["gameInfo"]["winnerId"] == winner
         assert post(api, endpoint, request) == {"success": True, "status": "duplicate", "winner_id": winner}
         assert sql(
-            f"SELECT winner_id, tournament_id, tournament_match_id FROM game_history WHERE game_id = '{scorer.game_id}'",
+            f"SELECT winner_id, tournament_id, tournament_match_id FROM game_history WHERE game_id = '{game_id}'",
         ) == [(str(winner), str(tid), str(match["id"]))]
         scorer.page.close()
 

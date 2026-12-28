@@ -99,6 +99,12 @@ function buildLiveState(active = true) {
       ? { id: matchMode.data.tournament.id, name: matchMode.data.tournament.name, round_name: matchMode.data.round_name, board: window.DartScoratorMatch.board }
       : null;
 
+  // A winner can be shown before the scorer commits the result. Share the same choice
+  // with the phone controls and the interactive X01 camera overlay.
+  const review = gameData.pendingWin === "game" ? {
+    choice: gameData.finishChoice, tournament: !!matchMode?.active,
+    saving: !!gameData.savingFinish, retry: gameData.gameFinished && !gameData.savingFinish,
+  } : null;
   const state = {
     active,
     tournament,
@@ -116,11 +122,12 @@ function buildLiveState(active = true) {
     },
     // Preserve the winner and statistics before the scorer advances the starter or resets a set.
     ...(/^\d+$/.test(gameData.gameType) && gameData.pendingWin && gameData.pendingResult
-      ? { result: gameData.pendingResult } : {}),
-    finished: !!gameData.gameFinished,
+      ? { result: { ...gameData.pendingResult, ...review } } : {}),
+    finish_review: review,
+    finished: !!review || !!gameData.gameFinished,
     bull_off: window.DartScoratorBullOff ? window.DartScoratorBullOff.liveState(gameData) : null, // the open bull-off of the game, or null
     multiplier: gameData.currentMultiplier || 1,
-    winner: gameData.gameFinished && gameData.currentPlayer ? gameData.currentPlayer.name : "",
+    winner: (review || gameData.gameFinished) && gameData.currentPlayer ? gameData.currentPlayer.name : "",
     controls: {
       ok: (() => {
         const result = gameData.pendingWin;
@@ -129,10 +136,11 @@ function buildLiveState(active = true) {
         if (result === "set") return { action: "next_set", label: "Next set", enabled: true };
         if (result === "draw") return { action: "play_again", label: "Play again", enabled: true };
         if (result === "game") {
+          const menu = gameData.finishChoice === "2";
           return {
-            action: tournamentMatch ? "back_to_board" : "new_game",
-            label: tournamentMatch ? "Back to board" : "New game",
-            enabled: true,
+            action: tournamentMatch ? "back_to_board" : menu ? "main_menu" : "new_game",
+            label: gameData.gameFinished ? "Retry" : tournamentMatch ? "Back to board" : menu ? "Main menu" : "New game",
+            enabled: !gameData.savingFinish && (tournamentMatch || !!gameData.finishChoice),
           };
         }
         if (!gameData.gameFinished && gameData.currentSnapshotIndex < gameData.snapshots.length - 1) {

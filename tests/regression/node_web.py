@@ -359,7 +359,7 @@ def verify_sqlite_finish(browser, origin, api, stack, players):
         with scorer.page.expect_response(origin + "/php/emailGameStats.php") as automatic_mail:
             request, response = scorer.capture_finish(lambda: scorer.keys("1"))
         assert response == {"success": True, "status": "recorded", "players": 2}
-        game_id = scorer.game_id
+        game_id = request["gameInfo"]["gameId"]
         assert automatic_mail.value.ok and automatic_mail.value.json()["recipients"] == 1
         assert automatic_mail.value.request.post_data_json == {"gameId": game_id}
 

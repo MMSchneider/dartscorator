@@ -14,7 +14,7 @@ The pictures below are real screenshots of the app, using fictional players in a
 4. In **Match**, choose **301**, **First to**, **1 set**, **1 leg**, **Straight in** and **Straight out** for a short first game. For a familiar competition-style game, choose **501** and **Double out**.
 5. Press **Start Game**. The highlighted player throws first.
 6. Enter each dart using a phone keypad, the on-screen keypad or a compatible Dartkeypad. After three darts, the app changes player automatically. A bust or a winning dart can end a turn earlier.
-7. When a result appears, check it and press **OK** to continue. At the end of the match, view the result and statistics.
+7. Check the result. After a leg or set, press **OK** to continue. At the end of a game, choose **1** for a rematch or **2** for the menu, then confirm with **OK**.
 
 ![Start page with Alex and Jamie selected and match settings ready](images/home.png)
 
@@ -39,7 +39,9 @@ You can select up to six players for a normal match. One player can use a normal
 
 The double or triple selection applies to the next dart, then returns to single. Enter T20, 20, 5 as three darts; do not enter 85 as a visit total.
 
-**Undo** takes back the last action. Use it as soon as you spot a mistake, check whose turn is now highlighted, and enter the correct dart. On the phone keypad, the green action button changes to **Redo**, **Next leg**, **Next set**, **Play again**, **New game** or **Back to board** when that action is available; otherwise **OK** is disabled and says **Not needed now**. The hardware keypad's OK key performs the same available action. You do not need to press OK after every dart or every turn.
+**Confirm the result.** The winning dart opens the result for review. Choose **1** to play again with the same players and settings or **2** to return to the main menu. You can change your choice or undo the winning dart. Press **OK** to save and continue. After confirmation the result is final. In a tournament, OK saves the match and returns to the board.
+
+**Undo** takes back the last action. Use it as soon as you spot a mistake, check whose turn is now highlighted, and enter the correct dart. On the phone keypad, the green action button changes to **Redo**, **Next leg**, **Next set**, **Play again**, **New game**, **Main menu** or **Back to board** when that action is available; otherwise **OK** is disabled and says **Not needed now**. The hardware keypad's OK key performs the same available action. You do not need to press OK after every dart or every turn.
 
 On the scoring page, **Show Keypad** opens the on-screen scoring buttons and changes to **Hide Keypad** while they are visible. **Connect Phone** opens the QR code for pairing a phone or tablet. These are separate controls: one enters darts on the scoring screen, the other connects another device. On phones and tablets, open **Menu** to find these controls; the menu closes after you choose an action.
 
@@ -246,7 +248,7 @@ Setup shows sample scores when idle so you can frame the picture. A live game re
 
 **Camera slides.** Under **Live View → Slides → Single game**, select **Cameras as main view** to return to the cameras after each randomly selected slide during X01 play. Each break lasts at most half the camera duration. For a fixed sequence instead, enable **Show in single-game slides**, choose **During the game and on the waiting screen**, and adjust the order and times. The default camera interval is 20 seconds.
 
-**Bull-off and results.** The X01 video theme and main camera display show the same starting-order prompt and result dialogs. During a bull-off, click a player or press their number, closest first. The last remaining player is placed automatically. After a leg or set, use **Undo** to correct the winning dart or **Enter** to continue. After a game, **Enter** starts a rematch. With bull-off enabled the players throw for order again.
+**Bull-off and results.** The X01 video theme and main camera display show the same starting-order prompt and result dialogs. During a bull-off, click a player or press their number, closest first. The last remaining player is placed automatically. After a leg or set, use **Undo** to correct the winning dart or **Enter** to continue. After a game, choose **1** or **2** before pressing **Enter** to save. Press **U** to undo before confirmation. With bull-off enabled the players throw for order again.
 
 **Keyboard scoring.** Keep the scoring page open. With the main live display, dedicated dual view or X01 video theme focused, type one dart and press **Enter**. Use **0** for a miss, **1–20** for singles, **D16** for double 16, **T20** for triple 20, **25** for outer bull and **50** for bullseye. **Backspace** edits, **Esc** clears and **U** undoes. Tournament boards still require a paired keypad.
 

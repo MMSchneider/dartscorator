@@ -16,12 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Verify X01 rematch payloads and isolate a delayed result from the next game. */
+/** Verify provisional X01 wins, explicit confirmation and rematch payloads. */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-/** Delay the first save until the next starter has thrown, then check both finish payloads. */
+/** No destination means no write. Double confirmation and retry preserve one immutable result. */
 async function checkRematch() {
   const submitted = [];
   let confirm;
@@ -36,13 +36,17 @@ async function checkRematch() {
       },
     },
     console: { log() {} },
-    DartScoratorResult: { build() {}, render() {}, setSave() {} },
+    welcomeKeyserver() {}, announceGameStart() {},
     clearLastDisplayedCards() {}, updatePlayerCards() {}, showStatus() {}, playEventSound() {},
   });
   for (const file of ["GameData", "playerStats"]) {
     vm.runInContext(fs.readFileSync(require.resolve("../../js/" + file + ".js"), "utf8"), context);
   }
   const game = context.gameData = new context.window.GameData();
+  context.DartScoratorResult = context.window.DartScoratorResult = {
+    build() { return {type:"game"}; }, render() {}, setSave() {}, selection() {}, hide() {},
+  };
+  game.resetMultiplier = () => {};
   game.createSnapshot = () => {};
   game.players = [{ id: 1, name: "Alpha" }, { id: 2, name: "Bravo" }];
   game.gameInit(501);
@@ -52,8 +56,29 @@ async function checkRematch() {
     currentTotalGamePoints: 1002, currentGameThrows: 74, currentNumberOfLegsWon: 2,
     currentNumberOfSetsWon: 1, currentSuccessfulCheckouts: 2, currentNumberOf60plus: 5,
   });
-  const saving = game.handleGameWin();
-  game.resetGame();
+  game.handleGameWin();
+  game.chooseFinish("3");
+  await game.confirmFinish();
+  assert.equal(submitted.length,0);
+  assert.equal(game.gameFinished,false);
+  game.chooseFinish("2");
+  game.chooseFinish("1");
+  assert.equal(submitted.length,0);
+  const saving = game.confirmFinish();
+  game.chooseFinish("2");
+  game.undo();
+  await game.confirmFinish();
+  assert.equal(submitted.length,1);
+  assert.equal(game.gameId,"first");
+  confirm(false);
+  await saving;
+  assert.equal(game.gameFinished,true);
+  assert.equal(game.finishChoice,"1");
+  const retry = game.confirmFinish();
+  assert.equal(submitted.length,2);
+  assert.deepEqual(submitted[0],submitted[1]);
+  confirm(true);
+  await retry;
   assert.notEqual(game.gameId, "first");
   assert.equal(game.currentPlayerIndex, 1);
   assert.equal(game.players[0].playerStats.allTimeTotalGamePoints, 1002);
@@ -66,8 +91,6 @@ async function checkRematch() {
     }
   }
   game.currentPlayer.score -= 20;
-  confirm(true);
-  await saving;
   assert.equal(game.gameFinished, false);
   assert.equal(game.currentPlayer.score, 481);
   assert.equal(submitted[0].players[0].playerStats.currentTotalGamePoints, 1002);

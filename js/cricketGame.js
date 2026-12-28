@@ -251,12 +251,6 @@
       this.syncCurrent();
     }
 
-    syncWinnerModal() {
-      const showing = ["leg", "set"].includes(this.pendingWin) && this.pendingResult;
-      if (showing) window.DartScoratorResult.render(this.pendingResult);
-      else window.DartScoratorResult.hide();
-    }
-
     // ------------------------------------------------------------ views
     renderCricket() {
       if (window.CricketView && this.cricket) window.CricketView.render(this);
