@@ -99,18 +99,21 @@
 .training-live { padding-bottom:env(safe-area-inset-bottom); }
 .training-live .home-main { display:block; max-width:1600px; padding:clamp(.65rem,2vw,1.4rem); }
 .tr-livehead strong { font-size:1.2rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:60%; }
-/* Keep the active task, board and current visit aligned even as the target changes. */
+/* Give the instruction its own line above the board or checkout route and the current visit. */
 .tr-score {
-  display:flex; align-items:center; justify-content:space-evenly; text-align:center;
-  gap:1vw; margin-top:1.6vh; padding:2vh 1vw; min-height:38vh;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-evenly; text-align:center;
+  gap:1vh 1vw; margin-top:1.6vh; padding:1vh 1vw; min-height:38vh;
   background:radial-gradient(ellipse at 10% 40%,#11454b,transparent 55%),linear-gradient(115deg,#102b38,#152439);
   border:1px solid #335169; border-radius:20px 20px 0 0;
 }
-.tr-aim { container-type:inline-size; flex:1; min-width:0; font-weight:700; line-height:1.16; }
+.tr-aim {
+  flex:0 0 100%; display:flex; align-items:center; justify-content:center;
+  gap:1.4vw; font-weight:700; line-height:1.16;
+}
 #tr-label { font-size:clamp(1.25rem,2.4vw,2.6rem); color:var(--mint); }
-#tr-target { display:block; font-size:min(13vw,20vh,14rem); letter-spacing:-.055em; line-height:1.06; font-weight:850; }
+#tr-target { display:block; font-size:min(8vw,9vh); white-space:nowrap; letter-spacing:-.055em; line-height:1.06; font-weight:850; }
 #tr-tip,#tr-count,#tr-feedback { font-size:clamp(1rem,1.9vw,2rem); line-height:1.25; }
-#tr-tip { color:#c7e9ef; }
+#tr-tip { color:#c7e9ef; border-inline-start:1px solid #547283; padding-inline-start:1.4vw; }
 #tr-board { width:min(23vw,33vh); flex:none; }
 #tr-board svg { display:block; width:100%; }
 .tr-visit { width:42%; padding-inline:1vw; font-weight:650; font-variant-numeric:tabular-nums; }
@@ -160,16 +163,17 @@
   #game-tabs i { display:none; }
   .training-open .app-header { position:static; }
   #tr-keys { grid-template-columns:repeat(5,minmax(0,1fr)); }
-  #tr-keys button { height:clamp(46px,7vh,65px); }
+  #tr-keys button { height:clamp(46px,6.25vh,65px); }
   #tr-keys button:nth-child(n+23) { grid-column:auto; }
   #tr-keys button:nth-child(n+25) { grid-column:span 2; }
   #tr-keys button[data-key=R] { grid-column:span 3; }
-  .tr-score { padding:.7rem; gap:.5rem; margin:.65rem 0 0; }
-  #tr-target { font-size:clamp(3.2rem,14vw,5rem); }
-  #tr-live .tr-score { flex-direction:row; flex-wrap:wrap; min-height:0; }
+  #tr-live .tr-score { padding:.45rem; gap:.35rem; margin:.65rem 0 0; min-height:0; }
+  .tr-aim { display:grid; grid-template-columns:auto auto; gap:0 .8rem; }
+  #tr-live #tr-target { grid-column:2; grid-row:1/3; font-size:clamp(3.2rem,14vw,5rem); }
+  #tr-tip { padding:0; border:0; }
   #tr-live #tr-board { width:min(32vw,18vh); }
   #tr-live:has(#tr-keys[hidden]) #tr-board { width:38vw; }
-  #tr-live:has(#tr-keys[hidden]) #tr-target { font-size:min(20vw,46cqi); }
+  #tr-live:has(#tr-keys[hidden]) #tr-target { font-size:min(18vw,10vh); }
   #tr-live:has(#tr-keys[hidden]) #tr-boxes span { height:11vh; }
   #tr-live:has(#tr-keys[hidden]) :is(#tr-count,#tr-feedback) { font-size:1.3rem; }
   #tr-live .tr-visit { width:100%; }
@@ -188,7 +192,6 @@
 @media(max-height:650px) and (orientation:landscape) {
   .training-live .home-main { padding:6px 12px; }
   .tr-score { padding:.4rem; margin:.3rem 0 0; }
-  #tr-target { font-size:min(12vw,18vh); }
   #tr-boxes { margin:.2rem 0; }
   #tr-boxes span { height:42px; }
   #tr-keys { grid-template-columns:repeat(10,minmax(0,1fr)); gap:5px; }
@@ -333,8 +336,6 @@
 #tr-route { color:#ffda8b; font-size:1.4rem; margin-top:.25rem; }
 #tr-basis { color:#c0dcfb; font-size:.84rem; }
 @media(max-width:740px) {
-  .tr-score:has(#tr-guide:not([hidden])) { flex-wrap:wrap; flex-direction:row; }
-  .tr-score:has(#tr-guide:not([hidden])) .tr-visit { width:100%; }
   #tr-guide { width:12.5rem; }
   #tr-guidance { font-size:.91rem; }
   #tr-route { font-size:1.1rem; }
@@ -365,10 +366,17 @@
 
 #tr-keys button:active { background:#356087; }
 @media(min-width:641px) {
-  #tr-live:has(#tr-keys[hidden]) #tr-target { font-size:min(14vw,32vh,47cqi); }
+  /* Scoring drills have no board or checkout route. Keep their running score beside the darts. */
+  .tr-score:has(#tr-board[hidden] + #tr-guide[hidden]) .tr-aim {
+    flex:1; flex-direction:column; gap:.5vh;
+  }
+  .tr-score:has(#tr-board[hidden] + #tr-guide[hidden]) #tr-tip { border:0; padding:0; }
+  .tr-score:has(#tr-board[hidden] + #tr-guide[hidden]) #tr-target { font-size:min(13vw,20vh,14rem); }
+  #tr-live:has(#tr-keys[hidden]) #tr-target { font-size:min(8vw,11vh); }
+  #tr-live:has(#tr-keys[hidden]) .tr-score:has(#tr-board[hidden] + #tr-guide[hidden]) #tr-target { font-size:min(14vw,32vh); }
   #tr-live:has(#tr-keys[hidden]) :is(#tr-tip,#tr-count,#tr-feedback) { font-size:clamp(1.25rem,2.25vw,2.5rem); }
   #tr-live:has(#tr-keys[hidden]) #tr-boxes span { height:18vh; }
   #tr-live:has(#tr-keys[hidden]) #tr-history-line { min-height:12vh; }
-  #tr-keys button { font-size:clamp(1.25rem,2.8vw,3rem); height:clamp(46px,10vh,120px); }
+  #tr-keys button { font-size:clamp(1.25rem,2.8vw,3rem); height:clamp(46px,9vh,120px); }
   #tr-keys button:nth-child(n+25) { font-size:clamp(1rem,1.85vw,2rem); }
 }
