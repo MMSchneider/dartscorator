@@ -34,7 +34,8 @@ window.TrainingProgressView = function (options) {
     let suffix = "";
     if (engine.checkoutDrills.includes(id)) suffix = t(item.rule + " out");
     if (item.floor) suffix = item.floor+"+";
-    if (item.fields) suffix = item.fields.map(n=>(id === "adaptive" ? "D" : "")+n).join(" → ");
+    if (item.fields) suffix = [suffix,item.fields.map(n=>(id === "adaptive" ? "D" : "")+n).join(" → ")]
+      .filter(Boolean).join(" · ");
     if (["best","beat"].includes(id)) suffix = item.baseline == null ? t("Baseline") :
       t("Goal: beat {n} points.", {n:fmt(item.baseline/(id==="beat"?3:1))});
     return [title(item),suffix].filter(Boolean).join(" · ");

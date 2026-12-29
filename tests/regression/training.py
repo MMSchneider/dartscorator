@@ -101,6 +101,17 @@ def verify_plan(page, origin):
     page.select_option("#tr-player", "0")
     expect(page.locator("#tr-minutes")).to_have_value("10")
     expect(page.locator("#tr-budget")).to_have_text("15 visits")
+    # Shuffling changes the preview only. Restore must recover the same personalised plan.
+    preview = page.locator(".tr-sequence").inner_text()
+    for _ in range(2):
+        title = page.locator("#tr-title").inner_text()
+        page.tap("#tr-random")
+        expect(page.locator("#tr-title")).not_to_have_text(title)
+        expect(page.locator("#tr-caption")).to_have_text("Random training")
+        expect(page.locator("#tr-home")).to_be_visible()
+        expect(page.locator("#tr-budget")).to_contain_text("15 visits")
+    page.tap("#tr-reset")
+    assert page.locator(".tr-sequence").inner_text() == preview
     page.select_option("#tr-minutes", "custom")
     page.fill("#tr-custom", "0")
     page.tap("#tr-start")
@@ -120,6 +131,7 @@ def verify_plan(page, origin):
     page.reload(wait_until="domcontentloaded")
     expect(page.locator("#tr-start")).to_contain_text("Resume training")
     expect(page.locator("#tr-duration")).to_be_hidden()
+    expect(page.locator("#tr-random")).to_be_hidden()
     page.tap("#tr-start")
     page.tap('#tr-keys [data-key="R"]')
     expect(page.locator("#tr-name")).to_contain_text("No Bust")

@@ -170,6 +170,7 @@ export function analyseTraining(games: Result[], load: (id: string) => Logged[],
           group.counts[actual] = (group.counts[actual] ?? 0) + 1;
         }
         scoring.push(v.score);
+        rowEvidence.scores.push(v.score);
         (v.openingLeg ? opening : later).push(v.score);
         v.values.forEach((value, i) => { positions[i] += value; });
         rowEvidence.first += v.values[0];
@@ -187,6 +188,10 @@ export function analyseTraining(games: Result[], load: (id: string) => Logged[],
       }
       if (canFinish(v.start, 3, rule)) {
         rowEvidence.finishes++;
+        const start = rowEvidence.starts.get(v.start) ?? { attempts:0, wins:0 };
+        start.attempts++;
+        if (v.won) start.wins++;
+        rowEvidence.starts.set(v.start, start);
         if (v.bust) rowEvidence.busts++;
         if (v.start === 32) {
           rowEvidence.from32++;

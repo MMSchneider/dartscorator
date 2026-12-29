@@ -113,7 +113,7 @@ for (const drill of ["minimum","consistency"]) {
 }
 
 // Several identical rounds inside one plan supply a single piece of evidence for adaptation.
-const plan = plans.generate(10);
+const plan = plans.generate(10,[{drill:"minimum"}]);
 const state = plans.begin(plan);
 for (const key of "JJJIIIHHH"+strong.repeat(3)+"JJJJJJJJJ") plans.press(state,key);
 book = history.restore();

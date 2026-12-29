@@ -592,8 +592,11 @@
                 <div class="tr-caption"><i class="fas fa-crosshairs"></i> <span id="tr-caption">Starter session</span></div>
                 <h2 id="tr-title">Three targets</h2>
                 <div class="tr-budget"><span id="tr-budget">9 darts</span> · <span id="tr-estimate">About 10 min</span></div>
-                <p id="tr-reason"></p>
+                <p id="tr-reason" role="status"></p>
                 <button id="tr-start" class="btn btn-success"><i class="fas fa-play"></i> <span>Start training</span></button>
+                <button id="tr-random" type="button" class="btn btn-outline-success">
+                  <i class="fas fa-shuffle" aria-hidden="true"></i> <span>Random training</span>
+                </button>
                 <div class="tr-duration">
                   <label id="tr-duration"><span>Duration</span>
                     <select class="form-select" id="tr-minutes">
@@ -606,6 +609,7 @@
                     <input id="tr-custom" class="form-control" type="number" inputmode="numeric" min="1" max="180" required value="15">
                   </label>
                 </div>
+                <button class="btn btn-outline-light" id="tr-reset" hidden>Restore recommendation</button>
                 <label class="tr-speech">
                   <input id="tr-speech" type="checkbox" aria-describedby="tr-speech-info">
                   <span>Spoken coaching</span>
@@ -616,7 +620,6 @@
                 <details id="tr-options">
                   <summary>Rules and swaps</summary>
                   <div id="tr-blocks"></div>
-                  <button class="btn btn-outline-light" id="tr-reset">Restore recommendation</button>
                 </details>
               </section>
               <aside id="tr-progress" class="tr-panel" tabindex="-1">

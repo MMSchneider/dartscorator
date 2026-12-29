@@ -140,13 +140,13 @@
   }
 
   /** Keep in-progress plans independent from period filters and match-data refreshes. */
-  let minutes = 10, edited = null, previousPlan = null, recentSingle = null;
+  let minutes = 10, shuffled = false, edited = null, previousPlan = null, recentSingle = null;
   const roles = {warm:"Warm-up", focus:"Focus", close:"Closing challenge",
     combined:"Warm-up to challenge", challenge:"Focus and challenge"};
 
   /** A draft is resumed verbatim. Otherwise honour swaps before generating from current evidence. */
   function recommendation() {
-    return session || {plan:edited || plans.personalise(plans.generate(minutes, reportData?.priorities),practice)};
+    return session || (edited ? {plan:edited} : plans.recommend(minutes,reportData,practice));
   }
 
   /** Show the frozen rotation without implying that a score was an attempted field. */
@@ -213,20 +213,22 @@
   }
 
   /** Render one compact sequence and optional controls. Swapping keeps the same number of visits. */
-  function showBlocks(plan) {
+  function showBlocks(plan, reasons) {
     const blocks = plan?.blocks || [];
     $("duration").hidden = !!session;
     $("custom-wrap").hidden = !!session || $("minutes").value !== "custom";
     $("options").hidden = !plan;
     $("options").querySelector("summary").textContent = t(session ? "Session rules" : "Rules and swaps");
     $("blocks").innerHTML = blocks.map((item, index) => {
+      const reason = reasons.find(r=>r.drill === item.drill && r.kind !== "rotation");
       const role = t(roles[item.role]);
       const name = t(exercises[item.drill][0]);
       const options = starter.short.map(id =>
         `<option value="${id}"${item.drill === id ? " selected" : ""}>${h(exercises[id][0])}</option>`).join("");
       return `<section><label><strong>${index+1} · ${esc(role)}</strong>
         ${session ? esc(name) : `<select class="form-select" data-swap="${index}">${options}</select>`}</label>
-        <p>${esc(visitBudget([item]))} · ${esc(instructions(item))}</p></section>`;
+        <p>${esc(visitBudget([item]))} · ${esc(instructions(item))}</p>
+        ${reason ? `<small>${esc(focusReason(reason,item))}</small>` : ""}</section>`;
     }).join("");
     $("reset").hidden = !edited || !!session;
     $("draft").hidden = !session;
@@ -241,6 +243,23 @@
 
   const historyView = window.TrainingProgressView({$,t,h,fmt,esc,exercises,instructions,start,single});
 
+  /** Explain the actual focus, using counts from the selected matches or confirmed practice. */
+  function focusReason(reason, item) {
+    if (!reason.kind) return explanation(reason);
+    if (reason.kind === "rotation") return t(practice.progress.completed.length ?
+      "This time, the plan favours a less recent exercise." : "Start with a balanced plan. Your next session will use your results.");
+    if (reason.kind === "accuracy") return t("You hit {target} on {hits} of {tries} darts in your last three sessions on that target.",
+      {target:(item.drill === "adaptive" ? "D" : "")+reason.field,hits:reason.hits,tries:reason.tries});
+    const p = reason.profile;
+    const context = p.type + " · " + t(p.rule+" out") + " · ";
+    if (reason.kind === "finish") return context + t("You finished {wins} of {attempts} visits from {start}. Practise {targets}.",
+      {...p.recurring[0],targets:item.fields.join(" → ")});
+    if (reason.kind === "bust") return context + t("You went bust on {total} of {visits} reachable finishes.",p.busts);
+    return context + t("{low} of {visits} scoring visits were below {cutoff}. Your median was {median}.",
+      {visits:p.visits,median:fmt(p.median),low:reason.kind === "spread" ? p.low : p.under40,
+        cutoff:reason.kind === "spread" ? p.cutoff : 40});
+  }
+
   /** Render the primary action and direct links to other supported priorities. */
   function showPlan() {
     const choice = recommendation();
@@ -251,21 +270,19 @@
     const sequence = sequenceFor(plan);
     const checkout = starter.checkoutDrills.includes(plan.drill);
     const focus = plan.drill !== "starter";
-    const maintenance = reportData?.recommendation === "maintenance";
+    $("random").hidden = !!session;
     const label = t(session ? "Resume training" : "Start training");
     $("start").querySelector("span").textContent = label;
     pane.querySelectorAll(".tr-practise").forEach(button => { button.textContent = label; });
-    const lead = reportData?.priorities[0];
+    const reasons = choice.reasons || [];
     $("title").textContent = t(title);
-    $("caption").textContent = t(session ? "Resume training" : edited ? "Custom session" : lead ? "Recommended practice" :
-      maintenance ? "Personal challenge" : "Starter session");
+    $("caption").textContent = t(session ? "Resume training" : edited ? (shuffled ? "Random training" : "Custom session") :
+      reasons.some(r=>r.kind !== "rotation") ? "Recommended practice" : "Balanced session");
     $("budget").textContent = definition ? visitBudget(definition.blocks) : budgetText(plan.drill);
     $("estimate").textContent = t("About {n} min", {n:definition?.minutes || (starter.maxDarts(plan.drill) === 30 ? 7 : 2)});
     $("reason").textContent = run?.item ? t("Round {n} of {total}", {n:run.completed.length+1, total:plans.budget(definition.minutes)}) +
-      " · " + instructions(plan) : session ? t("Continue where you paused.") : edited ? instructions(plan) : lead ? explanation(lead) :
-      maintenance ? t("No clear gap in the comparisons available. Try to beat your last result.") :
-      reportData ? t("Too few comparable visits for a pattern. Start with a balanced session.") :
-      t("Warm up, practise scoring and finish with a challenge.");
+      " · " + instructions(plan) : session ? t("Continue where you paused.") : edited ? instructions(plan) :
+      focusReason(reasons[0],plan) + (plan.floor ? " " + t("Aim for {n} per visit.",{n:plan.floor+"+"}) : "");
     const list = pane.querySelector(".tr-sequence");
     list.hidden = !definition && !sequence.length;
     list.classList.toggle("tr-plan", !!definition);
@@ -275,7 +292,7 @@
       `<li><strong>${target}</strong><span>${h("Visit {n}", { n: i + 1 })}</span></li>`).join("");
     pane.querySelector(".tr-rule").textContent = definition ?
       t("Each round lasts up to three visits. Take your time.") : instructions(plan);
-    showBlocks(definition);
+    showBlocks(definition,reasons);
     historyView.render(practice.progress,player,session);
     const priorities = reportData?.priorities || [];
     $("priorities").hidden = !priorities.length;
@@ -797,13 +814,23 @@
   $("minutes").onchange = duration;
   $("custom").onchange = duration;
   $("custom").oninput = () => { if ($("custom").checkValidity()) duration(); };
+  // Preview only. A draft can be replaced only through the existing explicit discard controls.
+  $("random").onclick = () => {
+    if (session || $("player").disabled || ($("minutes").value === "custom" && !$("custom").reportValidity())) return;
+    const blocks = recommendation().plan.blocks;
+    const lead = blocks.find(b=>b.role === "focus") || blocks.at(-1);
+    edited = plans.randomPlan(minutes,practice,lead.drill);
+    shuffled = true;
+    showPlan();
+  };
   $("reset").onclick = () => {
     edited = null;
     showPlan();
-    $("options").querySelector("summary").focus();
+    $("random").focus({preventScroll:true});
   };
   $("blocks").onchange = event => {
     const index = Number(event.target.dataset.swap);
+    shuffled = false;
     edited = plans.swap(recommendation().plan, index, event.target.value, practice);
     showPlan();
     $("blocks").querySelectorAll("select")[index].focus({preventScroll:true});

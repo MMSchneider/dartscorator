@@ -172,6 +172,26 @@ test("ranking caps and deduplicates related evidence across game types", () => {
   assert.ok(priorities.every(p=>p.type==="301"));
 });
 
+test("recent profiles separate steady weaknesses by out rule and retain frequent failed starts", () => {
+  const games = samples([10,10,10], n => ({
+    scores:[10,10,10,10,55,55,55,55,55,55], scoring:n, low:4, finishes:7, busts:2,
+    starts:new Map([[62,{attempts:2,wins:0}],[32,{attempts:5,wins:4}]]),
+  }));
+  const result = trainingFindings([...games, {...games[0],rule:"Straight"}],1,"all");
+  assert.deepEqual(result.priorities,[]);
+  const [profile,small] = result.profiles;
+  assert.equal(profile.median,55);
+  assert.equal(profile.cutoff,42);
+  assert.equal(profile.low,12);
+  assert.equal(profile.lowGames,3);
+  assert.equal(profile.busts.total,6);
+  assert.deepEqual(profile.recurring,[{start:62,games:3,attempts:6,wins:0}]);
+  assert.equal(small.median,null);
+  assert.deepEqual(small.recurring,[]);
+  const newer = samples(Array(10).fill(10),n=>({scores:Array(n).fill(60),scoring:n}));
+  assert.equal(trainingFindings([...games,...newer],1,"all").profiles[0].low,0);
+});
+
 test("saved effective visits produce the player's 32 comparison and deletion invalidates it", () => {
   const db = new DatabaseSync(":memory:");
   migrateDatabase(db);

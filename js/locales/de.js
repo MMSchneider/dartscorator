@@ -18,6 +18,15 @@
 
 // German translations keyed by the English text used in the Dart Scorator interface.
 window.DartScoratorGerman = Object.freeze({
+  "Random training": "Zufallstraining",
+  "Balanced session": "Ausgewogenes Training",
+  "This time, the plan favours a less recent exercise.": "Zur Abwechslung steht diesmal eine länger nicht gespielte Übung im Fokus.",
+  "Start with a balanced plan. Your next session will use your results.": "Starte mit einem ausgewogenen Plan. Deine Ergebnisse fließen ins nächste Training ein.",
+  "You hit {target} on {hits} of {tries} darts in your last three sessions on that target.": "In den letzten drei Einheiten auf {target} hast du mit {hits} von {tries} Darts getroffen.",
+  "You finished {wins} of {attempts} visits from {start}. Practise {targets}.": "Bei {start} Rest hast du {wins} von {attempts} Aufnahmen ausgemacht. Übe {targets}.",
+  "You went bust on {total} of {visits} reachable finishes.": "Bei {total} von {visits} möglichen Finishes hast du überworfen.",
+  "{low} of {visits} scoring visits were below {cutoff}. Your median was {median}.": "{low} von {visits} Scoring-Aufnahmen lagen unter {cutoff}. Dein Median lag bei {median}.",
+  "Aim for {n} per visit.": "Ziel pro Aufnahme ist {n}.",
   "Number {n}": "Zahl {n}",
   "Possible repeat of {n}": "Mögliches erneutes Ziel: {n}",
   "Numbers and neighbours": "Zahlen und Nachbarn",

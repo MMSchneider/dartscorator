@@ -70,7 +70,16 @@
 .tr-budget { font-size:1rem; color:#c6d9ea; font-weight:600; }
 #tr-reason { font-size:clamp(1rem,1.5vw,1.25rem); max-width:56ch; margin:.9rem 0 1.2rem; }
 #tr-start { min-height:54px; padding:.75rem 1.6rem; font-size:1.2rem; }
-#tr-start i { margin-right:.5rem; }
+#tr-start i,#tr-random i { margin-right:.5rem; }
+/* Keep reshuffling and returning to the suggested plan reachable without opening the rules. */
+#pane-training #tr-random { min-height:54px; margin-inline-start:.5rem; padding-inline:1.1rem; }
+#tr-reset { display:block; margin-top:.7rem; }
+@media(max-width:780px) {
+  #pane-training #tr-random,#tr-reset { width:100%; margin:.5rem 0 0; }
+}
+@media(min-width:781px) and (max-width:900px) {
+  #pane-training #tr-random { margin:.5rem 0 0; }
+}
 .tr-sequence { display:grid; grid-template-columns:repeat(3,1fr); padding:0; gap:.7rem; margin:1.45rem 0 .65rem; }
 .tr-sequence li { display:flex; flex-direction:column-reverse; text-align:center; padding:.75rem; background:#0b1928ab; border:1px solid #3c596a; border-radius:12px; }
 .tr-sequence strong { font-size:1.8rem; line-height:1.2; }

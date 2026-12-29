@@ -79,7 +79,11 @@
         JSON.stringify(challenge(item)) !== JSON.stringify(item) || !Number.isInteger(group.rounds) ||
         group.rounds < 1 || group.rounds > 90 || ![group.sum,group.best,group.successes].every(Number.isSafeInteger) ||
         !group.samples || typeof group.samples !== "object") return false;
-    return Object.entries(group.samples).every(([field,row]) => /^[1-9]\d?$/.test(field) &&
+    // Personalised Rescue can include three-digit starts. Accept only the frozen reachable
+    // scores for that drill, retaining the original two-digit limit for other sample keys.
+    const validField = item.drill === "rescue" ? field => engine.rotation(item).some(n=>String(n) === field) :
+      field => /^[1-9]\d?$/.test(field);
+    return Object.entries(group.samples).every(([field,row]) => validField(field) &&
       Number.isInteger(row?.tries) && row.tries > 0 && row.tries <= group.rounds*30 &&
       Number.isInteger(row.hits) && row.hits >= 0 && row.hits <= row.tries);
   }
@@ -102,7 +106,8 @@
         : {floor:legacy,streak:[],change:0};
     }
     const minimumStarted = raw?.minimumStarted === true || completed.some(e=>e.groups.some(g=>g.item.drill==="minimum"));
-    return {completed,abandoned,levels,minimumStarted};
+    const consistencyStarted = raw?.consistencyStarted === true || completed.some(e=>e.groups.some(g=>g.item.drill==="consistency"));
+    return {completed,abandoned,levels,minimumStarted,consistencyStarted};
   }
 
   /** Mark a discarded attempt without keeping its throws, partial results or targets as evidence. */
@@ -116,7 +121,16 @@
   function record(book, entry) {
     if (entry.version !== version || !entry.groups.length || !entry.groups.every(validGroup))
       throw new RangeError("Invalid training summary");
-    if (entry.groups.some(g=>g.item.drill === "minimum")) book.minimumStarted = true;
+    // A suggested initial floor only becomes the player's level when the session is confirmed.
+    for (const id of adjustable) {
+      const first = entry.groups.find(g=>g.item.drill === id);
+      if (first && !book[id+"Started"]) {
+        const level = book.levels[id];
+        if (level.source !== "nine" && !level.streak.length && !level.change && level.floor === 40)
+          level.floor = first.item.floor;
+        book[id+"Started"] = true;
+      }
+    }
     book.completed.unshift(entry);
     book.completed.length = Math.min(book.completed.length,limit);
     for (const id of adjustable) {

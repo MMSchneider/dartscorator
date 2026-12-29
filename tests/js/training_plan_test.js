@@ -85,4 +85,67 @@ enter(branch,"Q".repeat(36)+"M");
 assert.equal(branch.darts.length,3);
 assert.equal(enter(branch,"R").score.target,50);
 assert.equal(starter.restore({darts:[[20,1]],cursor:1}).drill,"starter");
+// Preview rotation is stable. Only confirmed sessions advance the player's recommendations.
+const history = require("../../js/trainingProgress.js");
+const practice = {progress:history.restore()};
+const initial = plans.recommend(10,null,practice);
+assert.deepEqual(initial,plans.recommend(10,null,practice));
+assert.deepEqual(initial.plan.blocks.map(b=>b.drill),["starter","switch","safe","nine"]);
+const finished = plans.begin(initial.plan);
+const replay = enter(finished,"M".repeat(45));
+history.record(practice.progress,history.summarise(finished,replay.completed));
+const rotated = plans.recommend(10,null,practice).plan;
+assert.notEqual(rotated.blocks[0].drill,"starter");
+assert.notEqual(rotated.blocks[1].drill,"switch");
+assert.notEqual(rotated.blocks.at(-1).drill,"nine");
+
+const profile = {type:"501",rule:"Straight",median:54,low:12,lowGames:3,visits:30,under40:12,
+  recurring:[{start:62},{start:151}]};
+const stats = {thresholds:{games:3},profiles:[profile],priorities:[]};
+const measured = plans.recommend(10,stats,practice);
+const overlap = plans.recommend(10,{...stats,profiles:[{...profile,under40:20,under40Games:3}]},practice);
+assert.deepEqual(overlap.reasons.map(r=>r.drill),["consistency","rescue"]);
+const [,scoring,checkout] = measured.plan.blocks;
+assert.equal(scoring.drill,"consistency");
+assert.equal(scoring.floor,55);
+assert.equal(practice.progress.levels.consistency.floor,40);
+assert.deepEqual(checkout.fields,[62,151,62]);
+assert.equal(checkout.rule,"Straight");
+const saved = plans.restorePlan(JSON.parse(JSON.stringify(measured.plan)));
+assert.deepEqual(saved,measured.plan);
+const drill = starter.restore(checkout);
+assert.equal(starter.progress(drill).target,62);
+for (const k of "MMM") starter.press(drill,k);
+assert.equal(starter.progress(drill).target,151);
+assert.deepEqual(starter.rotation(starter.restore({drill:"rescue",fields:[0,1,190]})),[61,79,99]);
+const done = plans.begin(saved);
+history.record(practice.progress,history.summarise(done,enter(done,"M".repeat(45)).completed));
+assert.equal(practice.progress.levels.consistency.floor,55);
+const reloaded = history.restore(JSON.parse(JSON.stringify(practice.progress)));
+assert.equal(reloaded.completed[0].groups[2].samples[151].tries,1);
+assert.deepEqual(reloaded.completed[0].groups[2].item.fields,[62,151,62]);
+assert.equal(plans.recommend(10,stats,practice).plan.blocks[1].drill,"rescue");
+
+// Accuracy uses known practice targets. A sustained improvement releases the recommendation.
+const book = history.restore();
+for (const keys of ["MMM","MMM","MMM","N8MM","N8MM","N8MM"]) {
+  const s = starter.restore({drill:"double"});
+  for (const key of "NFNFNF"+keys+"N4N4N4") starter.press(s,key);
+  history.record(book,history.summarise(s,[starter.progress(s)]));
+  const suggested = plans.recommend(5,null,{progress:book});
+  if (book.completed.length === 3) {
+    assert.equal(suggested.plan.blocks[1].drill,"adaptive");
+    assert.equal(suggested.plan.blocks[1].fields[0],8);
+  }
+  if (book.completed.length === 6) assert.notEqual(suggested.plan.blocks[1].drill,"adaptive");
+}
+
+// Shuffle without replacement, even with a deterministic random source. Duration and replay survive.
+for (const minutes of [1,5,7,10,60,180]) {
+  const pick = plans.randomPlan(minutes,practice,"minimum",()=>0);
+  assert.equal(pick.blocks.reduce((n,b)=>n+b.repeats,0),plans.budget(minutes));
+  assert.equal(new Set(pick.blocks.map(b=>b.drill)).size,pick.blocks.length);
+  assert.ok(pick.blocks.every(b=>b.drill !== "minimum" && starter.short.includes(b.drill)));
+  assert.deepEqual(plans.restorePlan(JSON.parse(JSON.stringify(pick))),pick);
+}
 console.log("Training plan checks passed");

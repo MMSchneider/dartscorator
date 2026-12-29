@@ -89,6 +89,11 @@
   /** Freeze only the variable rules necessary for repeat and recovery, including a zero baseline. */
   function settings(item) {
     const { drill } = item;
+    // A personalised rescue can repeat one frequent finish. Omit fields on legacy fixed challenges
+    // so old progress keys and exact replays continue to use 61, 79 and 99.
+    if (drill === "rescue" && Array.isArray(item.fields) && item.fields.length === 3 &&
+        item.fields.every(n => Number.isInteger(n) && n > 0 && n <= 180 && finishes.canFinish(n,3,item.rule || "Double")))
+      return {fields:Object.freeze([...item.fields])};
     if (drill === "weak" || drill === "adaptive") {
       const fields = item.fields;
       const valid = Array.isArray(fields) && fields.length === 3 && new Set(fields).size === 3 &&
@@ -115,7 +120,7 @@
     // Only legacy profiles lack explicit levels. Once initialised, levels change on confirmation.
     const floor = practice.progress?.levels?.[drill]?.floor ??
       (drill === "minimum" && practice.nineCount ? Math.max(5,Math.round(practice.nineSum/practice.nineCount/15)*5) : 40);
-    return {...item, ...settings({drill,fields,baseline,floor})};
+    return {...item, ...settings({drill,rule:item.rule,fields:drill === "rescue" ? item.fields : fields,baseline,floor})};
   }
 
   /** Update compact local aggregates once on confirmation. Undo and abandoned drafts never reach this function. */
@@ -138,7 +143,7 @@
   /** Separate previous scores for different out rules, requested sequences and thresholds. */
   function identity(item) {
     const {drill,rule,fields,floor} = item;
-    if (checkoutDrills.includes(drill)) return drill + rule;
+    if (checkoutDrills.includes(drill)) return drill + rule + (fields ? "-" + fields.join("-") : "");
     if (fields) return drill + fields.join("-");
     if (["minimum","consistency"].includes(drill) && floor && floor !== 40) return drill + floor;
     return drill;

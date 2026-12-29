@@ -28,6 +28,9 @@ export const trainingThresholds = {
 export interface EvidenceGame {
   type: string;
   rule: "Double" | "Straight";
+  /** Complete scoring visits and reachable starts for recent, single-window practice suggestions. */
+  scores: number[];
+  starts: Map<number, { attempts: number; wins: number }>;
   scoring: number;
   low: number;
   first: number;
@@ -44,7 +47,7 @@ export interface EvidenceGame {
 
 /** One row per eligible game, including games without a scoring or finishing sample. */
 export function evidenceGame(type: string, rule: EvidenceGame["rule"]): EvidenceGame {
-  return { type, rule, scoring: 0, low: 0, first: 0, others: 0, early: 0, earlyPoints: 0,
+  return { type, rule, scores: [], starts: new Map(), scoring: 0, low: 0, first: 0, others: 0, early: 0, earlyPoints: 0,
     later: 0, laterPoints: 0, finishes: 0, busts: 0, from32: 0, wins32: 0 };
 }
 
@@ -85,6 +88,37 @@ interface Finding {
   gap: number;
   strength: "standard" | "extended";
   rank: number;
+}
+
+/** Summarise recent play within one X01 type and out rule. Unlike trends, these observations
+ * need no previous window. Count distinct games so a single long leg cannot establish a pattern. */
+function recentProfile(group: EvidenceGame[], limits: typeof trainingThresholds) {
+  const { type, rule } = group[0];
+  const scoring = group.filter(row => row.scores.length).slice(-limits.windowGames);
+  const scores = scoring.flatMap(row => row.scores).sort((a,b) => a-b);
+  const n = scores.length;
+  const median = n >= limits.scoring && scoring.length >= limits.games
+    ? (scores[(n-1) >> 1] + scores[n >> 1]) / 2 : null;
+  // A low visit is relative to the player's usual score, with a separate beginner check below 40.
+  const cutoff = median === null ? 0 : Math.ceil(median * .75);
+  const low = scores.filter(score => score < cutoff).length;
+  const under40 = scores.filter(score => score < 40).length;
+  const finishes = group.filter(row => row.finishes).slice(-limits.windowGames);
+  const starts = new Map<number, { start:number; games:number; attempts:number; wins:number }>();
+  for (const row of finishes) for (const [start, sample] of row.starts) {
+    const total = starts.get(start) ?? { start, games:0, attempts:0, wins:0 };
+    total.games++;
+    total.attempts += sample.attempts;
+    total.wins += sample.wins;
+    starts.set(start, total);
+  }
+  const recurring = [...starts.values()].filter(s => s.games >= limits.games && s.attempts >= 6 && s.wins * 3 <= s.attempts)
+    .sort((a,b) => b.attempts - a.attempts || a.wins - b.wins || a.start - b.start).slice(0,3);
+  const busts = pool(finishes, "finishes", "busts");
+  return { type, rule, median, visits:n, cutoff, low, under40, recurring,
+    lowGames:scoring.filter(row => row.scores.some(score => score < cutoff)).length,
+    under40Games:scoring.filter(row => row.low > 0).length,
+    busts:busts.games >= limits.games && busts.visits >= limits.checkout ? busts : null };
 }
 
 /** Compare chronological rows under like rules. Keep the highest ranked instance of each exercise. */
@@ -137,5 +171,6 @@ export function trainingFindings(rows: EvidenceGame[], player: number, period: s
     priorities.push(candidate);
     if (priorities.length === 3) break;
   }
-  return { priorities, thresholds: limits, recommendation: priorities.length ? "focus" : supported ? "maintenance" : "starter" };
+  const profiles = [...groups.values()].map(group => recentProfile(group, limits));
+  return { profiles, priorities, thresholds: limits, recommendation: priorities.length ? "focus" : supported ? "maintenance" : "starter" };
 }
