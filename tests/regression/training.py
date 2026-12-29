@@ -356,6 +356,23 @@ def verify_dual(page, origin):
         entries = page.evaluate("key => JSON.parse(sessionStorage.getItem('dartscorator.starter.v1.'+key)).practice.progress.completed", key)
         assert len(entries) == 2 and entries[1]["groups"][0]["item"]["drill"] == drill
 
+    # Beyond the page width cap, the board must still leave room for an unbroken target.
+    page.tap("#tr-pause")
+    page.tap("#tr-dual")
+    page.tap("#tr-pair-individual")
+    choices.first.select_option("bull")
+    choices.nth(1).select_option("starter")
+    page.tap("#tr-pair-start")
+    page.tap("#tr-keypad")
+    expect(page.locator("#tr-keys")).to_be_hidden()
+    expect(target).to_have_text("Bull")
+    for width, height in [(2560, 1280), (3840, 2160)]:
+        page.set_viewport_size({"width": width, "height": height})
+        for part in ["target", "label", "tip"]:
+            for field in page.locator(f'#tr-pair-live [data-part="{part}"]').all():
+                assert field.evaluate("""el => el.scrollWidth <= el.clientWidth &&
+                    el.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))"""), (width, part)
+
 
 def verify_coaching(page, origin):
     """Simulate slow local TTS and browser playback without requiring an installed voice or speaker."""

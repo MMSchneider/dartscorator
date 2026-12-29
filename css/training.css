@@ -435,12 +435,17 @@
 /* Keep the target and its rule together. Each visit uses the full card width,
    even when the two players have different board or checkout requirements. */
 .tr-pair-side-body { padding:0 1em .65em; flex:1; display:flex; flex-direction:column; }
-.tr-pair-side-row { flex:1; display:flex; justify-content:space-evenly; align-items:center; gap:1vw; margin-block:1.4vh; }
-.tr-pair-side-task { min-width:0; text-wrap:balance; }
+/* The page stops growing at 1600px. Cap both the board and type against
+   the actual row so a large TV viewport cannot crowd out the instruction. */
+.tr-pair-side-row {
+  container-type:inline-size; flex:1; display:flex; justify-content:space-evenly;
+  align-items:center; gap:3%; margin-block:1.4vh;
+}
+.tr-pair-side-task { min-width:0; text-wrap:balance; font-size:min(1em,max(1rem,4.6cqi)); }
 .tr-pair-side-task span { display:block; font-size:1.2em; color:var(--mint); }
-.tr-pair-side-task b { display:block; font-size:min(8vh,6vw); letter-spacing:-.04em; line-height:1.1; margin-block:.08em; }
+.tr-pair-side-task b { display:block; white-space:nowrap; font-size:min(8vh,6vw,18cqi); letter-spacing:-.04em; line-height:1.1; margin-block:.08em; }
 .tr-pair-side-task [data-part=tip] { font-size:.94em; }
-.tr-pair-side-row [data-part=board] { width:min(19vw,22vh); flex:none; }
+.tr-pair-side-row [data-part=board] { width:min(19vw,22vh); max-width:48%; flex:none; }
 .tr-pair-side-row svg { width:100%; display:block; }
 .tr-pair-side-row [data-part=guide] { width:48%; }
 .tr-pair-side-row [data-part=route] { display:block; color:#ffd084; margin-top:.5em; }
@@ -464,7 +469,7 @@
 #tr-pair-live.is-expanded [data-state=complete] { display:none; }
 #tr-live:has(#tr-keys[hidden]) .tr-pair-side { min-height:78vh; font-size:clamp(1.1rem,1.8vw,2rem); }
 #tr-live:has(#tr-keys[hidden]) .tr-pair-side-row [data-part=board] { width:min(22vw,36vh); }
-#tr-live:has(#tr-keys[hidden]) .tr-pair-side-task b { font-size:min(12vh,8vw); }
+#tr-live:has(#tr-keys[hidden]) .tr-pair-side-task b { font-size:min(12vh,8vw,18cqi); }
 #tr-live:has(#tr-keys[hidden]) [data-part=boxes] span { min-height:9vh; }
 @media(orientation:portrait) and (min-width:641px) {
   #tr-pair-live { grid-template-columns:1fr; }
