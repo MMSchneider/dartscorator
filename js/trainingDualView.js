@@ -212,21 +212,28 @@ window.TrainingDualView = function (options) {
     el.innerHTML = `<header><strong>${esc(playerName(i))}</strong><span data-part="turn"></span></header>
       <div data-part="exercise"></div>
       <div class="tr-pair-side-body">
-        <div class="tr-pair-side-task"><span data-part="label"></span> <b data-part="target"></b></div>
-        <div data-part="tip"></div>
         <div class="tr-pair-side-row">
+          <div class="tr-pair-side-task">
+            <span data-part="label"></span><b data-part="target"></b>
+            <div data-part="tip"></div>
+          </div>
           <div data-part="board" aria-hidden="true"></div>
           <div data-part="guide"><select class="form-select" data-part="guidance" aria-label="${h("Checkout guidance")}">
             <option value="standard">${h("Standard route")}</option><option value="personal">${h("Personalised route")}</option>
             <option value="off">${h("Hints off")}</option></select>
             <strong data-part="route"></strong><small data-part="basis"></small></div>
-          <div class="tr-pair-side-darts"><div data-part="count"></div>
-            <div class="tr-meter"><div data-part="fill"></div></div>
-            <div data-part="boxes"><span></span><span></span><span></span></div></div>
-        </div><div data-part="feedback"></div>
+        </div>
+        <div class="tr-pair-side-darts">
+          <div data-part="count"></div>
+          <div class="tr-meter"><div data-part="fill"></div></div>
+          <div data-part="boxes"><span></span><span></span><span></span></div>
+        </div>
       </div>
       <div data-part="completed" hidden></div>
-      <footer><span data-part="previous"></span> <b data-part="result"></b></footer>`;
+      <footer>
+        <div data-part="feedback"></div>
+        <div><span data-part="previous"></span> <b data-part="result"></b></div>
+      </footer>`;
     const guidance = el.querySelector('[data-part="guidance"]');
     guidance.value = draft.players[i].guidance;
     guidance.onchange = () => { draft.players[i].guidance = guidance.value; save(); render(null,true); };
@@ -288,6 +295,7 @@ window.TrainingDualView = function (options) {
         get("exercise").textContent = s.plan ? t("{n} visits",{n:side.visits}) : t(exercises[s.drill][0]);
         get("completed").innerHTML = results(i,side);
         const previous = prior?.previousVisit || side.score.previousVisit;
+        get("feedback").hidden = true;
         options.visitHistory(previous,get);
         continue;
       }
@@ -295,6 +303,8 @@ window.TrainingDualView = function (options) {
       get("exercise").textContent = (s.plan ? (side.completed.length+1)+"/"+plans.budget(s.plan.minutes)+" · " : "")+t(exercises[item.drill][0]);
       liveTask(item,score,get,picks[i].practice);
       renderThrows(score,side,i===active ? error : null,get);
+      // A completed visit already lists its darts. Reserve the extra cue for live throws and errors.
+      get("feedback").hidden = i !== active || (!error && s.cursor > 0 && !score.visit.length);
       if (i===active && draft.players[i].spoken && !quiet && !error)
         coach.update(item,score,side.completed.length,playerName(i));
     }

@@ -316,6 +316,13 @@ def verify_dual(page, origin):
         """Use the same dispatch as the phone and hardware bridge."""
         page.evaluate("keys => [...keys].forEach(k => DartScoratorHomeQuickActions.handleKey(k))", keys)
 
+    # Keep throw fields below the board and wide enough for a triple on either side.
+    card = page.locator('[data-state="waiting"]')
+    board = card.locator('[data-part="board"]').bounding_box()
+    boxes = card.locator('[data-part="boxes"]').bounding_box()
+    assert boxes["y"] >= board["y"] + board["height"]
+    assert boxes["width"] > card.bounding_box()["width"] * 0.8
+    expect(card.locator('[data-part="feedback"]')).to_be_hidden()
     enter("NF")
     expect(target).to_have_text("D16")
     page.tap('#tr-keys [data-key="Q"]')

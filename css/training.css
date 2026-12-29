@@ -432,39 +432,46 @@
 .tr-pair-side header span { flex:none; border-radius:2rem; background:#2b3c52; padding:.35em .8em; font-size:.88em; }
 .tr-pair-side[data-state=active] header span { background:var(--mint); color:#06291f; }
 .tr-pair-side [data-part=exercise] { text-align:left; padding-inline:1em; color:#c3d6e8; }
-.tr-pair-side-body { padding:0 1em .55em; flex:1; display:flex; flex-direction:column; justify-content:center; }
-.tr-pair-side-task { font-size:1.3em; display:flex; gap:.5em; justify-content:center; align-items:center; }
-.tr-pair-side-task span { color:var(--mint); }
-.tr-pair-side-task b { font-size:min(8.5vh,6vw); letter-spacing:-.04em; }
-.tr-pair-side-row { display:flex; justify-content:space-evenly; align-items:center; gap:1vw; margin-block:1vh; }
-.tr-pair-side-row [data-part=board] { width:min(16vw,20vh); flex:none; }
+/* Keep the target and its rule together. Each visit uses the full card width,
+   even when the two players have different board or checkout requirements. */
+.tr-pair-side-body { padding:0 1em .65em; flex:1; display:flex; flex-direction:column; }
+.tr-pair-side-row { flex:1; display:flex; justify-content:space-evenly; align-items:center; gap:1vw; margin-block:1.4vh; }
+.tr-pair-side-task { min-width:0; text-wrap:balance; }
+.tr-pair-side-task span { display:block; font-size:1.2em; color:var(--mint); }
+.tr-pair-side-task b { display:block; font-size:min(8vh,6vw); letter-spacing:-.04em; line-height:1.1; margin-block:.08em; }
+.tr-pair-side-task [data-part=tip] { font-size:.94em; }
+.tr-pair-side-row [data-part=board] { width:min(19vw,22vh); flex:none; }
 .tr-pair-side-row svg { width:100%; display:block; }
-.tr-pair-side-row [data-part=guide] { width:42%; }
+.tr-pair-side-row [data-part=guide] { width:48%; }
 .tr-pair-side-row [data-part=route] { display:block; color:#ffd084; margin-top:.5em; }
-.tr-pair-side-darts { flex:1; min-width:0; }
-.tr-pair-side .tr-meter { margin:1vh 0; }
+.tr-pair-side-darts { width:100%; max-width:42rem; margin-inline:auto; }
+.tr-pair-side .tr-meter { margin:.9vh 0 1.2vh; height:4px; }
 .tr-pair-side [data-part=fill] { height:100%; background:var(--mint); }
-.tr-pair-side [data-part=boxes] { display:grid; gap:.5vw; grid-template-columns:repeat(3,minmax(0,1fr)); }
-.tr-pair-side [data-part=boxes] span { display:grid; place-items:center; min-height:9vh; background:#0c1826; border:1px solid #425976; border-radius:10px; font-size:1.65em; }
+.tr-pair-side [data-part=boxes] { display:grid; gap:.6em; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.tr-pair-side [data-part=boxes] span { display:grid; place-items:center; min-height:7vh; background:#0c1826; border:1px solid #425976; border-radius:10px; font-size:1.65em; }
 .tr-pair-side [data-part=boxes] .tr-hit { color:var(--mint); border-color:currentColor; }
-.tr-pair-side [data-part=boxes] .tr-miss { font-size:.88em; }
+.tr-pair-side [data-part=boxes] .tr-miss { font-size:1.12em; }
 .tr-pair-side[data-state=active] [data-part=boxes] .tr-next-dart { background:#312d27; color:#ffda8b; border-color:currentColor; }
-.tr-pair-side footer { justify-content:center; background:#08131e66; min-height:2.6em; }
+/* Reserve room for feedback so the shared keypad stays still during a visit. */
+.tr-pair-side footer { flex-direction:column; justify-content:center; gap:.18em; background:#08131e66; min-height:3.3em; padding:.3em; font-size:.94em; }
+.tr-pair-side footer [data-part=previous] { color:#b5c8dc; }
+.tr-pair-side footer:has([data-part=result]:empty) > div:last-child { display:none; }
+.tr-pair-side footer:has([data-part=result]:empty):has([data-part=feedback][hidden]) { background:transparent; }
 .tr-pair-side [data-part=completed] { margin:auto 0; max-height:35vh; overflow:auto; }
 .tr-pair-side ol,#tr-summary .tr-pair-grid ol { padding:0; list-style:none; }
 .tr-pair-side li,#tr-summary .tr-pair-grid li { margin:.5em 0; }
 #tr-pair-live.is-expanded { grid-template-columns:1fr; }
 #tr-pair-live.is-expanded [data-state=complete] { display:none; }
 #tr-live:has(#tr-keys[hidden]) .tr-pair-side { min-height:78vh; font-size:clamp(1.1rem,1.8vw,2rem); }
-#tr-live:has(#tr-keys[hidden]) .tr-pair-side-row [data-part=board] { width:min(19vw,34vh); }
+#tr-live:has(#tr-keys[hidden]) .tr-pair-side-row [data-part=board] { width:min(22vw,36vh); }
 #tr-live:has(#tr-keys[hidden]) .tr-pair-side-task b { font-size:min(12vh,8vw); }
-#tr-live:has(#tr-keys[hidden]) [data-part=boxes] span { min-height:14vh; }
+#tr-live:has(#tr-keys[hidden]) [data-part=boxes] span { min-height:9vh; }
 @media(orientation:portrait) and (min-width:641px) {
   #tr-pair-live { grid-template-columns:1fr; }
   .tr-pair-side { display:grid; grid-template-columns:32% 1fr; align-items:center; }
-  .tr-pair-side header { flex-wrap:wrap; }
+  .tr-pair-side header { flex-direction:column; align-items:flex-start; align-self:end; }
   .tr-pair-side-body,.tr-pair-side [data-part=completed] { grid-column:2; grid-row:1/4; padding-block:.5rem; }
-  .tr-pair-side footer { flex-wrap:wrap; }
+  .tr-pair-side footer { grid-column:1; grid-row:3; align-self:start; }
   .tr-pair-side-row [data-part=board] { width:13vw; }
   #tr-live:has(#tr-keys[hidden]) .tr-pair-side { min-height:38vh; }
   .tr-pair-side [data-part=boxes] span { min-height:6vh; }
@@ -484,17 +491,17 @@
   .tr-pair-side-row [data-part=board] { width:min(25vw,12vh); }
   .tr-pair-side [data-part=boxes] span { min-height:6vh; font-size:1.2em; }
   .tr-pair-side [data-part=boxes] .tr-miss { font-size:.8em; }
-  .tr-pair-side footer { min-height:2em; font-size:.88rem; }
+  .tr-pair-side footer { min-height:3.4em; font-size:.88rem; }
   .tr-pair-side [data-part=guide] select { font-size:.84rem; padding-left:.35rem; }
   .tr-pair-side:not([data-state=active]) { order:1; }
   .tr-pair-side:not([data-state=active]) :is(.tr-pair-side-body,[data-part=completed]) { display:none; }
-  .tr-pair-side:not([data-state=active]) footer:has([data-part=result]:empty) { display:none; }
-  .tr-pair-side:not([data-state=active]) footer { font-size:.8rem; }
+  .tr-pair-side:not([data-state=active]) footer { min-height:1.9em; font-size:.8rem; }
+  #tr-live.tr-paired #tr-keys button { height:clamp(44px,5.9vh,65px); }
   .tr-pair-side:not([data-state=active]) footer [data-part=previous] { display:none; }
   .tr-pair-side:not([data-state=active]) [data-part=exercise] { padding:.1rem .6rem .3rem; font-size:.9rem; }
   #tr-live:has(#tr-keys[hidden]) .tr-pair-side { min-height:0; }
   #tr-live:has(#tr-keys[hidden]) .tr-pair-side[data-state=active] { min-height:60vh; }
   #tr-live:has(#tr-keys[hidden]) .tr-pair-side-row [data-part=board] { width:30vw; }
   #tr-live:has(#tr-keys[hidden]) .tr-pair-side-task b { font-size:13vw; }
-  #tr-live.tr-paired #tr-name { font-size:1rem; }
+  #tr-live.tr-paired #tr-name { max-width:100%; font-size:1rem; }
 }
