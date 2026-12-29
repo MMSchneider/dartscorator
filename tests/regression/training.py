@@ -287,6 +287,69 @@ def verify_progress(page, origin):
     page.close()
 
 
+def verify_dual(page, origin):
+    """Alternate through a short checkout, reload, finish separately and mirror a shuffled plan."""
+    page.add_init_script("localStorage.setItem('dartscorator-ui-language','en')")
+    page.goto(origin + "/index.html#training", wait_until="domcontentloaded")
+    page.select_option("#tr-player", "0")
+    # Keep an unrelated solo draft open while committing the paired results.
+    page.tap('[data-section="exercise"]')
+    page.tap('[data-single="double"]')
+    page.tap('#tr-keys [data-key="M"]')
+    page.tap("#tr-pause")
+    page.tap("#tr-dual")
+    players = page.locator('[data-pick="player"]')
+    choices = page.locator('[data-pick="mode"]')
+    players.nth(1).select_option("0")
+    expect(page.locator("#tr-pair-start")).to_be_disabled()
+    players.nth(1).select_option("guest2")
+    choices.first.select_option("safe")
+    choices.nth(1).select_option("double")
+    page.tap("#tr-pair-same")
+    expect(choices.nth(1)).to_be_hidden()
+    page.tap("#tr-pair-individual")
+    expect(choices.nth(1)).to_have_value("double")
+    page.tap("#tr-pair-start")
+    target = page.locator('[data-state="active"] [data-part="target"]')
+
+    def enter(keys):
+        """Use the same dispatch as the phone and hardware bridge."""
+        page.evaluate("keys => [...keys].forEach(k => DartScoratorHomeQuickActions.handleKey(k))", keys)
+
+    enter("NF")
+    expect(target).to_have_text("D16")
+    page.tap('#tr-keys [data-key="Q"]')
+    expect(target).to_have_text("32")
+    page.reload(wait_until="domcontentloaded")
+    page.tap("#tr-pair-start")
+    enter("RMMMNJMMMNK")
+    expect(target).to_have_text("D4")
+    expect(page.locator('[data-state="complete"]')).to_contain_text("3/3 finishes")
+    page.tap("#tr-expand")
+    expect(page.locator('[data-state="complete"]')).to_be_hidden()
+    enter("Q")
+    expect(target).to_have_text("50")
+    enter("RMMM")
+    page.tap("#tr-pair-undo")
+    expect(target).to_have_text("D4")
+    enter("M")
+    page.tap("#tr-pair-save")
+    page.tap("#tr-pair-same")
+    choices.first.select_option("random")
+    page.locator('[data-pick="minutes"]').first.fill("2")
+    page.tap('#tr-pair-start')
+    tasks = page.locator('[data-part="exercise"]')
+    assert tasks.first.inner_text() == tasks.nth(1).inner_text()
+    enter("M"*18)
+    page.tap("#tr-pair-save")
+    page.tap("#tr-solo")
+    page.tap("#tr-start")
+    expect(page.locator("#tr-count")).to_contain_text("1 / 9")
+    for key, drill in [("0", "safe"), ("guest2", "double")]:
+        entries = page.evaluate("key => JSON.parse(sessionStorage.getItem('dartscorator.starter.v1.'+key)).practice.progress.completed", key)
+        assert len(entries) == 2 and entries[1]["groups"][0]["item"]["drill"] == drill
+
+
 def verify_coaching(page, origin):
     """Simulate slow local TTS and browser playback without requiring an installed voice or speaker."""
     page.add_init_script("""
@@ -503,6 +566,7 @@ if __name__ == "__main__":
         verify_plan(browser.new_page(has_touch=True, viewport={"width": 360, "height": 800}), args.origin)
         verify_library(browser.new_page(has_touch=True, viewport={"width": 360, "height": 800}), args.origin)
         verify_progress(browser.new_page(has_touch=True, viewport={"width": 360, "height": 800}), args.origin)
+        verify_dual(browser.new_page(has_touch=True, viewport={"width": 1100, "height": 720}), args.origin)
         verify_coaching(browser.new_page(has_touch=True, viewport={"width": 360, "height": 800}), args.origin)
         verify_checkouts(browser.new_page(has_touch=True, viewport={"width": 360, "height": 800}), args.origin)
         verify_patterns(browser.new_page(has_touch=True, viewport={"width": 360, "height": 800}), args.origin)

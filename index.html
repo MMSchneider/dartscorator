@@ -577,6 +577,25 @@
         </div>
 
         <div class="tab-pane" id="pane-training" role="tabpanel" aria-labelledby="tab-training">
+          <div id="tr-modes" role="group" aria-label="Training">
+            <button type="button" class="btn" id="tr-solo" aria-pressed="true"><i class="fas fa-user" aria-hidden="true"></i> <span>Solo Training</span></button>
+            <button type="button" class="btn" id="tr-dual" aria-pressed="false" disabled><i class="fas fa-user-group" aria-hidden="true"></i> <span>Dual Training</span></button>
+          </div>
+          <section id="tr-pair-home" hidden>
+            <div class="tr-pair-bar">
+              <div class="tr-pair-actions" id="tr-pair-choice" role="group" aria-label="Training">
+                <button type="button" class="btn" aria-pressed="true" id="tr-pair-individual">Individual training</button>
+                <button type="button" class="btn" aria-pressed="false" id="tr-pair-same">Same training</button>
+              </div>
+              <div class="tr-pair-actions">
+                <button type="button" id="tr-pair-start" class="btn btn-success"></button>
+                <button type="button" id="tr-pair-end" class="btn btn-outline-warning" hidden></button>
+              </div>
+            </div>
+            <p id="tr-pair-help">Choose a session for each player. Take turns after each visit.</p>
+            <div class="tr-pair-grid" id="tr-pickers"></div>
+            <p role="status" id="tr-pair-message"></p>
+          </section>
           <div id="tr-home">
             <div class="tr-toolbar">
               <label><span>Player</span><select id="tr-player" class="form-select"><option value="0">Guest</option></select></label>
@@ -686,11 +705,14 @@
           </div>
           <section id="tr-live" hidden aria-label="Training">
             <div class="tr-livehead"><strong id="tr-name"></strong>
+              <button type="button" class="btn btn-outline-light" id="tr-expand" hidden></button>
               <button id="tr-keypad" class="btn btn-outline-light" aria-controls="tr-keys" aria-expanded="true">
                 <i class="fas fa-keyboard" aria-hidden="true"></i> <span>Keypad</span>
               </button>
               <button id="tr-voice" class="btn btn-outline-light" aria-label="Spoken coaching" aria-pressed="false"><i class="fas fa-volume-mute" aria-hidden="true"></i></button>
               <button class="btn btn-outline-light" id="tr-pause"><i class="fas fa-pause"></i> <span>Pause</span></button></div>
+            <div id="tr-pair-storage" role="status" hidden>Browser storage unavailable. Keep this page open.</div>
+            <div class="tr-pair-grid" id="tr-pair-live" hidden></div>
             <div class="tr-score">
               <div class="tr-aim" aria-live="polite" aria-atomic="true">
                 <div id="tr-label"></div><strong id="tr-target"></strong><div id="tr-tip"></div>
@@ -1191,6 +1213,8 @@
     <script src="./js/audio.js"></script>
     <script src="./js/displayAudio.js"></script>
     <script src="./js/trainingCoach.js"></script>
+    <script src="./js/trainingDual.js"></script>
+    <script src="./js/trainingDualView.js"></script>
     <script src="./js/training.js"></script>
     <script src="./js/homeQuickActions.js"></script>
     <script src="./js/statsMail.js"></script>

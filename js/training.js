@@ -62,7 +62,7 @@
     if (screen === "live") update();
   }
   $("speech").onchange = () => toggleVoice($("speech").checked);
-  $("voice").onclick = () => toggleVoice(!practice.spoken);
+  $("voice").onclick = () => dual.selected() ? dual.toggleVoice() : toggleVoice(!practice.spoken);
   window.addEventListener("pagehide",coach.reset);
   document.addEventListener("visibilitychange",() => { if (document.hidden) coach.reset(); });
 
@@ -70,7 +70,7 @@
   function store(key, value) {
     if (value !== undefined) memory.set(key, value);
     try {
-      const storage = key === "0" ? sessionStorage : localStorage;
+      const storage = ["0","guest2","pair-tab","pair-mode"].includes(key) ? sessionStorage : localStorage;
       if (value !== undefined) storage.setItem(prefix + key, JSON.stringify(value));
       else return JSON.parse(storage.getItem(prefix + key));
     } catch {
@@ -244,9 +244,9 @@
   const historyView = window.TrainingProgressView({$,t,h,fmt,esc,exercises,instructions,start,single});
 
   /** Explain the actual focus, using counts from the selected matches or confirmed practice. */
-  function focusReason(reason, item) {
+  function focusReason(reason, item, owner = practice) {
     if (!reason.kind) return explanation(reason);
-    if (reason.kind === "rotation") return t(practice.progress.completed.length ?
+    if (reason.kind === "rotation") return t(owner.progress.completed.length ?
       "This time, the plan favours a less recent exercise." : "Start with a balanced plan. Your next session will use your results.");
     if (reason.kind === "accuracy") return t("You hit {target} on {hits} of {tries} darts in your last three sessions on that target.",
       {target:(item.drill === "adaptive" ? "D" : "")+reason.field,hits:reason.hits,tries:reason.tries});
@@ -322,7 +322,7 @@
     coach.reset();
     screen = "home";
     document.body.classList.remove("training-live");
-    $("home").hidden = false;
+    $("home").hidden = dual.selected();
     $("live").hidden = $("summary").hidden = true;
     showPlan();
   }
@@ -371,6 +371,7 @@
     const generation = ++rosterRequest;
     ++request;
     $("status").textContent = t("Loading players…");
+    $("dual").disabled = true;
     $("start").disabled = true;
     $("player").disabled = true;
     try {
@@ -392,7 +393,10 @@
       selectPlayer($("player").value || "0");
       failure();
     } finally {
-      if (generation === rosterRequest) $("start").disabled = $("player").disabled = false;
+      if (generation === rosterRequest && active()) {
+        $("dual").disabled = $("start").disabled = $("player").disabled = false;
+        dual.roster(player);
+      }
     }
   }
 
@@ -563,8 +567,7 @@
   }
 
   /** Draw the numbered sector or exact ring in board order. Only internal drill targets reach this SVG. */
-  function drawBoard(target) {
-    const board = $("board");
+  function drawBoard(target, board) {
     board.hidden = target == null;
     if (board.hidden || board.dataset.target === String(target)) return;
     board.dataset.target = target;
@@ -593,18 +596,18 @@
   }
 
   /** Keep the completed visit visible until its successor ends, including across plan blocks. */
-  function visitHistory(previous) {
-    $("previous").textContent = previous ? t("Last visit") : t("Ready to throw");
-    if (!previous) { $("result").textContent = ""; return; }
+  function visitHistory(previous, get = $) {
+    get("previous").textContent = previous ? t("Last visit") : t("Ready to throw");
+    if (!previous) { get("result").textContent = ""; return; }
     const {darts,round,drill} = previous;
     const hits = (starter.numbered.includes(drill) && drill !== "neighbour") || starter.exact.includes(drill);
     const outcome = round.start != null ? t(round.won ? "Checkout" : round.bust ? "Bust" : "Unfinished") :
       hits ? t(round.score === 1 ? "1 hit" : "{n} hits",{n:round.score}) : t("{n} points",{n:round.score});
-    $("result").textContent = darts.map(notation).join("  ·  ") + "   →   " + outcome;
+    get("result").textContent = darts.map(notation).join("  ·  ") + "   →   " + outcome;
   }
 
   /** Keep requested fields separate from the actual visit boxes, even when the target changes per dart. */
-  function liveTask(item,result) {
+  function liveTask(item,result,get = $, profile = practice) {
     const {darts,rounds,target,checkout,total,hits,limit,longest} = result;
     const id = item.drill;
     const aim = starter.numbered.includes(id) || starter.exact.includes(id);
@@ -620,11 +623,11 @@
       threshold ? t("In three darts") : id === "bull" ? t("Outer +1 · Inner +2") :
       id === "first" ? t("Throw all three darts") :
       goal !== null ? t(id === "beat" ? "Beat Ø {n}" : "Beat {n} points",{n:goal}) : t("Visit points");
-    $("label").textContent = t(label);
-    $("tip").textContent = tip;
-    $("fill").style.width = 100 * (checkout ? rounds.length * 3 + result.visit.length : darts.length) / limit + "%";
-    drawBoard(aim || id === "bull" ? target : null);
-    $("target").textContent = target;
+    get("label").textContent = t(label);
+    get("tip").textContent = tip;
+    get("fill").style.width = 100 * (checkout ? rounds.length * 3 + result.visit.length : darts.length) / limit + "%";
+    drawBoard(aim || id === "bull" ? target : null,get("board"));
+    get("target").textContent = target;
     const visit = t("Visit {n}", {n:rounds.length+1}) + " / " + limit/3;
     const points = t("{n} points", {n:total});
     let status = visit + " · " + (checkout ? t(item.rule + " out") : points);
@@ -637,20 +640,20 @@
       const current = id === "beat" ? (rounds.length ? fmt(total / rounds.length) : "–") : total;
       status = visit + " · " + (id === "beat" ? "Ø " : "") + current + " / " + (goal ?? t("Baseline"));
     }
-    $("count").textContent = status;
-    $("guide").hidden = !checkout;
-    if (checkout) showRoute(target,3-result.visit.length,item.rule);
+    get("count").textContent = status;
+    get("guide").hidden = !checkout;
+    if (checkout) showRoute(target,3-result.visit.length,item.rule,get,profile);
   }
 
   /** Use the replayed leave even after a miss, bust or correction. Keep advice out of recorded darts. */
-  function showRoute(score,darts,rule) {
-    const mode = $("guidance").value;
+  function showRoute(score,darts,rule,get,profile) {
+    const mode = get("guidance").value;
     const personal = mode === "personal";
     const hint = mode === "off" ? {route:[]} :
-      window.TrainingCheckout.suggest(score,darts,rule,personal ? practice.progress : null);
+      window.TrainingCheckout.suggest(score,darts,rule,personal ? profile.progress : null);
     const {route,standard,evidence} = hint;
-    $("route").textContent = route.map(label => /^\d+$/.test(label) ? "S"+label : label).join(" → ");
-    $("basis").textContent = mode === "off" ? "" : !route.length ? t("No finish this visit") :
+    get("route").textContent = route.map(label => /^\d+$/.test(label) ? "S"+label : label).join(" → ");
+    get("basis").textContent = mode === "off" ? "" : !route.length ? t("No finish this visit") :
       evidence ? t("Drills · {a} {hits}/{n} · {b} {base}/{n}", {
         a:route.at(-1), b:standard.at(-1), hits:evidence.hits, base:evidence.baseline, n:evidence.tries
       }) : personal ? t("Using standard route") : "";
@@ -698,7 +701,7 @@
     if (run?.done) return summary(planSummary(run.completed));
     const item = run?.item || session;
     const result = run?.score || starter.progress(session);
-    const { darts, hits, visit, rounds, checkout, feedback } = result;
+    const { darts, hits, rounds, checkout } = result;
     const basic = item.drill === "starter";
     const previous = results[starter.identity(item)];
     const last = previous?.baseline === item.baseline ? previous : null;
@@ -721,43 +724,38 @@
     $("live").hidden = false;
     liveTask(item,result);
     if (practice.spoken === true && !correcting && !error) coach.update(item,result,run?.completed.length || 0);
-    [...$("boxes").children].forEach((box,i) => {
+    renderThrows(result,run,error);
+    multiplierKeys(session.multiplier);
+  }
+
+  /** Render only this player's throws, including the previous visit across block boundaries. */
+  function renderThrows(result,run,error,get = $) {
+    const {darts,visit,feedback} = result;
+    [...get("boxes").children].forEach((box,i) => {
       box.textContent = visit[i] ? notation(visit[i]) : "–";
       box.classList.toggle("tr-next-dart", i === visit.length);
       box.classList.toggle("tr-miss", visit[i]?.[0] === 0);
       box.classList.toggle("tr-hit", !!visit[i] && !!result.marks[darts.length-visit.length+i]);
     });
     const prior = run?.completed.at(-1);
-    visitHistory(result.previousVisit || prior?.previousVisit);
+    visitHistory(result.previousVisit || prior?.previousVisit,get);
     const prev = darts.at(-1) || prior?.last;
     const message = darts.length ? feedback : prior?.feedback;
-    $("feedback").textContent = error ? t(error) : !prev ? t("Enter the field you hit.") :
+    get("feedback").textContent = error ? t(error) : !prev ? t("Enter the field you hit.") :
       message ? t("Last dart: {dart} · {result}", { dart: notation(prev), result: t(message) }) :
       t("Last dart: {dart}", {dart:notation(prev)});
-    for (const [key,m] of [["N",2],["O",3]]) $("keys").querySelector(`[data-key="${key}"]`).setAttribute("aria-pressed", String(session.multiplier === m));
+  }
+
+  /** Reflect the active player's pending multiplier on the single shared keypad. */
+  function multiplierKeys(multiplier) {
+    for (const [key,m] of [["N",2],["O",3]]) $("keys").querySelector(`[data-key="${key}"]`).setAttribute("aria-pressed", String(multiplier === m));
   }
 
   /** A completed session is committed once, after the opportunity to undo the last dart. */
   function finish(repeat) {
     const completed = session;
-    if (completed.plan) {
-      const rounds = plans.progress(completed).completed;
-      progress.record(practice.progress,progress.summarise(completed,rounds));
-      const scores = rounds.map(score => {
-        starter.confirm(practice,completed.plan.blocks[score.index].drill,score);
-        const {total,clean,longest,visits} = score;
-        return {total,clean,longest,visits};
-      });
-      previousPlan = {plan:completed.plan, scores};
-      recentSingle = null;
-    } else {
-      const score = starter.progress(completed);
-      progress.record(practice.progress,progress.summarise(completed,[score]));
-      starter.confirm(practice,completed.drill,score);
-      const {total,clean,longest} = score;
-      recentSingle = {drill:completed.drill, rule:completed.rule, ...starter.settings(completed)};
-      results[starter.identity(completed)] = { total, clean, longest, baseline:completed.baseline };
-    }
+    ({previousPlan,recentSingle,results} = window.TrainingDual.confirm(
+      {practice,previousPlan,recentSingle,results},completed));
     session = null;
     edited = null;
     persist();
@@ -768,7 +766,9 @@
 
   /** Use one input path for touch, keyboard activation, phone and the existing start-page bridge. */
   function input(key) {
-    if (!session || screen === "home" || !active()) return;
+    if (!active()) return;
+    if (dual.selected()) return dual.input(key);
+    if (!session || screen === "home") return;
     if (screen === "summary" && key !== "Q") {
       if (key === "R") finish(false);
       return;
@@ -855,7 +855,14 @@
   $("group").onchange = library;
   $("restart").onclick = () => discard(true);
   $("abandon").onclick = () => discard(false);
-  $("pause").onclick = () => { home(); $("start").focus(); };
+  const dual = window.TrainingDualView({$,t,h,esc,api,store,exercises,instructions,visitBudget,
+    liveTask,renderThrows,multiplierKeys,outcome,focusReason,visitHistory,storageFailed:()=>volatile,
+    refreshSolo:()=>selectPlayer(player)});
+  $("pause").onclick = () => {
+    if (dual.selected()) return dual.pause();
+    home();
+    $("start").focus();
+  };
   $("start").onclick = () => start();
   $("player").onchange = () => selectPlayer($("player").value);
   $("mode").onchange = $("period").onchange = loadStats;
@@ -875,7 +882,7 @@
   });
   buildKeys();
   window.DartTraining = { active, key: input };
-  window.addEventListener("online", () => { if (active() && screen === "home") enter(true); });
+  window.addEventListener("online", () => { if (active() && screen === "home" && !dual.selected()) enter(true); });
   window.addEventListener("offline", () => { if (active()) failure(); });
 
   /** Match remains the default. Bootstrap owns focus, visibility and arrow-key navigation. */
@@ -885,6 +892,7 @@
     else {
       ++request;
       ++rosterRequest;
+      if (dual.selected()) dual.pause();
       if (screen !== "home") home();
     }
     window.DartScoratorHomeQuickActions?.refresh();

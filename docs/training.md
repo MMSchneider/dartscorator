@@ -22,6 +22,17 @@ Pause or leave the tab to resume later. Undo and redo cross visits, rounds and b
 
 The browser stores the draft, redo history, practice summaries, level settings, last confirmed plan with its round results and most recent standalone result per drill and applicable out rule under `dartscorator.starter.v1.` by player ID. Guest results use tab storage. Blocked storage limits recovery to the current page. Once loaded, practice can continue during a connection loss. There is no cross-device sync, database migration or rollback step. Reverting the feature leaves only browser keys that older builds ignore.
 
+## Dual Training
+
+Open **Training → Dual Training** and choose two different players. You can use two guest slots. Both players practise on one board, with separate progress and no winner or ranking.
+
+- **Individual training** starts with a recommendation for each player based on their own available history. Each can choose a different duration, random plan or single exercise.
+- **Same training** gives both players the exact session shown for player one, including targets, difficulty and any shuffled exercise order. Switching back before starting restores player two’s choices.
+
+Each player can set checkout hints and spoken coaching independently. The highlighted player throws first and uses the shared keypad. Turns switch after each visit, including an early checkout or bust. On smaller screens the waiting player’s panel shrinks to make room for the current task. Undo follows the last dart across turn changes.
+
+If one player finishes first, the other can keep throwing and expand their panel. Choose **Save results** when both finish. To stop earlier, pause and choose **End session** to save completed work and discard the unfinished session. If neither has finished, **Abandon session** discards both. Pausing keeps the paired draft separate from solo drafts. A paired draft with a guest lasts only in the current tab. With two saved players it stays in this browser.
+
 ## Personal plans
 
 Choose 5, 10, 20, 30 or 60 minutes, or enter 1–180 whole minutes under **Custom**. Times are estimates. The planner budgets one three-visit round per two minutes, rounding down with a minimum of one round. Play ends after the final visit regardless of entry speed. A checkout or bust can end a visit early.
@@ -136,6 +147,8 @@ The preview explains the main focus. Open **Rules and swaps** for evidence behin
 - The previous main exercise moves behind other candidates, then unused slots rotate through less recently played exercises. Refreshing the preview does not advance this rotation. Repeating a saved plan preserves its exact fields, difficulty and rules.
 
 ## Browser regression
+
+The Training regression also checks independent exercises, a shared shuffled plan, undo across turns, resuming after reload, finishing separately and preserving a solo draft. Run `node tests/js/training_dual_test.js` to check visit order and corrections across exercise combinations.
 
 With a disposable SQLite database, start the built server with `DARTSCORATOR_PUBLIC_WEB=1` and `DARTSCORATOR_DB_PATH` set. Run `python tests/regression/training.py http://127.0.0.1:3000 PATH_TO_SAME_DATABASE` with the regression Playwright dependencies. Add `--channel chrome` to use installed Chrome. Include at least one saved player to cover switching profiles and retrying an Insights request. The regression plays a multi-block plan via the web controls and a second browser context running the phone keypad. It also retries a phone press, opens and completes all 20 exercises, checks corrections, restart, abandonment, per-player progress, exact repeat and adaptive levels, and compares competitive rows before and after. Run `node tests/js/training_progress_test.js` for the history and boundary cases. For estimated patterns, seed at least 30 qualifying visits across three games with the same rules. The regression checks the displayed counts against the selected player’s API response and exercises the keyboard controls. With sufficient saved history the test also compares the displayed recommendation with the API and plays each linked drill.
 

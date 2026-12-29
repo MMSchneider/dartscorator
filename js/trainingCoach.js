@@ -47,7 +47,7 @@
     return rounds.length ? ["score",rounds.at(-1).score] : ["points"];
   }
 
-  /** Use only deterministic drill fields and completed visit scores, never user-entered names. */
+  /** Build the cue from deterministic drill fields. Dual mode adds the active player separately. */
   function phrase([kind,n], german) {
     const words = {
       checkout:[n+" remaining.", "Rest "+n+"."],
@@ -81,7 +81,7 @@
     }
 
     /** Reuse a clip for up to ten minutes, shorter than the server's fifteen-minute expiry. */
-    async function speak(message, signal, deadline) {
+    async function speak(message, signal, deadline, player) {
       const timer = setTimeout(() => {
         if (!signal.aborted) { cancel(); status(true); }
       }, lifetime);
@@ -94,7 +94,7 @@
         }
         const {voice,volume,german,audible} = cached;
         if (!audible || !audio) return status(true);
-        const text = phrase(message,german);
+        const text = (player ? player + ". " : "") + phrase(message,german);
         const language = german ? "Deutsch" : "English";
         const key = JSON.stringify([voice,language,text]);
         const saved = clips.get(key);
@@ -117,10 +117,10 @@
       }
     }
 
-    /** Called after rendering. Drop rapid changes instead of building a backlog. */
-    function update(item,result,round) {
+    /** Called after rendering. Optional dual player names distinguish turns. Drop rapid changes to prevent a backlog. */
+    function update(item,result,round,player = "") {
       const message = cue(item,result);
-      const identity = JSON.stringify([round,item.drill,result.rounds.length,message]);
+      const identity = JSON.stringify([player,round,item.drill,result.rounds.length,message]);
       if (identity === previous) return;
       previous = identity;
       cancel();
@@ -128,7 +128,7 @@
       if (now < nextAt || document.hidden) return;
       nextAt = now + interval;
       pending = new AbortController();
-      void speak(message,pending.signal,now+lifetime);
+      void speak(message,pending.signal,now+lifetime,player);
     }
     return {update,reset,cancel};
   }

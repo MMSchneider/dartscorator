@@ -138,5 +138,19 @@ async function verify() {
   audio.unlock();
   assert.equal(played.length,3);
   coach.reset();
+  coach.update({drill:"pressure"},{target:62,rounds:[],checkout:true},0,"Alice");
+  await flush();
+  assert.equal(requests.at(-1).text,"Alice. 62 remaining.");
+  const old = requests.at(-1);
+  coach.reset();
+  coach.update({drill:"pressure"},{target:62,rounds:[],checkout:true},0,"Bob");
+  await flush();
+  assert.ok(old.signal.aborted);
+  assert.equal(requests.at(-1).text,"Bob. 62 remaining.");
+  coach.reset();
+  old.deliver();
+  requests.at(-1).deliver();
+  await flush();
+  assert.equal(played.length,3);
 }
 verify().catch(error=>{console.error(error);process.exitCode=1;});
