@@ -19,7 +19,9 @@
 /** Optional, local spoken practice cues. No dependency on match state or commentary. */
 (() => {
   "use strict";
-  const interval = 2500, lifetime = 4000;
+  // CPU-only Kokoro can take six seconds just to generate a short cue.
+  // Allow time for playback too. Target changes still cancel immediately.
+  const interval = 2500, lifetime = 12000;
   const clips = new Map();
 
   /** Follow the training voice and shared output limits, independent of X01 speech and event mutes. */

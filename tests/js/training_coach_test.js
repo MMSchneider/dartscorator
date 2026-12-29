@@ -103,7 +103,7 @@ async function verify() {
   coach.reset();
   await update(61,"pressure");
   assert.equal(requests.at(-1).text,"61 remaining.");
-  now += 4001;
+  now += 12001;
   requests.at(-1).deliver();
   await flush();
   assert.equal(played.length,3);
@@ -152,5 +152,15 @@ async function verify() {
   requests.at(-1).deliver();
   await flush();
   assert.equal(played.length,3);
+
+  // A CPU-generated clip can take longer than four seconds on the board host.
+  coach.reset();
+  await update("D12");
+  now += 6000;
+  requests.at(-1).deliver();
+  await flush();
+  assert.equal(played.length,4);
+  assert.equal(status.at(-1),false);
+  coach.reset();
 }
 verify().catch(error=>{console.error(error);process.exitCode=1;});
