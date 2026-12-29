@@ -103,7 +103,7 @@
         if (!score.done) return {done:false, item, index, repeat, score, completed, offset};
         offset += score.darts.length;
         completed.push({index, samples:score.samples, visits:score.rounds.length, total:score.total, clean:score.clean, longest:score.longest,
-          last:score.darts.at(-1), feedback:score.feedback});
+          last:score.darts.at(-1), feedback:score.feedback, previousVisit:score.previousVisit});
       }
     }
     return {done:true, completed, offset};

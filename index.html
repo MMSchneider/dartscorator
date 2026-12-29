@@ -610,7 +610,7 @@
                   <input id="tr-speech" type="checkbox" aria-describedby="tr-speech-info">
                   <span>Spoken coaching</span>
                 </label>
-                <small id="tr-speech-info">Uses the AI score voice on this browser. Check Settings → Sounds if silent.</small>
+                <small id="tr-speech-info">Choose your voice in Settings → Training.</small>
                 <ol class="tr-sequence"></ol>
                 <p class="tr-rule">Three darts per number. Any multiplier counts as one hit.</p>
                 <details id="tr-options">
@@ -683,10 +683,16 @@
           </div>
           <section id="tr-live" hidden aria-label="Training">
             <div class="tr-livehead"><strong id="tr-name"></strong>
+              <button id="tr-keypad" class="btn btn-outline-light" aria-controls="tr-keys" aria-expanded="true">
+                <i class="fas fa-keyboard" aria-hidden="true"></i> <span>Keypad</span>
+              </button>
               <button id="tr-voice" class="btn btn-outline-light" aria-label="Spoken coaching" aria-pressed="false"><i class="fas fa-volume-mute" aria-hidden="true"></i></button>
               <button class="btn btn-outline-light" id="tr-pause"><i class="fas fa-pause"></i> <span>Pause</span></button></div>
             <div class="tr-score">
-              <div aria-live="polite"><div class="tr-caption" id="tr-label">Target</div><strong id="tr-target"></strong></div>
+              <div class="tr-aim" aria-live="polite" aria-atomic="true">
+                <div id="tr-label"></div><strong id="tr-target"></strong><div id="tr-tip"></div>
+              </div>
+              <div id="tr-board" aria-hidden="true"></div>
               <div id="tr-guide" hidden>
                 <select id="tr-guidance" class="form-select" aria-label="Checkout guidance">
                   <option value="standard">Standard route</option>
@@ -695,9 +701,11 @@
                 </select>
                 <div role="status" aria-atomic="true"><strong id="tr-route"></strong><small id="tr-basis"></small></div>
               </div>
-              <div class="tr-visit"><div id="tr-count"></div><div id="tr-boxes"><span></span><span></span><span></span></div>
+              <div class="tr-visit"><div id="tr-count"></div>
+                <div class="tr-meter"><div id="tr-fill"></div></div><div id="tr-boxes"><span></span><span></span><span></span></div>
                 <div role="status" id="tr-feedback"></div></div>
             </div>
+            <div id="tr-history-line"><span id="tr-previous"></span><strong id="tr-result"></strong></div>
             <div id="tr-keys" role="group" aria-label="Scoring keypad"></div>
           </section>
           <section id="tr-summary" class="tr-panel" hidden tabindex="-1"></section>

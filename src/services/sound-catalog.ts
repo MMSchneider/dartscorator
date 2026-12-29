@@ -23,7 +23,7 @@ import { basename, join } from "node:path";
 import { jsonObject, legacyTruthy } from "../api/request-json.js";
 import { alsaMixerState } from "./alsa-mixer.js";
 import { readJsonFile } from "./json-file.js";
-import { configuredScoreVoice, localTtsConfig, ttsEngines } from "./player-name-tts.js";
+import { configuredScoreVoice, localSpeechVoices, localTtsConfig, ttsEngines, validTrainingVoice } from "./player-name-tts.js";
 import { classicCaller, libraryRelative, soundFiles, soundVolume, type SoundFile, type SoundSettings } from "./sound-library.js";
 
 /** Callers share event IDs and labels across recorded, synthesized and custom sound choices. */
@@ -226,6 +226,8 @@ export async function buildSoundList(
     name_tts_engines: ttsEngines,
     score_tts_voice: configuredScoreVoice(settings, tts),
     score_tts_voices: tts.voices,
+    training_tts_voice: validTrainingVoice(settings._training_tts_voice) ? settings._training_tts_voice : "auto",
+    training_tts_voices: localSpeechVoices(),
     output,
     volume: soundVolume(settings._volume) ?? 100,
     x01_sound: x01SoundPreferences(settings),

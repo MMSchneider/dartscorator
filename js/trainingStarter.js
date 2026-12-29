@@ -163,6 +163,8 @@
     const darts = [], rounds = [], samples = {}, marks = [];
     let start = drill === "pressure" ? 61 : drill === "ladder" ? 32 : fields[0];
     let left = start, visit = [], total = 0, streak = 0, longest = 0, clean = 0;
+    // Retain the actual visit across automatic advances, including one-dart busts and checkouts.
+    let previousVisit = null;
     let feedback = "", done = false;
     const multiplier = drill === "triple" ? 3 : exact.includes(drill) ? 2 : 0;
     const requested = () => drill === "clock" ? total + 1 : drill === "switch" ? targets[visit.length] : fields[rounds.length];
@@ -228,6 +230,7 @@
         rounds.push({score:hits[index]});
         done = clockDone || (drill === "sudden" && !reached);
       }
+      previousVisit = {darts:visit, round:rounds.at(-1), drill};
       visit = [];
       done ||= rounds.length === limit/3;
     }
@@ -236,7 +239,7 @@
     const target = done ? undefined : checkout ? left : multiplier ? (multiplier === 2 ? "D" : "T")+requested() :
       numbered.includes(drill) ? requested() : drill === "bull" ? "Bull" :
       ["minimum","consistency","sudden"].includes(drill) ? floor()+"+" : hits[rounds.length];
-    return {hits,darts,total,target,visit,rounds,feedback,checkout,clean,longest,done,samples,marks,limit};
+    return {hits,darts,total,target,visit,previousVisit,rounds,feedback,checkout,clean,longest,done,samples,marks,limit};
   }
 
   const starter = { board, neighbours, targets, numbers, restore, press, progress, identity, drills, validLog,

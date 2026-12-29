@@ -33,6 +33,12 @@ function play(drill, keys, options = {}) {
   return enter(engine.restore({drill,...options}),keys);
 }
 
+// Only darts from the last closed visit belong in the recap, including short checkouts and busts.
+assert.deepEqual(play("ladder","NFM").previousVisit.darts, [[16,2]]);
+assert.deepEqual(play("ladder","OJM").previousVisit.darts, [[20,3]]);
+assert.equal(play("starter","JJJQ").previousVisit, null);
+assert.equal(play("starter","JJJQRI").previousVisit.round.score, 3);
+
 assert.equal(engine.drills.length,21); // Includes the original starter.
 for (const drill of engine.drills) {
   const state = engine.restore({drill});

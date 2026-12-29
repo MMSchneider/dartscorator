@@ -28,7 +28,7 @@ import { dirname, join, resolve } from "node:path";
 import type { CoreConfig } from "../configuration/core-config.js";
 import { HttpError } from "../server/http-error.js";
 import { desktopSettingsDirectory } from "../services/host-files.js";
-import { nameVoiceProvider } from "../services/player-name-tts.js";
+import { nameVoiceProvider, validTrainingVoice } from "../services/player-name-tts.js";
 import { callerPacks } from "../services/sound-catalog.js";
 import { uiPreferencesFile, normalizeUiPreferences } from "../services/ui-preferences.js";
 import { classicCaller, maxSoundBytes, migrateSoundLibrary, soundName, withSoundLibrary } from "../services/sound-library.js";
@@ -155,6 +155,9 @@ function validateSounds(input: unknown): Record<string, unknown> {
   }
   if (sound._name_tts_engine != null && !["piper", "kokoro"].includes(String(sound._name_tts_engine))) {
     throw new HttpError(400, "Invalid name audio engine in the backup.");
+  }
+  if (sound._training_tts_voice != null && !validTrainingVoice(sound._training_tts_voice)) {
+    throw new HttpError(400, "Invalid training voice in the backup.");
   }
   for (const [engine, voice] of Object.entries(object(sound._score_tts_voices) ?? {})) {
     if (typeof voice !== "string" || nameVoiceProvider(voice)?.engine !== engine) {

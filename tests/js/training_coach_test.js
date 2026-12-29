@@ -29,7 +29,7 @@ const flush = () => new Promise(resolve=>setImmediate(resolve));
 async function verify() {
   let now = 100000, fail = false, blocked = false;
   const requests = [], played = [], stopped = [], status = [];
-  const sound = {volume:50, name_tts_engine:"piper",x01_sound:{muted_events:[]}};
+  const sound = {volume:50, training_tts_voice:"de_DE-thorsten-high",x01_sound:{muted_events:[]}};
   const game = {speechType:"AI",speechLanguage:"Deutsch"};
   const file = "php/audio/announceScoreAI.php?clip="+"a".repeat(32);
   const window = {TrainingStarter:engine};
@@ -49,6 +49,7 @@ async function verify() {
     fetch:async (url,options) => {
       if (fail) throw new Error("offline");
       if (!options.method) return {ok:true,json:()=>url.includes("sounds.php") ? sound : game};
+      assert.equal(options.body.get("action"),"training");
       return new Promise(resolve=>requests.push({text:options.body.get("text"),signal:options.signal,
         deliver:()=>resolve({ok:true,json:()=>({file})})}));
     },
@@ -91,7 +92,8 @@ async function verify() {
   assert.equal(requests.length,2);
   coach.reset();
 
-  sound.score_tts_voice = "en_US-lessac-medium";
+  sound.training_tts_voice = "af_heart";
+  sound.score_tts_voice = "de_DE-thorsten-high";
   await update("D4");
   assert.equal(requests.at(-1).text,"Double 4.");
   coach.cancel();
@@ -106,13 +108,12 @@ async function verify() {
   await flush();
   assert.equal(played.length,3);
   const count = requests.length;
-  for (const mode of ["off","WAV","Hybrid"]) {
-    game.speechType = mode;
-    coach.reset();
-    await update("D16");
-    assert.equal(status.at(-1),true);
-  }
-  game.speechType = "AI";
+  sound.training_tts_voice = "off";
+  coach.reset();
+  await update("D16");
+  assert.equal(status.at(-1),true);
+  sound.training_tts_voice = "af_heart";
+  game.speechType = "off";
   sound.volume = 0;
   coach.reset();
   await update("D16");
@@ -120,10 +121,11 @@ async function verify() {
   sound.x01_sound.muted_events.push("checkout");
   coach.reset();
   await update(32,"pressure");
+  assert.equal(requests.at(-1).text,"32 remaining.");
   fail = true;
   coach.reset();
   await update("T20","triple");
-  assert.equal(requests.length,count);
+  assert.equal(requests.length,count+1);
   fail = false;
   blocked = true;
   coach.reset();

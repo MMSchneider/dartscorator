@@ -102,6 +102,35 @@ test("desktop login and fullscreen update separate installed flags", async t => 
   assert.equal(await readFile(join(flags, "desktop-fullscreen"), "utf8"), "1");
 });
 
+test("training speech selects its own provider and leaves score calls unchanged", async t => {
+  const data = await mkdtemp(join(tmpdir(), "dart-training-"));
+  const db = new DatabaseSync(":memory:");
+  migrateDatabase(db);
+  t.after(async () => { db.close(); await rm(data, { recursive:true, force:true }); });
+  const request = await serve(t, loadConfig({ DARTS_DATA_DIR:data, DARTS_SOUND_LIBRARY_DIR:join(data,"library") }), db);
+  const synthesis = require("../../dist/core/src/services/player-name-synthesis.js");
+  const clips = require("../../dist/core/src/services/score-clips.js");
+  const spoken = [];
+  t.mock.method(synthesis, "synthesizeLocalSpeech", async (_, voice) => { spoken.push(voice); return Buffer.alloc(0); });
+  t.mock.method(clips, "storeScoreClip", async () => "sample.wav");
+  const choose = voice => request("/php/sounds.php", {
+    method:"POST", body:new URLSearchParams({action:"training_tts_voice",voice}),
+  });
+  const say = action => request("/php/audio/announceScoreAI.php", {
+    method:"POST", body:new URLSearchParams({action, language:"Deutsch", text:"Test"}),
+  });
+  assert.equal((await say("training")).status, 200);
+  assert.equal((await choose("invalid")).status, 400);
+  const saved = await (await choose("bf_emma")).json();
+  assert.equal(saved.training_tts_voice, "bf_emma");
+  assert.equal(saved.name_tts_engine, "piper");
+  assert.equal((await say("training")).status, 200);
+  assert.equal((await choose("off")).status, 200);
+  assert.equal((await say("training")).status, 400);
+  assert.equal((await say("score")).status, 200);
+  assert.deepEqual(spoken, ["de_DE-thorsten-high", "bf_emma", "de_DE-thorsten-high"]);
+});
+
 test("name preview tokens expire and only match their session, name and voice", (t) => {
   let now = 1000;
   t.mock.method(Date, "now", () => now);

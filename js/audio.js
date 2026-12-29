@@ -25,8 +25,8 @@ function germanSpeech(settings, language) {
 }
 
 /** Memoise one announcement for retries. Abort generation on cancellation or expiry (epoch ms).
- * A missing clip lets callers choose a recording or continue silently. */
-function localSpeechClip(language) {
+ * The training action selects the independent coaching voice. A missing clip lets callers choose a recording or continue silently. */
+function localSpeechClip(language, action) {
   let file;
   return async (text, signal, expiresAt = Infinity) => {
     if (file !== undefined) return file;
@@ -36,9 +36,11 @@ function localSpeechClip(language) {
     signal?.addEventListener("abort", stop, { once: true });
     const timer = setTimeout(stop, Math.min(55000, Math.max(0, expiresAt - Date.now())));
     try {
+      const body = new URLSearchParams({ text, language: language || "English" });
+      if (action) body.set("action", action);
       const response = await fetch("./php/audio/announceScoreAI.php", {
         method: "POST",
-        body: new URLSearchParams({ text, language: language || "English" }),
+        body,
         signal: controller.signal,
       });
       const data = await response.json();

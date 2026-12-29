@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Sounds tab: select a caller pack and assign event sounds from the pack or shared library.
+// Sounds and Training tabs: select a caller pack and assign event sounds from the pack or shared library.
 // Both installation modes use the same sound settings URL and event playback in js/game.js.
 (function () {
   const API = "./php/sounds.php";
@@ -38,6 +38,8 @@
   const playerNamesRow = document.getElementById("sound-player-names-row");
   const playerNames = document.getElementById("sound-player-names");
   const nameTts = document.getElementById("sound-name-tts");
+  const trainingVoice = document.getElementById("training-voice");
+  const trainingSave = document.getElementById("training-save");
   const scoreVoice = document.getElementById("speech-voice");
   const benchmark = document.getElementById("speech-benchmark");
   const benchmarkStatus = document.getElementById("speech-benchmark-status");
@@ -105,7 +107,12 @@
     return json;
   }
 
+  /** Render the shared sound catalogue, including providers outside the active match engine. */
   function render(state) {
+    const choices = [["auto", "Automatic · UI language"], ["off", "Off"],
+      ...state.training_tts_voices.map(({id, label, engine}) => [id, state.name_tts_engines[engine] + " · " + label])];
+    trainingVoice.innerHTML = choices.map(([id,label]) => option(id,label,state.training_tts_voice)).join("");
+    trainingVoice.disabled = false;
     activeCaller = state.caller.id;
     callerOptions.innerHTML = state.callers.map((pack) => `
       <label class="form-check form-check-inline">
@@ -384,11 +391,13 @@
     }
   }
 
+  /** Refresh both tabs on startup and after restoring a backup. */
   async function load() {
     try {
       render(await request("list"));
     } catch (error) {
       eventPanels.forEach((panel) => { panel.innerHTML = ""; });
+      trainingSave.textContent = error.message;
       showMessage(`Could not load the sounds: ${error.message}`, "danger");
     }
   }
@@ -500,6 +509,21 @@
     showSpeechMode(e.target.value);
     saveAnnouncement({ speechType: e.target.value });
   });
+  // Report errors inside the active tab and restore the last saved choice on failure.
+  trainingVoice.addEventListener("change", async () => {
+    trainingVoice.disabled = true;
+    trainingSave.textContent = "";
+    const data = new FormData();
+    data.append("voice", trainingVoice.value);
+    try {
+      render(await request("training_tts_voice", data));
+      trainingSave.textContent = "Saved";
+    } catch (error) {
+      trainingSave.textContent = error.message;
+      await load();
+    }
+  });
+
   scoreVoice.addEventListener("change", () => saveSpeechSetting("score_tts_voice", "voice", scoreVoice.value));
 
   callerField.addEventListener("change", async (e) => {

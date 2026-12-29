@@ -48,9 +48,9 @@
     button.dataset.silent = String(silent);
     button.firstElementChild.className = "fas " + (enabled && !silent ? "fa-volume-up" : "fa-volume-mute");
     button.setAttribute("aria-describedby","tr-speech-info");
-    button.title = t(silent ? "Voice unavailable. Check AI speech and volume in Settings → Sounds." : "Spoken coaching");
+    button.title = t(silent ? "Voice unavailable. Check Settings → Training and master volume." : "Spoken coaching");
     $("speech-info").textContent = silent ? button.title :
-      t("Uses the AI score voice on this browser. Check Settings → Sounds if silent.");
+      t("Choose your voice in Settings → Training.");
   }
 
   /** Save opt-in per profile. A live toggle may announce the current task without entering a dart. */
@@ -484,6 +484,21 @@
     window.DartHeatmap.draw(report.querySelector(".dart-heatmap"), s.bins);
   }
 
+  /** Hide only the touch controls. External inputs keep using the same replay and correction path. */
+  function showKeypad(visible) {
+    $("keys").hidden = !visible;
+    $("keypad").setAttribute("aria-expanded",String(visible));
+    $("keypad").title = t(visible ? "Hide Keypad" : "Show Keypad");
+  }
+  const keypadPreference = "dartscorator.training.keypad";
+  try { showKeypad(localStorage.getItem(keypadPreference) !== "hidden"); }
+  catch { showKeypad(true); }
+  $("keypad").onclick = () => {
+    showKeypad($("keys").hidden);
+    try { localStorage.setItem(keypadPreference,$("keys").hidden ? "hidden" : "shown"); }
+    catch { /* The switch still works when browser storage is disabled. */ }
+  };
+
   /** Keep one persistent keypad so progress updates never move focus between darts. */
   function buildKeys() {
     const keys = [...starter.numbers].map((key,i) => [key, String(i + 1)]);
@@ -530,15 +545,68 @@
     return outcome(item,result);
   }
 
+  /** Draw the numbered sector or exact ring in board order. Only internal drill targets reach this SVG. */
+  function drawBoard(target) {
+    const board = $("board");
+    board.hidden = target == null;
+    if (board.hidden || board.dataset.target === String(target)) return;
+    board.dataset.target = target;
+    const field = Number(String(target).replace(/^[DT]/,""));
+    const ring = String(target)[0];
+    const green = "#65f6ca";
+    const sectors = starter.board.map((n,i) => {
+      const active = n === field;
+      const base = i%2 ? "#526983" : "#1d3148";
+      const band = i%2 ? "#326863" : "#944855";
+      // Each 18° slice runs clockwise from nine degrees before the numbered spoke.
+      const wedge = (radius,color) => {
+        const x = radius*Math.sin(Math.PI/20), y = -radius*Math.cos(Math.PI/20);
+        return `<path fill="${color}" d="M0 0 L${-x} ${y} A${radius} ${radius} 0 0 1 ${x} ${y}Z"/>`;
+      };
+      const single = active && !["D","T"].includes(ring) ? green : base;
+      return `<g transform="rotate(${i*18})">
+        ${wedge(84,active && ring !== "T" ? green : band)}${wedge(76,single)}
+        ${wedge(53,active && ring !== "D" ? green : band)}${wedge(45,single)}
+        <text transform="translate(0 -94) rotate(${-i*18})" dy="4" fill="${active ? green : "#d3dfee"}">${n}</text></g>`;
+    });
+    board.innerHTML = `<svg viewBox="-106 -106 212 212" text-anchor="middle" font-size="12" font-weight="700">
+      <circle r="105" fill="#08131f"/>${sectors.join("")}
+      <circle r="10" fill="${target === "Bull" ? green : "#326863"}"/>
+      <circle r="5" fill="${target === "Bull" ? "#fff" : "#944855"}"/></svg>`;
+  }
+
+  /** Keep the completed visit visible until its successor ends, including across plan blocks. */
+  function visitHistory(previous) {
+    $("previous").textContent = previous ? t("Last visit") : t("Ready to throw");
+    if (!previous) { $("result").textContent = ""; return; }
+    const {darts,round,drill} = previous;
+    const hits = (starter.numbered.includes(drill) && drill !== "neighbour") || starter.exact.includes(drill);
+    const outcome = round.start != null ? t(round.won ? "Checkout" : round.bust ? "Bust" : "Unfinished") :
+      hits ? t(round.score === 1 ? "1 hit" : "{n} hits",{n:round.score}) : t("{n} points",{n:round.score});
+    $("result").textContent = darts.map(notation).join("  ·  ") + "   →   " + outcome;
+  }
+
   /** Keep requested fields separate from the actual visit boxes, even when the target changes per dart. */
   function liveTask(item,result) {
     const {darts,rounds,target,checkout,total,hits,limit,longest} = result;
     const id = item.drill;
     const aim = starter.numbered.includes(id) || starter.exact.includes(id);
     const threshold = ["minimum","consistency","sudden"].includes(id);
-    $("label").textContent = id === "switch" ? "20 → 19 → 18" :
-      t(checkout ? "Remaining" : aim || threshold || id === "bull" ? "Target" :
-        id === "first" ? "First dart" : "Visit points");
+    const exact = starter.exact.includes(id);
+    const goal = item.baseline == null ? null : fmt(item.baseline / (id === "beat" ? 3 : 1));
+    const label = checkout ? "Check out" : exact ? (id === "triple" ? "Hit the triple" : "Hit the double") :
+      aim ? "Hit the number" : threshold ? "Score at least" : id === "bull" ? "Aim for" :
+      id === "first" ? "First dart scores" : "Score as much as possible";
+    const tip = checkout ? t(item.rule + " out") : id === "switch" ? "20 → 19 → 18" :
+      id === "neighbour" ? t("Neighbours cost 1 point") : id === "clock" ? t("Hit to advance") :
+      exact ? t("Exact hits only") : aim ? t("Any multiplier counts") :
+      threshold ? t("In three darts") : id === "bull" ? t("Outer +1 · Inner +2") :
+      id === "first" ? t("Throw all three darts") :
+      goal !== null ? t(id === "beat" ? "Beat Ø {n}" : "Beat {n} points",{n:goal}) : t("Visit points");
+    $("label").textContent = t(label);
+    $("tip").textContent = tip;
+    $("fill").style.width = 100 * (checkout ? rounds.length * 3 + result.visit.length : darts.length) / limit + "%";
+    drawBoard(aim || id === "bull" ? target : null);
     $("target").textContent = target;
     const visit = t("Visit {n}", {n:rounds.length+1}) + " / " + limit/3;
     const points = t("{n} points", {n:total});
@@ -550,8 +618,7 @@
     else if (aim && id !== "neighbour") status = t(total === 1 ? "{n} / 9 darts · 1 hit" : "{n} / 9 darts · {hits} hits", {n:darts.length,hits:total});
     else if (id === "beat" || id === "best") {
       const current = id === "beat" ? (rounds.length ? fmt(total / rounds.length) : "–") : total;
-      const goal = item.baseline == null ? t("Baseline") : fmt(item.baseline / (id === "beat" ? 3 : 1));
-      status = visit + " · " + (id === "beat" ? "Ø " : "") + current + " / " + goal;
+      status = visit + " · " + (id === "beat" ? "Ø " : "") + current + " / " + (goal ?? t("Baseline"));
     }
     $("count").textContent = status;
     $("guide").hidden = !checkout;
@@ -639,9 +706,12 @@
     if (practice.spoken === true && !correcting && !error) coach.update(item,result,run?.completed.length || 0);
     [...$("boxes").children].forEach((box,i) => {
       box.textContent = visit[i] ? notation(visit[i]) : "–";
+      box.classList.toggle("tr-next-dart", i === visit.length);
+      box.classList.toggle("tr-miss", visit[i]?.[0] === 0);
       box.classList.toggle("tr-hit", !!visit[i] && !!result.marks[darts.length-visit.length+i]);
     });
     const prior = run?.completed.at(-1);
+    visitHistory(result.previousVisit || prior?.previousVisit);
     const prev = darts.at(-1) || prior?.last;
     const message = darts.length ? feedback : prior?.feedback;
     $("feedback").textContent = error ? t(error) : !prev ? t("Enter the field you hit.") :
@@ -691,7 +761,7 @@
     persist();
     if (key === "Q" || key === "R") coach.cancel();
     update(error,key === "Q" || key === "R");
-    if (correcting) $("keys").firstElementChild.focus();
+    if (correcting) ($("keys").hidden ? $("keypad") : $("keys").firstElementChild).focus();
   }
 
   /** Resume only the displayed player's draft. No ordinary game settings or checkpoints are written. */
@@ -705,7 +775,7 @@
     document.body.classList.add("training-live");
     update();
     window.scrollTo(0,0);
-    if (screen === "live") $("keys").firstElementChild.focus({preventScroll:true});
+    if (screen === "live") ($("keys").hidden ? $("keypad") : $("keys").firstElementChild).focus({preventScroll:true});
   }
   /** Update only a preview. The selected minutes never impose a live time limit. */
   function duration() {

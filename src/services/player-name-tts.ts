@@ -45,6 +45,11 @@ export function localSpeechVoices() {
     Object.entries(nameVoices[engine].voices).map(([id, label]) => ({ id, label, engine })));
 }
 
+/** Training may follow the UI language or use any installed provider independently of matches. */
+export function validTrainingVoice(value: unknown): value is string {
+  return typeof value === "string" && (value === "auto" || value === "off" || !!nameVoiceProvider(value));
+}
+
 /** Read the selected engine from sound settings, defaulting to Piper when no supported engine is configured. */
 export async function playerNameTtsConfig(dataDirectory: string) {
   return localTtsConfig(await readSoundSettings(dataDirectory));

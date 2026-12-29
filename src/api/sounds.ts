@@ -25,7 +25,7 @@ import { Router, raw } from "express";
 import type { CoreConfig } from "../configuration/core-config.js";
 import { HttpError } from "../server/http-error.js";
 import { alsaMixerSet } from "../services/alsa-mixer.js";
-import { localTtsConfig, ttsEngines } from "../services/player-name-tts.js";
+import { localTtsConfig, ttsEngines, validTrainingVoice } from "../services/player-name-tts.js";
 import {
   activeCaller, buildSoundList, callerEventFiles, callerPacks, callerScores, isX01SoundEvent,
   outputModes, scoreModes, soundEvents, x01SoundPreferences, type CallerPack,
@@ -129,6 +129,12 @@ async function changePreferences(
       const engine = form.get("engine");
       if (!engine || !Object.hasOwn(ttsEngines, engine)) throw new HttpError(400, "Unknown name audio engine.");
       settings._name_tts_engine = engine;
+      break;
+    }
+    case "training_tts_voice": {
+      const voice = form.get("voice");
+      if (!validTrainingVoice(voice)) throw new HttpError(400, "Unknown training voice.");
+      settings._training_tts_voice = voice;
       break;
     }
     case "score_tts_voice": {

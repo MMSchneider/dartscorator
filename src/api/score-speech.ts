@@ -22,7 +22,7 @@ import { Router } from "express";
 import type { CoreConfig } from "../configuration/core-config.js";
 import { HttpError } from "../server/http-error.js";
 import { synthesizeLocalSpeech } from "../services/player-name-synthesis.js";
-import { configuredNameVoice, configuredScoreVoice, localTtsConfig } from "../services/player-name-tts.js";
+import { configuredNameVoice, configuredScoreVoice, localTtsConfig, nameVoiceProvider } from "../services/player-name-tts.js";
 import { readScoreClip, scoreClipRoute, storeScoreClip } from "../services/score-clips.js";
 import { readSoundSettings } from "../services/sound-library.js";
 import { formFields, queryField, smallFormBody } from "./request-form.js";
@@ -32,6 +32,14 @@ const germanVoice = "de_DE-thorsten-high";
 /** Resolve the configured voice and preserve the original benchmark and zero-score phrases. */
 function scoreSpeechInput(form: Map<string, string>, settings: Record<string, unknown>) {
   const action = form.get("action") ?? "score";
+  // Training has its own global mute and provider. Never use a client-supplied model path.
+  if (action === "training") {
+    const choice = settings._training_tts_voice ?? "auto";
+    const voice = choice === "auto" ? (form.get("language") === "Deutsch" ? germanVoice : "en_US-ryan-high") : choice;
+    const tts = typeof voice === "string" && nameVoiceProvider(voice);
+    if (!tts || typeof voice !== "string") throw new HttpError(400, "Training speech unavailable.");
+    return { tts, voice, voiceLabel: tts.voiceLabel, text: announcementText(form) };
+  }
   if (action !== "score" && action !== "benchmark") throw new HttpError(400, "Unknown speech action.");
   const tts = localTtsConfig(settings);
   const voices: Record<string, string> = tts.voices;
@@ -44,11 +52,17 @@ function scoreSpeechInput(form: Map<string, string>, settings: Record<string, un
       : "One hundred and eighty! The next player requires one hundred and seventy.";
     return { tts, voice, voiceLabel: voices[voice], text };
   }
+  const input = announcementText(form);
+  const text = input === "0" ? (german ? "Keine Punkte!" : "No score!") : input;
+  return { tts, voice, voiceLabel: voices[voice], text };
+}
+
+/** Apply the same length and control-character limits to all local speech. */
+function announcementText(form: Map<string, string>) {
   // Match PHP's ASCII trim and count Unicode code points when checking the original length limit.
   const input = (form.get("text") ?? "").replace(/^[\0\t\n\v\r ]+|[\0\t\n\v\r ]+$/g, "");
   if (!/^[^\p{C}]{1,512}$/u.test(input)) throw new HttpError(400, "Enter up to 512 characters of announceable text.");
-  const text = input === "0" ? (german ? "Keine Punkte!" : "No score!") : input;
-  return { tts, voice, voiceLabel: voices[voice], text };
+  return input;
 }
 
 /** Register score synthesis and read-only GET/HEAD delivery for its expiring WAVs. */

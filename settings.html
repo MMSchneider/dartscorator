@@ -67,6 +67,12 @@
           </button>
         </li>
         <li class="nav-item" role="presentation">
+          <button class="nav-link" id="tab-training" data-bs-toggle="tab" data-bs-target="#pane-training"
+            type="button" role="tab" aria-controls="pane-training">
+            <i class="fas fa-crosshairs me-2" aria-hidden="true"></i>Training
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
           <a class="settings-page-link" href="commentary.html">
             <i class="fas fa-comment-dots me-2" aria-hidden="true"></i>Commentary
           </a>
@@ -211,6 +217,17 @@
                 <div class="panel-hint mb-0">Version <span data-app-version>1.0.0</span> - dubmajor.de - 2026 Mike Schneider</div>
               </div>
             </div>
+          </section>
+        </div>
+
+        <div class="tab-pane fade" id="pane-training" role="tabpanel" aria-labelledby="tab-training">
+          <section class="panel">
+            <h2 class="panel-title">Spoken coaching</h2>
+            <p class="panel-hint mt-2">Choose a local voice for training on all devices. Match announcements stay unchanged.</p>
+            <label class="form-label" for="training-voice">Training voice (TTS)</label>
+            <select class="form-select" id="training-voice" disabled></select>
+            <p class="panel-hint mt-3">Enable spoken coaching for your player in Training. Master volume and board mute still apply.</p>
+            <div id="training-save" role="status"></div>
           </section>
         </div>
 
