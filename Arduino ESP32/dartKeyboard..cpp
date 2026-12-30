@@ -69,6 +69,7 @@
 #endif
 
 #include <Arduino.h>
+#include <atomic>
 
 // S3 uses BLE, not BluetoothSerial. Set all radio options to 0 for USB only.
 // ArduinoOTA uses keypad-secrets.h. Settings updates use the USB-paired
@@ -93,11 +94,10 @@ static_assert(sizeof(OTA_PASSWORD) >= 17, "Use at least 16 characters for OTA");
 #endif
 #if DARTKEYBOARD_BLE
 #include <NimBLEDevice.h>
-#include <atomic>
 #endif
 
 // These exact identifiers bind the release to the chip, display and radio build.
-#define KEYPAD_VERSION "1.1.0"
+#define KEYPAD_VERSION "1.1.1"
 #if CONFIG_IDF_TARGET_ESP32S3
 #if DARTKEYBOARD_DISPLAY
 #define KEYPAD_TARGET "DartKeyboard-S3-TFT"
@@ -133,7 +133,22 @@ void booting();
 
 static WebSocketsClient wlan;
 static String keypadId, wlanToken;
-static bool wlanReady = false;
+// Only the wireless task touches the WebSocket after startup. Only the Arduino
+// loop handles the matrix, panel, display and USB. Zero means unauthenticated.
+static std::atomic<uint32_t> wlanSession{0};
+/** A connection tag prevents delayed commands or keys crossing a reconnect. */
+struct WirelessCommand { uint32_t session; char text[513]; };
+/** A single key or a panel status line. Keys expire after 250 ms, never retry. */
+struct WirelessMessage { uint32_t session, created; char text[40]; };
+static QueueHandle_t toPanel, toServer;
+
+/** Hand a fresh message to the radio without waiting for TCP or free queue space. */
+static void queueWireless(uint32_t session, const char *text) {
+    if (!session) return;
+    WirelessMessage msg{session, millis(), {}};
+    strlcpy(msg.text, text, sizeof(msg.text));
+    xQueueSend(toServer, &msg, 0);
+}
 /** True while a serial host owns scoring. WLAN stays connected for pairing and updates. */
 static bool wiredFallback = false;
 // A manual WLAN preference only takes effect after authentication. USB remains a rescue path.
@@ -215,13 +230,13 @@ static void uploadBlock(uint8_t *bytes, size_t count) {
 /** Authenticate after every reconnect. Only the server acknowledgement enables scoring. */
 static void wlanEvent(WStype_t type, uint8_t *payload, size_t length) {
     if (type == WStype_DISCONNECTED) {
-        wlanReady = false;
+        wlanSession = 0;
 #if DARTKEYBOARD_WLAN_UPDATE
         cancelUpload();
 #endif
     }
     if (type == WStype_CONNECTED) {
-        wlanReady = false;
+        wlanSession = 0;
         String auth = "{\"type\":\"auth\",\"id\":\"" + keypadId + "\",\"token\":\"" + wlanToken + "\"";
 #if DARTKEYBOARD_WLAN_UPDATE
         auth += updateCapability();
@@ -230,25 +245,62 @@ static void wlanEvent(WStype_t type, uint8_t *payload, size_t length) {
         wlan.sendTXT(auth);
     }
 #if DARTKEYBOARD_WLAN_UPDATE
-    if (wlanReady && type == WStype_BIN) uploadBlock(payload, length);
+    if (wlanSession && type == WStype_BIN) uploadBlock(payload, length);
 #endif
     if (type == WStype_TEXT && length <= 512) {
         String line(reinterpret_cast<const char *>(payload), length);
         if (line == "ready") {
-            wlanReady = true;
-            String report = panelReport();
-            wlan.sendTXT(report);
-        }
-        else if (wlanReady && line.startsWith("DS:panel:")) applyPanel(line);
+            static uint32_t generation = 0;
+            if (++generation == 0) ++generation;
+            wlanSession = generation;
+        } else if (!wlanSession) return;
 #if DARTKEYBOARD_WLAN_UPDATE
-        else if (wlanReady && line.startsWith("OTA:")) {
+        else if (line.startsWith("OTA:")) {
             if (!beginUpload(line.substring(4))) {
                 cancelUpload();
                 wlan.disconnect();
             }
+            return;
         }
 #endif
-        else if (wlanReady && (!wiredFallback || preferWlan)) handleJSONCommand(line);
+        WirelessCommand cmd{wlanSession.load(), {}};
+        line.toCharArray(cmd.text, sizeof(cmd.text));
+        xQueueSend(toPanel, &cmd, 0);
+    }
+}
+
+/** Keep blocking DNS, TCP retries and OTA writes off the keypad scan loop.
+ * The WebSockets client can spend five seconds connecting to an offline scorer. */
+static void wirelessTask(void *) {
+    for (;;) {
+        static uint32_t lastJoin = 0;
+        if (WiFi.isConnected()) {
+            lastJoin = millis();
+            wlan.loop();
+            WirelessMessage msg;
+            while (xQueueReceive(toServer, &msg, 0)) {
+                if (msg.session != wlanSession.load()) continue;
+                if (!msg.text[1] && millis() - msg.created > 250) continue;
+                wlan.sendTXT(msg.text);
+            }
+#if DARTKEYBOARD_WLAN_UPDATE
+            if (remainingBytes && millis() - lastBlock > 20000) {
+                cancelUpload();
+                wlan.disconnect();
+            }
+#endif
+        } else {
+            if (wlanSession) {
+                wlanSession = 0;
+                wlan.disconnect();
+            }
+            // Auto-reconnect alone may miss an AP that was absent at boot.
+            if (millis() - lastJoin >= 15000) {
+                lastJoin = millis();
+                WiFi.reconnect();
+            }
+        }
+        vTaskDelay(1);
     }
 }
 
@@ -274,6 +326,10 @@ static void startWlan() {
     wlan.onEvent(wlanEvent);
     wlan.setReconnectInterval(3000);
     wlan.enableHeartbeat(15000, 5000, 3);
+    toPanel = xQueueCreate(8, sizeof(WirelessCommand));
+    toServer = xQueueCreate(8, sizeof(WirelessMessage));
+    // If RAM is exhausted, keep USB usable with the saved pairing intact.
+    if (toPanel && toServer) xTaskCreate(wirelessTask, "keypad-wlan", 8192, nullptr, 1, nullptr);
 }
 
 /** USB-only provisioning. Never echo secrets or interpret wireless feedback as setup. */
@@ -457,10 +513,7 @@ static void applyPanel(const String &line, bool restore) {
     FastLED.setBrightness(brightness);
     fill_solid(leds, NUM_LEDS, CRGB(rDefault, gDefault, bDefault));
     refreshStrip();
-    if (wlanReady) {
-        String report = panelReport();
-        wlan.sendTXT(report);
-    }
+    if (wlanSession) queueWireless(wlanSession.load(), panelReport().c_str());
 }
 #endif
 
@@ -629,14 +682,16 @@ const size_t JSON_BUFFER_SIZE = 500;
 static Stream *wiredHost = nullptr;
 static uint32_t wiredSeen = 0;
 
-/** Unpaired keypads retain legacy serial output, even without bridge probes. */
-static bool usbEnabled() {
 #if DARTKEYBOARD_WLAN
-    return wlanToken.isEmpty() || (wiredFallback && !(preferWlan && wlanReady));
-#else
-    return true;
-#endif
+/** An authenticated wireless session can supersede a live USB bridge only by preference.
+ * Unpaired keypads retain legacy serial output, even without bridge probes. */
+static bool usbEnabled(uint32_t session = wlanSession.load()) {
+    return wlanToken.isEmpty() || (wiredFallback && !(preferWlan && session));
 }
+#else
+/** Wired-only builds do not need a bridge probe. */
+static bool usbEnabled() { return true; }
+#endif
 
 /** Release a stale host after three missed five-second probes. Unsigned subtraction
  * tolerates millis() wraparound. Never replay a key on the other transport. */
@@ -670,7 +725,7 @@ static void serialLine(Stream &port, const String &line) {
     }
     if (probe) {
 #if DARTKEYBOARD_WLAN
-        const char *route = wiredFallback && usbEnabled() ? "fallback" : wlanReady ? "wlan" : usbEnabled() ? "usb" : "waiting";
+        const char *route = wiredFallback && usbEnabled() ? "fallback" : wlanSession ? "wlan" : usbEnabled() ? "usb" : "waiting";
 #if DARTKEYBOARD_BLE
         if (bleSubscribed) route = "ble";
 #endif
@@ -696,7 +751,7 @@ static void showConnection(bool pressed) {
     static bool done = false;
     Route route = Route::Wired;
 #if DARTKEYBOARD_WLAN
-    if (!usbEnabled()) route = wlanReady ? Route::Wireless : Route::Waiting;
+    if (!usbEnabled()) route = wlanSession ? Route::Wireless : Route::Waiting;
 #endif
 #if DARTKEYBOARD_BLE
     if (bleSubscribed) route = Route::Bluetooth;
@@ -760,27 +815,13 @@ void loop()
 #endif
 
 #if DARTKEYBOARD_WLAN
-    if (!wlanToken.isEmpty()) {
-        static uint32_t lastJoin = 0;
-        if (WiFi.isConnected()) {
-            lastJoin = millis();
-            wlan.loop();
-#if DARTKEYBOARD_WLAN_UPDATE
-            if (remainingBytes && millis() - lastBlock > 20000) {
-                cancelUpload();
-                wlan.disconnect();
-            }
-#endif
-        } else {
-            if (wlanReady) {
-                wlanReady = false;
-                wlan.disconnect();
-            }
-            // Auto-reconnect alone may miss an AP that was absent at boot.
-            if (millis() - lastJoin >= 15000) {
-                lastJoin = millis();
-                WiFi.reconnect();
-            }
+    if (toPanel) {
+        WirelessCommand cmd;
+        if (xQueueReceive(toPanel, &cmd, 0) && cmd.session == wlanSession.load()) {
+            String line(cmd.text);
+            if (line == "ready") queueWireless(cmd.session, panelReport().c_str());
+            else if (line.startsWith("DS:panel:")) applyPanel(line);
+            else if (!wiredFallback || preferWlan) handleJSONCommand(line);
         }
     }
 #endif
@@ -807,15 +848,22 @@ void loop()
             pressed = true;
             char key = (char)e.bit.KEY;
 #if DARTKEYBOARD_WLAN
-            // Only a server acknowledgement enables WLAN delivery.
-            if (wlanReady && !usbEnabled()) wlan.sendTXT(reinterpret_cast<uint8_t *>(&key), 1);
+            // Take one routing snapshot so a concurrent disconnect cannot duplicate a key.
+            const uint32_t session = wlanSession.load();
+            const bool wired = usbEnabled(session);
+            if (session && !wired) {
+                const char text[] = {key, 0};
+                queueWireless(session, text);
+            }
+#else
+            const bool wired = true;
 #endif
 #if DARTKEYBOARD_BLE
             if (bleSubscribed)
                 keyNotifications->notify(reinterpret_cast<uint8_t *>(&key), 1);
             else
 #endif
-            if (usbEnabled()) {
+            if (wired) {
                 // Older bridges do not probe. Retain dual-port output until a host identifies itself.
                 if (wiredHost) wiredHost->println(key);
                 else {

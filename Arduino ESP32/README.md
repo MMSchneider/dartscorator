@@ -47,6 +47,12 @@ When both links are online, select **USB serial** or **WLAN** as the preferred c
 
 The full keypad pulses amber while trying to reach the configured WLAN server. Three flashes indicate the active route. Green means the server accepted the keypad, blue means USB serial is ready, and purple means Bluetooth subscribed on a BLE build. A keypress ends the connected animation early. Blue alone does not confirm a game has selected the keypad.
 
+### USB while a paired server is offline
+
+Starting with 1.1.1, a separate task handles Wi-Fi and WebSocket retries. A connection timeout no longer pauses key scanning, USB probes or LED feedback. The keypad discards wireless keys older than 250 ms before sending and never forwards them to a new connection. No pairing reset is needed for USB fallback.
+
+To check recovery, leave the access point on, stop the paired scorer and connect a USB bridge. Press keys throughout at least three retry cycles (30 seconds). Verify that the bridge receives each press once and that the LEDs respond during reconnects. Restart the scorer and check that no previous key is replayed. With USB preferred, stop the bridge and allow 15 seconds for the authenticated wireless link to take over.
+
 ### Using two wired keypads
 
 1. In **Settings → Keypad**, use **Add USB keypad** once for each serial adapter. The bridge remembers each port independently. Switching between the UART and native USB sockets on an S3 changes the adapter identity. Add the new adapter if needed.
@@ -106,7 +112,7 @@ Install **WebSockets by Markus Sattler (Links2004) 2.7.2** in Arduino Library Ma
 
 Use a trusted private network. The device uses plain WebSocket on the app port. A random device token travels over this connection, so a network observer could reuse it. The server stores its digest, the name and the separate firmware authorization key in `DARTS_DATA_DIR/wlan-keypads.json`, outside the game database. Keep that file for upgrades. Setup requires local loopback access. The device stores its profile in NVS. A new profile replaces the prior profile immediately, even if the new network is unavailable.
 
-The server checks liveness every 15 seconds and drops stale sockets after 45–60 seconds without a pong. The keypad retries WLAN in the background. Throws are never buffered or sent over multiple routes. Check the online state after an outage and enter missed throws manually. To remove the saved WLAN profile and re-enable BLE on supported builds use the USB wizard's **Restore USB / BLE** button, then **Forget** the unassigned entry to revoke server access. Forget alone cannot erase a remote device.
+The server checks liveness every 15 seconds and drops stale sockets after 45–60 seconds without a pong. The keypad retries WLAN in the background. Throws are never replayed after reconnection or sent over multiple routes. Check the online state after an outage and enter missed throws manually. To remove the saved WLAN profile and re-enable BLE on supported builds use the USB wizard's **Restore USB / BLE** button, then **Forget** the unassigned entry to revoke server access. Forget alone cannot erase a remote device.
 
 For hardware acceptance, pair two units, leave them idle, then press one key on each and verify one throw on the intended board. Cycle power and restart the access point. Confirm that assignments and LED feedback return and that no stale throws appear.
 
