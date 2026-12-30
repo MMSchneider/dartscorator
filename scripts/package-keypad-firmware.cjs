@@ -50,6 +50,6 @@ for (const [environment, target] of [
 fs.mkdirSync(directory, { recursive: true });
 fs.mkdirSync(release);
 for (const [target, bytes] of images) fs.writeFileSync(path.join(release, target + "-" + version + ".bin"), bytes);
-for (const name of ["dartKeyboard..cpp", "platformio.ini", "README.md"]) fs.copyFileSync(path.join(source, name), path.join(release, name));
+for (const name of ["dartKeyboard..cpp", "platformio.ini", "README.md", "SOLDERING.md"]) fs.copyFileSync(path.join(source, name), path.join(release, name));
 fs.copyFileSync(path.join(root, "LICENSE"), path.join(release, "LICENSE"));
 fs.writeFileSync(catalog, JSON.stringify(latest, null, 2) + "\n");

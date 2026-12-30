@@ -164,8 +164,8 @@
   /** Keep completed checks across inventory refreshes without persisting stale versions between visits. */
   const releases = new Map();
 
-  /** Offer only a device-reported build. USB and Bluetooth use verified application downloads. */
-  function firmwareControls(row, pad, install) {
+  /** Offer verified installers only for an identified keypad and a strictly newer release. */
+  function firmwareControls(row, pad, installers = {}) {
     const api = window.KeypadFirmware;
     const line = document.createElement("div");
     line.className = "d-flex flex-wrap gap-2 align-items-center small";
@@ -177,7 +177,7 @@
     }
     const installed = api.valid(pad.version) ? pad.version : "";
     const info = document.createElement("span");
-    info.textContent = pad.target + " · Installed " + (installed ? "v" + installed : "version unknown");
+    info.textContent = pad.target + " · " + (installed ? t("Installed") + " v" + installed : t("Version unknown"));
     const result = document.createElement("span");
     result.setAttribute("role", "status");
     /** Create a non-submitting control with a single in-flight action. */
@@ -199,11 +199,13 @@
       line.replaceChildren(info, check, result);
       if (!entry) return;
       const order = api.compare(entry.version, installed);
-      result.textContent = order === 0 ? "Up to date" : order < 0 ? "Installed version is newer" :
-        (order === null ? "Latest v" : "Update available · v") + entry.version;
+      result.textContent = order === 0 ? t("Up to date") : order < 0 ? t("Installed version is newer") :
+        (order === null ? t("Latest") : t("Update available")) + " · v" + entry.version;
       if (order !== null && order <= 0) return;
-      line.append(action(install ? "Install via WLAN" : "Download for USB", async () => {
-        result.textContent = "Verifying download…";
+      const methods = order === null ? [] : Object.entries(installers);
+      if (!methods.length) methods.push(["Download for USB", null]);
+      for (const [label, install] of methods) line.append(action(t(label), async () => {
+        result.textContent = t("Verifying download…");
         const file = await api.download(entry);
         if (!line.isConnected) return;
         result.textContent = "Verified v" + entry.version;
@@ -216,9 +218,10 @@
         result.textContent = "Application image · Use USB with the matching partition layout.";
       }));
     }
-    const check = action("Check for updates", async () => {
+    const check = action(t("Check for updates"), async () => {
+      releases.delete(pad.target);
       display();
-      result.textContent = "Checking GitHub…";
+      result.textContent = t("Checking GitHub…");
       const entry = await api.check(pad.target);
       releases.set(pad.target, entry);
       display(entry);
@@ -583,20 +586,29 @@
 
     let flashing = false;
     /** Validate before pausing scoring. The second click grants Web Serial a fresh user gesture. */
-    async function prepareUsb(usb, file) {
-      if (file.size > 0x1f0000 || !/\.bin$/i.test(file.name)) throw Error("Select the matching application firmware.bin.");
+    async function prepareUsb(usb, file, version) {
+      const api = window.KeypadFirmware;
+      if (file.size > 0x640000 || !/\.bin$/i.test(file.name)) throw Error("Select the matching application firmware.bin.");
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (!await window.KeypadFirmware.classicImage(bytes, usb.target))
-        throw Error("Choose " + usb.target + " firmware.bin v1.1.0 or newer. Factory images are not accepted.");
+      const embedded = await api.usbVersion(bytes, usb.target);
+      const classic = usb.target.startsWith("DartKeyboard-Classic-");
+      const migrate = classic && api.compare(usb.version, "1.1.0") < 0;
+      if (!embedded || (version && (embedded !== version || !api.valid(usb.version) || api.compare(version, usb.version) <= 0)) ||
+          (classic && api.compare(embedded, "1.1.0") < 0))
+        throw Error("Choose a matching application image. Classic keypads require v1.1.0 or newer.");
       const button = document.createElement("button");
       button.className = "btn btn-primary ms-2";
-      button.textContent = "Choose USB port";
-      status.textContent = file.name + " · Keep power connected. Back up flash before changing partitions.";
+      button.textContent = t("Choose USB port");
+      status.textContent = file.name + " · " + (migrate ? "Back up flash before changing partitions." :
+        "Keep power connected while installing.");
       status.append(button);
       status.scrollIntoView({ block: "center" });
       button.onclick = async () => {
-        if (flashing || transfer || !wizard.hidden || !admin || !usbPads.some(p => p.online && !p.channel &&
-            p.hardwareId === usb.hardwareId && p.target === usb.target) || pads.some(p => p.id === usb.hardwareId && (p.channel || p.updating)))
+        // The user may have changed ports or started a match while the file was downloading.
+        const available = () => admin && usbPads.some(p => p.online && !p.channel && p.route !== "ble" &&
+          p.hardwareId === usb.hardwareId && p.target === usb.target && p.version === usb.version && p.id === usb.id) &&
+          !pads.some(p => p.id === usb.hardwareId && (p.channel || p.updating));
+        if (flashing || transfer || !wizard.hidden || !available())
           return status.textContent = "Keypad unavailable. Release it and try again.";
 
         flashing = start.disabled = true;
@@ -604,8 +616,10 @@
         let renewal;
         try {
           const device = await navigator.serial.requestPort();
-          if (!confirm("Replace the single application slot on " + usb.path + " with two slots and install " +
-            file.name + "? The previous filesystem will be lost. Do not disconnect power.")) return;
+          if (!available()) throw Error("Keypad changed while selecting the port.");
+          const warning = migrate ? "Replace the single application slot with two slots? The previous filesystem will be lost. " : "";
+          if (!confirm(warning + "Install " + file.name + " on " + usb.path + " (" + usb.hardwareId +
+              ")? Keep power connected.")) return;
           const { usbVendorId, usbProductId } = device.getInfo();
           if (!Number.isInteger(usbVendorId) || !Number.isInteger(usbProductId)) throw Error("Select the USB serial adapter.");
           const hold = { pause: true, usbVendorId, usbProductId, id: usb.id };
@@ -613,8 +627,21 @@
           renewal = setInterval(() => sendControl("setup-usb", hold), 60000);
           status.textContent = "Checking the USB keypad and partition layout…";
           await new Promise(resolve => setTimeout(resolve, 750));
-          await window.KeypadFirmware.migrateClassic(device, usb.hardwareId, bytes, text => status.textContent = text);
-          status.textContent = "USB write verified. Wait for restart, then pair over WLAN if needed.";
+          await api.installUsb(device, usb, bytes, migrate, text => status.textContent = text);
+          status.textContent = "USB write verified. Waiting for v" + embedded + " after restart…";
+          sendControl("setup-usb", { pause: false });
+          clearInterval(renewal);
+          renewal = null;
+          // Require a new bridge handshake, not a cached version from before the write.
+          for (let attempt = 0; attempt < 30; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            if (usbPads.some(p => p.online && p.hardwareId === usb.hardwareId && p.target === usb.target &&
+                p.version === embedded)) {
+              status.textContent = "Firmware installed · v" + embedded + " confirmed over USB.";
+              return;
+            }
+          }
+          status.textContent = "Write verified, but the new version is unconfirmed. Reconnect USB and check the version.";
         } catch (error) {
           status.textContent = "USB upgrade stopped. " + error.message;
         } finally {
@@ -671,11 +698,17 @@
         tools.className = "pad-tools";
         row.append(tools);
         const available = !pad.channel && !wifi?.updating && !transfer && wizard.hidden && !flashing;
-        const ota = available && admin && wifi?.capacity;
-        const classic = pad.target?.startsWith("DartKeyboard-Classic-") && !wifi?.capacity &&
-          window.KeypadFirmware.compare(pad.version, "1.1.0") < 0;
-        const migrate = classic && available && admin && usb?.online && usb.hardwareId;
-        firmwareControls(tools, pad, ota ? (file, version) => upload(wifi, file, version) : null);
+        const api = window.KeypadFirmware;
+        const known = api.supports(pad.target) && api.valid(pad.version);
+        const classic = known && pad.target.startsWith("DartKeyboard-Classic-") && api.compare(pad.version, "1.1.0") < 0;
+        const ota = available && admin && wifi?.online && wifi.capacity &&
+          wifi.target === pad.target && wifi.version === pad.version;
+        const wiredUpdate = known && available && admin && usb?.online && usb.hardwareId &&
+          usb.target === pad.target && usb.version === pad.version && usb.route !== "ble";
+        const installers = {};
+        if (ota) installers["Install via WLAN"] = (file, version) => upload(wifi, file, version);
+        if (wiredUpdate) installers["Install via USB"] = (file, version) => prepareUsb(usb, file, version);
+        firmwareControls(tools, pad, installers);
         /** Attach one device-specific action without interpolating user-controlled names. */
         const action = (label, run, disabled = false, parent = tools) => {
           const button = document.createElement("button");
@@ -686,32 +719,38 @@
           button.onclick = run;
           parent.append(button);
         };
-        if (classic || wifi?.capacity) {
-          action(classic ? "Upload via USB" : "Upload via WLAN", () => {
-            const choose = document.createElement("input");
-            choose.type = "file";
-            choose.accept = ".bin";
-            choose.onchange = async () => {
-              const file = choose.files[0];
-              if (!file) return;
-              try {
-                if (classic) await prepareUsb(usb, file);
-                else await upload(wifi, file);
-              } catch (error) {
-                endUpload("Upload failed.");
-                status.textContent = error.message;
-              }
-            };
-            choose.click();
-          }, !(ota || migrate));
+        if (ota || wiredUpdate) {
+          // Keep the manual local-build workflow separate from checked GitHub releases.
+          const local = document.createElement("details");
+          const title = document.createElement("summary");
+          title.textContent = t("Install from file");
+          local.append(title);
+          for (const [label, install] of Object.entries(installers)) {
+            action(t(label), () => {
+              const choose = document.createElement("input");
+              choose.type = "file";
+              choose.accept = ".bin";
+              choose.onchange = async () => {
+                const file = choose.files[0];
+                if (!file || !local.isConnected) return;
+                try { await install(file); }
+                catch (error) {
+                  endUpload("Upload failed.");
+                  status.textContent = error.message;
+                }
+              };
+              choose.click();
+            }, false, local);
+          }
+          row.append(local);
         }
         const hints = [];
         if (pad.channel) hints.push("Release in the scoring menu to change LEDs, connection or firmware.");
-        else if (pad.online && pad.target && !pad.panel) hints.push("LED changes reset on restart. Update to 1.1.0 to save them.");
+        else if (pad.online && known && !pad.panel && api.compare(pad.version, "1.1.0") < 0) hints.push("LED changes reset on restart. Update to 1.1.0 or later to save them.");
         if (pad.switchable && !pad.channel) hints.push(t("Select this keypad once in the game. It switches connections automatically."));
-        if (classic) hints.push("Use USB once with the matching firmware.bin (1.1.0 or later) to enable WLAN updates.");
+        if (classic) hints.push("Check for updates and install via USB once to enable WLAN updates.");
         if (classic && !usb?.online) hints.push("Add this keypad’s USB port below.");
-        if ((classic || wifi?.capacity) && !admin) hints.push("For uploads, open http://localhost:" +
+        if ((usb?.online || classic || wifi?.capacity) && !admin) hints.push("For uploads, open http://localhost:" +
           (location.port || 80) + "/settings.html in Chrome or Edge on the server.");
         if (wifi?.online && !wifi.capacity && !classic) hints.push("No update slot reported. Check firmware and pair again over USB.");
         if (hints.length) {
