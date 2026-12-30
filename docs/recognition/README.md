@@ -1,0 +1,52 @@
+# Optional scoring providers
+
+The core owns every score. A separate, administrator-trusted process submits draft visits over authenticated HTTP IPC on the existing loopback listener. There is no provider port or dynamic script loading. No additional installation is needed for normal keypad or manual games. Keep this endpoint off reverse proxies. In containers run the two processes under distinct users in a shared loopback network namespace with no separately published bridge. Keep administrative files on the host. A process boundary and Node permissions are defense in depth, not a sandbox.
+
+## Help before installation
+
+Open **Administration → Plugins → Plugin help** or visit `/plugins.html#pluginHelp`. The built-in guide works without sign-in, pairing or an installed provider. To name the required board application on the local scoring computer, set `DARTSCORATOR_BOARD_APP` to its display name alongside `DARTSCORATOR_PROVIDER_DIR` before starting the core. This optional label grants no access and never starts software.
+
+## Try a synthetic board
+
+Use the Node version from .nvmrc and a new private directory outside the web root and backups. These examples use a POSIX shell. On Windows set the same environment variables in PowerShell and restrict the directory ACL to the installing account.
+
+```sh
+npm ci
+npm run build
+export DARTSCORATOR_PROVIDER_DIR="$HOME/.dartscorator-providers"
+npm run provider -- pair simulator practice-board 3000
+export DARTSCORATOR_PROVIDER_DEV=1 DARTSCORATOR_PUBLIC_WEB=1
+export DARTSCORATOR_TEST_GAME=1
+export DARTSCORATOR_DB_PATH="$DARTSCORATOR_PROVIDER_DIR/test.db"
+export DARTS_DATA_DIR="$DARTSCORATOR_PROVIDER_DIR/test-data"
+npm start
+```
+
+In another terminal run `PROVIDER_PAIR="$HOME/.dartscorator-providers/client.json" node scripts/recognition-simulator.cjs`. Development mode admits paired local source instead of checking the activated manifest. Never enable the test-game flag on a production database. Remove both flags in production.
+
+1. Open http://127.0.0.1:3000/plugins.html on the host. Use the contents of the protected admin file as the access code. Only an administrator can enable the registered provider, disable it, invalidate the connection or revoke pairing.
+2. Open Diagnostics. The board plots measured positions only. Pause freezes this view and Clear discards the diagnostic draft. Processing time measures validation and state handling inside the core. Neither action injects a dart into a game.
+3. Start a local game with test players. Choose Automatic Scoring, enter the separate host code from the host file and confirm simulation. One batch of three darts totals 140 after a correction. Choose Pause to discard the draft. Ordinary manual input or undo invalidates the pending batch.
+4. After disconnection review the score, remove all darts and explicitly reconnect. Never fill a missing throw based on time alone. For partial visits confirm only the displayed darts and enter missing darts manually if necessary.
+
+## Managed installation
+
+Run `npm run provider -- init` as the installation owner and export the same provider directory to the core. Keep the directory exclusive to that installation. Use Administration → Plugins → Installation & updates for validated command examples. Only a local operator runs commands. Never give the provider the directory, an administrator session, a database, a developer identity or a Docker socket. Managed start limits file reads to the release, client.json and optional board.json and drops inherited environment secrets. Use OS isolation as appropriate.
+
+- Run `npm run provider -- key` once. Copy only the displayed public key to the target repository's Settings → Deploy keys → Add deploy key. Leave write access unchecked. Verify the fingerprint. The SSH host key is pinned to [GitHub's published Ed25519 key](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints).
+- Run `npm run provider -- check OWNER/REPO`. Retry after correcting repository access. Use `rotate` for a new identity, authorize it, verify access again and revoke the old key. Remove retired secret files securely. Revocation only stops downloads.
+- Independently review and approve the full 40-character commit ID. Run `npm run provider -- install OWNER/REPO COMMIT`. Only regular manifest.json and provider.mjs blobs are extracted. No package scripts, submodules, links or hooks run. The trusted module must exit successfully with --health without hardware, network or credentials.
+- Run `npm run provider -- pair PROVIDER BOARD PORT` with the manifest ID, a unique board label and the core port. Re-pairing replaces the board credential. Run `npm run provider -- start` under a local supervisor. Enable the provider from Settings → Automatic Scoring. Never copy client.json into source control.
+- Use `update OWNER/REPO COMMIT` with another approved revision. Failed verification or startup self-test leaves the old pointer intact. Restart the service after activation. For a runtime fault stop it, use `rollback` and start it again. Disable via the UI or `disable`. Stop the service before `uninstall`. This removes the current and previous managed releases and pairing. Revoke the deploy key separately.
+
+## Protocol v1
+
+POST /api/recognition at 127.0.0.1 with Content-Type application/json, X-Recognition 1 and Authorization Bearer followed by the client token. No redirects, browser Origin, compressed bodies or proxy headers. Maximum 8 KiB per request and 40 authenticated provider requests per second. Send a heartbeat within five seconds. Use one serialized request stream per board.
+
+Each request contains action "provider", protocolVersion 1, providerId, boardId and a fresh process instance ID. Register with an additional register object containing name (identifier), version, simulation (boolean) and capabilities (segments and takeout, optionally corrections and position). A heartbeat omits register and event. The response includes negotiated capabilities, enabled, game, sealed, sessionId and visitId. Stop emitting when disabled. On a changed scope discard cached frames and wait for an explicitly empty board. Re-register after interruption. Never retag old events into a new scope.
+
+For input add one event conforming to [the schema](event.schema.json). See [synthetic examples](visit.json). Use UTC ISO timestamps with milliseconds. The first board.ready attests the board is clear. Use stable event IDs and append consecutive slots with unique dart IDs and revision 1. Corrections and withdrawals increment the same dart's revision by one. Only the last dart can be withdrawn outside removal. Ambiguous changes require review. Coordinates are optional, bull-centred, right/up positive in outer double radii. Misses may fall outside the board. Omit unknown coordinates. Positions remain diagnostic only and never override historical heatmaps.
+
+Send takeout.started before disappearance and takeout.finished after clearance. The game receives an immutable batch once, via its existing throw method. It stops at win, bust, selection, turn change or game closure. No separate next-player command is sent. The server persists a pending fence before delivery, requires an acknowledgement and always generates new session IDs on restart. A lost response requires review instead of replay. A stale scorer cannot consume another tab's draft.
+
+Supported input is the main local game and solo training. Tournament, remote, split-board, dual-training, bull-off and non-dart decision inputs remain manual. In Royale use manual input for zero where it may mean bank or pass. Corrections after takeout use ordinary undo. No provider settings can contain executable content.

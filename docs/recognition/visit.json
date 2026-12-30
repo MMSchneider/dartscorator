@@ -1,0 +1,115 @@
+[
+  {
+    "protocolVersion": 1,
+    "providerId": "simulator",
+    "boardId": "practice-board",
+    "sessionId": "session-01",
+    "visitId": "visit-01",
+    "observedAt": "2026-12-30T10:00:00.000Z",
+    "type": "board.ready",
+    "eventId": "evt-0"
+  },
+  {
+    "protocolVersion": 1,
+    "providerId": "simulator",
+    "boardId": "practice-board",
+    "sessionId": "session-01",
+    "visitId": "visit-01",
+    "observedAt": "2026-12-30T10:00:00.000Z",
+    "type": "dart.detected",
+    "eventId": "evt-1",
+    "slot": 1,
+    "dartId": "dart-1",
+    "revision": 1,
+    "segment": {
+      "number": 20,
+      "multiplier": 3
+    },
+    "position": {
+      "x": 0.01,
+      "y": 0.6,
+      "unit": "double-radius"
+    }
+  },
+  {
+    "protocolVersion": 1,
+    "providerId": "simulator",
+    "boardId": "practice-board",
+    "sessionId": "session-01",
+    "visitId": "visit-01",
+    "observedAt": "2026-12-30T10:00:00.000Z",
+    "type": "dart.detected",
+    "eventId": "evt-2",
+    "slot": 2,
+    "dartId": "dart-2",
+    "revision": 1,
+    "segment": {
+      "number": 20,
+      "multiplier": 3
+    },
+    "position": {
+      "x": 0.02,
+      "y": 0.6,
+      "unit": "double-radius"
+    }
+  },
+  {
+    "protocolVersion": 1,
+    "providerId": "simulator",
+    "boardId": "practice-board",
+    "sessionId": "session-01",
+    "visitId": "visit-01",
+    "observedAt": "2026-12-30T10:00:00.000Z",
+    "type": "dart.detected",
+    "eventId": "evt-3",
+    "slot": 3,
+    "dartId": "dart-3",
+    "revision": 1,
+    "segment": {
+      "number": 20,
+      "multiplier": 3
+    },
+    "position": {
+      "x": 0.03,
+      "y": 0.6,
+      "unit": "double-radius"
+    }
+  },
+  {
+    "protocolVersion": 1,
+    "providerId": "simulator",
+    "boardId": "practice-board",
+    "sessionId": "session-01",
+    "visitId": "visit-01",
+    "observedAt": "2026-12-30T10:00:00.000Z",
+    "type": "dart.corrected",
+    "eventId": "evt-4",
+    "slot": 3,
+    "dartId": "dart-3",
+    "revision": 2,
+    "segment": {
+      "number": 20,
+      "multiplier": 1
+    }
+  },
+  {
+    "protocolVersion": 1,
+    "providerId": "simulator",
+    "boardId": "practice-board",
+    "sessionId": "session-01",
+    "visitId": "visit-01",
+    "observedAt": "2026-12-30T10:00:00.000Z",
+    "type": "takeout.started",
+    "eventId": "evt-5"
+  },
+  {
+    "protocolVersion": 1,
+    "providerId": "simulator",
+    "boardId": "practice-board",
+    "sessionId": "session-01",
+    "visitId": "visit-01",
+    "observedAt": "2026-12-30T10:00:00.000Z",
+    "type": "takeout.finished",
+    "eventId": "evt-6"
+  }
+]

@@ -858,6 +858,22 @@
   const dual = window.TrainingDualView({$,t,h,esc,api,store,exercises,instructions,visitBudget,
     liveTask,renderThrows,multiplierKeys,outcome,focusReason,visitHistory,storageFailed:()=>volatile,
     refreshSolo:()=>selectPlayer(player)});
+  /** Only solo live training accepts physical darts. Preserve the normal key, save and undo path. */
+  window.recognitionTraining = {
+    /** Identify the current plan block and visit so an early checkout stops the batch. */
+    context() {
+      if (!active() || dual.selected() || screen !== "live" || !session || session.multiplier !== 1) return null;
+      const run = session.plan ? plans.progress(session) : null;
+      const score = run ? run.score : starter.progress(session);
+      return score && !score.done ? [player, run?.offset, score.rounds.length, session.cursor] : null;
+    },
+    /** Decode a segment into the same keys as the manual training pad. */
+    enter({number, multiplier}) {
+      if (multiplier > 1) input(multiplier === 2 ? "N" : "O");
+      input(number === 25 ? "K" : number === 0 ? "M" : "1234567890ABCDEFGHIJ"[number - 1]);
+    },
+  };
+
   $("pause").onclick = () => {
     if (dual.selected()) return dual.pause();
     home();

@@ -1,0 +1,114 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Administration, pre-installation help, local deployment instructions and read-only board diagnostics. -->
+<html lang="en" data-bs-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Plugins · Dart Scorator</title>
+    <link rel="stylesheet" href="css/settings.css" />
+    <link rel="stylesheet" href="css/plugins.css" />
+    <script src="/php/ui_preferences.php?format=js"></script>
+    <script src="js/browserPreferences.js"></script>
+    <script src="js/locales/de.js"></script>
+    <script defer src="js/appLanguage.js"></script>
+    <script src="/php/runtime_config.php"></script>
+    <script defer src="js/plugins.js"></script>
+  </head>
+  <body class="providers">
+    <header class="app-header">
+      <div class="app-header-inner">
+        <a href="index.html"><img src="images/dartscorator_logo.png" alt="Home" class="app-logo" /></a>
+        <h1 class="app-title">Administration · Plugins</h1>
+        <a href="settings.html">Settings</a>
+      </div>
+    </header>
+    <main>
+      <details id="pluginHelp">
+        <summary>Plugin help · Installation and first game</summary>
+        <p id="boardRequirement">For live scoring, install and start your board’s recognition app. Keep it running while you play.</p>
+        <p>Simulation works without a board. Only enable live access with permission and a compatible board version.</p>
+        <h2>1. Prepare Dart Scorator</h2>
+        <p>On the scoring computer, open a terminal in the built Dart Scorator folder. Run this once to create separate administrator and host codes.</p>
+        <pre><code>npm run provider -- init</code></pre>
+        <p>Set the following environment variables for the Dart Scorator server, then start or restart it. Use a protected folder outside the application. The example uses the default folder on macOS and Linux.</p>
+        <pre><code>export DARTSCORATOR_PROVIDER_DIR="$HOME/.dartscorator-providers"
+export DARTSCORATOR_PUBLIC_WEB=1
+npm start</code></pre>
+        <p>On Windows, use PowerShell in the same folder.</p>
+        <pre><code>$env:DARTSCORATOR_PROVIDER_DIR = "$HOME/.dartscorator-providers"
+$env:DARTSCORATOR_PUBLIC_WEB = "1"
+npm start</code></pre>
+        <p>Open Administration → Plugins on the scoring computer using localhost. Enter the code from the admin file in the protected folder. Give the game host only the code from the host file.</p>
+        <h2>2. Install and pair the plugin</h2>
+        <ol>
+          <li>Open Installation &amp; updates. In a second terminal in the same application folder, run the key command once. Copy only the public key.</li>
+          <li>Ask the repository owner to add it under GitHub → Settings → Deploy keys. Leave write access unchecked.</li>
+          <li>Enter the repository, the approved 40-character commit, the provider ID and a unique board ID in the wizard. Get these details from the plugin maintainer.</li>
+          <li>Run the generated check, install, pair and start commands in that order. Leave the service running. The wizard also lists maintenance commands. Skip those during setup.</li>
+        </ol>
+        <h2>3. Check detection</h2>
+        <p>Under Automatic Scoring, enable the registered provider. Open Diagnostics before starting a game. Check that the dart slots fill and clear after takeout. This check does not score a game.</p>
+        <p>Simulation shows sample darts. Ordinary games reject them. For live throws, have the administrator configure authorized live input using the plugin’s instructions, restart the service and verify real darts in Diagnostics.</p>
+        <h2>4. Play and correct a visit</h2>
+        <ol>
+          <li>Clear the board. Start a local game or solo training. Select Automatic Scoring, enter the host code and wait for Ready.</li>
+          <li>Throw normally and check the displayed darts. Remove them to apply the visit. If you remove them early, confirm only the darts that were actually thrown.</li>
+          <li>For a missed detection, choose Pause and check the score. Enter any unrecorded darts manually, including misses. Pause discards pending detections.</li>
+          <li>For a wrong dart already scored, use Undo back to that dart and re-enter the correct throws. Clear the board before reconnecting.</li>
+        </ol>
+        <h2>If no darts appear</h2>
+        <p>Check that both the board app and the plugin service are running. Use Test connection and check Diagnostics. A connected board may provide status only. If the score is uncertain, switch to Manual input and review the visit before continuing.</p>
+        <a href="#login">Go to administrator sign-in</a>
+      </details>
+      <form id="login">
+        <label>Administrator access code <input type="password" id="code" required autocomplete="off" /></label>
+        <button>Connect</button>
+      </form>
+      <p role="alert" id="error"></p>
+      <details id="setup" hidden>
+        <summary>Installation &amp; updates</summary>
+        <p>Run locally in the application folder. Use a protected directory outside the checkout.</p>
+        <code>npm run provider -- key</code>
+        <output id="key"></output><button hidden id="copy">Copy public key</button>
+        <p>GitHub → Settings → Deploy keys → Add deploy key</p>
+        <p>Leave Allow write access unchecked.</p>
+        <label>Repository <input id="repo" placeholder="owner/repository" maxlength="140" /></label>
+        <label>Approved commit <input id="digest" maxlength="40" placeholder="SHA-1" /></label>
+        <label>Provider ID <input id="provider" maxlength="80" /></label>
+        <label>Board ID <input id="board" maxlength="80" /></label>
+        <pre id="commands"></pre>
+        <p>
+          Restart the service after changes. Use rotate to replace the key. Revoking a key prevents downloads.
+          Disable installed software separately.
+        </p>
+      </details>
+      <div id="controls" hidden>
+        <nav><a href="#selection">Automatic Scoring</a> · <a href="#diagnostics">Diagnostics</a></nav>
+        <section id="selection">
+          <h2>Automatic Scoring</h2>
+          <p id="info"></p>
+          <p id="recovery" role="status"></p>
+          <button data-action="disable">Manual input</button>
+          <button data-action="enable" id="choice" hidden></button>
+          <button data-action="status">Test connection</button>
+          <button data-action="restart">Reconnect</button>
+          <button data-action="remove">Remove pairing</button>
+        </section>
+        <section id="diagnostics" hidden>
+          <h2>Diagnostics</h2>
+          <strong id="health"></strong>
+          <div class="boardLayout">
+            <canvas width="720" height="720" id="diagnosticBoard" role="img" aria-label="Dartboard"></canvas>
+            <div>
+              <div id="slots"></div>
+              <button id="freeze">Pause</button> <button data-action="clear">Clear</button>
+              <h3>Event history · Processing time</h3>
+              <ol id="events"></ol>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

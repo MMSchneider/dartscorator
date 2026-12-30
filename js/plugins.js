@@ -1,0 +1,216 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/** Pre-installation help, authenticated settings and diagnostics. Render all service strings as text. */
+(() => {
+  const $ = (id) => document.getElementById(id),
+    t = (s) => window.DartScoratorLanguage?.text(s) ?? s;
+  /** Keep the built-in guide usable without a configured service, credentials or network access. */
+  async function showPrerequisite() {
+    if (!window.DartScoratorConfig?.recognition || !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
+    try {
+      const response = await fetch("/api/recognition/help", { headers: { "X-Recognition": "1" } });
+      if (!response.ok) return;
+      const { boardApp } = await response.json();
+      if (boardApp) $("boardRequirement").textContent = t(
+        "For live scoring, install and start {app}. Keep it running while you play."
+      ).replace("{app}", boardApp);
+    } catch { /* The generic instructions remain visible when the local service is unavailable. */ }
+  }
+  if (location.hash === "#pluginHelp") $("pluginHelp").open = true;
+  showPrerequisite();
+  let token = "",
+    paused = false,
+    key = "",
+    busy = false;
+  /** Generate suggestions from an allowlist. Commands are only executed by a local operator. */
+  function commands() {
+    const repo = $("repo").value,
+      hash = $("digest").value,
+      ids = [$("provider").value, $("board").value];
+    const lines = [];
+    if (/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(repo) && !repo.includes("..")) {
+      lines.push("check " + repo);
+      if (/^[a-f0-9]{40}$/.test(hash))
+        for (const a of ["install", "update"]) lines.push([a, repo, hash].join(" "));
+    }
+    if (ids.every((i) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/.test(i))) lines.push("pair " + ids.join(" "));
+    lines.push("start", "rollback", "disable", "uninstall");
+    $("commands").textContent = lines.map((l) => "npm run provider -- " + l).join("\n");
+  }
+  $("setup").oninput = commands;
+  commands();
+  $("copy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(key);
+    } catch {
+      $("error").textContent = t("Copy the displayed public key manually.");
+    }
+  };
+  /** Clockwise standard board, 20 centred at the top. Radius is 170 mm. */
+  function draw(slots) {
+    const ctx = $("diagnosticBoard").getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 360, 360);
+    ctx.clearRect(-360, -360, 720, 720);
+    const circle = (r, color, x = 0, y = 0) => {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+    circle(355, "#070b13");
+    ctx.font = "bold 26px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5].forEach((n, i) => {
+      const a = (i * Math.PI) / 10 - Math.PI / 2;
+      for (const r of [170, 162, 107, 99]) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, (300 * r) / 170, a - Math.PI / 20, a + Math.PI / 20);
+        ctx.closePath();
+        ctx.fillStyle = r === 170 || r === 107 ? (i % 2 ? "#087b5a" : "#be303e") : i % 2 ? "#f6dfb6" : "#18191d";
+        ctx.fill();
+        ctx.strokeStyle = "#b9b9ba";
+        ctx.stroke();
+      }
+      ctx.fillStyle = "white";
+      ctx.fillText(n, 326 * Math.cos(a), 326 * Math.sin(a));
+    });
+    circle(28, "#087b5a");
+    circle(11, "#be303e");
+    for (const { slot, position: p } of slots)
+      if (p && Math.hypot(p.x, p.y) < 1.17) {
+        circle(20, "#092033", 300 * p.x, -300 * p.y);
+        circle(17, "#6df4ff", 300 * p.x, -300 * p.y);
+        ctx.fillStyle = "#101926";
+        ctx.fillText(slot, 300 * p.x, -300 * p.y);
+      }
+  }
+  /** Switch between selection and the isolated diagnostics display. */
+  function view() {
+    const diagnostics = location.hash === "#diagnostics";
+    $("diagnostics").hidden = !diagnostics;
+    $("selection").hidden = diagnostics;
+  }
+  window.onhashchange = view;
+  view();
+  /** A bounded display pause never pauses or writes a game. */
+  async function refresh(action = "status") {
+    if (!token || (busy && action === "status")) return;
+    busy = true;
+    try {
+      const r = await fetch("/api/recognition", {
+        method: "POST",
+        headers: { "X-Recognition": "1", "Content-Type": "application/json", authorization: "Bearer " + token },
+        body: JSON.stringify({ action }),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!r.ok) throw Error();
+      if (action !== "status") {
+        busy = false;
+        return refresh();
+      }
+      const d = await r.json();
+      if (!d.history) throw Error();
+      $("setup").hidden = $("controls").hidden = false;
+      $("login").hidden = true;
+      $("error").textContent = "";
+      key = d.key?.publicKey || "";
+      $("key").textContent = [key, d.key?.fingerprint].join(" ");
+      $("copy").hidden = !key;
+      $("choice").hidden = !d.name;
+      $("choice").textContent = t("Enable") + " " + d.name;
+      $("choice").disabled = d.enabled || !d.online;
+      const info = [
+        d.name,
+        d.version,
+        d.installedVersion ? t("Installed version") + " " + d.installedVersion : "",
+        d.name ? "API v1" : "",
+        d.simulation ? t("Simulation") : "",
+        t(d.enabled ? "Enabled" : "Manual input"),
+        t(d.online ? "Connected" : "Offline"),
+        t(d.state),
+        d.removing ? t("Takeout") : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const last = d.history.find((e) => e.type.startsWith("dart."));
+      $("info").textContent =
+        info + (last ? " · " + t("Last dart") + " " + new Date(last.at).toLocaleTimeString() : "");
+      $("recovery").textContent = d.error
+        ? t("Review the score and clear the board before reconnecting.")
+        : !d.online
+          ? t("Check pairing and start the local service.")
+          : "";
+      document.querySelector('[data-action="clear"]').disabled = d.game;
+      if (paused) return;
+      $("health").textContent = info;
+      draw(d.slots);
+      $("slots").textContent = [0, 1, 2]
+        .map((i) => {
+          const hit = d.slots[i],
+            s = hit?.segment,
+            p = hit?.position;
+          return (
+            i +
+            1 +
+            "   " +
+            (s
+              ? (s.number ? ["", "S", "D", "T"][s.multiplier] + s.number : t("Miss")) +
+                (p ? "  (" + p.x.toFixed(2) + ", " + p.y.toFixed(2) + ")" : "")
+              : "—")
+          );
+        })
+        .join("\n");
+      $("events").replaceChildren(
+        ...d.history.map((e) => {
+          const li = document.createElement("li");
+          li.textContent = new Date(e.at).toLocaleTimeString() + " · " + e.type + " · " + e.ms + " ms";
+          return li;
+        }),
+      );
+    } catch {
+      $("error").textContent = t("Check local setup and administrator access.");
+      $("login").hidden = false;
+      $("setup").hidden = $("controls").hidden = true;
+      token = "";
+    } finally {
+      busy = false;
+    }
+  }
+  $("login").onsubmit = (e) => {
+    e.preventDefault();
+    token = $("code").value.trim();
+    $("code").value = "";
+    refresh();
+  };
+  $("freeze").onclick = () => {
+    paused = !paused;
+    $("freeze").textContent = t(paused ? "Resume" : "Pause");
+  };
+  document.querySelectorAll("[data-action]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        if (b.dataset.action !== "remove" || confirm(t("Remove pairing"))) refresh(b.dataset.action);
+      }),
+  );
+  setInterval(() => {
+    if (!document.hidden) refresh();
+  }, 800);
+})();

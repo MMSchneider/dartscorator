@@ -1,0 +1,342 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "providerId": {
+          "$ref": "#/$defs/id"
+        },
+        "boardId": {
+          "$ref": "#/$defs/id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/id"
+        },
+        "visitId": {
+          "$ref": "#/$defs/id"
+        },
+        "eventId": {
+          "$ref": "#/$defs/id"
+        },
+        "protocolVersion": {
+          "const": 1
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+        },
+        "type": {
+          "enum": [
+            "board.ready",
+            "takeout.started",
+            "takeout.finished",
+            "disconnected",
+            "resynchronized"
+          ]
+        }
+      },
+      "required": [
+        "providerId",
+        "boardId",
+        "sessionId",
+        "visitId",
+        "eventId",
+        "protocolVersion",
+        "observedAt",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "providerId": {
+          "$ref": "#/$defs/id"
+        },
+        "boardId": {
+          "$ref": "#/$defs/id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/id"
+        },
+        "visitId": {
+          "$ref": "#/$defs/id"
+        },
+        "eventId": {
+          "$ref": "#/$defs/id"
+        },
+        "protocolVersion": {
+          "const": 1
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+        },
+        "type": {
+          "const": "board.status"
+        },
+        "state": {
+          "enum": [
+            "reachable",
+            "running",
+            "compatible",
+            "waiting",
+            "unknown",
+            "offline"
+          ]
+        }
+      },
+      "required": [
+        "providerId",
+        "boardId",
+        "sessionId",
+        "visitId",
+        "eventId",
+        "protocolVersion",
+        "observedAt",
+        "type",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "providerId": {
+          "$ref": "#/$defs/id"
+        },
+        "boardId": {
+          "$ref": "#/$defs/id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/id"
+        },
+        "visitId": {
+          "$ref": "#/$defs/id"
+        },
+        "eventId": {
+          "$ref": "#/$defs/id"
+        },
+        "protocolVersion": {
+          "const": 1
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+        },
+        "slot": {
+          "enum": [
+            1,
+            2,
+            3
+          ]
+        },
+        "dartId": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "type": {
+          "const": "dart.withdrawn"
+        }
+      },
+      "required": [
+        "providerId",
+        "boardId",
+        "sessionId",
+        "visitId",
+        "eventId",
+        "protocolVersion",
+        "observedAt",
+        "slot",
+        "dartId",
+        "revision",
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "providerId": {
+          "$ref": "#/$defs/id"
+        },
+        "boardId": {
+          "$ref": "#/$defs/id"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/id"
+        },
+        "visitId": {
+          "$ref": "#/$defs/id"
+        },
+        "eventId": {
+          "$ref": "#/$defs/id"
+        },
+        "protocolVersion": {
+          "const": 1
+        },
+        "observedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+        },
+        "slot": {
+          "enum": [
+            1,
+            2,
+            3
+          ]
+        },
+        "dartId": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "type": {
+          "enum": [
+            "dart.detected",
+            "dart.corrected"
+          ]
+        },
+        "segment": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "enum": [
+                    0
+                  ]
+                },
+                "multiplier": {
+                  "enum": [
+                    1
+                  ]
+                }
+              },
+              "required": [
+                "number",
+                "multiplier"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "enum": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20
+                  ]
+                },
+                "multiplier": {
+                  "enum": [
+                    1,
+                    2,
+                    3
+                  ]
+                }
+              },
+              "required": [
+                "number",
+                "multiplier"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "enum": [
+                    25
+                  ]
+                },
+                "multiplier": {
+                  "enum": [
+                    1,
+                    2
+                  ]
+                }
+              },
+              "required": [
+                "number",
+                "multiplier"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "position": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "unit": {
+              "const": "double-radius"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "unit"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "providerId",
+        "boardId",
+        "sessionId",
+        "visitId",
+        "eventId",
+        "protocolVersion",
+        "observedAt",
+        "slot",
+        "dartId",
+        "revision",
+        "type",
+        "segment"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

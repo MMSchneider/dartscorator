@@ -24,6 +24,8 @@ import { isAbsolute, join, resolve } from "node:path";
 
 /** Values the app exposes in its browser configuration script. */
 export interface BrowserConfig {
+  /** Only advertise the local control when the operator configured a provider directory. */
+  recognition?: true;
   keyserverPort: number;
   visionPort: number;
   keyserverProxyPath: string | null;
@@ -98,6 +100,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): CoreConfig {
       nativeInstallRoot: resolve(env.DARTSCORATOR_NATIVE_ROOT),
     }),
     browser: {
+      ...(env.DARTSCORATOR_PROVIDER_DIR && { recognition: true as const }),
       keyserverPort: parsePort(env.KEYSERVER_PORT) ?? 8080,
       visionPort: parsePort(env.VISION_PORT) ?? 8001,
       keyserverProxyPath: legacyValue(env.KEYSERVER_PROXY_PATH),

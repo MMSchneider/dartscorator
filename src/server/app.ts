@@ -19,6 +19,7 @@
 /** Assemble the Node HTTP service, attach optional SQLite routes, and map errors to public responses. */
 
 import express, { type ErrorRequestHandler } from "express";
+import { recognition } from "../recognition/routes.js";
 import type { DatabaseSync } from "node:sqlite";
 import { checkpointRoutes } from "../api/checkpoints.js";
 import { checkout } from "../api/checkout.js";
@@ -90,6 +91,9 @@ export function createApp(
   // The transitional Apache image can serve display snapshots through Node while PHP owns the matches.
   // One scorer tab owns both the main display and the resumable checkpoint.
   const mainScorer = { page: "" };
+  if (process.env.DARTSCORATOR_PROVIDER_DIR) app.use("/api/recognition", recognition(
+    process.env.DARTSCORATOR_PROVIDER_DIR, mainScorer, process.env.DARTSCORATOR_TEST_GAME === "1",
+    process.env.DARTSCORATOR_PROVIDER_DEV === "1", process.env.DARTSCORATOR_BOARD_APP));
   app.use(liveStateRoutes(config, config.sqliteMode === "legacy" ? undefined : database, mainScorer));
   app.use(mailSettingsRoutes(config.dataDirectory));
   app.use(updateRoutes(config));

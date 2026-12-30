@@ -1,0 +1,154 @@
+/*
+ * Dart Scorator - Your darts night, on the big screen.
+ * Copyright (C) 2026 Mike Schneider
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* Local provider controls, high-contrast dart slots and compact diagnostics. */
+.providers {
+  margin: 0;
+  background: #101926;
+  color: #f5f8ff;
+  font: 1rem/1.5 system-ui;
+  min-height: 100vh;
+  overflow: auto;
+}
+.providers main,
+.providers .app-header-inner {
+  max-width: 1060px;
+  margin: auto;
+  padding: 1rem;
+}
+.providers .app-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.providers .app-logo {
+  width: 64px;
+}
+.providers .app-title {
+  font-size: clamp(1.2rem, 4vw, 2rem);
+  flex: 1;
+}
+.providers a,
+.providers summary {
+  color: #8edfff;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.providers section,
+.providers form,
+.providers details {
+  background: #19293e;
+  padding: clamp(0.8rem, 3vw, 2rem);
+  border-radius: 1rem;
+  margin: 1rem 0;
+  overflow-wrap: anywhere;
+}
+.providers button,
+.providers input,
+.providers summary {
+  font: inherit;
+  border-radius: 0.5rem;
+  min-height: 46px;
+  padding: 0.5rem;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.providers button {
+  cursor: pointer;
+  background: #a0e9dd;
+  color: #11243a;
+  border: none;
+  font-weight: bold;
+  margin: 0.25rem;
+}
+.providers input {
+  background: #101926;
+  border: 1px solid #879bb7;
+  color: white;
+}
+.providers label,
+.providers output {
+  display: block;
+  margin: 0.75rem 0;
+}
+.providers button:disabled {
+  opacity: 0.55;
+}
+.providers :focus-visible {
+  outline: 3px solid #ffd66c;
+  outline-offset: 3px;
+}
+.providers pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.providers #error,
+.providers #recovery {
+  color: #ffdc91;
+}
+.providers [hidden] {
+  display: none !important;
+}
+.boardLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+#diagnosticBoard {
+  width: 100%;
+  height: auto;
+}
+#events {
+  max-height: 18rem;
+  overflow: auto;
+  padding-left: 1.75rem;
+  font-variant-numeric: tabular-nums;
+}
+#slots {
+  font-size: 1.25rem;
+  font-weight: bold;
+  white-space: pre-line;
+}
+@media (max-width: 680px) {
+  .boardLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* The guide is accessible before sign-in, even on a narrow scoring display. */
+#pluginHelp summary {
+  font-weight: 700;
+}
+#pluginHelp h2 {
+  margin: 1.6rem 0 .5rem;
+  font-size: 1.2rem;
+}
+#pluginHelp li {
+  margin-block: .6rem;
+}
+#pluginHelp pre {
+  padding: .8rem;
+  background: #101926;
+  border-radius: .5rem;
+  user-select: all;
+}
+#boardRequirement {
+  border-inline-start: .25rem solid #a0e9dd;
+  padding-inline-start: .8rem;
+  font-weight: 600;
+}
