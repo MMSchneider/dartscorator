@@ -52,15 +52,15 @@ Settings groups the USB port and paired WLAN entry by hardware ID. Release the k
 
 When both links are online, select **USB serial** or **WLAN** as the preferred connection. A healthy serial bridge takes over if WLAN drops. The game follows the active link automatically. The bridges exchange `DS:panel:<0–255>:<decimal RGB>:<usb|wlan>` with the device for saved controls. The reported link shows which connection is currently active.
 
-### Checking key highlights in 1.1.2
+### Checking key highlights
 
 The keypad composes one LED frame after each scan. A held key stays white until release, even if the scorer resets its blink indicators. Releasing it reveals the latest game colour. Double and Triple use the scorer’s blink pattern. The bottom-row pairs L/M and P/Q each share a lamp. A single key should never light a second lamp during ordinary play.
 
-The classic ESP32 drives the chain through FastLED’s I2S1 DMA output on GPIO13, independently of the SPI display. The S3 PlatformIO profiles request RMT DMA for the short strip on GPIO1. For an S3 Arduino build, pass `-DFL_RMT5_DMA_AUTO=0` to the FastLED library build as well as the sketch to match PlatformIO. Pixel order, timing profiles and brightness settings are unchanged.
+In 1.1.3 the classic ESP32 uses SPI2 DMA on GPIO13 for the WS2812 chain. The TFT stays on SPI3. Each frame has 26 GRB pixels with 320 microseconds of low signal at each end. No rewiring is needed. The S3 PlatformIO profiles request RMT DMA for the short strip on GPIO1. For an S3 Arduino build, pass `-DFL_RMT5_DMA_AUTO=0` to the FastLED library build as well as the sketch to match PlatformIO. The physical pixel order and saved brightness settings are unchanged.
 
-Run `bash tests/scripts/keypad_led_test.sh` from the repository root with a C++17 compiler to check the frame logic. To check the actual LED signal on a board:
+Run `bash tests/scripts/keypad_led_test.sh` from the repository root with a C++17 compiler to check the frame logic and decode the classic DMA buffer. To check the actual LED signal on a board:
 
-1. Wait for the connection flashes to end. In **Settings → Keypad**, start the key test. Hold 1, 10 and 20 individually for two seconds each, then alternate them rapidly. Check for one event per press and watch the neighbouring lamps on press and release.
+1. Wait for the connection flashes to end. In **Settings → Keypad**, start the key test. Start with key 7 (the first LED) and OK (the last). Check that 18 lights 18 alone and Undo lights Undo alone. Hold 1, 10 and 20 individually for two seconds each, then alternate them rapidly. Check for one event per press and watch the neighbouring lamps on press and release.
 2. Repeat in a local game while the display updates. Test Double and Triple separately. Check that normal game feedback resumes after release.
 3. Compare USB and the paired wireless connection using the same brightness, supply and cable. If unexpected flashes remain, record the target, version, connection and whether the same neighbours always flash. A frame test cannot verify the electrical signal.
 

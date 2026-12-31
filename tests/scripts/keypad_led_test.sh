@@ -32,6 +32,8 @@ cat <<'CPP'
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#define DMA_ATTR
 
 using byte = uint8_t;
 /** Three bytes in logical RGB order, before FastLED applies brightness and GRB order. */
@@ -59,12 +61,38 @@ struct {
 CPP
 sed -n '/^const byte ROWS /,/^#if CONFIG_IDF_TARGET_ESP32S3/{ /^#if/!p; }' "$firmware"
 sed -n '/^#define NUM_LEDS /,/^#define TRIPLE_LED /p' "$firmware"
+sed -n '/^static constexpr int stripClockHz/,/^}/p' "$firmware"
 sed -n '/^static void refreshStrip(/,/^}/p' "$firmware"
 cat <<'CPP'
+/** Decode the classic DMA payload independently. Check raw reset periods, wire
+ * order and all bit boundaries, especially the first and last physical LEDs.
+ */
+static void checkWire(const CRGB *pixels) {
+    encodeStrip(pixels);
+    static_assert(stripClockHz == 3200000 && resetBytes >= 120);
+    for (int i = 0; i < resetBytes; ++i) {
+        assert(stripBytes[i] == 0);
+        assert(stripBytes[sizeof(stripBytes) - 1 - i] == 0);
+    }
+    int tick = resetBytes * 8;
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        const auto &p = pixels[i];
+        const uint32_t grb = (uint32_t(p.g) << 16) | (uint32_t(p.r) << 8) | p.b;
+        for (int bit = 23; bit >= 0; --bit) {
+            const int high = (grb >> bit) & 1 ? 3 : 1;
+            for (int j = 0; j < 4; ++j, ++tick)
+                assert(((stripBytes[tick / 8] >> (7 - tick % 8)) & 1) == (j < high));
+        }
+    }
+    assert(tick == (sizeof(stripBytes) - resetBytes) * 8);
+}
+
 /** Check every pixel throughout press, scorer reset and release on all 28 switches. */
 int main() {
     const int expected[28] = {6,5,4,3,2,1,0, 7,8,9,10,11,12,13, 20,19,18,17,16,15,14, 21,21,22,23,24,24,25};
     const CRGB idle(100,160,160), white(255,255,255), blue(0,0,255);
+    for (int i = 0; i < NUM_LEDS; ++i) leds[i] = CRGB(i, 2 * i, 255 - i);
+    checkWire(leds);
     fill_solid(leds, NUM_LEDS, idle);
     for (int i = 0; i < 200; ++i) refreshStrip();
     assert(FastLED.shows == 1);
@@ -76,6 +104,7 @@ int main() {
         refreshStrip();
         for (int p = 0; p < NUM_LEDS; ++p)
             assert(displayed[p] == (highlight && p == expected[i] ? white : idle));
+        checkWire(displayed);
         // A scoring page sends blinkingOff while the switch may still be closed.
         fill_solid(leds, NUM_LEDS, idle);
         refreshStrip();

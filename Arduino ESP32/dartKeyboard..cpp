@@ -97,7 +97,7 @@ static_assert(sizeof(OTA_PASSWORD) >= 17, "Use at least 16 characters for OTA");
 #endif
 
 // These exact identifiers bind the release to the chip, display and radio build.
-#define KEYPAD_VERSION "1.1.2"
+#define KEYPAD_VERSION "1.1.3"
 #if CONFIG_IDF_TARGET_ESP32S3
 #if DARTKEYBOARD_DISPLAY
 #define KEYPAD_TARGET "DartKeyboard-S3-TFT"
@@ -125,6 +125,9 @@ void booting();
 
 #include "Adafruit_Keypad.h"
 #include <FastLED.h>
+#if CONFIG_IDF_TARGET_ESP32
+#include <driver/spi_master.h>
+#endif
 #include <ArduinoJson.h>
 #if DARTKEYBOARD_WLAN
 #include <Preferences.h>
@@ -410,11 +413,8 @@ byte colPins[COLS] = {12, 14, 32, 33, 25, 26, 27}; // Column pin connections
 #ifndef LED_TYPE
 #define LED_TYPE WS2811
 #endif
-#else
-// The original TFT keypad uses a WS2812 chain on GPIO13.
-#define LED_TYPE WS2812B
-#endif
 #define COLOR_ORDER GRB
+#endif
 #define NUM_LEDS 26
 int brightness = 50;
 // Host and animation state stays separate from the last frame sent to the strip.
@@ -472,6 +472,62 @@ int rDefault = 100;
 int gDefault = 160;
 int bDefault = 160;
 
+#if CONFIG_IDF_TARGET_ESP32
+// Classic only. SPI2 sends a complete clockless frame on MOSI. SPI3 remains
+// available to the TFT. Both reset intervals are inside the DMA transaction.
+static spi_device_handle_t stripDevice = nullptr;
+static constexpr int stripClockHz = 3200000;
+static constexpr int resetBytes = 128; // 320 microseconds low at 3.2 MHz
+static DMA_ATTR uint8_t stripBytes[2 * resetBytes + NUM_LEDS * 12];
+
+/** Encode GRB bytes MSB first. Each 1.25 us bit has one or three high ticks.
+ * Only payload bytes are written. The zero-filled ends stay low, so the first
+ * data bit belongs to key 7 and the last belongs to OK.
+ */
+static void encodeStrip(const CRGB *pixels) {
+    uint8_t *out = stripBytes + resetBytes;
+    for (int i = 0; i < NUM_LEDS; ++i) {
+        const CRGB &pixel = pixels[i];
+        for (uint8_t channel : {pixel.g, pixel.r, pixel.b}) {
+            for (int shift = 6; shift >= 0; shift -= 2) {
+                const int pair = channel >> shift;
+                *out++ = ((pair & 2) ? 0xe0 : 0x80) | ((pair & 1) ? 0x0e : 0x08);
+            }
+        }
+    }
+}
+
+/** Reserve only GPIO13. Leave the keypad and TFT usable if allocation fails. */
+static void beginStrip() {
+    spi_bus_config_t bus = {};
+    bus.mosi_io_num = DATA_PIN;
+    bus.miso_io_num = bus.sclk_io_num = bus.quadwp_io_num = bus.quadhd_io_num = -1;
+    bus.data4_io_num = bus.data5_io_num = bus.data6_io_num = bus.data7_io_num = -1;
+    bus.max_transfer_sz = sizeof(stripBytes);
+    if (spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK) return;
+    spi_device_interface_config_t device = {};
+    device.clock_speed_hz = stripClockHz;
+    device.spics_io_num = -1;
+    device.queue_size = 1;
+    if (spi_bus_add_device(SPI2_HOST, &device, &stripDevice) != ESP_OK) {
+        stripDevice = nullptr;
+        spi_bus_free(SPI2_HOST);
+    }
+}
+
+/** Apply the existing FastLED correction and wait until DMA releases the buffer. */
+static bool sendStrip(CRGB *frame) {
+    if (!stripDevice) return false;
+    const CRGB gain = CRGB::computeAdjustment(brightness, TypicalLEDStrip, UncorrectedTemperature);
+    for (int i = 0; i < NUM_LEDS; ++i) frame[i].nscale8(gain);
+    encodeStrip(frame);
+    spi_transaction_t transfer = {};
+    transfer.length = sizeof(stripBytes) * 8;
+    transfer.tx_buffer = stripBytes;
+    return spi_device_transmit(stripDevice, &transfer) == ESP_OK;
+}
+#endif
+
 /** Compose the final pixels once per scan. A scorer's blinkingOff may arrive while
  * the switch is still down. Keep the physical highlight until release, then reveal
  * the latest game colour. Two pairs of bottom-row keys share a physical pixel.
@@ -495,8 +551,15 @@ static void refreshStrip(const CRGB *connection = nullptr) {
     // WS281x pixels latch the previous frame. Do not send unchanged idle frames.
     if (shownBrightness == brightness && memcmp(displayed, frame, sizeof(frame)) == 0) return;
     memcpy(displayed, frame, sizeof(frame));
+#if CONFIG_IDF_TARGET_ESP32
+    if (!sendStrip(frame)) {
+        shownBrightness = -1;
+        return;
+    }
+#else
     FastLED.setBrightness(brightness);
     FastLED.show();
+#endif
     shownBrightness = brightness;
 }
 
@@ -665,15 +728,12 @@ void setup()
     // Initialize the keypad
     customKeypad.begin();
 
-    // Keep TFT SPI separate. On classic ESP32 the default RMT driver must refill
-    // mid-frame. Use I2S1 DMA so radio activity cannot delay those refills.
 #if CONFIG_IDF_TARGET_ESP32
-    FastLED.addLeds<LED_TYPE, DATA_PIN, COLOR_ORDER, fl::Bus::FLEX_IO>(displayed, NUM_LEDS)
-        .setCorrection(TypicalLEDStrip);
+    beginStrip();
 #else
     FastLED.addLeds<LED_TYPE, DATA_PIN, COLOR_ORDER>(displayed, NUM_LEDS).setCorrection(TypicalLEDStrip);
-#endif
     FastLED.setDither(0);
+#endif
 #if DARTKEYBOARD_WLAN
     Preferences panel;
     if (panel.begin("dartpanel", true)) {
