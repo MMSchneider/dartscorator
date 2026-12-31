@@ -411,8 +411,67 @@ function checkWlan() {
   equal(throws.at(-1), 1, "releasing WLAN restores USB");
 }
 
+/** Drive the real X01 queue from two assigned USB sockets. Capture playback per output
+ * and advance the queue without real speakers or delays. Repeated visits must remain audible.
+ */
+async function checkVisitAudio(first, second) {
+  const clips = [];
+  const timers = new Set();
+  const game = vm.createContext({
+    window: { location: {}, DartScoratorResult: { hide() {} } },
+    document: { addEventListener() {}, getElementById() { return null; } },
+    console: { log() {}, warn() {}, error: console.error },
+    AbortController, clips,
+    setTimeout(callback) { timers.add(callback); return callback; },
+    clearTimeout(callback) { timers.delete(callback); },
+    addLiveEvent() {}, pushLiveState() {}, updatePlayerCards2() {},
+    blinkingOff: context.blinkingOff, blinkButton: context.blinkButton,
+  });
+  for (const file of ["GameData", "finishes", "audio", "game"]) {
+    vm.runInContext(fs.readFileSync("js/" + file + ".js", "utf8"), game);
+  }
+  const previous = context.gameData;
+  context.gameData = vm.runInContext(`
+    window.DartFinishes = DartFinishes;
+    gameData = new GameData();
+    gameData.players = [{ id: 1, name: "First" }];
+    gameData.updateKeyserverDisplay = gameData.calculateCheckout = gameData.updateMultiplierButtons = () => {};
+    gameData.gameInit();
+    gameData.speechType = "WAV";
+    soundSettings = { output: "browser", caller: { id: "classic", scores: [26] },
+      events: [{ id: "classical", selected: "default", playback: { path: "classic.wav" } }] };
+    refreshSoundSettings = async () => {};
+    playInBrowser = async file => { clips.push("browser:" + file); return "ok"; };
+    playOnServer = async file => { clips.push("device:" + file); return {}; };
+    gameData;
+  `, game);
+  try {
+    for (const [socket, id, mode, outputs] of [
+      [first, "p1", "browser", ["browser"]],
+      [second, "p2", "auto", ["device"]],
+      [first, "p1", "both", ["browser", "device"]],
+    ]) {
+      vm.runInContext("soundSettings", game).output = mode;
+      clips.length = 0;
+      for (const data of ["5", "J", "1"]) socket.receive({ type: "keypress", id, data });
+      for (let i = 0; i < 10 && game.window.gameCommentaryAudioBusy(); i++) {
+        await new Promise(resolve => setImmediate(resolve));
+        for (const callback of [...timers]) {
+          timers.delete(callback);
+          callback();
+        }
+      }
+      const expected = ["classic.wav", "audio/packs/classic/scores/26.wav"]
+        .flatMap(file => outputs.map(output => output + ":" + file));
+      equal(clips.join(), expected.join(), id + " plays one Classic and score per output in " + mode);
+    }
+  } finally {
+    context.gameData = previous;
+  }
+}
+
 /** Two ports and two radios may feed a game, with feedback and independent releases. */
-function checkMultiple() {
+async function checkMultiple() {
   check("USB keypad", false);
   const radio = FakeWebSocket.instances.at(-1);
   const usbStatus = { type: "keypad-status", scoringAssignment: true, pads: [
@@ -430,6 +489,7 @@ function checkMultiple() {
   extra.receive(usbStatus);
   equal(extra.sent.at(-1).id, "p2", "additional subscription requests its own port");
   extra.receive({ type: "keypad-assignment", id: "p2", here: true });
+  await checkVisitAudio(peer, extra);
   check("Three");
   radio.receive({ type: "pads", selected: "r1", pads });
   check("Four");
@@ -467,9 +527,9 @@ function checkMultiple() {
   equal(context.gameData.keyserverConnected, false, "closing a board releases all links");
 }
 
-checkBluetooth().then(() => {
+checkBluetooth().then(async () => {
   checkWlan();
-  checkMultiple();
+  await checkMultiple();
   console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
   process.exitCode = failures ? 1 : 0;
 });
