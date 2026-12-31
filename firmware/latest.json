@@ -1,18 +1,18 @@
 {
   "DartKeyboard-Classic-USB-WLAN": {
-    "version": "1.1.1",
-    "sha256": "8f4c154f1ae46113fead6eeaf66efa886dc8c8b4a42cb85703d8020b7677a1f3"
+    "version": "1.1.2",
+    "sha256": "39da1c0d63c888700ea6faca8de77a5282ec7c404c6a725a5dbe13a2942e1bd1"
   },
   "DartKeyboard-Classic-TFT": {
-    "version": "1.1.1",
-    "sha256": "3ae4672e6ea5ba305c83ebab07010f652a1326f7c466946f3d61a2afeeda0faf"
+    "version": "1.1.2",
+    "sha256": "d75bd6b281d8b984dcdd023e73a461f31b5bd8052233b844f04b639ac45c2f87"
   },
   "DartKeyboard-S3-LED": {
-    "version": "1.1.1",
-    "sha256": "9828f2d09ed46da974b6efb177b3601dbbc279b8e62761b07905c71b6a3ffdd4"
+    "version": "1.1.2",
+    "sha256": "54614aa8b9cda60652de4bbd7b4b719e6554653e73db91e956a7c4e9029e64ff"
   },
   "DartKeyboard-S3-TFT": {
-    "version": "1.1.1",
-    "sha256": "2c9aeea982a686b697a1f1276de387ead320e2d2c14f0d89317188c1ca258825"
+    "version": "1.1.2",
+    "sha256": "6f4610bf398ebb638f75f9b9232449b34bfaf443123cc9a443c923306293b7ae"
   }
 }
