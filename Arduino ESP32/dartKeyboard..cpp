@@ -97,7 +97,7 @@ static_assert(sizeof(OTA_PASSWORD) >= 17, "Use at least 16 characters for OTA");
 #endif
 
 // These exact identifiers bind the release to the chip, display and radio build.
-#define KEYPAD_VERSION "1.1.1"
+#define KEYPAD_VERSION "1.1.2"
 #if CONFIG_IDF_TARGET_ESP32S3
 #if DARTKEYBOARD_DISPLAY
 #define KEYPAD_TARGET "DartKeyboard-S3-TFT"
@@ -417,18 +417,9 @@ byte colPins[COLS] = {12, 14, 32, 33, 25, 26, 27}; // Column pin connections
 #define COLOR_ORDER GRB
 #define NUM_LEDS 26
 int brightness = 50;
+// Host and animation state stays separate from the last frame sent to the strip.
 CRGB leds[NUM_LEDS];
-
-/** WS281x pixels latch their last frame. Avoid idle transfers and brightness dithering
- * while retaining per-key highlights, blink transitions and brightness changes. */
-static void refreshStrip() {
-    static CRGB shown[NUM_LEDS];
-    static int shownBrightness = -1;
-    if (shownBrightness == brightness && memcmp(shown, leds, sizeof(leds)) == 0) return;
-    FastLED.show();
-    memcpy(shown, leds, sizeof(leds));
-    shownBrightness = brightness;
-}
+static CRGB displayed[NUM_LEDS];
 
 int lkeys[29] = {27,
 
@@ -481,6 +472,34 @@ int rDefault = 100;
 int gDefault = 160;
 int bDefault = 160;
 
+/** Compose the final pixels once per scan. A scorer's blinkingOff may arrive while
+ * the switch is still down. Keep the physical highlight until release, then reveal
+ * the latest game colour. Two pairs of bottom-row keys share a physical pixel.
+ * Double and Triple are controlled by the scorer, including their blink timing.
+ */
+static void refreshStrip(const CRGB *connection = nullptr) {
+    static int shownBrightness = -1;
+    CRGB frame[NUM_LEDS];
+    if (connection) {
+        fill_solid(frame, NUM_LEDS, *connection);
+    } else {
+        memcpy(frame, leds, sizeof(frame));
+        for (int row = 0; row < ROWS; ++row) {
+            for (int col = 0; col < COLS; ++col) {
+                const int number = row * COLS + col + 1;
+                if (number != DOUBLE_LED && number != TRIPLE_LED && customKeypad.isPressed(keys[row][col]))
+                    frame[lkeys[number]] = CRGB(255, 255, 255);
+            }
+        }
+    }
+    // WS281x pixels latch the previous frame. Do not send unchanged idle frames.
+    if (shownBrightness == brightness && memcmp(displayed, frame, sizeof(frame)) == 0) return;
+    memcpy(displayed, frame, sizeof(frame));
+    FastLED.setBrightness(brightness);
+    FastLED.show();
+    shownBrightness = brightness;
+}
+
 #if DARTKEYBOARD_WLAN
 /** The saved idle RGB and strip intensity are separate from temporary game effects. */
 static uint32_t panelColor = 0x64a0a0;
@@ -510,9 +529,7 @@ static void applyPanel(const String &line, bool restore) {
     rDefault = color >> 16;
     gDefault = (color >> 8) & 255;
     bDefault = color & 255;
-    FastLED.setBrightness(brightness);
     fill_solid(leds, NUM_LEDS, CRGB(rDefault, gDefault, bDefault));
-    refreshStrip();
     if (wlanSession) queueWireless(wlanSession.load(), panelReport().c_str());
 }
 #endif
@@ -648,8 +665,14 @@ void setup()
     // Initialize the keypad
     customKeypad.begin();
 
-    // Initialize FastLED
-    FastLED.addLeds<LED_TYPE, DATA_PIN, COLOR_ORDER>(leds, NUM_LEDS).setCorrection(TypicalLEDStrip);
+    // Keep TFT SPI separate. On classic ESP32 the default RMT driver must refill
+    // mid-frame. Use I2S1 DMA so radio activity cannot delay those refills.
+#if CONFIG_IDF_TARGET_ESP32
+    FastLED.addLeds<LED_TYPE, DATA_PIN, COLOR_ORDER, fl::Bus::FLEX_IO>(displayed, NUM_LEDS)
+        .setCorrection(TypicalLEDStrip);
+#else
+    FastLED.addLeds<LED_TYPE, DATA_PIN, COLOR_ORDER>(displayed, NUM_LEDS).setCorrection(TypicalLEDStrip);
+#endif
     FastLED.setDither(0);
 #if DARTKEYBOARD_WLAN
     Preferences panel;
@@ -658,7 +681,6 @@ void setup()
         panel.end();
     }
 #endif
-    FastLED.setBrightness(brightness);
     fill_solid(leds, NUM_LEDS, CRGB(0, 0, 0));
     refreshStrip();
 
@@ -771,11 +793,8 @@ static void showConnection(bool pressed) {
     }
     const CRGB color = waiting ? CRGB(255, 95, 0) : route == Route::Wireless ? CRGB(0, 255, 0) :
                        route == Route::Bluetooth ? CRGB(180, 0, 255) : CRGB(0, 60, 255);
-    CRGB saved[NUM_LEDS];
-    memcpy(saved, leds, sizeof(leds));
-    fill_solid(leds, NUM_LEDS, waiting || elapsed % 600 < 350 ? color : CRGB(0, 0, 0));
-    refreshStrip();
-    memcpy(leds, saved, sizeof(leds));
+    const CRGB pulse = waiting || elapsed % 600 < 350 ? color : CRGB(0, 0, 0);
+    refreshStrip(&pulse);
 }
 
 /** Keep separate partial lines for native USB CDC and the USB-to-UART bridge. */
@@ -874,35 +893,8 @@ void loop()
                 }
             }
 
-            for (int row = 0; row < ROWS; row++)
-            {
-                for (int col = 0; col < COLS; col++)
-                {
-                    if (keys[row][col] == key)
-                    {
-                        int ledNumber = row * COLS + col + 1;
-
-                        if (ledNumber != DOUBLE_LED && ledNumber != TRIPLE_LED)
-                            ledKeyNoBlanking(ledNumber, 255, 255, 255); // Highlight the key with white color
-                    }
-                }
-            }
-        }
-        else if (e.bit.EVENT == KEY_JUST_RELEASED)
-        {
-            char key = (char)e.bit.KEY;
-            for (int row = 0; row < ROWS; row++)
-            {
-                for (int col = 0; col < COLS; col++)
-                {
-                    if (keys[row][col] == key)
-                    {
-                        int ledNumber = row * COLS + col + 1;
-                        if (ledNumber != DOUBLE_LED && ledNumber != TRIPLE_LED)
-                            ledKeyNoBlanking(ledNumber, rDefault, gDefault, bDefault); // Restore the idle color on release.
-                    }
-                }
-            }
+            // The matrix state drives held-key feedback independently of transport.
+            ledState = SELECT;
         }
     }
 
@@ -1000,8 +992,6 @@ void handleJSONCommand(const String &jsonString)
     if (strcmp(cmd, "b") == 0)
     {
         brightness = constrain(value, 0, 255);
-        FastLED.setBrightness(brightness);
-        refreshStrip();
     }
     else if (strcmp(cmd, "c") == 0)
     {
@@ -1009,7 +999,6 @@ void handleJSONCommand(const String &jsonString)
         int g = doc["g"];
         int b = doc["b"];
         fill_solid(leds, NUM_LEDS, CRGB(r, g, b));
-        refreshStrip();
         ledState = NONE;
     }
     else if (strcmp(cmd, "i") == 0)
@@ -1023,7 +1012,6 @@ void handleJSONCommand(const String &jsonString)
         bDefault = doc["b"];
         fill_solid(leds, NUM_LEDS, CRGB(rDefault, gDefault, bDefault));
         ledState = NONE;
-        refreshStrip();
     }
     else if (strcmp(cmd, "l") == 0)
     {

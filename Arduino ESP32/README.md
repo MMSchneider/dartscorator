@@ -52,6 +52,18 @@ Settings groups the USB port and paired WLAN entry by hardware ID. Release the k
 
 When both links are online, select **USB serial** or **WLAN** as the preferred connection. A healthy serial bridge takes over if WLAN drops. The game follows the active link automatically. The bridges exchange `DS:panel:<0–255>:<decimal RGB>:<usb|wlan>` with the device for saved controls. The reported link shows which connection is currently active.
 
+### Checking key highlights in 1.1.2
+
+The keypad composes one LED frame after each scan. A held key stays white until release, even if the scorer resets its blink indicators. Releasing it reveals the latest game colour. Double and Triple use the scorer’s blink pattern. The bottom-row pairs L/M and P/Q each share a lamp. A single key should never light a second lamp during ordinary play.
+
+The classic ESP32 drives the chain through FastLED’s I2S1 DMA output on GPIO13, independently of the SPI display. The S3 PlatformIO profiles request RMT DMA for the short strip on GPIO1. For an S3 Arduino build, pass `-DFL_RMT5_DMA_AUTO=0` to the FastLED library build as well as the sketch to match PlatformIO. Pixel order, timing profiles and brightness settings are unchanged.
+
+Run `bash tests/scripts/keypad_led_test.sh` from the repository root with a C++17 compiler to check the frame logic. To check the actual LED signal on a board:
+
+1. Wait for the connection flashes to end. In **Settings → Keypad**, start the key test. Hold 1, 10 and 20 individually for two seconds each, then alternate them rapidly. Check for one event per press and watch the neighbouring lamps on press and release.
+2. Repeat in a local game while the display updates. Test Double and Triple separately. Check that normal game feedback resumes after release.
+3. Compare USB and the paired wireless connection using the same brightness, supply and cable. If unexpected flashes remain, record the target, version, connection and whether the same neighbours always flash. A frame test cannot verify the electrical signal.
+
 ## Connection signals and recovery
 
 The full keypad pulses amber while trying to reach the configured WLAN server. Three flashes indicate the active route. Green means the server accepted the keypad, blue means USB serial is ready, and purple means Bluetooth subscribed on a BLE build. A keypress ends the connected animation early. Blue alone does not confirm a game has selected the keypad.
@@ -74,7 +86,7 @@ By default, starting with firmware 1.0.1, a bridge probe or serial feedback comm
 
 Open this directory in PlatformIO. The default `keypad-s3` environment targets the displayless N16R8 with 16 MB quad flash, 8 MB octal PSRAM and two 0x640000-byte application slots. Use `keypad-s3-tft` for the ST7735. The pioarduino stable platform was tested at 61.4.0 with Arduino-ESP32 4.0.0. Verify the module before flashing. Changing the partition table can replace existing firmware and data, so back up an already-used board first.
 
-For a displayless S3 with WS2812 LEDs on GPIO 1, use `keypad-s3-ws2812` in the commands below. This local build shares the S3 LED target ID. A standard S3 LED update restores WS2811 timing.
+For a displayless S3 with WS2812 LEDs on GPIO 1, use `keypad-s3-ws2812` in the commands below. For version 1.1.2, download `DartKeyboard-S3-LED-WS2812-1.1.2.bin` from the `keypad-firmware` branch under `firmware/1.1.2/` and use **Install from file**. This optional build shares the S3 LED target ID. A standard S3 LED update restores WS2811 timing.
 
 Use the USB-to-UART connector (often marked UART or COM) for the first upload and recovery. The native USB OTG connector uses USB CDC device mode. The PlatformIO builds accept serial setup on either port and do not implement USB host mode. Connect one data cable at a time. Close serial monitors and release any bridge holding the port.
 
