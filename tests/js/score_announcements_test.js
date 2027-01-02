@@ -392,6 +392,20 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     "start.wav", "audio/packs/club-caller/scores/60.wav",
   ]);
 
+  queued.length = 0;
+  vm.runInContext(`
+    announceDart(20, 3);
+    soundSettings.x01_sound.announce_darts = true;
+    announceDart(20, 3); // Cricket remains unchanged.
+    gameData.isCricket = false;
+    announceDart(20, 3);
+    announceDart(0, 1);
+    announceDart(12, 2);
+  `, context);
+  assert.deepEqual(queued, [
+    "audio/packs/club-caller/scores/60.wav", "audio/packs/classic/scores/0.wav", "audio/packs/classic/scores/24.wav",
+  ]);
+
   const requestsBeforeHybrid = synthesisRequests.length;
   await vm.runInContext(`
     (async () => {

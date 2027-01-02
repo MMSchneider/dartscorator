@@ -652,7 +652,7 @@ async function playNextInQueue() {
   nextAudioTimer = setTimeout(() => {
     nextAudioTimer = null;
     playNextInQueue();
-  }, result === "skip" ? 0 : 500);
+  }, result === "skip" ? 0 : entry.gap ?? 500);
 }
 
 // Sounds can be played on the speaker of the device that runs the app (SoX on the Pi) or in the browser.
@@ -820,12 +820,35 @@ function waitForUserGesture() {
 }
 
 /** Queue a score clip only if the board allows it to interrupt commentary. */
-function queueAudioFile(sound) {
+function queueAudioFile(sound, gap = 500) {
   if (window.boardMix?.sound === false) return;
   stopGameCommentary();
   discardOldAudio();
-  audioQueue.push({ sound, expiresAt: Date.now() + AUDIO_QUEUE_MAX_AGE });
+  audioQueue.push({ sound, gap, expiresAt: Date.now() + AUDIO_QUEUE_MAX_AGE });
   playNextInQueue();
+}
+
+/** Individual calls are independent of visit totals and off for existing installations. */
+function dartCallsEnabled() {
+  return isX01Game() && soundSettings?.x01_sound?.announce_darts === true;
+}
+
+/** Call each accepted X01 dart once through the same speaker and volume as visit totals.
+ * Recorded callers have point clips. Speech can also distinguish the actual segment.
+ */
+function announceDart(number, multiplier) {
+  if (!dartCallsEnabled()) return;
+  const { speechLanguage, speechType } = gameData;
+  const speech = localSpeechClip(speechLanguage);
+  queueAudioFile((settings, signal, expiresAt) => {
+    const recorded = scoreRecording(settings?.caller, number * multiplier);
+    const mode = announcementMode(settings, speechType);
+    if (mode !== "AI" && mode !== "Hybrid") return recorded;
+    const german = germanSpeech(settings, speechLanguage);
+    const rings = german ? ["Einfach", "Doppel", "Dreifach"] : ["Single", "Double", "Triple"];
+    const text = Number(number) === 0 ? (german ? "Fehlwurf." : "Miss.") : `${rings[multiplier - 1]} ${number}.`;
+    return speech(text, signal, expiresAt).then(file => file ?? recorded);
+  }, 100);
 }
 
 // Resolve the caller just before playback so a pack change also reaches open games.
@@ -1016,7 +1039,7 @@ function announceCheckout(score) {
 
 function playEventSound(eventId, playerName, { replace = ["bust", "leg_win", "set_win", "game_win"].includes(eventId) } = {}) {
   if (eventId === "game_win") window.DartScoratorCommentary?.record(gameData, "match_won");
-  if (replace) clearGameAudio();
+  if (replace && !(dartCallsEnabled() && ["bust", "leg_win", "set_win", "game_win"].includes(eventId))) clearGameAudio();
   const { currentPlayer, players, speechType, speechLanguage } = gameData;
   const name = playerName ?? currentPlayer?.name ?? "";
   const player = currentPlayer?.name === name ? currentPlayer : players?.find((item) => item.name === name) ?? { name };

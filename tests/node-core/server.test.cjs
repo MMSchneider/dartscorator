@@ -102,6 +102,22 @@ test("desktop login and fullscreen update separate installed flags", async t => 
   assert.equal(await readFile(join(flags, "desktop-fullscreen"), "utf8"), "1");
 });
 
+test("X01 dart calls are opt-in and survive unrelated sound changes", async t => {
+  const data = await mkdtemp(join(tmpdir(), "dart-calls-"));
+  const db = new DatabaseSync(":memory:");
+  migrateDatabase(db);
+  t.after(async () => { db.close(); await rm(data, { recursive:true, force:true }); });
+  const request = await serve(t, loadConfig({ DARTS_DATA_DIR:data, DARTS_SOUND_LIBRARY_DIR:join(data,"library") }), db);
+  const save = fields => request("/php/sounds.php", {
+    method:"POST", body:new URLSearchParams({action:"x01_sound", ...fields}),
+  });
+  assert.equal((await (await save({player_names:"1"})).json()).x01_sound.announce_darts, false);
+  assert.equal((await save({announce_darts:"1"})).status, 200);
+  assert.equal((await save({announce_darts:"bad"})).status, 400);
+  assert.equal((await (await save({player_names:"0"})).json()).x01_sound.announce_darts, true);
+  assert.equal((await (await save({announce_darts:"0"})).json()).x01_sound.announce_darts, false);
+});
+
 test("training speech selects its own provider and leaves score calls unchanged", async t => {
   const data = await mkdtemp(join(tmpdir(), "dart-training-"));
   const db = new DatabaseSync(":memory:");

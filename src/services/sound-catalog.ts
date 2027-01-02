@@ -185,6 +185,7 @@ export function x01SoundPreferences(settings: SoundSettings) {
   const saved = jsonObject(settings._x01_sound);
   return {
     score_mode: typeof saved.score_mode === "string" && scoreModes.includes(saved.score_mode) ? saved.score_mode : "default",
+    announce_darts: saved.announce_darts === true,
     player_names: typeof saved.player_names === "boolean" ? saved.player_names : null,
     muted_events: Array.isArray(saved.muted_events)
       ? saved.muted_events.filter((event): event is string => typeof event === "string" && isX01SoundEvent(event)) : [],

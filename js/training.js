@@ -868,6 +868,8 @@
       const score = run ? run.score : starter.progress(session);
       return score && !score.done ? [player, run?.offset, score.rounds.length, session.cursor] : null;
     },
+    /** Restore the previous training cursor when a live hit is corrected. */
+    undo() { input("Q"); },
     /** Decode a segment into the same keys as the manual training pad. */
     enter({number, multiplier}) {
       if (multiplier > 1) input(multiplier === 2 ? "N" : "O");

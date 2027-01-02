@@ -399,8 +399,7 @@ test("both keypad edits and camera revisions preserve the three-dart limit", () 
   d.press("Q");
   merge(dart(1), dart(2));
   d.press("K");
-  d.press("R");
-  d.press("Q");
   assert.deepEqual(values(), [40, 0, 25]);
-  assert.ok(d.confirmed);
+  d.press("Q");
+  assert.deepEqual(values(), [40, 0]);
 });

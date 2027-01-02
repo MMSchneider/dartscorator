@@ -58,6 +58,8 @@ function volume(form: Map<string, string>, label: string): number {
 function updateX01(form: Map<string, string>, settings: SoundSettings): void {
   const previous = x01SoundPreferences(settings);
   const scoreMode = form.get("score_mode");
+  const darts = form.get("announce_darts");
+  if (darts !== undefined && darts !== "0" && darts !== "1") throw new HttpError(400, "Invalid dart announcement setting.");
   const names = form.get("player_names");
   if (scoreMode !== undefined && !scoreModes.includes(scoreMode)) throw new HttpError(400, "Unknown X01 score announcement mode.");
   if (names !== undefined && names !== "0" && names !== "1") throw new HttpError(400, "Invalid player-name setting.");
@@ -73,6 +75,7 @@ function updateX01(form: Map<string, string>, settings: SoundSettings): void {
     else muted.delete(event);
   }
   settings._x01_sound = { score_mode: scoreMode ?? previous.score_mode,
+    announce_darts: darts === undefined ? previous.announce_darts : darts === "1",
     player_names: names === undefined ? previous.player_names : names === "1", muted_events: [...muted] };
 }
 

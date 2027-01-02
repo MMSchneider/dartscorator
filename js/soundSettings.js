@@ -35,6 +35,7 @@
   const recordedOptions = document.getElementById("sound-recorded-options");
   const aiOptions = document.getElementById("sound-ai-options");
   const aiVoices = document.getElementById("sound-ai-voices");
+  const dartCalls = document.getElementById("sound-darts");
   const playerNamesRow = document.getElementById("sound-player-names-row");
   const playerNames = document.getElementById("sound-player-names");
   const nameTts = document.getElementById("sound-name-tts");
@@ -119,6 +120,7 @@
         <input class="form-check-input" type="radio" name="sound-caller" value="${escapeHtml(pack.id)}" ${pack.id === activeCaller ? "checked" : ""} />
         <span class="form-check-label">${escapeHtml(pack.name)}</span>
       </label>`).join("");
+    dartCalls.checked = !!state.x01_sound?.announce_darts;
     playerNamesRow.hidden = !state.caller.after_name_scores?.length;
     playerNames.checked = Boolean(state.announce_player_names);
     nameTts.innerHTML = Object.entries(state.name_tts_engines).map(([id, label]) =>
@@ -536,6 +538,15 @@
       callerField.disabled = playerNames.disabled = false;
       const selected = callerField.querySelector("input:checked");
       if (document.activeElement === document.body) selected?.focus({ preventScroll: true });
+    }
+  });
+
+  dartCalls.addEventListener("change", async () => {
+    dartCalls.disabled = true;
+    try {
+      await saveSetting("x01_sound", "announce_darts", dartCalls.checked ? "1" : "0");
+    } finally {
+      dartCalls.disabled = false;
     }
   });
 

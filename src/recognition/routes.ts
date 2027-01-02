@@ -382,13 +382,13 @@ export function recognition(dir: string, main: { page: string }, test = false, d
         slots: visit.slots,
         state,
       });
-    // OK can finish a visit before takeout. Compare exactly the physical
-    // revisions shown when OK was pressed to avoid racing a new detection.
+    // A terminal decision or keypad-only turn can close before takeout.
+    // Compare the last processed revisions to avoid racing a new detection.
     if (b.visitId !== visit.visitId) return deny();
     if (scoring && b.action === "confirm") {
       if (!visit.ready || b.revision !== JSON.stringify(visit.slots.map(s => [s.dartId, s.revision]))) return deny();
     } else if (b.action !== "consume" || !visit.sealed) return deny();
-    // Commit before delivery. A lost response means manual review, never a retry.
+    // Fence visit closure before replying. A lost response means manual review, never a retry.
     const slots = visit.slots;
     fence(visit.visitId);
     delivery = visit.visitId;

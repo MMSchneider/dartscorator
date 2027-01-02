@@ -10,7 +10,7 @@ Open **Administration → Plugins → Plugin help** or visit `/plugins.html#plug
 
 Once installed and paired, the plugin console opens without a PIN on localhost. Anyone with access to that computer can manage the plugin. Keep the computer and scoring network trusted. The main game can select **Automatic Scoring** over the LAN without a host code. Its separate same-origin scoring route checks the current scorer and visit and accepts no administration or provider commands. Solo training uses localhost.
 
-Wait for **Ready**. Both keypads edit the displayed visit. **Undo** removes the last pending dart. Enter a replacement, using **2x** or **3x** first if needed. **0** adds a miss. **OK** confirms the displayed darts, even before removal. With a full visit, removal also confirms the darts. Clear the board and wait for **Ready** before throwing again. A partial visit waits for edits or **OK**. **Pause** discards unconfirmed input.
+Wait for **Ready**. Each detected dart scores immediately. **Undo** removes the last dart. Enter a replacement, using **2x** or **3x** first if needed. Add missed detections manually or press **0** for a miss. Clear the board after the visit and wait for **Ready**. **Pause** keeps the score and returns to manual input. In X01, enable **Sound → Announce each dart** for individual calls. Recorded voices call points. AI and Hybrid can call the segment.
 
 ## Optional administrator PIN for initial setup
 
@@ -38,8 +38,8 @@ In another terminal run `PROVIDER_PAIR="$HOME/.dartscorator-providers/client.jso
 
 1. Open http://127.0.0.1:3000/plugins.html on the host. Use the contents of the protected admin file as the access code. Only an administrator can enable the registered provider, disable it, invalidate the connection or revoke pairing.
 2. Open Diagnostics. The board plots measured positions only. Pause freezes this view and Clear discards the diagnostic draft. Processing time measures validation and state handling inside the core. Neither action injects a dart into a game.
-3. Start a local game with test players. Choose Automatic Scoring and confirm simulation. One batch of three darts totals 140 after a correction. Choose Pause to discard the draft. Use Undo to correct the pending batch.
-4. After disconnection review the score, remove all darts and explicitly reconnect. Never fill a missing throw based on time alone. For partial visits confirm only the displayed darts and enter missing darts manually if necessary.
+3. Start a local game with test players. Choose Automatic Scoring and confirm simulation. Verify each throw appears before removal and the corrected visit totals 140.
+4. After disconnection review the score, remove all darts and explicitly reconnect. Enter missing darts manually if necessary.
 
 ## Managed installation
 
@@ -59,6 +59,6 @@ Each request contains action "provider", protocolVersion 1, providerId, boardId 
 
 For input add one event conforming to [the schema](event.schema.json). See [synthetic examples](visit.json). Use UTC ISO timestamps with milliseconds. The first board.ready attests the board is clear. Use stable event IDs and append consecutive slots with unique dart IDs and revision 1. Corrections and withdrawals increment the same dart's revision by one. Only the last dart can be withdrawn outside removal. Ambiguous changes require review. Coordinates are optional, bull-centred, right/up positive in outer double radii. Misses may fall outside the board. Omit unknown coordinates. Positions remain diagnostic only and never override historical heatmaps.
 
-Send takeout.started before disappearance and takeout.finished after clearance. The game applies the edited batch once via its existing throw method. Early OK checks the physical slot revisions against the displayed visit. It stops at win, bust, selection, turn change or game closure. No separate next-player command is sent. The server persists a pending fence before delivery, requires an acknowledgement and always generates new session IDs on restart. A lost response requires review instead of replay. A stale scorer cannot consume another tab's draft.
+Send takeout.started before disappearance and takeout.finished after clearance. The game scores changes as they arrive, undoing and replaying only the changed suffix. Takeout closes the visit without replay. Turn changes and busts stop further additions for that visit. The server fences closure until acknowledgement and generates new session IDs on restart. A lost response requires review.
 
 Supported input is the main game on the local network and solo training on localhost. Tournament, remote, split-board, dual-training, bull-off and non-dart decision inputs remain manual. In Royale use manual input for zero where it may mean bank or pass. Corrections after takeout use ordinary undo. No provider settings can contain executable content.

@@ -453,6 +453,7 @@ class GameData {
     // Every dart that is thrown counts for the throw statistics, a busting dart too
     if (value >= 0 && value <= 25) {
       this.recordDart(this.currentPlayerIndex, value, multiplier);
+      if (typeof announceDart === "function") announceDart(value, multiplier);
       const multiplierIndex = multiplier - 1;
       this.throwStats[this.currentPlayerIndex][value][multiplierIndex] += 1;
       this.setThrowStats[this.currentPlayerIndex][value][multiplierIndex] += 1;
@@ -578,7 +579,8 @@ class GameData {
     if (this.checkBust(previousScore)) return;
 
     if (this.currentPlayer.throws === 3) {
-      clearGameAudio();
+      // Let the third dart finish before calling the visit total.
+      if (typeof dartCallsEnabled !== "function" || !dartCallsEnabled()) clearGameAudio();
       const score = this.currentPlayer.roundPoints;
       if (score === 0) showStatus(`${this.currentPlayer.name}: No score`, "{player}: No score", { player: this.currentPlayer.name });
       else this.checkForCoolMessages(signature);

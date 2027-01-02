@@ -24,6 +24,7 @@
   const volume = document.getElementById("gameSoundVolume");
   const level = document.getElementById("gameSoundVolumeValue");
   const mode = document.getElementById("gameSoundScore");
+  const darts = document.getElementById("gameSoundDarts");
   const names = document.getElementById("gameSoundNames");
   const calls = document.getElementById("gameSoundCalls");
   const events = document.getElementById("gameSoundEvents");
@@ -45,6 +46,7 @@
     const defaultMode = { WAV: "Recorded", AI: "AI voice", Hybrid: "Hybrid" }[gameData.speechType] ?? "Off";
     mode.options[0].textContent = "Use Sounds settings (" + defaultMode + ")";
     mode.value = preferences.score_mode;
+    darts.checked = !!preferences.announce_darts;
     names.checked = preferences.player_names ?? settings.announce_player_names;
     calls.replaceChildren();
     events.replaceChildren();
@@ -87,6 +89,7 @@
     const preferences = saved.x01_sound;
     if (Number(volume.value) !== saved.volume) body.set("volume", volume.value);
     if (mode.value !== preferences.score_mode) body.set("score_mode", mode.value);
+    if (darts.checked !== !!preferences.announce_darts) body.set("announce_darts", darts.checked ? "1" : "0");
     if (names.checked !== (preferences.player_names ?? saved.announce_player_names)) {
       body.set("player_names", names.checked ? "1" : "0");
     }

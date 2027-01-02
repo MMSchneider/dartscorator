@@ -16,23 +16,21 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Editable visit in throwing order. A camera correction updates only its own
- * slot. Keep removed IDs suppressed until the next visit, even on repeated polls. */
+/** Track physical hits and keypad additions in throwing order. Keep the IDs of
+ * undone hits so a later camera poll cannot reinsert them. */
 class RecognitionDraft {
   entries = [];
   seen = new Set();
   multiplier = 1;
   replacing = false;
   limit = 3;
-  confirmed = false;
+  closing = false;
   ready = false;
-  sealed = false;
   revision = "";
 
   /** Reconcile a complete physical snapshot without overwriting manual changes. */
   merge(draft) {
     this.ready = draft.ready;
-    this.sealed = draft.sealed;
     this.revision = JSON.stringify(draft.slots.map(s => [s.dartId, s.revision]));
     const hits = new Map(draft.slots.map(s => [s.dartId, s]));
     this.entries = this.entries.filter(e => !e.dartId || hits.has(e.dartId));
@@ -44,15 +42,11 @@ class RecognitionDraft {
     }
   }
 
-  /** Q removes the last draft dart. R accepts the displayed darts, including
-   * an incomplete visit. A zero always represents a miss, never a multiplier. */
+  /** Undo the last hit or add one manual dart. A miss always counts as a single. */
   press(key) {
-    if (!this.ready || this.confirmed) return;
+    if (!this.ready || this.closing) return;
     if (key === "Q") {
       if (this.entries.pop()) this.replacing = true;
-      this.multiplier = 1;
-    } else if (key === "R") {
-      this.confirmed = this.entries.length > 0;
       this.multiplier = 1;
     } else if (key === "N" || key === "O") {
       const multiplier = key === "N" ? 2 : 3;
@@ -68,7 +62,7 @@ class RecognitionDraft {
   }
 }
 
-/** Lease one physical board for the active scorer. Commit only on OK or takeout. */
+/** Score every accepted hit immediately. Takeout closes the physical visit only. */
 (async () => {
   if (!window.DartScoratorConfig?.recognition || window.DartScoratorMatchMode?.active || window.DartScoratorMatch) return;
   const training = !!document.getElementById("tr-live");
@@ -77,6 +71,9 @@ class RecognitionDraft {
   if (!parent || (!training && !window.DartScoratorChannel?.isMain)) return;
   // randomUUID is unavailable on plain HTTP LAN pages.
   const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  // Snapshot the game after our own synchronous edits so unrelated changes
+  // (another tab, game controls or a restored checkpoint) still stop the lease.
+  let expected = "", turn = "", posted = [];
   const page = training ? "train-" + nonce() : liveEventSource;
   const t = (s) => window.DartScoratorLanguage?.text(s) ?? s;
   let active = false, generation = 0, sessionId = "", context = "", draft = null, applying = false;
@@ -110,7 +107,7 @@ class RecognitionDraft {
   const hint = document.createElement("span");
   hint.setAttribute("role", "status");
   controls.append(hint);
-  for (const [label, key] of [["Undo", "Q"], ["Miss", "M"], ["OK", "R"]]) {
+  for (const [label, key] of [["Undo", "Q"], ["Miss", "M"]]) {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "btn btn-secondary";
@@ -118,42 +115,39 @@ class RecognitionDraft {
     item.onclick = () => edit(key);
     controls.append(item);
   }
-  /** Display only the pending visit. Committed scores stay in the normal scorecards. */
+  /** Keep the live hit list visible until removal, without prompting for acceptance. */
   function render() {
     if (!draft) return;
-    const labels = draft.entries.map(({ segment: s }) => s.number ? ["", "S", "D", "T"][s.multiplier] + s.number : t("Miss"));
+    const labels = posted.map(s => s.number ? ["", "S", "D", "T"][s.multiplier] + s.number : t("Miss"));
     button.textContent = t("Pause") + " · " + (labels.join(" ") || t(draft.ready ? "Ready" : "Clear board"));
-    hint.textContent = draft.confirmed ? t("Confirming…") : !draft.ready ? t("Clear board")
+    hint.textContent = !draft.ready || draft.closing || turnKey() !== turn ? t("Clear board")
       : draft.multiplier > 1 ? draft.multiplier + "×"
-      : draft.replacing ? t("Enter correction or press OK")
-      : draft.sealed ? t("Add misses or press OK")
-      : t("Remove darts or press OK");
-    for (const item of controls.querySelectorAll("button")) item.disabled = !draft.ready || draft.confirmed;
+      : draft.replacing ? t("Enter correction") : t("Ready");
+    for (const item of controls.querySelectorAll("button")) item.disabled = !draft.ready || draft.closing;
   }
-  /** While the board is leased, keypad edits must never also reach the scorecard. */
+  /** Intercept the hardware, phone and screen paths before their normal score handlers. */
   function edit(key) {
-    if (!active || applying || !/^[0-9A-KM-OQR]$/.test(key)) return false;
-    if (!draft || draft.confirmed) return true;
-    if (key === "Q" && !draft.entries.length && !draft.replacing && draft.ready && !training) {
-      // Once the board is clear, Undo belongs to game history. Fence the
-      // previous camera visit before accepting the replacement.
-      if (gameData.currentSnapshotIndex > 0) {
-        const run = ++generation;
-        const release = call("pause");
-        sessionId = "";
-        draft = null;
-        controls.hidden = true;
-        gameData.undo();
-        button.textContent = t("Connecting...");
-        release.then(result => {
-          if (run === generation && result.paused && current()) listen(run, true);
-          else if (run === generation) stop(true);
-        }).catch(() => { if (run === generation) stop(true); });
-      }
-      return true;
+    if (!active || applying || (!training && gameData?.pendingWin) || !/^[0-9A-KM-OQR]$/.test(key)) return false;
+    if (!draft || draft.closing || !draft.ready || key === "R") return true;
+    if (expected !== JSON.stringify(current()) || document.hidden) {
+      stop(true);
+      return false;
     }
-    draft.press(key);
-    render();
+    try {
+      if (key === "Q" && !posted.length && !training && !draft.seen.size) {
+        // After removal the last dart lives in game history, not in this lease.
+        if (gameData.currentSnapshotIndex > 0) {
+          undoLast();
+          beginVisit();
+          draft.replacing = true;
+        }
+      } else {
+        if (turnKey() !== turn && key !== "Q") return true;
+        draft.press(key);
+        synchronize();
+      }
+      render();
+    } catch { stop(true); }
     return true;
   }
   window.DartScoratorDraftKey = edit;
@@ -208,28 +202,71 @@ class RecognitionDraft {
     controls.hidden = true;
     button.textContent = t(review ? "Review · Manual input" : "Automatic Scoring");
   }
-  /** Stop at any game-owned decision or turn change, even after a first-dart finish. */
-  function score(slots) {
-    const first = current();
-    for (const { segment } of slots) {
-      const before = current();
-      if (
-        !before ||
-        JSON.stringify(before.slice(0, training ? 3 : 6)) !== JSON.stringify(first.slice(0, training ? 3 : 6))
-      )
-        break;
-      if (training) window.recognitionTraining.enter(segment);
-      else {
-        if (gameData.isRoyale && segment.number === 0) break;
-        gameData.currentMultiplier = segment.multiplier;
-        gameData.handleThrow(segment.number);
-      }
-      if (JSON.stringify(before) === JSON.stringify(current())) break;
+  /** A change of player, round, leg or training block ends this turn, even on a bust. */
+  function turnKey() {
+    return JSON.stringify(current()?.slice(0, training ? 3 : 6));
+  }
+  /** Bind the physical visit to the remaining darts, including after an early removal. */
+  function beginVisit() {
+    if (!current()) throw Error();
+    expected = JSON.stringify(current());
+    turn = turnKey();
+    posted = [];
+    draft.limit = 3;
+    if (!training && isX01Game()) {
+      const used = gameData.players[gameData.currentPlayerIndex]?.throws;
+      if (used === 1 || used === 2) draft.limit -= used;
     }
   }
-  /** Scope every poll and commit to the same player and visit. A fresh lease
-   * waits for an empty board before accepting the next player's darts. */
-  async function listen(run, afterUndo = false) {
+  /** Use the game's ordinary undo path so a correction restores all counters and logs. */
+  function undoLast() {
+    const before = JSON.stringify(current());
+    applying = true;
+    try {
+      if (training) window.recognitionTraining.undo();
+      else {
+        clearGameAudio();
+        gameData.undo();
+      }
+    } finally { applying = false; }
+    expected = JSON.stringify(current());
+    if (!current() || expected === before) throw Error();
+  }
+  /** Repeated snapshots do nothing. Rewind only the changed suffix for a camera
+   * revision or withdrawal, then score it in order through the game's own API. */
+  function synchronize() {
+    let common = 0;
+    while (common < posted.length) {
+      const segment = draft.entries[common]?.segment;
+      if (!segment || segment.number !== posted[common].number || segment.multiplier !== posted[common].multiplier) break;
+      common++;
+    }
+    while (posted.length > common) {
+      undoLast();
+      posted.pop();
+    }
+    while (posted.length < draft.entries.length && current() && turnKey() === turn) {
+      const { segment } = draft.entries[posted.length];
+      const before = expected;
+      applying = true;
+      try {
+        if (training) window.recognitionTraining.enter(segment);
+        else {
+          if (gameData.isRoyale && segment.number === 0) throw Error();
+          gameData.currentMultiplier = segment.multiplier;
+          gameData.handleThrow(segment.number);
+        }
+      } finally { applying = false; }
+      expected = JSON.stringify(current());
+      if (expected === before) throw Error();
+      posted.push(segment);
+    }
+    // A bust or a finish must not leak the rest of the physical hits to the next player.
+    draft.entries.length = posted.length;
+  }
+  /** Close the server lease without replaying its slots. No hit depends on an
+   * OK key or removal. After an interrupted reply the displayed score survives. */
+  async function listen(run) {
     try {
       const snapshot = JSON.stringify(current());
       if (!current()) throw Error();
@@ -241,39 +278,38 @@ class RecognitionDraft {
       const bound = await call("claim", { test: status.simulation, review: status.review });
       if (run !== generation) return;
       sessionId = bound.sessionId;
+      if (snapshot !== JSON.stringify(current())) throw Error();
       draft = new RecognitionDraft();
-      if (!training && isX01Game()) {
-        const used = gameData.players[gameData.currentPlayerIndex]?.throws;
-        if (used === 1 || used === 2) draft.limit -= used;
-      }
-      draft.replacing = afterUndo;
+      beginVisit();
       controls.hidden = false;
       const check = () => {
-        if (run !== generation || snapshot !== JSON.stringify(current()) || document.hidden) throw Error();
+        if (run !== generation || expected !== JSON.stringify(current()) || document.hidden) throw Error();
       };
       while (true) {
         check();
         const physical = await call("poll");
         check();
-        if (!draft.confirmed) draft.merge(physical);
+        draft.merge(physical);
+        synchronize();
         render();
-        const full = draft.entries.length === draft.limit && !draft.replacing && draft.multiplier === 1;
-        if (draft.confirmed || (physical.sealed && full)) {
-          const manual = draft.confirmed;
-          draft.confirmed = true;
-          render();
-          await call(manual ? "confirm" : "consume", { visitId: physical.visitId, revision: draft.revision });
-          check();
+        // A keypad-only turn has no physical takeout. An ending decision
+        // belongs to the game, which must receive OK and Undo immediately.
+        const decision = !current();
+        if (physical.sealed || decision || (physical.ready && !physical.slots.length && turnKey() !== turn)) {
+          draft.closing = true;
+          if (decision) {
+            controls.hidden = true;
+          }
+          await call(physical.sealed ? "consume" : "confirm", { visitId: physical.visitId, revision: draft.revision });
+          if (generation !== run) return;
           sessionId = "";
-          applying = true;
-          try { score(draft.entries); } finally { applying = false; }
           await call("ack", { visitId: physical.visitId });
           if (generation !== run) return;
-          if (!bound.simulation && current()) return listen(run);
+          if (!decision && !bound.simulation && current()) return listen(run);
           stop();
           return;
         }
-        await new Promise(resolve => setTimeout(resolve, 150));
+        await new Promise(resolve => setTimeout(resolve, 120));
       }
     } catch {
       if (run === generation) stop(true);
