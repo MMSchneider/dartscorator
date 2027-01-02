@@ -527,9 +527,48 @@ async function checkMultiple() {
   equal(context.gameData.keyserverConnected, false, "closing a board releases all links");
 }
 
+/** Training has no GameData or game channel. It reuses the main board's
+ * physical selections and releases them before home shortcuts resume. */
+function checkTraining() {
+  delete context.gameData;
+  delete context.window.DartScoratorChannel;
+  const training = context.window.DartScoratorTrainingKeypads;
+  const keys = [];
+  const start = () => training.start(["ws://practice/keyserver"], key => keys.push(key));
+  const before = FakeWebSocket.instances.length;
+  start();
+  start();
+  equal(FakeWebSocket.instances.length, before + 2, "one discovery pair per training tab");
+  const [radio, usb] = FakeWebSocket.instances.slice(before);
+  radio.readyState = usb.readyState = FakeWebSocket.OPEN;
+  equal(usb.url, "ws://practice/keyserver", "practice uses the configured bridge");
+  const pads = [{ id: "w", name: "Wireless", online: true }];
+  radio.receive({ type: "pads", selected: "", pads });
+  usb.receive({ type: "keypad-status", scoringAssignment: true, pads: [{ id: "u", name: "Wired", online: true }] });
+  equal(usb.sent[0].channel, "main", "training uses the main board");
+  check("Wireless");
+  check("Wired");
+  radio.receive({ type: "pads", selected: "w", pads });
+  usb.receive({ type: "keypad-assignment", id: "u", here: true });
+  const undo = { type: "key", id: "w", key: "Q" };
+  const miss = { type: "keypress", id: "u", data: "M" };
+  radio.receive(undo);
+  usb.receive(miss);
+  check("Wireless", false);
+  radio.receive(undo);
+  equal(keys.join(), "Q,M", "only selected devices deliver training corrections and misses");
+  equal(JSON.parse(saved.get("dartscorator.keypad:main"))[0].name, "Wired", "selection persists for the main game");
+  training.stop();
+  usb.receive(miss);
+  equal(keys.join(), "Q,M", "late input cannot score after leaving training");
+  equal(usb.readyState, FakeWebSocket.CLOSED, "training releases USB");
+  equal(radio.readyState, FakeWebSocket.CLOSED, "training releases WLAN");
+}
+
 checkBluetooth().then(async () => {
   checkWlan();
   await checkMultiple();
+  checkTraining();
   console.log(`keyserver connection: ${checks} checks, ${failures} failures`);
   process.exitCode = failures ? 1 : 0;
 });

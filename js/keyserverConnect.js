@@ -16,14 +16,38 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-/** Connect the scorer to the hardware keypad and the phone keypad relay. */
+/** Connect games and training to selected hardware keypads. Games also own the phone relay. */
+// Training shares the main board selection but has no match state or scoreboard.
+let trainingKeypads = null;
+/** Resolve the current subscription scope, including the home page's training tab. */
+const keypadChannel = () => trainingKeypads ? { channel: "main", isMain: true } : window.DartScoratorChannel;
+
+/** Switch ownership only while the training tab is open. The home controller
+ * supplies bridge URLs and its existing focus/modal-aware input handler. */
+window.DartScoratorTrainingKeypads = {
+  start(urls, onKey) {
+    if (trainingKeypads) return;
+    trainingKeypads = { urls, onKey };
+    usingFallbackServer = false;
+    listenToKeyserver();
+  },
+  stop() {
+    if (!trainingKeypads) return;
+    stopListeningToKeyserver();
+    trainingKeypads = null;
+  },
+};
+
 let usingFallbackServer = false;
 const keypadRetries = {};
 let lastDisplayedCards = {};
 
 /** Use the configured bridge address, alternating with the kiosk fallback after a disconnect. */
 function getWebSocketUrl() {
-  // Use gameData's WebSocket URLs
+  if (trainingKeypads) {
+    const [main, fallback = main] = trainingKeypads.urls;
+    return usingFallbackServer ? fallback : main;
+  }
   const url = usingFallbackServer
     ? gameData.websocketServerFallback
     : gameData.websocketServer;
@@ -46,7 +70,7 @@ const keypadLinks = { usb: [], wifi: [] };
 const bluetoothLinks = new Map();
 let selector, desired, bluetoothPads = [], keypadOutputs = new Set();
 /** Scope remembered physical devices to the board, independent of the current match. */
-const preferenceKey = () => "dartscorator.keypad:" + window.DartScoratorChannel.channel;
+const preferenceKey = () => "dartscorator.keypad:" + keypadChannel().channel;
 /** Localize controls while preserving user-assigned hardware names. */
 const keypadText = text => window.DartScoratorLanguage?.text(text) ?? text;
 
@@ -155,7 +179,7 @@ function initPicker() {
   if (!selector) return;
   desired = null;
   try {
-    const previous = sessionStorage.getItem("wlanKeypad:" + window.DartScoratorChannel.channel);
+    const previous = sessionStorage.getItem("wlanKeypad:" + keypadChannel().channel);
     const raw = localStorage.getItem(preferenceKey()) ?? (previous ? "wifi:" + previous : previous);
     if (raw?.startsWith("[")) desired = JSON.parse(raw).filter(item =>
       typeof item?.name === "string" && Array.isArray(item.ids) && item.ids.every(id => typeof id === "string"));
@@ -216,9 +240,9 @@ function refreshKeypads() {
     const { usb: port, wifi: radio, ble } = group;
     const wired = port?.online && !["wlan", "waiting", "ble"].includes(port.route);
     const busy = (kind, pad) => pad?.channel && !keypadLinks[kind].some(link =>
-      link.id === pad.id && (link.owned === pad.id || pad.channel === window.DartScoratorChannel.channel));
+      link.id === pad.id && (link.owned === pad.id || pad.channel === keypadChannel().channel));
     group.blocked = !!(radio?.updating || busy("wifi", radio) || busy("usb", port));
-    if (desired == null && window.DartScoratorChannel.isMain && groups.length === 1 &&
+    if (desired == null && keypadChannel().isMain && groups.length === 1 &&
         !group.blocked && (wired || radio?.online) && (usb?.pads || keypadRetries.usb) && (wifi?.pads || keypadRetries.wifi)) {
       group.checked = true;
       saveKeypads(groups);
@@ -232,7 +256,7 @@ function refreshKeypads() {
       wanted.usb.add(port.id);
       const link = keypadLinks.usb.find(item => item.owned === port.id);
       if (link) outputs.add(link);
-      else if (usb.legacy && window.DartScoratorChannel.isMain) outputs.add(usb);
+      else if (usb.legacy && keypadChannel().isMain) outputs.add(usb);
     } else if (radio?.online && port?.route !== "ble") {
       outputs.add(keypadLinks.wifi.find(link => link.owned === radio.id));
     } else if (ble) {
@@ -275,6 +299,7 @@ function sendToKeyserver(message) {
 function syncHardwareKeypad(outputs) {
   const added = [...outputs].some(link => !keypadOutputs.has(link));
   keypadOutputs = outputs;
+  if (trainingKeypads) return;
   gameData.keyserverConnected = !!outputs.size;
   if (added) {
     clearLastDisplayedCards();
@@ -319,6 +344,7 @@ const KEYPAD_NUMBERS = {
 
 /** Decode a hardware or phone key for the pairing list or the game, never both. */
 function processKeypadData(value, hardware = true) {
+  if (trainingKeypads) return trainingKeypads.onKey(value);
   if (!gameData || window.DartScoratorGameEnded) return;
   const dataString = String(value)
     .trim()
@@ -399,7 +425,7 @@ function openKeypadLink(kind) {
     (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wlan-keypads" : getWebSocketUrl());
   const link = { kind, peer, id: "", owned: "", ready: false };
   links.push(link);
-  const channel = window.DartScoratorChannel.channel;
+  const channel = keypadChannel().channel;
   if (wifi) peer.onopen = () => peer.send(JSON.stringify({ type: "join", channel }));
   peer.addEventListener("message", event => {
     if (!links.includes(link)) return;
@@ -430,7 +456,7 @@ function openKeypadLink(kind) {
       } else return;
       if (selector) refreshKeypads();
       else syncHardwareKeypad(new Set(link.pads?.some(p => p.online) &&
-        (link.owned || (link.legacy && window.DartScoratorChannel.isMain)) ? [link] : []));
+        (link.owned || (link.legacy && keypadChannel().isMain)) ? [link] : []));
     } catch (error) {
       console.error("Invalid message from keypad server:", error);
     }
@@ -458,7 +484,7 @@ function openKeypadLink(kind) {
 function listenToKeyserver() {
   if (window.DartScoratorMatchMode?.blocked || window.DartScoratorGameEnded) return;
   if (!selector) initPicker();
-  gameData.serverIP = window.location.hostname;
+  if (!trainingKeypads) gameData.serverIP = window.location.hostname;
   if (selector && !keypadLinks.wifi.length) openKeypadLink("wifi");
   if (!keypadLinks.usb.length) openKeypadLink("usb");
 }
@@ -473,7 +499,7 @@ function stopListeningToKeyserver() {
   selector = undefined;
   for (const link of bluetoothLinks.values()) link.cancel?.();
   bluetoothLinks.clear();
-  if (gameData) syncHardwareKeypad(new Set());
+  if (trainingKeypads || gameData) syncHardwareKeypad(new Set());
 }
 
 function debounce(func, wait) {

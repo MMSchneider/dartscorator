@@ -29,6 +29,7 @@
   let remoteLast = null;
   let navigating = false;
   let socket = null;
+  let training = false;
   let socketUrlIndex = 0;
   let reconnectTimer = null;
   let observer = null;
@@ -103,6 +104,7 @@
     }
   }
 
+  /** Resolve the configured local bridge and optional fallback, in priority order. */
   function keypadUrls() {
     const host = window.location.hostname || "dartscorator.local";
     const port = window.DartScoratorConfig?.keyserverPort || 8080;
@@ -112,7 +114,9 @@
     return [...new Set([`${scheme}://${host}:${port}`, `${scheme}://localhost:${port}`])];
   }
 
+  /** Use the lightweight USB shortcut subscription outside training only. */
   function connectHardwareKeypad() {
+    if (training) return;
     const urls = keypadUrls();
     const url = urls[socketUrlIndex % urls.length];
     try {
@@ -121,7 +125,9 @@
       scheduleReconnect();
       return;
     }
+    const peer = socket;
     socket.addEventListener("message", (event) => {
+      if (socket !== peer || training) return;
       try {
         const data = JSON.parse(event.data);
         handleKey(data && data.data);
@@ -129,10 +135,12 @@
         console.error("Invalid message from keypad server:", error);
       }
     });
-    socket.addEventListener("close", scheduleReconnect);
-    socket.addEventListener("error", scheduleReconnect);
+    const retry = () => { if (socket === peer) scheduleReconnect(); };
+    socket.addEventListener("close", retry);
+    socket.addEventListener("error", retry);
   }
 
+  /** Back off before trying the next USB address. */
   function scheduleReconnect() {
     clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(() => {
@@ -141,13 +149,37 @@
     }, 1500);
   }
 
+  /** Invalidate the old socket before closing it. Otherwise a late close can
+   * reconnect the shortcut listener and duplicate a selected USB throw. */
+  function releaseHardware() {
+    clearTimeout(reconnectTimer);
+    const previous = socket;
+    socket = null;
+    previous?.close();
+    if (training) window.DartScoratorTrainingKeypads.stop();
+    training = false;
+  }
+
+  /** Both training variants share the game picker. Keep one phone poller throughout. */
+  function syncHardware() {
+    const selected = !!(window.DartTraining?.active() && window.DartScoratorTrainingKeypads);
+    if (selected === training && (training || socket)) return;
+    releaseHardware();
+    training = selected;
+    if (training) window.DartScoratorTrainingKeypads.start(keypadUrls(), handleKey);
+    else connectHardwareKeypad();
+  }
+
   // Running tournaments and an active game arrive asynchronously. Watching
   // child changes keeps the numbers correct without coupling this file to
   // either renderer.
   observer = new MutationObserver(refresh);
   refresh();
   listenToPhoneKeypad();
-  connectHardwareKeypad();
+  syncHardware();
+  document.getElementById("game-tabs")?.addEventListener("shown.bs.tab", syncHardware);
+  window.addEventListener?.("pagehide", releaseHardware);
+  window.addEventListener?.("pageshow", syncHardware);
 
   window.DartScoratorHomeQuickActions = { refresh, handleKey };
 })();

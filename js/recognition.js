@@ -76,20 +76,41 @@ class RecognitionDraft {
   const page = training ? "train-" + nonce() : liveEventSource;
   const t = (s) => window.DartScoratorLanguage?.text(s) ?? s;
   let active = false, generation = 0, sessionId = "", context = "", draft = null, applying = false;
-  /** Only scoring commands use this route. No credentials or player data leave the page. */
+  /** Distinguish lost transport or an expired lease from a scoring failure. */
+  class ConnectionLost extends Error {}
+  /** Only discovery, status, claim and polling can recover automatically. Never
+   * repeat a visit closure whose reply or acknowledgement may have been lost. */
   async function call(action, extra = {}) {
-    const response = await fetch("/api/recognition/scorer", {
-      method: "POST",
-      headers: { "X-Recognition": "1", "content-type": "application/json" },
-      body: JSON.stringify({ action, page, training, sessionId, context, ...extra }),
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!response.ok) throw Error();
-    return response.json();
+    const recoverable = ["available", "status", "claim", "poll"].includes(action);
+    let response;
+    try {
+      response = await fetch("/api/recognition/scorer", {
+        method: "POST",
+        headers: { "X-Recognition": "1", "content-type": "application/json" },
+        body: JSON.stringify({ action, page, training, sessionId, context, ...extra }),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (response.ok) return await response.json();
+    } catch (error) {
+      if (recoverable && (error instanceof TypeError || ["AbortError", "TimeoutError"].includes(error.name)))
+        throw new ConnectionLost();
+      throw error;
+    }
+    if (recoverable && ([408, 409, 429].includes(response.status) || response.status >= 500))
+      throw new ConnectionLost();
+    throw Error();
   }
-  try {
-    if (!(await call("available")).available) return;
-  } catch { return; }
+  /** Back off to one attempt every eight seconds during a prolonged outage. */
+  const backoff = attempt => Math.min(8000, 500 * 2 ** Math.min(attempt, 4));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if (!(await call("available")).available) return;
+      break;
+    } catch (error) {
+      if (!(error instanceof ConnectionLost)) return;
+      await new Promise(resolve => setTimeout(resolve, backoff(attempt)));
+    }
+  }
   const button = document.createElement("button");
   button.id = "automaticInput";
   button.type = "button";
@@ -101,7 +122,7 @@ class RecognitionDraft {
   // Preferences belong to this scoring browser. Practice and ordinary games
   // are independent, and a stored preference never opts into simulation.
   const preference = "dartscorator.automatic." + (training ? "training" : "game");
-  let preferred = false, suspended = false;
+  let preferred = false, suspended = false, checkScore = false;
   try { preferred = localStorage.getItem(preference) === "1"; } catch { /* session only */ }
   const setup = training ? document.createElement("button") : null;
   /** Persist an explicit choice, keeping this page usable with storage blocked. */
@@ -148,7 +169,8 @@ class RecognitionDraft {
     button.textContent = t("Pause") + " · " + (labels.join(" ") || t(draft.ready ? "Ready" : "Clear board"));
     hint.textContent = !draft.ready || draft.closing || turnKey() !== turn ? t("Clear board")
       : draft.multiplier > 1 ? draft.multiplier + "×"
-      : draft.replacing ? t("Enter correction") : t("Ready");
+      : draft.replacing ? t("Enter correction")
+      : checkScore && !posted.length ? t("Reconnected · Check score") : t("Ready");
     for (const item of controls.querySelectorAll("button")) item.disabled = !draft.ready || draft.closing;
   }
   /** Intercept the hardware, phone and screen paths before their normal score handlers. */
@@ -218,14 +240,19 @@ class RecognitionDraft {
       g.players[g.currentPlayerIndex]?.throws,
     ];
   }
-  /** Release the lease and invalidate in-flight replies on pause or navigation. */
-  function stop(review = false) {
-    generation++;
+  /** Detach the old visit before retrying. Late responses cannot change the
+   * current score and the new lease must establish its own empty baseline. */
+  function releaseVisit() {
     if (sessionId) call("pause").catch(() => {});
-    active = false;
     sessionId = "";
     draft = null;
     controls.hidden = true;
+  }
+  /** Invalidate pending polls and watchdog timers on pause or navigation. */
+  function stop(review = false) {
+    generation++;
+    active = false;
+    releaseVisit();
     button.textContent = t(review ? "Review · Manual input" : "Automatic Scoring");
   }
   /** A change of player, round, leg or training block ends this turn, even on a bust. */
@@ -292,33 +319,38 @@ class RecognitionDraft {
   }
   /** Wait for an explicit empty baseline while the service and board start in
    * either order. The same button cancels waiting. Never take over another tab. */
-  async function waitForBoard(run, snapshot) {
+  async function waitForBoard(run, snapshot, recovering) {
     while (run === generation) {
       const status = await call("status");
       if (run !== generation || document.hidden || snapshot !== JSON.stringify(current()) || !status.enabled) throw Error();
-      if (status.online && (status.simulation || !status.board || status.board === "empty")) return status;
+      if (status.online && (status.simulation || (!status.board && !status.review) || status.board === "empty")) return status;
       button.textContent = t(status.board === "occupied" ? "Clear board · Cancel"
-        : status.board === "busy" ? "Board in use · Cancel" : "Waiting for board · Cancel");
+        : status.board === "busy" ? "Board in use · Cancel" : recovering ? "Reconnecting · Cancel" : "Waiting for board · Cancel");
       await new Promise(resolve => setTimeout(resolve, 500));
     }
     throw Error();
   }
   /** Close the server lease without replaying its slots. No hit depends on an
    * OK key or removal. After an interrupted reply the displayed score survives. */
-  async function listen(run, continuing = false, automatic = false) {
+  async function listen(run, continuing = false, automatic = false, attempts = 0) {
+    const snapshot = JSON.stringify(current());
+    let simulated = false;
     try {
-      const snapshot = JSON.stringify(current());
       if (!current()) throw Error();
       context = nonce();
       // After takeout we already saw clearance. Reclaim immediately so the
       // provider can establish the next baseline before the following throw.
-      const status = continuing ? await call("status") : await waitForBoard(run, snapshot);
+      const status = continuing ? await call("status") : await waitForBoard(run, snapshot, attempts > 0);
       if (run !== generation) return;
-      if (automatic && status.simulation) {
+      simulated = status.simulation;
+      if ((automatic || attempts) && simulated) {
         suspended = true;
         return stop();
       }
-      if (status.review && !confirm(t("Review the score and clear the board before reconnecting."))) throw Error();
+      // Live recovery never guesses missing throws or replays the old visit.
+      // Show a nonblocking reminder only after an explicit empty baseline.
+      if (status.review && !simulated && status.board !== "empty") return listen(run, false, automatic, attempts + 1);
+      checkScore = !!status.review;
       if (status.simulation && (!status.test || !confirm(t("Simulation · Use a disposable test game only")))) throw Error();
       const bound = await call("claim", { test: status.simulation, review: status.review });
       if (run !== generation) return;
@@ -336,6 +368,7 @@ class RecognitionDraft {
         check();
         const physical = await call("poll");
         check();
+        if (physical.ready) attempts = 0;
         draft.merge(physical);
         synchronize();
         render();
@@ -358,11 +391,27 @@ class RecognitionDraft {
         }
         await new Promise(resolve => setTimeout(resolve, 120));
       }
-    } catch {
-      if (run === generation) {
-        suspended = true;
-        stop(true);
+    } catch (error) {
+      if (run !== generation) return;
+      const before = draft ? expected : snapshot;
+      // The server invalidates a lease when provider heartbeats stop. Reconnect
+      // only to the same unchanged game. Keep already posted darts intact.
+      if (error instanceof ConnectionLost && !simulated && !document.hidden &&
+          current() && JSON.stringify(current()) === before) {
+        releaseVisit();
+        button.textContent = t("Reconnecting · Cancel");
+        setTimeout(() => {
+          if (run !== generation) return;
+          if (document.hidden || JSON.stringify(current()) !== before) {
+            suspended = true;
+            return stop(true);
+          }
+          listen(run, false, automatic, attempts + 1);
+        }, backoff(attempts));
+        return;
       }
+      suspended = true;
+      stop(true);
     }
   }
   /** A terminal result releases the previous lease. Re-arm only once play

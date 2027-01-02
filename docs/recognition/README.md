@@ -10,7 +10,7 @@ Open **Administration → Plugins → Plugin help** or visit `/plugins.html#plug
 
 Once installed and paired, the plugin console opens without a PIN on localhost. Anyone with access to that computer can manage the plugin. Keep the computer and scoring network trusted. The main game can select **Automatic Scoring** over the LAN without a host code. Its separate same-origin scoring route checks the current scorer and visit and accepts no administration or provider commands. Solo training uses the same local network restrictions. Choose Automatic Scoring on the solo setup screen or during practice. The browser remembers the choice separately for games and practice. Pause automatic scoring to turn it off for future games.
 
-Select **Automatic Scoring** once. The game waits for the service and an empty board, then checks again in a fresh session. Select **Cancel** to return to manual input. If an earlier visit was interrupted, check the score before accepting the review prompt. Wait for **Ready**. Each detected dart scores immediately. **Undo** removes the last dart. Enter a replacement, using **2x** or **3x** first if needed. Add missed detections manually or press **0** for a miss. Clear the board after the visit and wait for **Ready**. **Pause** keeps the score and returns to manual input. In X01, enable **Sound → Announce each dart** for individual calls. Recorded voices call points. AI and Hybrid can call the segment.
+Select **Automatic Scoring** once. The game waits for the service and an empty board, then checks again in a fresh session. Select **Cancel** to return to manual input. If an earlier visit was interrupted, check the score when the game reconnects. Wait for **Ready**. Each detected dart scores immediately. **Undo** removes the last dart. Enter a replacement, using **2x** or **3x** first if needed. Add missed detections manually or press **0** for a miss. Clear the board after the visit and wait for **Ready**. **Pause** keeps the score and returns to manual input. In X01, enable **Sound → Announce each dart** for individual calls. Recorded voices call points. AI and Hybrid can call the segment.
 
 ## Optional administrator PIN for initial setup
 
@@ -39,7 +39,7 @@ In another terminal run `PROVIDER_PAIR="$HOME/.dartscorator-providers/client.jso
 1. Open http://127.0.0.1:3000/plugins.html on the host. Use the contents of the protected admin file as the access code. Only an administrator can enable the registered provider, disable it, invalidate the connection or revoke pairing.
 2. Open Diagnostics. The board plots measured positions only. Pause freezes this view and Clear discards the diagnostic draft. Processing time measures validation and state handling inside the core. Neither action injects a dart into a game.
 3. Start a local game with test players. Choose Automatic Scoring and confirm simulation. Verify each throw appears before removal and the corrected visit totals 140.
-4. After disconnection review the score, remove all darts and explicitly reconnect. Enter missing darts manually if necessary.
+4. During a live connection loss, stop throwing and clear the board. The game retries automatically with delays from 0.5 to 8 seconds. If a throw may already have scored, a reminder to check the score appears without blocking play. Wait for **Ready**. Choose **Cancel** for manual scoring. A lost visit closure still requires manual review.
 
 ## Managed installation
 

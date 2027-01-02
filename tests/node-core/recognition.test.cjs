@@ -425,3 +425,73 @@ test("both keypad edits and camera revisions preserve the three-dart limit", () 
   d.press("Q");
   assert.deepEqual(values(), [40, 0]);
 });
+
+/** Drive the browser's watchdog with a manual clock and synthetic scoring route.
+ * A stalled poll may reconnect. A lost closure must never be resubmitted. */
+test("scoring reconnects only on a fresh empty board and cancellation stops retries", async () => {
+  const script = fs.readFileSync(path.resolve(__dirname, "../../js/recognition.js"), "utf8");
+  const timers = [], requests = [];
+  let button, board = "empty", fault = "", leases = 0;
+  const menu = { closest: () => ({ after() {} }), before(node) { button = node; } };
+  const page = {
+    window: { DartScoratorConfig: { recognition: true }, DartScoratorChannel: { isMain: true } },
+    liveEventSource: "primary", crypto: globalThis.crypto, AbortSignal,
+    document: {
+      getElementById: id => ["gameMenu", "gameMenuToggle"].includes(id) ? menu : null,
+      createElement: () => ({ append() {}, setAttribute() {}, querySelectorAll: () => [] }),
+    },
+    gameData: { currentPlayerIndex: 0, currentMultiplier: 1, players: [{ throws: 0 }] },
+    isX01Game: () => true, addEventListener() {}, setInterval() {},
+    setTimeout: (callback, delay) => timers.push({ callback, delay }),
+    fetch: async (_, options) => {
+      const body = JSON.parse(options.body);
+      requests.push(body);
+      if (body.action === fault) return { ok: false, status: 503 };
+      if (body.action === "claim") leases++;
+      const data = {
+        available: { available: true }, status: { enabled: true, online: true, board, review: leases > 0 },
+        poll: { ready: true, sealed: fault === "consume", slots: [], visitId: "visit" },
+        claim: { sessionId: "lease-" + leases },
+      };
+      return { ok: true, json: async () => data[body.action] };
+    },
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  /** Advance the next scheduled poll or retry and allow its fetch promises to settle. */
+  async function advance(delay) {
+    const next = timers.shift();
+    assert.equal(next.delay, delay);
+    next.callback();
+    await settle();
+  }
+  await require("node:vm").runInNewContext(script, page);
+  button.onclick();
+  await settle();
+  assert.match(button.textContent, /Ready/);
+  fault = "poll";
+  await advance(120);
+  assert.match(button.textContent, /Reconnecting/);
+  fault = "status";
+  await advance(500);
+  fault = "";
+  board = "occupied";
+  await advance(1000);
+  assert.match(button.textContent, /Clear board/);
+  assert.equal(leases, 1);
+  board = "empty";
+  await advance(500);
+  assert.equal(requests.at(-1).sessionId, "lease-2");
+  assert.equal(requests.filter(r => r.action === "claim").at(-1).review, true);
+  fault = "poll";
+  await advance(120);
+  button.onclick();
+  await advance(500);
+  assert.equal(leases, 2);
+  assert.equal(timers.length, 0);
+  fault = "consume";
+  button.onclick();
+  await settle();
+  assert.match(button.textContent, /Review/);
+  assert.equal(requests.filter(r => r.action === "consume").length, 1);
+  assert.equal(timers.length, 0);
+});
