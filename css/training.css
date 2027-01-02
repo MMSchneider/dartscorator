@@ -528,3 +528,11 @@
 #hardwareModal label:has(:checked) { background:#193958; border-color:#589ee2; color:#f0f5fc; }
 #hardwareModal label:has(:disabled) { opacity:.6; cursor:default; }
 #hardwareModal label:focus-within { outline:2px solid #9ed5ff; }
+
+/* Keep measured solo sessions distinct from the X01 evidence above them. */
+.tr-precision { max-width: 32rem; margin: 1rem auto; text-align: center; }
+.tr-precision .dart-heatmap { height: clamp(300px, 45vh, 470px); margin-block: .8rem; }
+.tr-precision .form-select { width: auto; margin: auto; }
+
+/* Two fingers must stay on the multipliers during the reset hold. */
+#tr-keys [data-key="N"], #tr-keys [data-key="O"] { touch-action: none; user-select: none; -webkit-touch-callout: none; }

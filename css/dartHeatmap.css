@@ -32,6 +32,8 @@
 .dart-heatmap [data-bed] { cursor: crosshair; }
 .dart-heatmap .dh-focus { stroke: white; stroke-width: 4.5; filter: drop-shadow(0 0 2px #08111d); }
 .dh-info { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .2em .8em; font-variant-numeric: tabular-nums; }
+.dh-view { max-width: 100%; color: #fff; background: #182638; border: 1px solid #536985; border-radius: .4em; padding: .2em .5em; font: inherit; }
+.pc-heat .dh-view { display: none; }
 .dh-info strong { color: #fff; }
 .dh-scale { display: flex; align-items: center; gap: .45em; font-size: .82em; }
 .dh-scale:empty { display: none; }

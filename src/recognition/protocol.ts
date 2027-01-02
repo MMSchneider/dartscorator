@@ -19,7 +19,7 @@
 /** Version 1 accepts physical segments, never provider-calculated points. */
 export const id = (v: unknown): v is string =>
   typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(v);
-export const capabilities = ["segments", "corrections", "takeout", "position"];
+export const capabilities = ["segments", "corrections", "takeout", "position", "manualReset"];
 export const states = ["reachable", "running", "compatible", "waiting", "unknown", "offline"];
 /** Identifiers are scoped to a server-issued session and visit. */
 type Envelope = {

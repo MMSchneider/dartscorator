@@ -97,7 +97,7 @@ static_assert(sizeof(OTA_PASSWORD) >= 17, "Use at least 16 characters for OTA");
 #endif
 
 // These exact identifiers bind the release to the chip, display and radio build.
-#define KEYPAD_VERSION "1.1.3"
+#define KEYPAD_VERSION "1.1.4"
 #if CONFIG_IDF_TARGET_ESP32S3
 #if DARTKEYBOARD_DISPLAY
 #define KEYPAD_TARGET "DartKeyboard-S3-TFT"
@@ -875,6 +875,88 @@ static void readCommands(Stream &port, String &serialBuffer)
     }
 }
 
+/** Send one logical key on the active transport, including S for a board reset. */
+static void sendScoringKey(char key) {
+#if DARTKEYBOARD_WLAN
+    // Take one routing snapshot so a concurrent disconnect cannot duplicate a key.
+    const uint32_t session = wlanSession.load();
+    const bool wired = usbEnabled(session);
+    if (session && !wired) {
+        const char text[] = {key, 0};
+        queueWireless(session, text);
+    }
+#else
+    const bool wired = true;
+#endif
+#if DARTKEYBOARD_BLE
+    if (bleSubscribed)
+        keyNotifications->notify(reinterpret_cast<uint8_t *>(&key), 1);
+    else
+#endif
+    if (wired) {
+        // Older bridges do not probe. Retain dual-port output until a host identifies itself.
+        if (wiredHost) wiredHost->println(key);
+        else {
+            Serial.println(key);
+#if DARTKEYBOARD_DUAL_USB
+            Serial0.println(key);
+#endif
+        }
+    }
+}
+
+/** Reserve overlapping Double and Triple presses until both are released.
+ * A single multiplier is delivered on release or before the next number,
+ * preserving input order. Unsigned subtraction tolerates millis() rollover. */
+struct MultiplierHold {
+    uint8_t down = 0;
+    char pending = 0;
+    bool blocked = false;
+    bool timing = false;
+    uint32_t started = 0;
+
+    /** Feed both matrix edges. A third key cancels the chord until full release. */
+    void event(char key, bool pressed, uint32_t now) {
+        const uint8_t bit = key == 'N' ? 1 : key == 'O' ? 2 : 0;
+        if (!bit) {
+            if (!pressed) return;
+            if (pending) sendScoringKey(pending);
+            pending = 0;
+            timing = false;
+            if (down) blocked = true;
+            sendScoringKey(key);
+            return;
+        }
+        if (pressed) {
+            if (down & bit) return;
+            down |= bit;
+            if (blocked) return;
+            if (down != 3) pending = key;
+            else {
+                pending = 0;
+                blocked = timing = true;
+                started = now;
+            }
+        } else {
+            down &= ~bit;
+            timing = false;
+            if (pending == key) {
+                sendScoringKey(key);
+                pending = 0;
+            }
+            if (!down) blocked = false;
+        }
+    }
+
+    /** Poll without delaying scanning, radio servicing or display updates. */
+    void tick(uint32_t now) {
+        if (timing && uint32_t(now - started) >= 2000) {
+            timing = false;
+            sendScoringKey('S');
+        }
+    }
+};
+
 /** Service radio and serial feedback between keypad scans and LED refreshes. */
 void loop()
 {
@@ -918,46 +1000,20 @@ void loop()
 
     expireWiredHost(millis());
     bool pressed = false;
-    // Handle keypad events
+    static MultiplierHold hold;
     while (customKeypad.available())
     {
         keypadEvent e = customKeypad.read();
+        hold.event((char)e.bit.KEY, e.bit.EVENT == KEY_JUST_PRESSED, millis());
         if (e.bit.EVENT == KEY_JUST_PRESSED)
         {
             pressed = true;
-            char key = (char)e.bit.KEY;
-#if DARTKEYBOARD_WLAN
-            // Take one routing snapshot so a concurrent disconnect cannot duplicate a key.
-            const uint32_t session = wlanSession.load();
-            const bool wired = usbEnabled(session);
-            if (session && !wired) {
-                const char text[] = {key, 0};
-                queueWireless(session, text);
-            }
-#else
-            const bool wired = true;
-#endif
-#if DARTKEYBOARD_BLE
-            if (bleSubscribed)
-                keyNotifications->notify(reinterpret_cast<uint8_t *>(&key), 1);
-            else
-#endif
-            if (wired) {
-                // Older bridges do not probe. Retain dual-port output until a host identifies itself.
-                if (wiredHost) wiredHost->println(key);
-                else {
-                    Serial.println(key);
-#if DARTKEYBOARD_DUAL_USB
-                    Serial0.println(key);
-#endif
-                }
-            }
-
             // The matrix state drives held-key feedback independently of transport.
             ledState = SELECT;
         }
     }
 
+    hold.tick(millis());
     if (ledState == BOOTING)
     {
         booting();

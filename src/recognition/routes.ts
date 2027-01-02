@@ -33,7 +33,7 @@ function matches(input: string, expected: string) {
   );
 }
 /** Mount only when a host operator explicitly configures protected runtime storage. */
-export function recognition(dir: string, main: { page: string }, test = false, development = false, boardApp = "") {
+export function recognition(dir: string, main: { page: string }, test = false, development = false, boardApp = "", savePractice?: (body: unknown) => void) {
   const router = express.Router();
   const file = (name: string) => join(dir, name);
   const read = (name: string) => readFileSync(file(name), "utf8").trim();
@@ -95,8 +95,13 @@ export function recognition(dir: string, main: { page: string }, test = false, d
   function interruption() {
     return existsSync(file("pending")) ? "review" : error;
   }
+  // Manual reset is a one-shot command, never stored or replayed after reconnect.
+  let pendingReset: { sent: boolean; finish: (ok: boolean) => void } | undefined;
+  let resetAfter = 0;
+  const canReset = () => enabled && online() && !simulation && caps.includes("manualReset") && !pendingReset;
   /** Invalidate old event scopes even after crash or reconnect. */
   function reset(reason = "") {
+    pendingReset?.finish(false);
     owner = context = "";
     sessionId = crypto.randomUUID();
     visit = new Visit();
@@ -119,7 +124,7 @@ export function recognition(dir: string, main: { page: string }, test = false, d
       const remote = req.socket.remoteAddress || "";
       const local = loopback(remote) && /^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/.test(req.headers.host || "");
       const origin = req.headers.origin === "http://" + req.headers.host;
-      const scorer = req.path === "/scorer" && req.method === "POST";
+      const scorer = (req.path === "/scorer" || req.path === "/practice") && req.method === "POST";
       if (req.headers.forwarded || req.headers["x-forwarded-for"] ||
           (req.method !== "GET" && !req.is("application/json")) || req.headers["x-recognition"] !== "1" ||
           (req.headers.origin && !origin)) return res.sendStatus(403);
@@ -137,8 +142,14 @@ export function recognition(dir: string, main: { page: string }, test = false, d
       res.set("Cache-Control", "no-store");
       next();
     },
-    express.json({ limit: "8kb", inflate: false }),
   );
+  // Reuse scorer origin and LAN checks. A confirmed 180-minute plan can contain 810 darts.
+  if (savePractice) router.post("/practice", express.json({ limit: "64kb", inflate: false }), (req, res) => {
+    if (!res.locals.scorer || (!managed() && !(test && development))) return res.sendStatus(403);
+    savePractice(req.body);
+    return res.json({ saved: true });
+  });
+  router.use(express.json({ limit: "8kb", inflate: false }));
   // Local setup may identify the prerequisite app before pairing. Never expose provider metadata here.
   router.get("/help", (_req, res) => res.json({
     ...(managed() && { localAccess: true }),
@@ -154,7 +165,7 @@ export function recognition(dir: string, main: { page: string }, test = false, d
     if (!b || typeof b.action !== "string") return deny(400);
     const scoring = res.locals.scorer === true;
     if (scoring) {
-      if (!["available", "status", "claim", "poll", "pause", "consume", "confirm", "ack"].includes(b.action))
+      if (!["available", "status", "claim", "poll", "pause", "consume", "confirm", "ack", "resetBoard"].includes(b.action))
         return deny(403);
       const configured = managed() || (test && development);
       if (b.action === "available") return res.json({ available: configured && enabled });
@@ -226,11 +237,20 @@ export function recognition(dir: string, main: { page: string }, test = false, d
         state = "unknown";
       } else {
         if (!instance || instance !== b.instance || !online()) return deny();
-        if (
-          !exact(b, "action protocolVersion boardId providerId instance" + (b.event === undefined ? "" : " event"))
-        )
-          return deny(400);
-        if (b.event !== undefined) {
+        const keys = "action protocolVersion boardId providerId instance";
+        if (b.resetResult !== undefined) {
+          if (!pendingReset?.sent || !exact(b, keys + " resetResult visitId") ||
+              b.visitId !== visit.visitId || typeof b.resetResult !== "boolean") return deny();
+          pendingReset.finish(b.resetResult);
+        } else if (!exact(b, keys + (b.event === undefined ? "" : " event"))) return deny(400);
+        // Ignore the old frame already in flight. Only an authenticated heartbeat
+        // can pick up the command, and only once even if the response is lost.
+        if (pendingReset && b.event === undefined && !pendingReset.sent) {
+          pendingReset.sent = true;
+          last = now;
+          return res.json({ enabled, sessionId, visitId: visit.visitId, resetBoard: true });
+        }
+        if (!pendingReset && b.event !== undefined) {
           const e = b.event,
             start = performance.now();
           if (
@@ -302,6 +322,7 @@ export function recognition(dir: string, main: { page: string }, test = false, d
     if (b.action === "status") {
       if (!admin) return res.json({
         enabled, online: online(), simulation, test, review: !!error,
+        ...(canReset() && !owner && { resetVisit: visit.visitId }),
         // Report availability without exposing diagnostics. Claim still starts
         // a new visit that must receive its own fresh empty snapshot.
         board: owner ? "busy" : !online() ? "starting"
@@ -367,7 +388,32 @@ export function recognition(dir: string, main: { page: string }, test = false, d
       delivery = recipient = error = "";
       return res.json({ ok: true });
     }
+    if (scoring && b.action === "resetBoard") {
+      // A stale scorer may neither interrupt another tab nor clear a newer visit.
+      // Permit idle recovery while waiting for the very first empty snapshot.
+      if (!canReset() || now < resetAfter || b.visitId !== visit.visitId ||
+          (owner ? owner !== b.page || sessionId !== b.sessionId || context !== b.context ||
+            training !== (b.training === true) : !!b.sessionId)) return deny();
+      resetAfter = now + 3000;
+      reset(interruption());
+      state = "waiting";
+      const timer = setTimeout(() => pendingReset?.finish(false), 6500);
+      const command = pendingReset = {
+        sent: false,
+        finish(ok: boolean) {
+          clearTimeout(timer);
+          pendingReset = undefined;
+          if (!res.destroyed) res.status(ok ? 200 : 409).json({ reset: ok });
+        },
+      };
+      // Never execute an undelivered command after the operator has gone away.
+      res.once("close", () => {
+        if (pendingReset === command && !command.sent && !res.writableEnded) pendingReset.finish(false);
+      });
+      return;
+    }
     if (b.action === "claim") {
+      if (pendingReset) return deny();
       if (error && b.review !== true) return deny();
       if (!enabled || !online() || owner || (simulation && (!test || b.test !== true))) return deny();
       delivery = recipient = "";
@@ -389,6 +435,7 @@ export function recognition(dir: string, main: { page: string }, test = false, d
       return res.json({
         visitId: visit.visitId,
         ready: visit.ready,
+        ...(canReset() && { resetVisit: visit.visitId }),
         sealed: visit.sealed,
         slots: visit.slots,
         state,

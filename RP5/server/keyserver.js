@@ -214,7 +214,7 @@ function broadcastAssignment() {
 
 /** Filter repeated presses of the same key only. Idle devices go to Settings, never another board. */
 function routeKeypress(data, id = primary()) {
-  if (!/^[0-9A-RZ]$/.test(data)) return;
+  if (!/^[0-9A-SZ]$/.test(data)) return;
   const profile = profiles.get(id);
   const stamp = id + ":" + data;
   const now = Date.now();

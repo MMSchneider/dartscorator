@@ -2,6 +2,12 @@
 
 Building a new keypad? Follow the [row, column and diode soldering guide](SOLDERING.md) before connecting the ESP32-S3.
 
+## Reset automatic scoring
+
+Starting with firmware **1.1.4**, hold Double and Triple together for two seconds to send one **S** command. Remove the darts first. Release both keys before repeating. Releasing either early cancels the chord. A single multiplier is sent on release or immediately before another scoring key. Use a [diode-equipped matrix](SOLDERING.md) for simultaneous key presses.
+
+The main scorer or solo training must have automatic scoring active and a compatible local provider. Wait for **Ready** and check the displayed score. This command preserves recorded darts. Upgrade the USB bridge with the host for wired keypads. WLAN and Bluetooth also carry the command. Older firmware can use the on-screen button.
+
 ## Firmware versions and downloads
 
 Open **Settings → Keypad** and choose **Check for updates** beside a connected device. Bluetooth keypads report their version during **Start test**. For USB use the current serial bridge. An unknown version means the device has not reported one. Older WLAN firmware that reports its exact target can still request the latest matching build. If the target is unknown, identify the module, display, wiring and partition layout before updating by USB.

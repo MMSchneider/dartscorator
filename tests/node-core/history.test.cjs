@@ -214,10 +214,12 @@ test("X01 reports bound the browser trend and render the email chart as a PNG", 
   const messageData = reports.forMail("game-21");
   assert.equal(messageData.chart[0].points.length, 12);
   assert.doesNotMatch((await gameReportMessage(reports.forMail("game-20"))).html, /Throw heatmaps/);
-  db.exec(`INSERT INTO game_throws VALUES
+  db.exec(`INSERT INTO game_throws (game_id,ordinal,player_id,set_no,leg_no,round_no,segment,multiplier) VALUES
     ('game-21',1,19,1,1,1,20,3), ('game-21',2,19,1,1,1,20,3), ('game-21',3,19,1,1,1,0,1),
     ('game-21',4,20,1,1,1,25,2), ('game-22',1,19,1,1,1,20,3)`);
+  db.exec("UPDATE game_throws SET hit_x=-8.5, hit_y=103 WHERE game_id='game-21' AND ordinal=1");
   const mapped = await gameReportMessage(reports.forMail("game-21"));
+  assert.match(mapped.html, /1 measured/);
   assert.match(mapped.html, /src="cid:heatmap-19"/);
   assert.match(mapped.html, /src="cid:heatmap-20"/);
   assert.match(mapped.html, /src="cid:trend"/);
@@ -309,7 +311,7 @@ test("statistics mail bounds chart data and distinguishes report periods from pl
   const read = statisticsReportReader(db);
   const now = Date.parse("2026-03-20T12:00:00Z");
   const overall = { mode: "overall", toPlayers: true };
-  db.exec(`INSERT INTO game_throws VALUES
+  db.exec(`INSERT INTO game_throws (game_id,ordinal,player_id,set_no,leg_no,round_no,segment,multiplier) VALUES
     ('501-2025-01-01',1,1,1,1,1,10,1), ('501-2025-01-01',2,8,1,1,1,25,2), ('cricket-2026-03-18',1,1,1,1,1,20,2),
     ('501-2026-03-01',1,1,1,1,1,10,1), ('501-2026-03-17',1,1,1,1,1,10,1),
     ('501-2026-03-17',2,2,1,1,1,0,1)`);
@@ -415,7 +417,7 @@ test("individual darts preserve play order, including misses, and feed only the 
   const info = { gameId: "ordered", gameType: "501", gameFormat: "First to", winnerId: 19,
     checkinRule: "Straight", checkoutRule: "Double", numSets: 2, numLegs: 2, gameEndDateTime: "2026-12-15T12:00:00Z" };
   const rows = [
-    { id: 19, playerStats: { currentGameThrows: 4, dartLog: [[1, 1, 1, 1, 20, 3], [2, 1, 1, 1, 0, 1], [4, 2, 1, 1, 25, 2]] } },
+    { id: 19, playerStats: { currentGameThrows: 4, dartLog: [[1, 1, 1, 1, 20, 3, 0, 103.4], [2, 1, 1, 1, 0, 1, -178, 0], [4, 2, 1, 1, 25, 2]] } },
     { id: 23, playerStats: { currentGameThrows: 1, dartLog: [[3, 1, 2, 1, 25, 1]] } },
   ];
   record(info, rows);
@@ -434,11 +436,12 @@ test("individual darts preserve play order, including misses, and feed only the 
   assert.deepEqual(field_hits[1].bins.map(Object.values), [[25, 1, 2]]);
   assert.deepEqual(read("19,23", "30d", Date.parse("2028-01-01")).field_hits, field_hits);
   assert.deepEqual(profiles[0].heatmap.map(Object.values).sort((a, b) => a[0] - b[0]),
-    [[0, 1, 1], [20, 3, 1], [25, 2, 1]]);
+    [[0, 1, 1, [[-178, 0]]], [20, 3, 1, [[0, 103.4]]], [25, 2, 1]]);
   assert.deepEqual(profiles[1].heatmap.map(Object.values), [[25, 1, 1]]);
   assert.equal(read("19", "all", now).profiles[0].heatmap.find(b => b.segment === 20).hits, 2);
 
-  for (const bad of [[3, 1, 1, 1, 25, 3], [1, 1, 1, 1, 8, 1], [3, 1, 1, 1, 0, 2]]) {
+  for (const bad of [[3, 1, 1, 1, 20, 1, null, 0], [3, 1, 1, 1, 20, 1, 0], [3, 1, 1, 1, 20, 1, 340, 11],
+      [3, 1, 1, 1, 25, 3], [1, 1, 1, 1, 8, 1], [3, 1, 1, 1, 0, 2]]) {
     assert.throws(() => record({ ...info, gameId: "invalid" },
       [rows[0], { id: 23, playerStats: { currentGameThrows: 1, dartLog: [bad] } }]), /Invalid dart/);
     assert.equal(db.prepare("SELECT 1 FROM game_history WHERE game_id='invalid'").get(), undefined);

@@ -181,7 +181,7 @@ export function wlanKeypads(directory: string) {
           panels.set(peer, line);
           publish();
         }
-        if (devices.get(device) === peer && /^[0-9A-RZ]$/.test(line)) {
+        if (devices.get(device) === peer && /^[0-9A-SZ]$/.test(line)) {
           const now = Date.now();
           if (now - (presses.get(line) ?? 0) < (paired.get(device)?.debounce ?? 0)) return;
           presses.set(line, now);

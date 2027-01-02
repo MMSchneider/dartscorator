@@ -34,11 +34,14 @@ class RecognitionDraft {
     this.revision = JSON.stringify(draft.slots.map(s => [s.dartId, s.revision]));
     const hits = new Map(draft.slots.map(s => [s.dartId, s]));
     this.entries = this.entries.filter(e => !e.dartId || hits.has(e.dartId));
-    for (const entry of this.entries) if (entry.dartId) entry.segment = hits.get(entry.dartId).segment;
+    // Convert right/up outer-double radii to millimetres once at the scoring boundary.
+    const measured = ({ segment, position: p }) => p && Math.hypot(p.x, p.y) <= 2
+      ? { ...segment, xy: [p.x, p.y].map(v => Math.round(v * 17000) / 100) } : segment;
+    for (const entry of this.entries) if (entry.dartId) entry.segment = measured(hits.get(entry.dartId));
     for (const slot of draft.slots) {
       if (this.seen.has(slot.dartId)) continue;
       this.seen.add(slot.dartId);
-      if (this.entries.length < this.limit) this.entries.push({ dartId: slot.dartId, segment: slot.segment });
+      if (this.entries.length < this.limit) this.entries.push({ dartId: slot.dartId, segment: measured(slot) });
     }
   }
 
@@ -88,7 +91,7 @@ class RecognitionDraft {
         method: "POST",
         headers: { "X-Recognition": "1", "content-type": "application/json" },
         body: JSON.stringify({ action, page, training, sessionId, context, ...extra }),
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(action === "resetBoard" ? 8000 : 3000),
       });
       if (response.ok) return await response.json();
     } catch (error) {
@@ -151,6 +154,57 @@ class RecognitionDraft {
     document.getElementById("gameMenuToggle").before(button);
     parent.closest(".title-card").after(controls);
   }
+  // Keep the command accessible even when a stale board prevents the first claim.
+  const resetButton = document.createElement("button");
+  resetButton.id = "resetBoard";
+  resetButton.type = "button";
+  resetButton.hidden = true;
+  resetButton.className = "btn btn-warning";
+  resetButton.textContent = t("Reset Autodarts");
+  resetButton.title = t("Remove darts first. Hold Double + Triple for 2 seconds to reset. Scores are kept.");
+  controls.append(resetButton);
+  let resetVisit = "", resetting = false;
+  /** Only a live provider with local reset support offers the current visit ID. */
+  function showReset(visit = "") {
+    resetVisit = visit;
+    resetButton.hidden = !visit;
+    // Keep recovery reachable before claim without crowding the compact title bar.
+    if (!draft) {
+      controls.hidden = !visit;
+      hint.textContent = t("Clear board");
+      for (const item of controls.querySelectorAll("button")) if (item !== resetButton) item.hidden = true;
+    }
+  }
+  /** Stop applying old polls immediately. Retain the displayed score and start a
+   * fresh visit only after Desktop reports an empty board. Never retry a reset. */
+  async function resetBoard() {
+    if (!active || resetting || !resetVisit || document.hidden || !current() || draft?.closing) return;
+    const run = ++generation;
+    const visitId = resetVisit;
+    const snapshot = JSON.stringify(current());
+    resetting = true;
+    showReset();
+    controls.hidden = true;
+    button.textContent = t("Resetting board…");
+    try {
+      await call("resetBoard", { visitId });
+      if (run !== generation) return;
+      sessionId = "";
+      draft = null;
+      resetting = false;
+      if (snapshot !== JSON.stringify(current()) || document.hidden) return stop(true);
+      button.textContent = t("Waiting for board · Cancel");
+      listen(run);
+    } catch {
+      if (run !== generation) return;
+      suspended = true;
+      stop(true);
+      button.textContent = t("Reset failed · Check board");
+    }
+  }
+  resetButton.onclick = resetBoard;
+  window.DartScoratorResetBoard = resetBoard;
+  window.DartMultiplierHold?.(() => active && resetVisit, button => button.click(), resetBoard);
   const hint = document.createElement("span");
   hint.setAttribute("role", "status");
   controls.append(hint);
@@ -171,12 +225,16 @@ class RecognitionDraft {
       : draft.multiplier > 1 ? draft.multiplier + "×"
       : draft.replacing ? t("Enter correction")
       : checkScore && !posted.length ? t("Reconnected · Check score") : t("Ready");
-    for (const item of controls.querySelectorAll("button")) item.disabled = !draft.ready || draft.closing;
+    for (const item of controls.querySelectorAll("button")) {
+      if (item === resetButton) continue;
+      item.hidden = false;
+      item.disabled = !draft.ready || draft.closing;
+    }
   }
   /** Intercept the hardware, phone and screen paths before their normal score handlers. */
   function edit(key) {
     if (!active || applying || (!training && gameData?.pendingWin) || !/^[0-9A-KM-OQR]$/.test(key)) return false;
-    if (!draft || draft.closing || !draft.ready || key === "R") return true;
+    if (resetting || !draft || draft.closing || !draft.ready || key === "R") return true;
     if (expected !== JSON.stringify(current()) || document.hidden) {
       stop(true);
       return false;
@@ -244,6 +302,8 @@ class RecognitionDraft {
    * current score and the new lease must establish its own empty baseline. */
   function releaseVisit() {
     if (sessionId) call("pause").catch(() => {});
+    showReset();
+    resetting = false;
     sessionId = "";
     draft = null;
     controls.hidden = true;
@@ -291,7 +351,8 @@ class RecognitionDraft {
     let common = 0;
     while (common < posted.length) {
       const segment = draft.entries[common]?.segment;
-      if (!segment || segment.number !== posted[common].number || segment.multiplier !== posted[common].multiplier) break;
+      if (!segment || segment.number !== posted[common].number || segment.multiplier !== posted[common].multiplier ||
+          String(segment.xy) !== String(posted[common].xy)) break;
       common++;
     }
     while (posted.length > common) {
@@ -312,7 +373,10 @@ class RecognitionDraft {
           if (entry.dartId && !entry.scored && segment.number) window.playBoardCue?.("x01_dart_impact");
           entry.scored = true;
           gameData.currentMultiplier = segment.multiplier;
-          gameData.handleThrow(segment.number);
+          // A temporary, non-enumerable value stays out of undo snapshots and checkpoints.
+          Object.defineProperty(gameData, "measuredXY", { value: segment.xy, configurable: true });
+          try { gameData.handleThrow(segment.number); }
+          finally { delete gameData.measuredXY; }
         }
       } finally { applying = false; }
       expected = JSON.stringify(current());
@@ -328,6 +392,7 @@ class RecognitionDraft {
     while (run === generation) {
       const status = await call("status");
       if (run !== generation || document.hidden || snapshot !== JSON.stringify(current()) || !status.enabled) throw Error();
+      showReset(status.board === "empty" ? "" : status.resetVisit);
       if (status.online && (status.simulation || (!status.board && !status.review) || status.board === "empty")) return status;
       button.textContent = t(status.board === "occupied" ? "Clear board · Cancel"
         : status.board === "busy" ? "Board in use · Cancel" : recovering ? "Reconnecting · Cancel" : "Waiting for board · Cancel");
@@ -357,6 +422,7 @@ class RecognitionDraft {
       if (status.review && !simulated && status.board !== "empty") return listen(run, false, automatic, attempts + 1);
       checkScore = !!status.review;
       if (status.simulation && (!status.test || !confirm(t("Simulation · Use a disposable test game only")))) throw Error();
+      showReset();
       const bound = await call("claim", { test: status.simulation, review: status.review });
       if (run !== generation) return;
       sessionId = bound.sessionId;
@@ -374,6 +440,7 @@ class RecognitionDraft {
         const physical = await call("poll");
         check();
         if (physical.ready) attempts = 0;
+        showReset(physical.resetVisit);
         draft.merge(physical);
         synchronize();
         render();
@@ -381,6 +448,7 @@ class RecognitionDraft {
         // belongs to the game, which must receive OK and Undo immediately.
         const decision = !current();
         if (physical.sealed || decision || (physical.ready && !physical.slots.length && turnKey() !== turn)) {
+          showReset();
           draft.closing = true;
           if (decision) {
             controls.hidden = true;

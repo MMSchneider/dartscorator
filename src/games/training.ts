@@ -28,7 +28,7 @@ import type { ThrowBin } from "./throw-heatmaps.js";
 /** Only automatic rule sets can be replayed without assumptions about intent. */
 type Out = "Double" | "Straight";
 interface Dart { segment: number; multiplier: number }
-interface Logged extends Dart { ordinal: number; set_no: number; leg_no: number; round_no: number }
+interface Logged extends Dart { hit_x?: number; hit_y?: number; ordinal: number; set_no: number; leg_no: number; round_no: number }
 interface Result { id: string; type: string; opening: string; rule: string; points: number; darts: number }
 /** A replayed visit retains the recorded fields separately from potentially ambiguous point totals. */
 interface Visit { fields: Dart[]; start: number; values: number[]; score: number; won: boolean; bust: boolean; round: number; openingLeg: boolean }
@@ -130,11 +130,12 @@ export function analyseTraining(games: Result[], load: (id: string) => Logged[],
     points += game.points;
     const log = load(game.id);
     // Primary key (game_id, ordinal) also prevents a retried finish from duplicating a dart.
-    for (const { segment, multiplier } of log) {
+    for (const { segment, multiplier, hit_x, hit_y } of log) {
       recorded++;
       const key = segment * 4 + multiplier;
-      const bin = distribution.get(key) ?? { segment, multiplier, hits: 0 };
+      const bin: ThrowBin = distribution.get(key) ?? { segment, multiplier, hits: 0 };
       bin.hits++;
+      if (hit_x != null && hit_y != null) (bin.points ??= []).push([hit_x, hit_y]);
       distribution.set(key, bin);
     }
     const rule = game.rule;
@@ -248,7 +249,10 @@ export function trainingReader(db: DatabaseSync) {
     WHERE s.player_id=? AND g.winner_id IS NOT NULL AND g.game_type IN ('301','501','701')
     AND (?='all' OR g.game_type=?) AND COALESCE(unixepoch(g.game_end_datetime),0)>=?
     ORDER BY g.game_end_datetime,g.game_id`);
-  const thrown = db.prepare(`SELECT ordinal,set_no,leg_no,round_no,segment,multiplier FROM game_throws
+  // Practice has no X01 game type. Keep it separate from every match denominator.
+  const practice = db.prepare(`SELECT ordinal,segment,multiplier,hit_x,hit_y,target FROM practice_throws
+    WHERE player_id=? AND recorded_at>=? ORDER BY recorded_at,session_id,ordinal`);
+  const thrown = db.prepare(`SELECT ordinal,set_no,leg_no,round_no,segment,multiplier,hit_x,hit_y FROM game_throws
     WHERE player_id=? AND game_id=? ORDER BY ordinal`);
   return (player: string | undefined, period = "all", mode = "all") => readTransaction(db, () => {
     if (player === undefined) return { players: roster.all() };
@@ -259,6 +263,8 @@ export function trainingReader(db: DatabaseSync) {
     if (!allowed.get(id)) throw new HttpError(404, "Player unavailable");
     const since = statsCalendar(period as StatsPeriod).since ?? Number.MIN_SAFE_INTEGER;
     const games = history.all(id, mode, mode, since) as unknown as Result[];
-    return analyseTraining(games, game => thrown.all(id, game) as unknown as Logged[], id, period);
+    const analysis = analyseTraining(games, game => thrown.all(id, game) as unknown as Logged[], id, period);
+    const measured = practice.all(id, since).map(Object.values);
+    return measured.length ? { ...analysis, practiceDarts: measured } : analysis;
   });
 }

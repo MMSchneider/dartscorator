@@ -345,6 +345,8 @@ const KEYPAD_NUMBERS = {
 /** Decode a hardware or phone key for the pairing list or the game, never both. */
 function processKeypadData(value, hardware = true) {
   if (trainingKeypads) return trainingKeypads.onKey(value);
+  // S is a dedicated two-key hold event, never a scoring or menu key.
+  if (String(value).trim() === "S") return window.DartScoratorResetBoard?.();
   if (!gameData || window.DartScoratorGameEnded) return;
   const dataString = String(value)
     .trim()

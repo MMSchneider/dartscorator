@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Shared segment-frequency board for scoring cards, results, profiles and email reports.
+// Shared field counts and measured landing maps for scoring, practice, profiles and mail.
 (function () {
   "use strict";
   const order = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
@@ -79,12 +79,14 @@
       // Draws replay the same leg number. The current matrix owns only its latest darts.
       darts = darts.slice(darts.length - game.connect.darts[index]);
     }
-    for (const [, set, leg, , segment, multiplier] of darts) {
+    for (const [, set, leg, , segment, multiplier, x, y] of darts) {
       if (type !== "game" && set !== game.currentSet) continue;
       if (type !== "game" && type !== "set" && leg !== game.currentLeg) continue;
       const key = segment * 4 + multiplier;
       if (!bins.has(key)) bins.set(key, { segment, multiplier, hits: 0 });
-      bins.get(key).hits++;
+      const bin = bins.get(key);
+      bin.hits++;
+      if (x != null && y != null) (bin.points ||= []).push([x, y]);
     }
     return [...bins.values()];
   }
@@ -159,44 +161,86 @@
     return { svg: svg + "</svg>", rows, misses, total };
   }
 
+  /** Smooth millimetre positions on a 3 mm grid with a 7 mm Gaussian.
+   * Group cells by colour so dense histories require at most 32 SVG paths. */
+  function density(points, palette) {
+    const cells = new Map();
+    for (const [x, y] of points) {
+      const col = Math.round(x / 3), row = Math.round(-y / 3);
+      for (let i = col - 7; i <= col + 7; i++) {
+        for (let j = row - 7; j <= row + 7; j++) {
+          const key = (i + 128) * 256 + j + 128;
+          const weight = Math.exp(-((3*i-x)**2 + (3*j+y)**2) / 98);
+          cells.set(key, (cells.get(key) || 0) + weight);
+        }
+      }
+    }
+    const peak = Math.max(...cells.values());
+    const paths = Array(33).fill("");
+    for (const [key, count] of cells) {
+      const level = Math.round(32 * Math.sqrt(count / peak));
+      if (level < 3) continue;
+      const x = 3 * ((key >> 8) - 128), y = 3 * ((key & 255) - 128);
+      paths[level] += "M" + (x-1.5) + " " + (y-1.5) + "h3v3h-3Z";
+    }
+    return paths.map((path, i) => path ? '<path fill="' + hitColour(palette, i/32) +
+      '" opacity="' + Math.min(.9, i/17) + '" d="' + path + '"/>' : "").join("");
+  }
+
   /**
    * Build the browser or standalone mail board from numeric hit counts.
    * @param {Array} bins Scoring segments, multipliers and hit counts.
    * @param {boolean} standalone Embed the mail renderer's font and dimensions.
    * @param {HeatmapStyle} [appearance] Shared gradient and wire settings.
+   * @param {string} [view] Segment counts, density, points or both measured layers.
    */
-  function heatmapBoard(bins, standalone = false, appearance = undefined) {
+  function heatmapBoard(bins, standalone = false, appearance = undefined, view = "Combined") {
     const style = normalizeHeatmapStyle(appearance) || defaults;
     const palette = gradients[style.gradient] || style.custom;
     const { hits, total, misses } = readBins(bins);
+    const points = (Array.isArray(bins) ? bins : []).flatMap(bin => Array.isArray(bin?.points) ? bin.points : [])
+      .filter(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && Math.hypot(...p) <= 340);
+    const mode = points.length ? view : "Segments";
+    const extent = mode === "Segments" ? 207 : points.reduce((r, [x, y]) =>
+      Math.max(r, Math.ceil(Math.max(Math.abs(x), Math.abs(y))) + 5), 207);
     const peak = Math.max(0, ...hits.values());
     const positions = heatPositions(hits);
     const top = [...hits.keys()].filter(k => hits.get(k) === peak);
     /** Colours are relative to the most frequently hit bed on this board. */
     const fill = (key, base) => {
       const count = hits.get(key);
-      const color = count ? hitColour(palette, positions.get(count)) : base;
+      const color = mode === "Segments" && count ? hitColour(palette, positions.get(count)) : base;
       return `data-bed="${key}" fill="${color}" stroke="${style.wireColor}" stroke-width="${style.wireWidth}"`;
     };
     // The mail renderer has no page stylesheet. Draw at twice the displayed width.
     const size = standalone ? 'width="496" height="496" font-family="DejaVu Sans"' : "";
-    let svg = `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="-207 -207 414 414" role="img"><circle r="204" fill="#0c121c" stroke="#39485e" stroke-width="2"/>`;
+    let svg = `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="${-extent} ${-extent} ${2*extent} ${2*extent}" role="img"><circle r="204" fill="#0c121c" stroke="#39485e" stroke-width="2"/>`;
     order.forEach((n, i) => {
       const angle = i * 18;
       const [x, y] = point(187, angle);
       svg += `<text x="${x}" y="${y}" dy=".35em" text-anchor="middle" fill="#f3f6fb" font-size="21" font-weight="650">${n}</text>`;
-      for (const [bed, inner, outer] of [["S", 16, 97], ["T", 97, 107], ["S", 107, 160], ["D", 160, 170]]) {
+      for (const [bed, inner, outer] of [["S", 15.9, 99], ["T", 99, 107], ["S", 107, 162], ["D", 162, 170]]) {
         const base = bed === "S" ? (i % 2 ? "#485468" : "#1d293a") : (i % 2 ? "#21544e" : "#643648");
         svg += `<path d="${wedge(angle, inner, outer)}" ${fill(bed + n, base)}/>`;
       }
     });
-    svg += `<circle r="16" ${fill("S25", "#21544e")}/><circle r="7" ${fill("D25", "#643648")}/></svg>`;
-    return { svg, hits, total, misses, peak, top, palette, positions };
+    svg += `<circle r="15.9" ${fill("S25", "#21544e")}/><circle r="6.35" ${fill("D25", "#643648")}/>`;
+    if (mode !== "Segments") {
+      svg += '<g pointer-events="none">';
+      if (mode !== "Scatter") svg += '<g shape-rendering="crispEdges">' + density(points, palette) + '</g>';
+      if (mode !== "Precision") {
+        svg += '<g fill="white" stroke="#08111d" stroke-width="1.2">';
+        for (const [x, y] of points) svg += '<circle cx="' + x + '" cy="' + (-y) + '" r="2.7"/>';
+        svg += '</g>';
+      }
+      svg += '</g>';
+    }
+    return { svg: svg + "</svg>", hits, total, misses, peak, top, palette, positions, mode, measured: points.length };
   }
 
   /** Live cards reserve a blank board before the first dart. */
   function draw(host, bins, showEmpty = false, appearance = window.DartScoratorServerPreferences?.heatmap) {
-    const { svg, hits, total, misses, peak, top, palette, positions } = heatmapBoard(bins, false, appearance);
+    const { svg, hits, total, misses, peak, top, palette, positions, mode, measured } = heatmapBoard(bins, false, appearance, host.dataset?.view);
     if (!total && !showEmpty) {
       host.textContent = t("No recorded darts");
       return;
@@ -209,7 +253,21 @@
     detail.textContent = summary;
     host.querySelector("span").textContent = total + " " + t("darts") + " · " + t("Misses") + " " + misses;
     const scale = host.querySelector(".dh-scale");
-    if (positions.size > 1) {
+    if (measured) {
+      const select = document.createElement("select");
+      select.className = "dh-view";
+      select.setAttribute("aria-label", t("Heatmap view"));
+      for (const name of ["Segments", "Precision", "Scatter", "Combined"]) select.add(new Option(t(name), name));
+      select.value = mode;
+      select.onchange = () => {
+        host.dataset.view = select.value;
+        draw(host, bins, showEmpty, appearance);
+        host.querySelector(".dh-view").focus();
+      };
+      host.querySelector(".dh-info").prepend(select);
+      host.querySelector("span").textContent += " · " + measured + " " + t("measured");
+    }
+    if (mode === "Segments" && positions.size > 1) {
       scale.textContent = String(positions.keys().next().value);
       const strip = document.createElement("i");
       strip.style.background = "linear-gradient(90deg," + palette.join(",") + ")";
@@ -228,6 +286,29 @@
       board.querySelectorAll("[data-bed]").forEach(el => el.classList.toggle("dh-focus", !!key && el.dataset.bed === key));
     };
     board.onpointerover = board.onclick = board.onpointerleave = inspect;
+    if (measured && !host.closest(".pc-heat")) {
+      // Transform through the SVG viewport so letterboxing and touch coordinates agree.
+      const full = board.getAttribute("viewBox");
+      const zoom = document.createElement("button");
+      zoom.type = "button";
+      zoom.className = "dh-view";
+      zoom.textContent = t("Zoom in");
+      const toggleZoom = (x, y) => {
+        const reset = board.getAttribute("viewBox") !== full;
+        board.setAttribute("viewBox", reset ? full : [x-60,y-60,120,120].join(" "));
+        zoom.textContent = t(reset ? "Zoom in" : "Reset zoom");
+      };
+      zoom.onclick = () => toggleZoom(0,0);
+      board.onclick = event => {
+        inspect(event);
+        const point = board.createSVGPoint();
+        point.x = event.clientX;
+        point.y = event.clientY;
+        const {x,y} = point.matrixTransform(board.getScreenCTM().inverse());
+        toggleZoom(x,y);
+      };
+      host.querySelector(".dh-view").after(zoom);
+    }
   }
 
   /** Default to the winner and let the viewer inspect every player without changing scoring state. */

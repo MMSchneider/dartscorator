@@ -22,6 +22,7 @@ import { jsonObject } from "../api/request-json.js";
 import { writeTransaction } from "../database/transaction.js";
 import { HttpError } from "../server/http-error.js";
 import { legacyRound as rounded, legacyText } from "../services/legacy-scalars.js";
+import { validPoint } from "./throw-heatmaps.js";
 import { careerCounters, gameAverageScale, nonCareerGameTypes } from "./career-statistics.js";
 
 /** Validate optional per-game combinations without rejecting results from older scorers. */
@@ -150,8 +151,8 @@ export function resultRecorder(db: DatabaseSync) {
     VALUES (?, ?, ${gameColumns.map(() => "?").join(", ")})
   `);
   const dart = db.prepare(`
-    INSERT INTO game_throws (game_id, ordinal, player_id, set_no, leg_no, round_no, segment, multiplier)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO game_throws (game_id, ordinal, player_id, set_no, leg_no, round_no, segment, multiplier, hit_x, hit_y)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const signatures = db.prepare("INSERT INTO signature_visits (result_id, classic, shanghai, champagne, big_fish) VALUES (?, ?, ?, ?, ?)");
   const cricket = db.prepare("INSERT INTO cricket_player_stats VALUES (?, ?, ?, ?)");
@@ -210,14 +211,15 @@ export function resultRecorder(db: DatabaseSync) {
           const log = fields.dartLog;
           if (!Array.isArray(log) || log.length > values.game_throws) throw new HttpError(400, "Invalid dart count");
           for (const item of log) {
-            if (!Array.isArray(item) || item.length !== 6 || !item.every(Number.isSafeInteger) ||
+            if (!Array.isArray(item) || (item.length !== 6 && (item.length !== 8 || !validPoint(item[6], item[7]))) ||
+                !item.slice(0, 6).every(Number.isSafeInteger) ||
                 item.slice(0, 4).some(n => n < 1)) throw new HttpError(400, "Invalid dart record");
             const [ordinal, set, leg, round, segment, multiplier] = item;
             if (ordinals.has(ordinal) || segment < 0 || (segment > 20 && segment !== 25) ||
                 multiplier < 1 || multiplier > (segment === 0 ? 1 : segment === 25 ? 2 : 3))
               throw new HttpError(400, "Invalid dart sequence or segment");
             ordinals.add(ordinal);
-            dart.run(id, ordinal, playerId, set, leg, round, segment, multiplier);
+            dart.run(id, ordinal, playerId, set, leg, round, segment, multiplier, item[6] ?? null, item[7] ?? null);
           }
         }
         if (!nonCareerGameTypes.includes(gameType)) {

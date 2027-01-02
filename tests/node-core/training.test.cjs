@@ -278,3 +278,27 @@ test("repeat evidence excludes reachable setup scores and never pools different 
     set_no:1,leg_no:1+Math.floor(i/3),round_no:1})));
   assert.deepEqual(split.estimatedRepeats,[]);
 });
+
+test("measured solo practice is atomic, retryable and separate from X01 and guests", t => {
+  const { practiceRecorder } = require("../../dist/core/src/games/practice-throws.js");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  migrateDatabase(db);
+  db.exec("INSERT INTO players(id,name,email,is_guest) VALUES(1,'A','',0),(2,'B','',0),(3,'Guest','',1)");
+  const save = practiceRecorder(db), read = trainingReader(db);
+  const darts = [[1,20,3,0,103,"T20"],[3,0,1,-176,0,null]];
+  const batch = {playerId:1,sessionId:"a".repeat(32),darts};
+  for (const bad of [[2,25,3,0,0,"Bull"], [2,1,1,NaN,0,null], [2,1,1,0,20,"T25"], darts[0]])
+    assert.throws(() => save({...batch,darts:[darts[0],bad]}), /Invalid practice/);
+  assert.throws(() => save({...batch,playerId:3}));
+  assert.equal(read("1").practiceDarts,undefined);
+  save(batch);
+  save(batch);
+  assert.deepEqual(read("1").practiceDarts,darts);
+  assert.equal(read("1").recorded,0);
+  assert.equal(read("2").practiceDarts,undefined);
+  db.exec("UPDATE practice_throws SET recorded_at=1");
+  assert.equal(read("1","30d").practiceDarts,undefined);
+  db.exec("DELETE FROM players WHERE id=1");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM practice_throws").get().n,0);
+});

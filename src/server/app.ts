@@ -44,6 +44,7 @@ import { tournamentRoutes } from "../api/tournaments.js";
 import { updateRoutes } from "../api/updates.js";
 import { appBackups } from "../backup/service.js";
 import type { CoreConfig } from "../configuration/core-config.js";
+import { practiceRecorder } from "../games/practice-throws.js";
 import { playerNameRecords } from "../games/player-name-record.js";
 import { playerNamePreviews } from "../services/player-name-previews.js";
 import { HttpError } from "./http-error.js";
@@ -93,7 +94,8 @@ export function createApp(
   const mainScorer = { page: "" };
   if (process.env.DARTSCORATOR_PROVIDER_DIR) app.use("/api/recognition", recognition(
     process.env.DARTSCORATOR_PROVIDER_DIR, mainScorer, process.env.DARTSCORATOR_TEST_GAME === "1",
-    process.env.DARTSCORATOR_PROVIDER_DEV === "1", process.env.DARTSCORATOR_BOARD_APP));
+    process.env.DARTSCORATOR_PROVIDER_DEV === "1", process.env.DARTSCORATOR_BOARD_APP,
+    database ? practiceRecorder(database) : undefined));
   app.use(liveStateRoutes(config, config.sqliteMode === "legacy" ? undefined : database, mainScorer));
   app.use(mailSettingsRoutes(config.dataDirectory));
   app.use(updateRoutes(config));

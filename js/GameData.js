@@ -156,13 +156,13 @@ class GameData {
   }
   /** Append one physical dart before the win/bust snapshot. Player stats travel with undo,
    * resume and the finish queue. The ordinal reconstructs play across players, even in duels.
-   * Tuples are [ordinal, set, leg, round, segment, multiplier]. Misses are always 0 × 1.
+   * Tuples are [ordinal, set, leg, round, segment, multiplier] with optional x,y in mm (right/up). Misses are always 0 × 1.
    */
   recordDart(index, segment, multiplier) {
     const stats = this.players[index].playerStats;
     const ordinal = 1 + this.players.reduce((n, p) => n + (p.playerStats.dartLog?.length || 0), 0);
     (stats.dartLog ||= []).push([ordinal, this.currentSet, this.currentLeg, this.currentRound || 1,
-      Number(segment), Number(segment) === 0 ? 1 : Number(multiplier)]);
+      Number(segment), Number(segment) === 0 ? 1 : Number(multiplier), ...(this.measuredXY || [])]);
   }
 
   /** A fresh set of counters distinguishes a tracked game from a legacy result. */

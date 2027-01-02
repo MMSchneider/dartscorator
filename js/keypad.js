@@ -247,20 +247,24 @@
   /** Send in input order so the multiplier arrives before the number that uses it. */
   function send(key) {
     const token = pairing?.token;
+    const queued = performance.now();
     sendChain = sendChain
       .then(async () => {
         // A key queued for a pairing stays with that pairing even if the request has to wait.
         if (token !== pairing?.token || (channel.board && !token)) return;
+        // A reset cannot wait behind a stalled press or be automatically retried.
+        if (key === "S" && performance.now() - queued > 1000) throw Error();
         const body = new FormData();
         body.append("action", "press");
         body.append("key", key);
         const random = globalThis.crypto?.getRandomValues(new Uint8Array(16));
         if (random) body.append("press_id", Array.from(random, value => value.toString(16).padStart(2, "0")).join(""));
         const options = { method: "POST", body, headers: token ? { "X-Keypad-Token": token } : {} };
+        if (key === "S") options.headers["X-Recognition"] = "1";
         const started = performance.now();
         const response = await postPress(options).catch(async (error) => {
           // A lost response may follow a committed press. Reuse its ID and original pairing once.
-          if (!random || !await relayAllowsRetry() || performance.now() - started >= PRESS_RETRY_WINDOW_MS || token !== pairing?.token) {
+          if (key === "S" || !random || !await relayAllowsRetry() || performance.now() - started >= PRESS_RETRY_WINDOW_MS || token !== pairing?.token) {
             throw error;
           }
           return postPress(options);
@@ -292,6 +296,13 @@
     send(key);
   }
 
+  if (channel.isMain && window.DartScoratorConfig?.recognition) {
+    window.DartMultiplierHold(() => !pairing && pressable("N") && pressable("O"),
+      button => press(button.dataset.key), () => {
+        press("S");
+        showNotice(t("Reset requested · Check scorer"), "", 3000);
+      });
+  }
   let lastPointerAt = 0;
   document.addEventListener(
     "pointerdown",

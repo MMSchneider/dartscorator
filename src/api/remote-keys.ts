@@ -70,7 +70,13 @@ export function remoteKeyRoutes(db: DatabaseSync, { keypadAllowed }: ReturnType<
     const action = fields.get("action") ?? queryField(request, "action") ?? "poll";
     if (request.method === "POST" && action === "press") {
       const key = fields.get("key") ?? "";
-      if (!/^[0-9A-KMNOQRZ]$/.test(key)) throw new HttpError(400, "Unknown key");
+      // Only a same-origin main keypad may request a reset. The scorer still
+      // checks its active automatic visit before forwarding the command.
+      if (key === "S") {
+        if (channel !== "main" || request.get("X-Recognition") !== "1" ||
+            request.get("origin") !== request.protocol + "://" + request.get("host"))
+          throw new HttpError(403, "Invalid reset source");
+      } else if (!/^[0-9A-KMNOQRZ]$/.test(key)) throw new HttpError(400, "Unknown key");
       const pressId = fields.get("press_id");
       if (pressId !== undefined && !pressIdPattern.test(pressId)) throw new HttpError(400, "Invalid press ID");
       const boardScope = /^t(\d+)-b(\d)$/.exec(channel);
@@ -107,7 +113,8 @@ export function remoteKeyRoutes(db: DatabaseSync, { keypadAllowed }: ReturnType<
     response.once("close", () => controller.abort());
     while (!controller.signal.aborted) {
       const { last, keys } = queueFor(channel);
-      const recent = after === null || after > last ? [] : keys.filter(event => event.id > after);
+      const recent = after === null || after > last ? [] : keys.filter(event => event.id > after &&
+        (event.key !== "S" || Date.now() - event.t * 1000 <= 2000));
       if (after === null || after > last || recent.length || Date.now() >= deadline) {
         response.json({ keys: recent, last });
         return;

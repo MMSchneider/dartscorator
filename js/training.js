@@ -314,7 +314,7 @@
       : last ? `<b>${lastDrill.drill === "starter" ? last.total + " / 9" : esc(outcome(lastDrill, last))}</b><p>${h("Last session")} · ${h(exercises[lastDrill.drill][0])}</p>`
       : `<p>${h(focus ? "Your first round sets a baseline." : "Your first nine darts will set a baseline for this exercise.")}</p>`;
     $("last").innerHTML += `<small>${h(volatile ? "Browser storage unavailable. Keep this page open." :
-      player === "0" ? "Guest practice stays in this tab." : "Practice stays in this browser and never changes match statistics.")}</small>`;
+      player === "0" ? "Guest practice stays in this tab." : "Measured solo throws are saved on the server after confirmation. Practice never changes match statistics.")}</small>`;
   }
 
   /** Return to the displayed player without discarding paused throws. */
@@ -334,6 +334,7 @@
     player = id;
     $("player").value = id;
     const previous = store(id);
+    flushPractice(id);
     edited = null;
     practice = previous?.practice && typeof previous.practice === "object" ? previous.practice : {};
     voiceState();
@@ -341,6 +342,9 @@
     practice.progress = progress.restore(practice.progress,practice);
     session = previous?.session?.plan ? plans.restore(previous.session) :
       previous?.session ? starter.restore(previous.session) : null;
+    // A parallel sparse log preserves the existing scorer's two-number dart tuples.
+    if (session && Array.isArray(previous.session.measurements))
+      session.measurements = previous.session.measurements.slice(0, session.darts.length);
     recentSingle = starter.drills.includes(previous?.recentSingle?.drill) ? previous.recentSingle :
       !previous?.previousPlan && previous?.last ? {drill:"starter"} : null;
     const saved = plans.restorePlan(previous?.previousPlan?.plan);
@@ -426,6 +430,7 @@
       reportData = stats;
       showPlan();
       insights(stats, observation);
+      if (stats.practiceDarts?.length) practiceBoard($("analysis"), stats.practiceDarts);
     } catch {
       if (generation === request) failure();
     }
@@ -680,6 +685,67 @@
       <div class="tr-results">${rows}</div><p>${h("Repeat the plan to compare each round.")}</p>`;
   }
 
+  /** Only report a target when the exercise explicitly names a number, ring or bull. */
+  function requestedTarget() {
+    const run = session.plan ? plans.progress(session) : null;
+    const drill = run?.item?.drill || session.drill;
+    if (drill !== "bull" && !starter.exact.includes(drill) && !starter.numbered.includes(drill)) return null;
+    return String((run?.score || starter.progress(session)).target);
+  }
+
+  /** Trim undone darts and keep original ordinals even when manual entries have no location. */
+  function measuredDarts(state) {
+    return state.darts.slice(0, state.cursor).flatMap(([n,m], i) => {
+      const row = state.measurements?.[i];
+      return Array.isArray(row) && row.length === 3 && row.slice(0,2).every(Number.isFinite)
+        ? [[i+1, n, m, ...row]] : [];
+    });
+  }
+
+  /** Show the measured subset separately. Only exact targets have a unique centre for error statistics. */
+  function practiceBoard(host, rows) {
+    const panel = document.createElement("section");
+    panel.className = "tr-precision";
+    panel.innerHTML = "<h3>" + h("Solo practice · measured throws") + "</h3><select class='form-select'></select>" +
+      "<div class='dart-heatmap'></div><p></p>";
+    const filter = panel.querySelector("select");
+    filter.setAttribute("aria-label", t("Target"));
+    filter.add(new Option(t("All targets"), ""));
+    for (const target of new Set(rows.map(row => row[5]).filter(Boolean))) filter.add(new Option(target, target));
+    filter.hidden = filter.length === 1;
+    filter.onchange = () => {
+      const target = filter.value;
+      const subset = rows.filter(row => !target || row[5] === target);
+      const log = subset.map(([i,n,m,x,y]) => [i,1,1,1,n,m,x,y]);
+      const bins = window.DartHeatmap.counts({playerStats:{dartLog:log}}, {}, "game");
+      window.DartHeatmap.draw(panel.querySelector(".dart-heatmap"), bins);
+      const detail = panel.querySelector("p");
+      detail.textContent = "";
+      if (!target) return;
+      const bull = target === "Bull";
+      const ring = target[0] === "D" ? 2 : target[0] === "T" ? 3 : 0;
+      const number = bull ? 25 : Number(ring ? target.slice(1) : target);
+      const hits = subset.filter(([,n,m]) => n === number && (!ring || m === ring)).length;
+      detail.textContent = hits + "/" + subset.length + " · " + fmt(100*hits/subset.length) + "%";
+      const average = values => values.reduce((a,b) => a+b,0) / values.length;
+      if (subset.length > 1) {
+        const cx = average(subset.map(row => row[3])), cy = average(subset.map(row => row[4]));
+        const spread = average(subset.map(row => Math.hypot(row[3]-cx, row[4]-cy)));
+        detail.textContent += " · " + t("Mean grouping radius") + " " + fmt(spread) + " mm";
+      }
+      if (!bull && !ring) return;
+      const angle = starter.board.indexOf(Number(target.slice(1))) * Math.PI / 10;
+      const radius = target === "Bull" ? 0 : target[0] === "T" ? 103 : 166;
+      const dx = subset.map(row => row[3] - radius * Math.sin(angle));
+      const dy = subset.map(row => row[4] - radius * Math.cos(angle));
+      const mean = values => fmt(average(values));
+      detail.textContent += " · " + t("Mean distance to centre") + " " + mean(dx.map((v,i) => Math.hypot(v,dy[i]))) +
+        " mm · " + t("Mean offset (right/up)") + " " + mean(dx) + " / " + mean(dy) + " mm";
+    };
+    host.append(panel);
+    filter.onchange();
+  }
+
   /** Keep completion reversible until the user repeats or returns to Training. */
   function summary(content) {
     coach.reset();
@@ -693,6 +759,8 @@
     $("repeat").onclick = () => finish(true);
     $("back").onclick = () => finish(false);
     $("undo").onclick = () => input("Q");
+    const measured = measuredDarts(session);
+    if (measured.length) practiceBoard($("summary"), measured);
     $("summary").focus();
   }
 
@@ -752,9 +820,39 @@
     for (const [key,m] of [["N",2],["O",3]]) $("keys").querySelector(`[data-key="${key}"]`).setAttribute("aria-pressed", String(multiplier === m));
   }
 
+  /** Retry confirmed sessions after a lost response. IDs are stable across reloads on plain LAN HTTP. */
+  const sending = new Set();
+  async function flushPractice(id) {
+    if (id === "0" || sending.has(id)) return;
+    sending.add(id);
+    const key = "measured-" + id;
+    try {
+      while (true) {
+        const batch = store(key)?.[0];
+        if (!batch) return;
+        await window.DartScoratorApi.readJson(options => window.DartScoratorApi.request("recognition/practice", {
+          ...options, method: "POST", headers: {"Content-Type":"application/json","X-Recognition":"1"},
+          body: JSON.stringify(batch)
+        }), 7000);
+        store(key, (store(key) || []).filter(row => row.sessionId !== batch.sessionId));
+        if (player === id && screen === "home") loadStats();
+      }
+    } catch {
+      if (player === id) $("status").textContent = t("Measured throws pending. Reconnect to save.");
+    } finally { sending.delete(id); }
+  }
+  window.addEventListener("online", () => flushPractice(player));
+
   /** A completed session is committed once, after the opportunity to undo the last dart. */
   function finish(repeat) {
     const completed = session;
+    const darts = measuredDarts(completed);
+    if (player !== "0" && darts.length) {
+      const key = "measured-" + player;
+      const sessionId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join("");
+      store(key, [...(store(key) || []), {playerId:Number(player), sessionId, darts}]);
+      flushPractice(player);
+    }
     ({previousPlan,recentSingle,results} = window.TrainingDual.confirm(
       {practice,previousPlan,recentSingle,results},completed));
     session = null;
@@ -766,8 +864,12 @@
   }
 
   /** Use one input path for touch, keyboard activation, phone and the existing start-page bridge. */
-  function input(key) {
+  function input(key, xy) {
     if (!active()) return;
+    if (key === "S") {
+      if (screen === "live" && !dual.selected()) window.DartScoratorResetBoard?.();
+      return;
+    }
     if (dual.selected()) return dual.input(key);
     if (!session || screen === "home") return;
     if (screen === "summary" && key !== "Q") {
@@ -776,7 +878,14 @@
     }
     if (screen === "live" && window.DartScoratorDraftKey?.(key)) return;
     const correcting = screen === "summary";
+    const before = session.cursor;
+    const target = xy ? requestedTarget() : null;
     const error = session.plan ? plans.press(session, key) : starter.press(session, key);
+    if (key !== "R" && session.cursor > before) {
+      const log = session.measurements ||= [];
+      log.length = before;
+      log.push(xy ? [...xy, target] : null);
+    }
     persist();
     if (key === "Q" || key === "R") coach.cancel();
     update(error,key === "Q" || key === "R");
@@ -872,9 +981,9 @@
     /** Restore the previous training cursor when a live hit is corrected. */
     undo() { input("Q"); },
     /** Decode a segment into the same keys as the manual training pad. */
-    enter({number, multiplier}) {
+    enter({number, multiplier, xy}) {
       if (multiplier > 1) input(multiplier === 2 ? "N" : "O");
-      input(number === 25 ? "K" : number === 0 ? "M" : "1234567890ABCDEFGHIJ"[number - 1]);
+      input(number === 25 ? "K" : number === 0 ? "M" : "1234567890ABCDEFGHIJ"[number - 1], xy);
     },
   };
 

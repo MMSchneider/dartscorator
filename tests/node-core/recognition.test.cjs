@@ -358,7 +358,7 @@ test("password-free scoring is fenced to the current page and exact visit", asyn
   assert.equal((await post(status, "/")).status, 403);
   assert.equal((await post(status)).status, 403);
   const manifest = { protocolVersion: 1, id: "simulator", version: "1", entry: "provider.mjs",
-    capabilities: ["segments", "takeout"] };
+    capabilities: ["segments", "takeout", "manualReset"] };
   i.install("a".repeat(40), name => name === "manifest.json" ? JSON.stringify(manifest) : "process.exit(0)");
   assert.ok((await (await post(status, "/")).json()).history);
   assert.equal((await post(status, "/", {})).status, 403);
@@ -396,6 +396,25 @@ test("password-free scoring is fenced to the current page and exact visit", asyn
   assert.ok((await post({ ...confirm, action: "ack" })).ok);
   const next = await (await post(claim)).json();
   assert.ok(next.sessionId && next.sessionId !== sessionId);
+  const latest = await (await provider({})).json();
+  const reset = { ...claim, sessionId: next.sessionId, action: "resetBoard", visitId: latest.visitId };
+  assert.equal((await post({ ...reset, visitId: scope.visitId })).status, 409);
+  assert.equal((await post({ ...reset, sessionId })).status, 409);
+  assert.equal((await post({ ...reset, context: "stale" })).status, 409);
+  assert.equal((await post({ ...reset, training: true, page: "train-other" })).status, 409);
+  const waiting = post(reset);
+  // A concurrent heartbeat may have been accepted just before the request.
+  let command;
+  for (let n = 0; n < 5 && !command?.resetBoard; n++) command = await (await provider({})).json();
+  assert.equal(command.resetBoard, true);
+  assert.notEqual(command.visitId, latest.visitId);
+  assert.equal((await (await provider({})).json()).resetBoard, undefined);
+  assert.equal((await post(claim)).status, 409);
+  assert.equal((await provider({ resetResult: true, visitId: latest.visitId })).status, 409);
+  assert.ok((await provider({ resetResult: false, visitId: command.visitId })).ok);
+  assert.equal((await waiting).status, 409);
+  assert.equal((await post(reset)).status, 409);
+  assert.equal((await provider({ resetResult: true, visitId: command.visitId })).status, 409);
   main.page = "replaced";
   assert.equal((await post({ ...claim, sessionId: next.sessionId, action: "poll" })).status, 403);
 });

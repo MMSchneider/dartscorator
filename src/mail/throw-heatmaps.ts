@@ -30,13 +30,13 @@ export async function throwHeatmaps(players: { id: number; name: string }[], bin
   const cards: string[] = [];
   const lines: string[] = [];
   for (const player of players) {
-    const { svg, total, misses, peak, top, palette } = heatmapBoard(bins.get(player.id) ?? [], true, appearance);
+    const { svg, total, misses, peak, top, palette, measured } = heatmapBoard(bins.get(player.id) ?? [], true, appearance);
     if (!total) continue;
     const cid = `heatmap-${player.id}`;
     images.push({ cid, content: await renderPng(svg) });
     const best = peak ? top.slice(0, 3).join(" / ") + (top.length > 3 ? " …" : "") + " × " + peak : "No board hits";
     const count = `${total} recorded ${total === 1 ? "dart" : "darts"} · ${misses} ${misses === 1 ? "miss" : "misses"}`;
-    const scale = peak > 1 ? `<div style="font-size:12px;margin:6px auto">1 &nbsp;${palette.map((colour: string) =>
+    const scale = measured ? "<div>" + measured + " measured · landing density and points</div>" : peak > 1 ? `<div style="font-size:12px;margin:6px auto">1 &nbsp;${palette.map((colour: string) =>
       `<span style="display:inline-block;width:25px;height:9px;background:${colour}"></span>`).join("")}&nbsp; ${peak}</div>` : "";
     lines.push(`${player.name}: ${count} · ${best}`);
     cards.push(`<div style="display:inline-block;vertical-align:top;width:280px;max-width:100%;padding-bottom:8px">
