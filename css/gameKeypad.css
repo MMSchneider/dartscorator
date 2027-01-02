@@ -343,3 +343,30 @@ html[data-ui-short] body.score-keypad-open:not(.c4-mode):not(.cr-mode) #buttonCo
   color: #2b0505;
   box-shadow: 0 0 14px rgba(255, 82, 82, 0.55);
 }
+
+/* The board switch stays outside the collapsing game menu. */
+#automaticInput {
+  background: #81e3cd;
+  color: #102637;
+  border: 1px solid #9debd9;
+  border-radius: .65rem;
+  font-weight: 700;
+  min-height: 2.65rem;
+  padding: .45rem .85rem;
+  white-space: normal;
+  line-height: 1.15;
+}
+#automaticInput:hover { background: #a4f5e1; }
+#visitControls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: .5rem;
+  margin-block: .45rem;
+}
+#visitControls span { font-weight: 600; margin-inline-end: .5rem; }
+#visitControls button:last-child { background: #81e3cd; color: #102637; }
+@media (max-width: 520px) {
+  #automaticInput { font-size: .85rem; padding-inline: .35rem; }
+}

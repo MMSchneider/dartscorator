@@ -30,6 +30,9 @@
         <p>Simulation works without a board. Only enable live access with permission and a compatible board version.</p>
         <h2>1. Prepare Dart Scorator</h2>
         <p>On the scoring computer, open a terminal in the built Dart Scorator folder. Run this once to create separate administrator and host codes.</p>
+        <p>For the default Linux native installation, run these two lines first in each terminal to use the bundled Node.js and npm. If the server is already configured, skip the server startup commands.</p>
+        <pre><code>cd "$HOME/.local/share/dartscorator-native/runtime/app"
+export PATH="$PWD/../node/bin:$PATH"</code></pre>
         <pre><code>npm run provider -- init</code></pre>
         <p>Set the following environment variables for the Dart Scorator server, then start or restart it. Use a protected folder outside the application. The example uses the default folder on macOS and Linux.</p>
         <pre><code>export DARTSCORATOR_PROVIDER_DIR="$HOME/.dartscorator-providers"
@@ -39,7 +42,10 @@ npm start</code></pre>
         <pre><code>$env:DARTSCORATOR_PROVIDER_DIR = "$HOME/.dartscorator-providers"
 $env:DARTSCORATOR_PUBLIC_WEB = "1"
 npm start</code></pre>
-        <p>Open Administration → Plugins on the scoring computer using localhost. Enter the code from the admin file in the protected folder. Give the game host only the code from the host file.</p>
+        <p>Open Administration → Plugins on localhost. Use the admin file for initial setup. After installation and pairing, this computer opens plugin controls without a PIN.</p>
+        <p>To generate or replace a six-digit PIN, run the first command and read the admin-pin file in the protected folder. Use the second command only to disable PIN sign-in.</p>
+        <pre><code>npm run provider -- pin
+npm run provider -- pin-off</code></pre>
         <h2>2. Install and pair the plugin</h2>
         <ol>
           <li>Open Installation &amp; updates. In a second terminal in the same application folder, run the key command once. Copy only the public key.</li>
@@ -52,23 +58,25 @@ npm start</code></pre>
         <p>Simulation shows sample darts. Ordinary games reject them. For live throws, have the administrator configure authorized live input using the plugin’s instructions, restart the service and verify real darts in Diagnostics.</p>
         <h2>4. Play and correct a visit</h2>
         <ol>
-          <li>Clear the board. Start a local game or solo training. Select Automatic Scoring, enter the host code and wait for Ready.</li>
-          <li>Throw normally and check the displayed darts. Remove them to apply the visit. If you remove them early, confirm only the darts that were actually thrown.</li>
-          <li>For a missed detection, choose Pause and check the score. Enter any unrecorded darts manually, including misses. Pause discards pending detections.</li>
-          <li>For a wrong dart already scored, use Undo back to that dart and re-enter the correct throws. Clear the board before reconnecting.</li>
+          <li>In a regular game on this computer or the local network, select Automatic Scoring in the top bar. Clear the board and wait for Ready. Solo training uses localhost.</li>
+          <li>Check the pending darts before removal. Press Undo on either keypad to remove the last dart, then enter its replacement. Use 2x or 3x before the number as usual.</li>
+          <li>Press 0 to add a miss. Press OK to confirm the displayed darts or remove the darts after a full visit. Wait for Ready before the next throw.</li>
+          <li>With a clear board and no pending darts, Undo corrects a recorded throw. Pause discards pending darts and returns to manual input.</li>
         </ol>
         <h2>If no darts appear</h2>
         <p>Check that both the board app and the plugin service are running. Use Test connection and check Diagnostics. A connected board may provide status only. If the score is uncertain, switch to Manual input and review the visit before continuing.</p>
-        <a href="#login">Go to administrator sign-in</a>
+        <a id="loginLink" hidden href="#login">Go to administrator sign-in</a>
       </details>
-      <form id="login">
-        <label>Administrator access code <input type="password" id="code" required autocomplete="off" /></label>
-        <button>Connect</button>
+      <form id="login" hidden>
+        <label><span id="codeLabel">Administrator access code</span> <input type="password" id="code" required autocomplete="off" /></label>
+        <button id="connect">Connect</button>
+        <button type="button" id="switchCode" hidden>Use full access code</button>
       </form>
       <p role="alert" id="error"></p>
       <details id="setup" hidden>
         <summary>Installation &amp; updates</summary>
         <p>Run locally in the application folder. Use a protected directory outside the checkout.</p>
+        <p>These commands run in a terminal. The connection test checks the paired plugin after it starts.</p>
         <code>npm run provider -- key</code>
         <output id="key"></output><button hidden id="copy">Copy public key</button>
         <p>GitHub → Settings → Deploy keys → Add deploy key</p>
@@ -84,7 +92,7 @@ npm start</code></pre>
         </p>
       </details>
       <div id="controls" hidden>
-        <nav><a href="#selection">Automatic Scoring</a> · <a href="#diagnostics">Diagnostics</a></nav>
+        <nav><button id="logout">Sign out</button> <a href="#selection">Automatic Scoring</a> · <a href="#diagnostics">Diagnostics</a></nav>
         <section id="selection">
           <h2>Automatic Scoring</h2>
           <p id="info"></p>

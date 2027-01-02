@@ -773,6 +773,7 @@
       if (key === "R") finish(false);
       return;
     }
+    if (screen === "live" && window.DartScoratorDraftKey?.(key)) return;
     const correcting = screen === "summary";
     const error = session.plan ? plans.press(session, key) : starter.press(session, key);
     persist();

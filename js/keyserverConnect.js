@@ -337,6 +337,9 @@ function processKeypadData(value, hardware = true) {
     return;
   }
   if (gameData.isRoyale && gameData.handleKeypadDecision(dataString, hardware)) return;
+  // Reserve result and game decisions above. One shared draft handles both
+  // physical devices and the phone without posting a second manual score.
+  if (window.DartScoratorDraftKey?.(dataString)) return;
   const canMultiply = !gameData.isRoyale || !gameData.royale || window.Royale.actions(gameData.royale).canThrow;
 
   if (dataString.length === 1 && KEYPAD_NUMBERS[dataString]) {

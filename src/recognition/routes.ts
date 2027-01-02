@@ -18,9 +18,10 @@
 
 /** Local provider and administration endpoints. Losing a lease never replays a draft. */
 import express from "express";
+import { networkInterfaces, hostname } from "node:os";
 import { rmSync, existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { timingSafeEqual, createHash } from "node:crypto";
+import { timingSafeEqual, createHash, randomBytes } from "node:crypto";
 import { Visit, valid, id, exact, capabilities } from "./protocol.js";
 
 /** Only generated 256-bit bearer credentials are accepted. */
@@ -36,6 +37,29 @@ export function recognition(dir: string, main: { page: string }, test = false, d
   const router = express.Router();
   const file = (name: string) => join(dir, name);
   const read = (name: string) => readFileSync(file(name), "utf8").trim();
+  // PIN sign-in is optional. Only a short-lived random bearer leaves the server.
+  // Keep one active PIN session per installation and invalidate it on rotation.
+  let pinSession: { token: string; until: number; credentials: string } | undefined;
+  /** Bind a session to both owner-managed credentials without retaining their values. */
+  function credentials(admin: string, pin: string) {
+    return createHash("sha256").update(admin + ":" + pin).digest("hex");
+  }
+  /** All browsers share the same attempt limit. Synchronous atomic writes prevent
+   * concurrent guesses or a service restart from resetting a pending lockout. */
+  function attemptPin(input: string, pin: string, now: number) {
+    const path = file("pin-attempts");
+    const prior = existsSync(path) ? JSON.parse(read("pin-attempts")) : { count: 0, until: 0 };
+    if (prior.until > now) return prior.until - now;
+    if (timingSafeEqual(Buffer.from(input), Buffer.from(pin))) {
+      rmSync(path, { force: true });
+      return 0;
+    }
+    const count = prior.until ? 1 : prior.count + 1;
+    const delay = count >= 5 ? 15 * 60_000 : 0;
+    writeFileSync(path + ".tmp", JSON.stringify({ count, until: delay ? now + delay : 0 }), { mode: 0o600 });
+    renameSync(path + ".tmp", path);
+    return delay || -1;
+  }
   /** Load only a CLI-activated release. No path or executable comes from an HTTP request. */
   const installed = () => {
     if (!existsSync(file("active"))) return null;
@@ -79,33 +103,60 @@ export function recognition(dir: string, main: { page: string }, test = false, d
     delivery = "",
     recipient = "";
   const online = () => Date.now() - last < 5000;
+  /** Scoring access follows the active main game. Never forward provider or
+   * administrative commands from a network client to the loopback API. */
+  const managed = () => existsSync(file("pair.json")) && !!installed();
+  const loopback = (address: string) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address);
+  const privateAddress = (address: string) =>
+    /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address.replace(/^::ffff:/, ""));
   router.use(
     (req, res, next) => {
-      if (
-        !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress || "") ||
-        !/^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/.test(req.headers.host || "") ||
-        req.headers.forwarded ||
-        req.headers["x-forwarded-for"] ||
-        (req.method !== "GET" && !req.is("application/json")) ||
-        req.headers["x-recognition"] !== "1" ||
-        (req.headers.origin && req.headers.origin !== "http://" + req.headers.host)
-      )
-        return res.sendStatus(403);
+      const remote = req.socket.remoteAddress || "";
+      const local = loopback(remote) && /^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/.test(req.headers.host || "");
+      const origin = req.headers.origin === "http://" + req.headers.host;
+      const scorer = req.path === "/scorer" && req.method === "POST";
+      if (req.headers.forwarded || req.headers["x-forwarded-for"] ||
+          (req.method !== "GET" && !req.is("application/json")) || req.headers["x-recognition"] !== "1" ||
+          (req.headers.origin && !origin)) return res.sendStatus(403);
+      if (scorer) {
+        if (!origin || req.headers.authorization) return res.sendStatus(403);
+        if (!local) {
+          const host = req.hostname.toLowerCase(), name = hostname().toLowerCase();
+          if (!privateAddress(remote) && !loopback(remote)) return res.sendStatus(403);
+          if (host !== name && host !== name + ".local" && !Object.values(networkInterfaces()).flat()
+              .some(a => a && a.address === host && privateAddress(host))) return res.sendStatus(403);
+        }
+      } else if (!local) return res.sendStatus(403);
+      res.locals.scorer = scorer;
+      res.locals.local = local && origin;
+      res.set("Cache-Control", "no-store");
       next();
     },
     express.json({ limit: "8kb", inflate: false }),
   );
   // Local setup may identify the prerequisite app before pairing. Never expose provider metadata here.
   router.get("/help", (_req, res) => res.json({
+    ...(managed() && { localAccess: true }),
+    ...(existsSync(file("admin-pin")) && { pinEnabled: true }),
     boardApp: /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}$/.test(boardApp) ? boardApp : "",
   }));
   router.get("/", (_req, res) => res.json({ available: enabled }));
-  router.post("/", (req, res) => {
+  router.post(["/", "/scorer"], (req, res) => {
     const b = req.body,
       token = /^Bearer ([a-f0-9]{64})$/.exec(req.get("authorization") || "")?.[1] || "",
       deny = (code = 409) => res.sendStatus(code);
     const now = Date.now();
     if (!b || typeof b.action !== "string") return deny(400);
+    const scoring = res.locals.scorer === true;
+    if (scoring) {
+      if (!["available", "status", "claim", "poll", "pause", "consume", "confirm", "ack"].includes(b.action))
+        return deny(403);
+      const configured = managed() || (test && development);
+      if (b.action === "available") return res.json({ available: configured && enabled });
+      if (!configured || !id(b.page) || (b.training === true
+        ? !res.locals.local || !b.page.startsWith("train-")
+        : b.page !== main.page)) return deny(403);
+    }
     if (instance && (!existsSync(file("pair.json")) || pairing().hash !== pairedHash)) {
       instance = name = version = "";
       last = 0;
@@ -213,8 +264,32 @@ export function recognition(dir: string, main: { page: string }, test = false, d
       });
     }
     if (!existsSync(file("admin")) || !existsSync(file("host"))) return deny(403);
-    const admin = matches(token, read("admin")),
-      host = admin || matches(token, read("host"));
+    const adminCode = read("admin");
+    if (b.action === "pin") {
+      res.set("Cache-Control", "no-store");
+      if (typeof b.pin !== "string" || !/^\d{6}$/.test(b.pin) || !existsSync(file("admin-pin"))) return deny(403);
+      const pin = read("admin-pin");
+      if (!/^\d{6}$/.test(pin) || !/^[a-f0-9]{64}$/.test(adminCode)) return deny(403);
+      const wait = attemptPin(b.pin, pin, now);
+      if (wait < 0) return deny(403);
+      if (wait > 0) {
+        res.set("Retry-After", String(Math.ceil(wait / 1000)));
+        return deny(429);
+      }
+      pinSession = { token: randomBytes(32).toString("hex"), until: now + 30 * 60_000,
+        credentials: credentials(adminCode, pin) };
+      return res.json({ token: pinSession.token });
+    }
+    const viaPin = !!pinSession && now < pinSession.until && matches(token, pinSession.token)
+      && existsSync(file("admin-pin")) && matches(pinSession.credentials, credentials(adminCode, read("admin-pin")));
+    if (b.action === "logout" && viaPin) {
+      pinSession = undefined;
+      return res.sendStatus(204);
+    }
+    // Only the installed, paired local console may skip setup credentials.
+    const consoleAccess = !scoring && res.locals.local && !req.headers.authorization && managed();
+    const admin = consoleAccess || matches(token, adminCode) || viaPin,
+      host = scoring || admin || matches(token, read("host"));
     if (!host) return deny(403);
     if (b.action === "status") {
       if (!admin) return res.json({ enabled, online: online(), simulation, test, review: !!error });
@@ -291,7 +366,11 @@ export function recognition(dir: string, main: { page: string }, test = false, d
     }
     if (!owner || owner !== b.page || sessionId !== b.sessionId) return deny();
     if (b.action === "pause" || context !== b.context) {
-      reset("review");
+      // A deliberate release on an empty board has no unresolved visit.
+      const clean = b.action === "pause" && context === b.context && visit.ready &&
+        !visit.slots.length && !visit.removing && !visit.sealed && !error;
+      if (clean) rmSync(file("pending"), { force: true });
+      reset(clean ? "" : "review");
       return res.json({ paused: true });
     }
     lease = now + (visit.sealed ? 60000 : 5000);
@@ -303,7 +382,12 @@ export function recognition(dir: string, main: { page: string }, test = false, d
         slots: visit.slots,
         state,
       });
-    if (b.action !== "consume" || !visit.sealed || b.visitId !== visit.visitId) return deny();
+    // OK can finish a visit before takeout. Compare exactly the physical
+    // revisions shown when OK was pressed to avoid racing a new detection.
+    if (b.visitId !== visit.visitId) return deny();
+    if (scoring && b.action === "confirm") {
+      if (!visit.ready || b.revision !== JSON.stringify(visit.slots.map(s => [s.dartId, s.revision]))) return deny();
+    } else if (b.action !== "consume" || !visit.sealed) return deny();
     // Commit before delivery. A lost response means manual review, never a retry.
     const slots = visit.slots;
     fence(visit.visitId);

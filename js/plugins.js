@@ -20,19 +20,54 @@
 (() => {
   const $ = (id) => document.getElementById(id),
     t = (s) => window.DartScoratorLanguage?.text(s) ?? s;
+  let usePin = false, localAccess = false;
+  /** Switch the touch keyboard and validation together. Never retain a previous entry. */
+  function selectPin(enabled) {
+    usePin = enabled;
+    const field = $("code");
+    field.value = "";
+    field.inputMode = enabled ? "numeric" : "text";
+    field.pattern = enabled ? "[0-9]{6}" : "[a-f0-9]{64}";
+    field.maxLength = enabled ? 6 : 64;
+    $("codeLabel").textContent = t(enabled ? "Six-digit administrator PIN" : "Administrator access code");
+    $("switchCode").textContent = t(enabled ? "Use full access code" : "Use PIN");
+    $("switchCode").hidden = false;
+    $("error").textContent = "";
+  }
   /** Keep the built-in guide usable without a configured service, credentials or network access. */
   async function showPrerequisite() {
-    if (!window.DartScoratorConfig?.recognition || !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return;
     try {
       const response = await fetch("/api/recognition/help", { headers: { "X-Recognition": "1" } });
       if (!response.ok) return;
-      const { boardApp } = await response.json();
+      const { boardApp, pinEnabled, localAccess: installed } = await response.json();
+      localAccess = installed === true;
+      $("logout").hidden = localAccess;
+      if (pinEnabled && !localAccess) {
+        selectPin(true);
+        $("switchCode").onclick = () => { selectPin(!usePin); $("code").focus(); };
+      }
       if (boardApp) $("boardRequirement").textContent = t(
         "For live scoring, install and start {app}. Keep it running while you play."
       ).replace("{app}", boardApp);
     } catch { /* The generic instructions remain visible when the local service is unavailable. */ }
+    finally {
+      $("login").hidden = $("loginLink").hidden = localAccess;
+      if (localAccess) refresh();
+    }
   }
   if (location.hash === "#pluginHelp") $("pluginHelp").open = true;
+  // Match the server's loopback restriction before collecting a credential.
+  // A LAN page still offers the guide, even on a manual-only installation.
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+    const port = location.port ? ":" + location.port : "";
+    $("error").textContent = t("On the scoring computer, open {url} to sign in as administrator.")
+      .replace("{url}", "http://localhost" + port + "/plugins.html");
+    return;
+  }
+  if (!window.DartScoratorConfig?.recognition) {
+    $("error").textContent = t("Plugin administration is not configured. Follow step 1 in Plugin help, then reload this page.");
+    return;
+  }
   showPrerequisite();
   let token = "",
     paused = false,
@@ -49,7 +84,12 @@
       if (/^[a-f0-9]{40}$/.test(hash))
         for (const a of ["install", "update"]) lines.push([a, repo, hash].join(" "));
     }
-    if (ids.every((i) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/.test(i))) lines.push("pair " + ids.join(" "));
+    // The local provider connects to this core, including native installs on non-default ports.
+    const port = Number(location.port || 80);
+    if (Number.isInteger(port) && port > 0 && port <= 65535 &&
+        ids.every((i) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/.test(i))) {
+      lines.push("pair " + ids.join(" ") + " " + port);
+    }
     lines.push("start", "rollback", "disable", "uninstall");
     $("commands").textContent = lines.map((l) => "npm run provider -- " + l).join("\n");
   }
@@ -112,16 +152,17 @@
   view();
   /** A bounded display pause never pauses or writes a game. */
   async function refresh(action = "status") {
-    if (!token || (busy && action === "status")) return;
+    if ((!localAccess && !token) || (busy && action === "status")) return;
     busy = true;
     try {
       const r = await fetch("/api/recognition", {
         method: "POST",
-        headers: { "X-Recognition": "1", "Content-Type": "application/json", authorization: "Bearer " + token },
+        headers: { "X-Recognition": "1", "Content-Type": "application/json", ...(localAccess ? {} : { authorization: "Bearer " + token }) },
         body: JSON.stringify({ action }),
         signal: AbortSignal.timeout(3000),
       });
       if (!r.ok) throw Error();
+      if (action === "remove") { location.reload(); return; }
       if (action !== "status") {
         busy = false;
         return refresh();
@@ -187,18 +228,55 @@
       );
     } catch {
       $("error").textContent = t("Check local setup and administrator access.");
-      $("login").hidden = false;
+      $("login").hidden = localAccess;
       $("setup").hidden = $("controls").hidden = true;
       token = "";
     } finally {
       busy = false;
     }
   }
-  $("login").onsubmit = (e) => {
+  /** Exchange the local PIN once. Poll with the temporary session bearer only. */
+  $("login").onsubmit = async (e) => {
     e.preventDefault();
-    token = $("code").value.trim();
+    if (busy) return;
+    const code = $("code").value.trim();
     $("code").value = "";
+    if (!usePin) {
+      token = code;
+      return refresh();
+    }
+    busy = $("connect").disabled = $("switchCode").disabled = true;
+    try {
+      const response = await fetch("/api/recognition", {
+        method: "POST",
+        headers: { "X-Recognition": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "pin", pin: code }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) {
+        $("error").textContent = t(response.status === 429
+          ? "Too many attempts. Wait up to 15 minutes or use the full access code."
+          : "PIN not accepted. Try again or use the full access code.");
+        return;
+      }
+      token = (await response.json()).token;
+    } catch {
+      $("error").textContent = t("Check local setup and administrator access.");
+      return;
+    } finally {
+      busy = $("connect").disabled = $("switchCode").disabled = false;
+    }
     refresh();
+  };
+  /** Discard page state and revoke a PIN bearer even when the page navigates away. */
+  $("logout").onclick = () => {
+    if (usePin && token) fetch("/api/recognition", {
+      method: "POST", keepalive: true,
+      headers: { "X-Recognition": "1", "Content-Type": "application/json", authorization: "Bearer " + token },
+      body: JSON.stringify({ action: "logout" }),
+    }).catch(() => {});
+    token = "";
+    location.reload();
   };
   $("freeze").onclick = () => {
     paused = !paused;

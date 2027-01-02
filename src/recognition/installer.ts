@@ -21,7 +21,7 @@ import * as fs from "node:fs";
 import { join, resolve, relative, isAbsolute, dirname, sep } from "node:path";
 import { homedir } from "node:os";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import assert from "node:assert/strict";
 import { id, capabilities, exact } from "./protocol.js";
 
@@ -80,6 +80,15 @@ export class Installer {
   /** Generate local administrator and scorer access independently of a provider. */
   init() {
     for (const role of ["admin", "host"]) if (!fs.existsSync(this.path(role))) this.put(role, random());
+  }
+  /** Opt in or rotate as the installation owner. Keep the PIN in the same
+   * private directory as the administrator code and out of command history. */
+  adminPin(enable: boolean) {
+    if (enable) {
+      this.init();
+      this.put("admin-pin", String(randomInt(1000000)).padStart(6, "0") + "\n");
+    } else fs.rmSync(this.path("admin-pin"), { force: true });
+    fs.rmSync(this.path("pin-attempts"), { force: true });
   }
   /** Explicit provisioning creates separate roles and a revocable board token. */
   pair(providerId: string, boardId: string, port = 3000) {
@@ -265,6 +274,10 @@ async function cli([action, a, b, c]: string[]) {
   switch (action) {
     case "init":
       return app.init();
+    case "pin":
+      return app.adminPin(true);
+    case "pin-off":
+      return app.adminPin(false);
     case "pair":
       return app.pair(a, b, Number(c || 3000));
     case "key":

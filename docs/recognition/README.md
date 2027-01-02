@@ -6,6 +6,18 @@ The core owns every score. A separate, administrator-trusted process submits dra
 
 Open **Administration → Plugins → Plugin help** or visit `/plugins.html#pluginHelp`. The built-in guide works without sign-in, pairing or an installed provider. To name the required board application on the local scoring computer, set `DARTSCORATOR_BOARD_APP` to its display name alongside `DARTSCORATOR_PROVIDER_DIR` before starting the core. This optional label grants no access and never starts software.
 
+## Play after installation
+
+Once installed and paired, the plugin console opens without a PIN on localhost. Anyone with access to that computer can manage the plugin. Keep the computer and scoring network trusted. The main game can select **Automatic Scoring** over the LAN without a host code. Its separate same-origin scoring route checks the current scorer and visit and accepts no administration or provider commands. Solo training uses localhost.
+
+Wait for **Ready**. Both keypads edit the displayed visit. **Undo** removes the last pending dart. Enter a replacement, using **2x** or **3x** first if needed. **0** adds a miss. **OK** confirms the displayed darts, even before removal. With a full visit, removal also confirms the darts. Clear the board and wait for **Ready** before throwing again. A partial visit waits for edits or **OK**. **Pause** discards unconfirmed input.
+
+## Optional administrator PIN for initial setup
+
+On the scoring computer, run `npm run provider -- pin` in the built app folder to create or replace a six-digit PIN. Read `admin-pin` in the same protected directory as `admin`. Keep both files private. The PIN is independent of tournament PINs and grants plugin administrator access. Use `npm run provider -- pin-off` to remove it.
+
+Open `/plugins.html` on localhost. Five incorrect PINs pause PIN sign-in for 15 minutes across all browsers and server restarts. **Use full access code** remains available. A PIN session lasts 30 minutes. Signing out, starting another PIN session, rotating the PIN or restarting the server ends it.
+
 ## Try a synthetic board
 
 Use the Node version from .nvmrc and a new private directory outside the web root and backups. These examples use a POSIX shell. On Windows set the same environment variables in PowerShell and restrict the directory ACL to the installing account.
@@ -26,7 +38,7 @@ In another terminal run `PROVIDER_PAIR="$HOME/.dartscorator-providers/client.jso
 
 1. Open http://127.0.0.1:3000/plugins.html on the host. Use the contents of the protected admin file as the access code. Only an administrator can enable the registered provider, disable it, invalidate the connection or revoke pairing.
 2. Open Diagnostics. The board plots measured positions only. Pause freezes this view and Clear discards the diagnostic draft. Processing time measures validation and state handling inside the core. Neither action injects a dart into a game.
-3. Start a local game with test players. Choose Automatic Scoring, enter the separate host code from the host file and confirm simulation. One batch of three darts totals 140 after a correction. Choose Pause to discard the draft. Ordinary manual input or undo invalidates the pending batch.
+3. Start a local game with test players. Choose Automatic Scoring and confirm simulation. One batch of three darts totals 140 after a correction. Choose Pause to discard the draft. Use Undo to correct the pending batch.
 4. After disconnection review the score, remove all darts and explicitly reconnect. Never fill a missing throw based on time alone. For partial visits confirm only the displayed darts and enter missing darts manually if necessary.
 
 ## Managed installation
@@ -47,6 +59,6 @@ Each request contains action "provider", protocolVersion 1, providerId, boardId 
 
 For input add one event conforming to [the schema](event.schema.json). See [synthetic examples](visit.json). Use UTC ISO timestamps with milliseconds. The first board.ready attests the board is clear. Use stable event IDs and append consecutive slots with unique dart IDs and revision 1. Corrections and withdrawals increment the same dart's revision by one. Only the last dart can be withdrawn outside removal. Ambiguous changes require review. Coordinates are optional, bull-centred, right/up positive in outer double radii. Misses may fall outside the board. Omit unknown coordinates. Positions remain diagnostic only and never override historical heatmaps.
 
-Send takeout.started before disappearance and takeout.finished after clearance. The game receives an immutable batch once, via its existing throw method. It stops at win, bust, selection, turn change or game closure. No separate next-player command is sent. The server persists a pending fence before delivery, requires an acknowledgement and always generates new session IDs on restart. A lost response requires review instead of replay. A stale scorer cannot consume another tab's draft.
+Send takeout.started before disappearance and takeout.finished after clearance. The game applies the edited batch once via its existing throw method. Early OK checks the physical slot revisions against the displayed visit. It stops at win, bust, selection, turn change or game closure. No separate next-player command is sent. The server persists a pending fence before delivery, requires an acknowledgement and always generates new session IDs on restart. A lost response requires review instead of replay. A stale scorer cannot consume another tab's draft.
 
-Supported input is the main local game and solo training. Tournament, remote, split-board, dual-training, bull-off and non-dart decision inputs remain manual. In Royale use manual input for zero where it may mean bank or pass. Corrections after takeout use ordinary undo. No provider settings can contain executable content.
+Supported input is the main game on the local network and solo training on localhost. Tournament, remote, split-board, dual-training, bull-off and non-dart decision inputs remain manual. In Royale use manual input for zero where it may mean bank or pass. Corrections after takeout use ordinary undo. No provider settings can contain executable content.

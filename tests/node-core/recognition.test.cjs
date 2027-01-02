@@ -238,3 +238,169 @@ test("pre-install help reveals only the configured board application on loopback
   assert.equal((await get("named", { "X-Forwarded-For": "192.0.2.1" })).status, 403);
   assert.equal(fs.existsSync(root), false);
 });
+
+/** A LAN URL must never offer a code field or start authenticated polling. */
+test("Plugin help remains available before local administrator sign-in", async () => {
+  const script = fs.readFileSync(path.resolve(__dirname, "../../js/plugins.js"), "utf8");
+  for (const [hostname, recognition, notice] of [
+    ["192.168.1.10", true, "http://localhost:8089/plugins.html"],
+    ["localhost", false, "step 1"],
+    ["127.0.0.1", true, ""],
+    ["localhost", true, ""],
+    ["[::1]", true, ""],
+  ]) {
+    const nodes = {};
+    const requests = [];
+    const document = {
+      getElementById: id => nodes[id] ??= { hidden: true, value: "" },
+      querySelectorAll: () => [],
+    };
+    require("node:vm").runInNewContext(script, {
+      document, window: { DartScoratorConfig: { recognition } },
+      location: { hostname, port: "8089", hash: "#pluginHelp" },
+      fetch: async url => { requests.push(url); return { ok: false }; },
+      setInterval() {},
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(nodes.pluginHelp.open, true);
+    assert.deepEqual(requests, notice ? [] : ["/api/recognition/help"]);
+    if (notice) {
+      assert.ok(nodes.error.textContent.includes(notice));
+      assert.equal(nodes.login?.onsubmit, undefined);
+    } else {
+      assert.equal(nodes.login.hidden, false);
+      assert.equal(typeof nodes.login.onsubmit, "function");
+      nodes.provider.value = "simulator";
+      nodes.board.value = "practice";
+      nodes.setup.oninput();
+      assert.match(nodes.commands.textContent, /pair simulator practice 8089\n/);
+    }
+  }
+});
+
+/** Exercise the opt-in PIN on loopback with isolated credentials and a simulated server restart. */
+test("Plugin PIN lockout survives restarts and preserves the full code", async t => {
+  const i = fixture(t), app = express(), main = { page: "test" };
+  let router = recognition(i.root, main);
+  app.use((req, res, next) => router(req, res, next));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port;
+  const headers = { "X-Recognition": "1", "Content-Type": "application/json" };
+  /** Only send synthetic data to this temporary listener. */
+  const post = (body, token = "", extra = {}) => fetch(url, {
+    method: "POST", headers: { ...headers, authorization: "Bearer " + token, ...extra }, body: JSON.stringify(body),
+  });
+  const status = { action: "status" }, login = { action: "pin", pin: "012345" };
+  assert.equal((await post(login)).status, 403);
+  const admin = i.read("admin");
+  i.adminPin(true);
+  assert.match(i.read("admin-pin"), /^\d{6}$/);
+  assert.equal((await (await fetch(url + "/help", { headers })).json()).pinEnabled, true);
+  i.put("admin-pin", login.pin);
+  assert.equal((await post(login, "", { Origin: "http://example.org" })).status, 403);
+  assert.equal((await post(login, "", { "X-Forwarded-For": "127.0.0.1" })).status, 403);
+  assert.equal((await post(status, login.pin)).status, 403);
+  for (let n = 1; n <= 5; n++) {
+    assert.equal((await post({ action: "pin", pin: "000000" })).status, n < 5 ? 403 : 429);
+  }
+  router = recognition(i.root, main);
+  const locked = await post(login);
+  assert.equal(locked.status, 429);
+  assert.ok(Number(locked.headers.get("Retry-After")) > 0);
+  assert.ok((await (await post(status, admin)).json()).history);
+  i.put("pin-attempts", JSON.stringify({ count: 5, until: Date.now() - 1 }));
+  const response = await post(login);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  const { token } = await response.json();
+  assert.match(token, /^[a-f0-9]{64}$/);
+  assert.notEqual(token, admin);
+  assert.ok((await (await post(status, token)).json()).history);
+  assert.equal((await post({ action: "logout" }, token)).status, 204);
+  assert.equal((await post(status, token)).status, 403);
+  const session = await (await post(login)).json();
+  i.put("admin-pin", "012346");
+  assert.equal((await post(status, session.token)).status, 403);
+  i.adminPin(false);
+  assert.equal((await post({ action: "pin", pin: "012346" })).status, 403);
+  assert.equal(i.read("admin"), admin);
+});
+
+/** Managed games may edit a visit without receiving an administrator or host secret. */
+test("password-free scoring is fenced to the current page and exact visit", async t => {
+  const i = fixture(t), main = { page: "primary" }, app = express();
+  app.use(recognition(i.root, main));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const headers = { "Content-Type": "application/json", "X-Recognition": "1" };
+  const post = (body, path = "/scorer", auth = { origin }) => fetch(origin + path, {
+    method: "POST", headers: { ...headers, ...auth }, body: JSON.stringify(body),
+  });
+  const status = { action: "status", page: "primary" };
+  assert.equal((await post(status, "/")).status, 403);
+  assert.equal((await post(status)).status, 403);
+  const manifest = { protocolVersion: 1, id: "simulator", version: "1", entry: "provider.mjs",
+    capabilities: ["segments", "takeout"] };
+  i.install("a".repeat(40), name => name === "manifest.json" ? JSON.stringify(manifest) : "process.exit(0)");
+  assert.ok((await (await post(status, "/")).json()).history);
+  assert.equal((await post(status, "/", {})).status, 403);
+  assert.equal((await post(status, "/scorer", { origin: "http://untrusted.invalid" })).status, 403);
+  assert.equal((await post(status, "/scorer", { origin, forwarded: "for=localhost" })).status, 403);
+  assert.equal((await post({ ...status, page: "stale" })).status, 403);
+  for (const action of ["enable", "disable", "provider", "remove", "clear", "pin", "restart"])
+    assert.equal((await post({ ...status, action })).status, 403);
+  assert.equal((await (await post(status)).json()).history, undefined);
+  const peer = { ...base, action: "provider", instance: "test" };
+  const provider = extra => post({ ...peer, ...extra }, "/", {
+    authorization: "Bearer " + JSON.parse(i.read("client.json")).token,
+  });
+  assert.ok((await provider({ register: { name: "fixture", version: "1", simulation: false,
+    capabilities: manifest.capabilities } })).ok);
+  assert.ok((await post({ action: "enable" }, "/")).ok);
+  const claim = { action: "claim", page: main.page, context: "turn" };
+  const { sessionId } = await (await post(claim)).json();
+  const scope = await (await provider({})).json();
+  const confirm = { ...claim, sessionId, visitId: scope.visitId, action: "confirm", revision: "[]" };
+  assert.equal((await post(confirm)).status, 409);
+  for (const e of [event(scope, "board.ready"), event(scope, "dart.detected", dart(1))])
+    assert.ok((await provider({ event: e })).ok);
+  assert.equal((await post(confirm)).status, 409);
+  confirm.revision = JSON.stringify([["d1", 1]]);
+  assert.ok((await post(confirm)).ok);
+  assert.equal((await post(confirm)).status, 409);
+  assert.ok((await post({ ...confirm, action: "ack" })).ok);
+  const next = await (await post(claim)).json();
+  assert.ok(next.sessionId && next.sessionId !== sessionId);
+  main.page = "replaced";
+  assert.equal((await post({ ...claim, sessionId: next.sessionId, action: "poll" })).status, 403);
+});
+
+/** Repeated camera snapshots may change untouched hits but cannot resurrect keypad corrections. */
+test("both keypad edits and camera revisions preserve the three-dart limit", () => {
+  const script = fs.readFileSync(path.resolve(__dirname, "../../js/recognition.js"), "utf8");
+  const Draft = require("node:vm").runInNewContext(script + "\nRecognitionDraft", { window: {} });
+  const d = new Draft();
+  const merge = (...slots) => d.merge({ ready: true, sealed: false, slots });
+  const values = () => Array.from(d.entries, e => e.segment.number * e.segment.multiplier);
+  merge(dart(1));
+  d.press("Q");
+  d.press("N");
+  d.press("J");
+  merge(dart(1));
+  d.press("M");
+  merge(dart(1), dart(2));
+  assert.deepEqual(values(), [40, 0, 60]);
+  merge(dart(1), { ...dart(2), revision: 2, segment: { number: 5, multiplier: 1 } });
+  d.press("1");
+  assert.deepEqual(values(), [40, 0, 5]);
+  d.press("Q");
+  merge(dart(1), dart(2));
+  d.press("K");
+  d.press("R");
+  d.press("Q");
+  assert.deepEqual(values(), [40, 0, 25]);
+  assert.ok(d.confirmed);
+});
