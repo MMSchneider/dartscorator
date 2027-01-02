@@ -74,7 +74,7 @@ function updateX01(form: Map<string, string>, settings: SoundSettings): void {
     if (enabled === "0") muted.add(event);
     else muted.delete(event);
   }
-  settings._x01_sound = { score_mode: scoreMode ?? previous.score_mode,
+  settings._x01_sound = { board_effects_configured: true, score_mode: scoreMode ?? previous.score_mode,
     announce_darts: darts === undefined ? previous.announce_darts : darts === "1",
     player_names: names === undefined ? previous.player_names : names === "1", muted_events: [...muted] };
 }

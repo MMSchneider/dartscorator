@@ -399,6 +399,10 @@ Open **Settings** from the start page.
 
 The recorded packs include **Classic**, **Dart Caller** and **Club Caller**. In **Settings → Sounds → Score announcements**, choose **Recorded** to pick a pack or **AI voice** to choose and benchmark a generated voice. To customize an event, expand **Sound library** to upload a WAV file, then expand **Individual sounds**. Choose the game tab for mode-specific sounds or **General** for shared sounds such as wins. You can assign the same file to several events. Library assignments stay active when you switch callers. Select **Caller default** on an event to return to that pack's sound.
 
+In **Settings → Sounds → Score announcements → X01 dart sounds**, choose **Dart impact** for a short thud on each automatically detected hit. Leave **Announce each dart in X01** off for the thud alone, or turn both on to hear the hit followed by its score. Misses, manual entries and camera corrections do not trigger an impact. **Board clear** plays once when the board reports removal after a completed turn. The next-player announcement and visit totals have separate controls. Both new effects start off.
+
+Use **Individual sounds → X01** to preview or replace either effect, including with your own WAV. The X01 game's **Sound** menu also switches the effects on and off.
+
 For caller packs with follow-up recordings, turn on **Announce player names** under **Score announcements → Recorded**. The app plays the saved pronunciation followed by the score and uses the plain score when either clip is missing. Use **Name pronunciation** in **Add / Edit Players** to preview and save a name in English (US) or German.
 
 During X01, open **Menu → Sound** to change the app volume or choose which announcements and event sounds play in X01. Select **Save** to use those choices in future games. Muting an event keeps its assigned sound for when you turn it back on.

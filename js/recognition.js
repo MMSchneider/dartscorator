@@ -299,13 +299,18 @@ class RecognitionDraft {
       posted.pop();
     }
     while (posted.length < draft.entries.length && current() && turnKey() === turn) {
-      const { segment } = draft.entries[posted.length];
+      const entry = draft.entries[posted.length];
+      const { segment } = entry;
       const before = expected;
       applying = true;
       try {
         if (training) window.recognitionTraining.enter(segment);
         else {
           if (gameData.isRoyale && segment.number === 0) throw Error();
+          // A camera revision can replay the suffix. Only the first observation
+          // of a physical hit has an impact, never a miss or keypad correction.
+          if (entry.dartId && !entry.scored && segment.number) window.playBoardCue?.("x01_dart_impact");
+          entry.scored = true;
           gameData.currentMultiplier = segment.multiplier;
           gameData.handleThrow(segment.number);
         }
@@ -385,6 +390,10 @@ class RecognitionDraft {
           sessionId = "";
           await call("ack", { visitId: physical.visitId });
           if (generation !== run) return;
+          // Turn advance alone is too early. Require confirmed removal and
+          // successful acknowledgement before signalling the next player.
+          if (physical.sealed && !training && !decision && turnKey() !== turn && draft.seen.size)
+            window.playBoardCue?.("x01_board_clear");
           if (!decision && !bound.simulation && current()) return listen(run, true);
           stop();
           return;

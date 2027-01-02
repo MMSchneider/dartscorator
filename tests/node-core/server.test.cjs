@@ -111,7 +111,20 @@ test("X01 dart calls are opt-in and survive unrelated sound changes", async t =>
   const save = fields => request("/php/sounds.php", {
     method:"POST", body:new URLSearchParams({action:"x01_sound", ...fields}),
   });
-  assert.equal((await (await save({player_names:"1"})).json()).x01_sound.announce_darts, false);
+  const initial = await (await save({player_names:"1"})).json();
+  assert.equal(initial.x01_sound.announce_darts, false);
+  for (const [id, file] of [["x01_dart_impact", "dart_impact.wav"], ["x01_board_clear", "board_clear.wav"]]) {
+    assert.ok(initial.x01_sound.muted_events.includes(id));
+    const event = initial.events.find(e => e.id === id);
+    assert.ok(event.x01);
+    assert.equal(event.playback.path, "audio/library/" + file);
+  }
+  const enabled = await (await save({"events[x01_dart_impact]":"1"})).json();
+  assert.equal(enabled.x01_sound.muted_events.includes("x01_dart_impact"), false);
+  assert.ok(enabled.x01_sound.muted_events.includes("x01_board_clear"));
+  const both = await (await save({"events[x01_board_clear]":"1",announce_darts:"1"})).json();
+  assert.deepEqual(both.x01_sound.muted_events, []);
+  assert.equal(both.x01_sound.announce_darts, true);
   assert.equal((await save({announce_darts:"1"})).status, 200);
   assert.equal((await save({announce_darts:"bad"})).status, 400);
   assert.equal((await (await save({player_names:"0"})).json()).x01_sound.announce_darts, true);

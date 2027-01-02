@@ -409,6 +409,25 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     "audio/packs/classic/scores/0.wav",
   ]);
 
+  queued.length = 0;
+  vm.runInContext(`
+    soundSettings.events = [
+      { id: "x01_dart_impact", selected: "default", playback: { path: "impact.wav" } },
+      { id: "x01_board_clear", selected: "library:bell.wav", playback: { path: "bell.wav" } },
+    ];
+    soundSettings.x01_sound.announce_darts = false;
+    playBoardCue("x01_dart_impact");
+    announceDart(20, 3);
+    soundSettings.x01_sound.announce_darts = true;
+    playBoardCue("x01_dart_impact");
+    announceDart(20, 3);
+    playBoardCue("x01_board_clear");
+    soundSettings.x01_sound.muted_events.push("x01_board_clear", "x01_dart_impact");
+    playBoardCue("x01_board_clear");
+    playBoardCue("x01_dart_impact");
+  `, context);
+  assert.deepEqual(queued, ["impact.wav", "impact.wav", "audio/packs/club-caller/scores/60.wav", "bell.wav"]);
+
   const requestsBeforeHybrid = synthesisRequests.length;
   await vm.runInContext(`
     (async () => {

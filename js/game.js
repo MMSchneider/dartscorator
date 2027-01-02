@@ -833,6 +833,25 @@ function dartCallsEnabled() {
   return isX01Game() && soundSettings?.x01_sound?.announce_darts === true;
 }
 
+/** Board cues share the game's output and volume but never synthesize speech. */
+function boardCueEnabled(settings, id) {
+  const event = soundEvent(settings, id);
+  return isX01Game() && !!event && !x01EventMuted(settings, id) &&
+    (event.selected === "*" ? event.files.length > 0 : !!event.playback?.path);
+}
+
+/** Keep the final hit in the queue when totals, busts or wins follow immediately. */
+function dartFeedbackEnabled() {
+  return dartCallsEnabled() || boardCueEnabled(soundSettings, "x01_dart_impact");
+}
+
+/** Queue one physical event without generating a second next-player announcement. */
+function playBoardCue(id) {
+  if (!boardCueEnabled(soundSettings, id)) return;
+  queueAudioFile(settings => boardCueEnabled(settings, id)
+    ? eventRecording(soundEvent(settings, id))?.path : null, 0);
+}
+
 /** Call each accepted X01 dart once through the same speaker and volume as visit totals.
  * Recorded callers have point clips. Speech can also distinguish the actual segment.
  */
@@ -1041,7 +1060,7 @@ function announceCheckout(score) {
 
 function playEventSound(eventId, playerName, { replace = ["bust", "leg_win", "set_win", "game_win"].includes(eventId) } = {}) {
   if (eventId === "game_win") window.DartScoratorCommentary?.record(gameData, "match_won");
-  if (replace && !(dartCallsEnabled() && ["bust", "leg_win", "set_win", "game_win"].includes(eventId))) clearGameAudio();
+  if (replace && !(dartFeedbackEnabled() && ["bust", "leg_win", "set_win", "game_win"].includes(eventId))) clearGameAudio();
   const { currentPlayer, players, speechType, speechLanguage } = gameData;
   const name = playerName ?? currentPlayer?.name ?? "";
   const player = currentPlayer?.name === name ? currentPlayer : players?.find((item) => item.name === name) ?? { name };

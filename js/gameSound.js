@@ -59,7 +59,7 @@
       input.value = event.id;
       input.checked = !muted.has(event.id);
       label.append(input, event.label.replace(/^X01: /, "").replace(/^./, (letter) => letter.toUpperCase()));
-      const group = ["x01_next_player", "x01_no_score", "checkout"].includes(event.id) ? calls : events;
+      const group = ["x01_dart_impact", "x01_board_clear", "x01_next_player", "x01_no_score", "checkout"].includes(event.id) ? calls : events;
       group.append(label);
     }
   }

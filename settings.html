@@ -281,6 +281,22 @@
               <input class="btn-check" type="radio" name="speech-type" id="speech-ai" value="AI" />
               <label class="btn btn-outline-primary" for="speech-ai">AI voice</label>
             </div>
+            <fieldset class="mt-3">
+              <legend class="form-label">X01 dart sounds</legend>
+              <div class="form-check">
+                <input type="checkbox" class="form-check-input" id="sound-darts" />
+                <label class="form-check-label" for="sound-darts">Announce each dart in X01</label>
+              </div>
+              <div class="form-check">
+                <input type="checkbox" class="form-check-input" id="sound-impact" data-board-cue="x01_dart_impact" />
+                <label class="form-check-label" for="sound-impact">Dart impact</label>
+              </div>
+              <div class="form-check">
+                <input type="checkbox" class="form-check-input" id="sound-clear" data-board-cue="x01_board_clear" />
+                <label class="form-check-label" for="sound-clear">Board clear</label>
+              </div>
+              <p class="panel-hint mb-0">Automatic scoring can play an impact instead of or before each spoken dart. Board clear plays after removal. Choose the clips under X01.</p>
+            </fieldset>
             <div class="mt-3" id="sound-recorded-options" hidden>
               <div id="sound-caller-settings">
                 <fieldset id="sound-caller">
@@ -288,10 +304,6 @@
                   <div id="sound-caller-options"></div>
                 </fieldset>
                 <p class="panel-hint mt-2 mb-0">Library assignments stay active when you change the caller.</p>
-                <div class="form-check mt-3">
-                  <input type="checkbox" class="form-check-input" id="sound-darts" />
-                  <label class="form-check-label" for="sound-darts">Announce each dart in X01</label>
-                </div>
                 <div class="form-check mt-3" id="sound-player-names-row" hidden>
                   <input type="checkbox" class="form-check-input" id="sound-player-names" aria-describedby="sound-player-names-hint" />
                   <label class="form-check-label" for="sound-player-names">Announce player names</label>

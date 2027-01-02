@@ -580,7 +580,7 @@ class GameData {
 
     if (this.currentPlayer.throws === 3) {
       // Let the third dart finish before calling the visit total.
-      if (typeof dartCallsEnabled !== "function" || !dartCallsEnabled()) clearGameAudio();
+      if (typeof dartFeedbackEnabled !== "function" || !dartFeedbackEnabled()) clearGameAudio();
       const score = this.currentPlayer.roundPoints;
       if (score === 0) showStatus(`${this.currentPlayer.name}: No score`, "{player}: No score", { player: this.currentPlayer.name });
       else this.checkForCoolMessages(signature);

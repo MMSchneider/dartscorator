@@ -40,6 +40,8 @@ export const soundEvents: Record<string, { label: string; description: string }>
   big_fish: {"label":"Big Fish","description":"T20, T20 and Bull in one round"},
   champagne: {"label":"Champagne","description":"Bull, Bull and D16 in one round"},
   shanghai: {"label":"Shanghai","description":"T20, 20 and D20 in one round"},
+  x01_dart_impact: {"label":"X01: dart impact","description":"When automatic scoring detects a new hit. Enable Dart impact under Score announcements."},
+  x01_board_clear: {"label":"X01: board clear","description":"When darts are removed after a completed turn. Enable Board clear under Score announcements."},
   x01_next_player: {"label":"X01: next player","description":"When the turn passes to another player"},
   x01_no_score: {"label":"X01: no score","description":"The recorded score call for a completed visit worth zero points"},
   checkout: {"label":"X01: checkout available","description":"At the start of a turn when the player can finish the leg"},
@@ -108,6 +110,8 @@ const eventExtras: Record<string, string[]> = {
 const factoryFiles: Record<string, string> = {
   connect_four_next_player: "nextPlayer.wav",
   connect_four_claim: "dart_hit.wav",
+  x01_dart_impact: "dart_impact.wav",
+  x01_board_clear: "board_clear.wav",
 };
 
 const extraDefaults: Record<string, string> = {
@@ -183,12 +187,18 @@ export function isX01SoundEvent(event: string): boolean {
 /** Score mode, optional name override, and muted events for X01 games. */
 export function x01SoundPreferences(settings: SoundSettings) {
   const saved = jsonObject(settings._x01_sound);
+  const muted = new Set(Array.isArray(saved.muted_events)
+    ? saved.muted_events.filter((event): event is string => typeof event === "string" && isX01SoundEvent(event)) : []);
+  // Existing mute lists predate these optional cues. Preserve silent boards on upgrade.
+  if (!saved.board_effects_configured) {
+    muted.add("x01_dart_impact");
+    muted.add("x01_board_clear");
+  }
   return {
     score_mode: typeof saved.score_mode === "string" && scoreModes.includes(saved.score_mode) ? saved.score_mode : "default",
     announce_darts: saved.announce_darts === true,
     player_names: typeof saved.player_names === "boolean" ? saved.player_names : null,
-    muted_events: Array.isArray(saved.muted_events)
-      ? saved.muted_events.filter((event): event is string => typeof event === "string" && isX01SoundEvent(event)) : [],
+    muted_events: [...muted],
   };
 }
 

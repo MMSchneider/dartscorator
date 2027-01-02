@@ -35,6 +35,7 @@
   const recordedOptions = document.getElementById("sound-recorded-options");
   const aiOptions = document.getElementById("sound-ai-options");
   const aiVoices = document.getElementById("sound-ai-voices");
+  const boardCues = document.querySelectorAll("[data-board-cue]");
   const dartCalls = document.getElementById("sound-darts");
   const playerNamesRow = document.getElementById("sound-player-names-row");
   const playerNames = document.getElementById("sound-player-names");
@@ -121,6 +122,7 @@
         <span class="form-check-label">${escapeHtml(pack.name)}</span>
       </label>`).join("");
     dartCalls.checked = !!state.x01_sound?.announce_darts;
+    for (const cue of boardCues) cue.checked = state.x01_sound?.muted_events?.includes(cue.dataset.boardCue) === false;
     playerNamesRow.hidden = !state.caller.after_name_scores?.length;
     playerNames.checked = Boolean(state.announce_player_names);
     nameTts.innerHTML = Object.entries(state.name_tts_engines).map(([id, label]) =>
@@ -538,6 +540,16 @@
       callerField.disabled = playerNames.disabled = false;
       const selected = callerField.querySelector("input:checked");
       if (document.activeElement === document.body) selected?.focus({ preventScroll: true });
+    }
+  });
+
+  // Use the same event toggles as the game dialog. Clip assignment stays independent.
+  for (const cue of boardCues) cue.addEventListener("change", async () => {
+    cue.disabled = true;
+    try {
+      await saveSetting("x01_sound", `events[${cue.dataset.boardCue}]`, cue.checked ? "1" : "0");
+    } finally {
+      cue.disabled = false;
     }
   });
 
