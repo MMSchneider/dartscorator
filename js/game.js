@@ -841,12 +841,14 @@ function announceDart(number, multiplier) {
   const { speechLanguage, speechType } = gameData;
   const speech = localSpeechClip(speechLanguage);
   queueAudioFile((settings, signal, expiresAt) => {
-    const recorded = scoreRecording(settings?.caller, number * multiplier);
+    // Reserve the caller's "No score" clip for a complete zero-point visit.
+    const miss = Number(number) === 0;
+    const recorded = miss ? "audio/packs/classic/extras/x01/miss.wav" : scoreRecording(settings?.caller, number * multiplier);
     const mode = announcementMode(settings, speechType);
     if (mode !== "AI" && mode !== "Hybrid") return recorded;
     const german = germanSpeech(settings, speechLanguage);
     const rings = german ? ["Einfach", "Doppel", "Dreifach"] : ["Single", "Double", "Triple"];
-    const text = Number(number) === 0 ? (german ? "Fehlwurf." : "Miss.") : `${rings[multiplier - 1]} ${number}.`;
+    const text = miss ? (german ? "Fehlwurf." : "Miss.") : `${rings[multiplier - 1]} ${number}.`;
     return speech(text, signal, expiresAt).then(file => file ?? recorded);
   }, 100);
 }

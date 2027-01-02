@@ -66,7 +66,6 @@ class RecognitionDraft {
 (async () => {
   if (!window.DartScoratorConfig?.recognition || window.DartScoratorMatchMode?.active || window.DartScoratorMatch) return;
   const training = !!document.getElementById("tr-live");
-  if (training && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
   const parent = document.getElementById(training ? "tr-live" : "gameMenu");
   if (!parent || (!training && !window.DartScoratorChannel?.isMain)) return;
   // randomUUID is unavailable on plain HTTP LAN pages.
@@ -99,8 +98,35 @@ class RecognitionDraft {
   const controls = document.createElement("div");
   controls.id = "visitControls";
   controls.hidden = true;
-  if (training) parent.prepend(button, controls);
-  else {
+  // Preferences belong to this scoring browser. Practice and ordinary games
+  // are independent, and a stored preference never opts into simulation.
+  const preference = "dartscorator.automatic." + (training ? "training" : "game");
+  let preferred = false, suspended = false;
+  try { preferred = localStorage.getItem(preference) === "1"; } catch { /* session only */ }
+  const setup = training ? document.createElement("button") : null;
+  /** Persist an explicit choice, keeping this page usable with storage blocked. */
+  function remember(enabled) {
+    preferred = enabled;
+    try { localStorage.setItem(preference, enabled ? "1" : "0"); } catch { /* session only */ }
+    if (setup) {
+      setup.textContent = t(enabled ? "Automatic Scoring · On" : "Automatic Scoring");
+      setup.setAttribute("aria-pressed", String(enabled));
+      setup.classList.toggle("btn-success", enabled);
+    }
+  }
+  if (training) {
+    setup.id = "trainingAutomatic";
+    setup.type = "button";
+    setup.className = "btn btn-outline-success";
+    setup.onclick = () => {
+      suspended = false;
+      remember(!preferred);
+    };
+    document.querySelector("#tr-home .tr-toolbar").append(setup);
+    remember(preferred);
+    parent.prepend(button, controls);
+    window.addEventListener("training-pause", () => { if (active) stop(); });
+  } else {
     document.getElementById("gameMenuToggle").before(button);
     parent.closest(".title-card").after(controls);
   }
@@ -264,23 +290,44 @@ class RecognitionDraft {
     // A bust or a finish must not leak the rest of the physical hits to the next player.
     draft.entries.length = posted.length;
   }
+  /** Wait for an explicit empty baseline while the service and board start in
+   * either order. The same button cancels waiting. Never take over another tab. */
+  async function waitForBoard(run, snapshot) {
+    while (run === generation) {
+      const status = await call("status");
+      if (run !== generation || document.hidden || snapshot !== JSON.stringify(current()) || !status.enabled) throw Error();
+      if (status.online && (status.simulation || !status.board || status.board === "empty")) return status;
+      button.textContent = t(status.board === "occupied" ? "Clear board · Cancel"
+        : status.board === "busy" ? "Board in use · Cancel" : "Waiting for board · Cancel");
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    throw Error();
+  }
   /** Close the server lease without replaying its slots. No hit depends on an
    * OK key or removal. After an interrupted reply the displayed score survives. */
-  async function listen(run) {
+  async function listen(run, continuing = false, automatic = false) {
     try {
       const snapshot = JSON.stringify(current());
       if (!current()) throw Error();
       context = nonce();
-      const status = await call("status");
+      // After takeout we already saw clearance. Reclaim immediately so the
+      // provider can establish the next baseline before the following throw.
+      const status = continuing ? await call("status") : await waitForBoard(run, snapshot);
       if (run !== generation) return;
+      if (automatic && status.simulation) {
+        suspended = true;
+        return stop();
+      }
       if (status.review && !confirm(t("Review the score and clear the board before reconnecting."))) throw Error();
       if (status.simulation && (!status.test || !confirm(t("Simulation · Use a disposable test game only")))) throw Error();
       const bound = await call("claim", { test: status.simulation, review: status.review });
       if (run !== generation) return;
       sessionId = bound.sessionId;
+      if (!bound.simulation && !continuing && !automatic) remember(true);
       if (snapshot !== JSON.stringify(current())) throw Error();
       draft = new RecognitionDraft();
       beginVisit();
+      render();
       controls.hidden = false;
       const check = () => {
         if (run !== generation || expected !== JSON.stringify(current()) || document.hidden) throw Error();
@@ -305,21 +352,36 @@ class RecognitionDraft {
           sessionId = "";
           await call("ack", { visitId: physical.visitId });
           if (generation !== run) return;
-          if (!decision && !bound.simulation && current()) return listen(run);
+          if (!decision && !bound.simulation && current()) return listen(run, true);
           stop();
           return;
         }
         await new Promise(resolve => setTimeout(resolve, 120));
       }
     } catch {
-      if (run === generation) stop(true);
+      if (run === generation) {
+        suspended = true;
+        stop(true);
+      }
     }
   }
-  button.onclick = () => {
-    if (active) return stop();
+  /** A terminal result releases the previous lease. Re-arm only once play
+   * resumes, leaving winner dialogs and unrelated training screens alone. */
+  function start(automatic) {
+    suspended = false;
     active = true;
     button.textContent = t("Connecting...");
-    listen(++generation);
+    listen(++generation, false, automatic);
+  }
+  button.onclick = () => {
+    if (active) {
+      remember(false);
+      return stop();
+    }
+    start(false);
   };
+  setInterval(() => {
+    if (preferred && !active && !suspended && !document.hidden && current()) start(true);
+  }, 350);
   addEventListener("pagehide", () => stop());
 })();

@@ -125,6 +125,18 @@ test("pair scope, host role, stale tabs, restart and once-only delivery", async 
   const claim = { page: main.page, action: "claim", context: "turn", test: true };
   await post(host, { ...claim, test: false }, 409);
   await post(host, { ...claim, page: "other" }, 409);
+  // Booting before the board and restarting while idle must not prompt for score review.
+  const check = () => post(host, { action: "status" });
+  const idle = await post(token, peer);
+  await post(token, { ...peer, event: event(idle, "disconnected") });
+  assert.equal((await check()).review, false);
+  await post(token, register);
+  await post(host, claim);
+  const empty = await post(token, peer);
+  await post(token, { ...peer, event: event(empty, "board.ready") });
+  router = recognition(i.root, main, true, true);
+  await post(token, register);
+  assert.equal((await check()).review, false);
   const start = await post(host, claim);
   const scope = await post(token, peer);
   const emit = (type, extra) => post(token, { ...peer, event: event(scope, type, extra) });
@@ -138,6 +150,9 @@ test("pair scope, host role, stale tabs, restart and once-only delivery", async 
   await post(token, { ...peer, event: event(scope, "board.ready") }, 400);
   await post(host, claim, 409);
   await post(host, { ...claim, review: true });
+  const resumed = await post(token, peer);
+  await post(token, { ...peer, event: event(resumed, "board.ready") });
+  await post(token, { ...peer, event: event(resumed, "dart.detected", dart(1)) });
   main.page = "new";
   await post(host, take, 409);
   router = recognition(i.root, main, true, true);
@@ -360,6 +375,13 @@ test("password-free scoring is fenced to the current page and exact visit", asyn
   assert.ok((await provider({ register: { name: "fixture", version: "1", simulation: false,
     capabilities: manifest.capabilities } })).ok);
   assert.ok((await post({ action: "enable" }, "/")).ok);
+  const board = async () => (await (await post(status)).json()).board;
+  const idle = await (await provider({})).json();
+  assert.equal(await board(), "starting");
+  assert.ok((await provider({ event: event(idle, "board.ready") })).ok);
+  assert.equal(await board(), "empty");
+  assert.ok((await provider({ event: event(idle, "dart.detected", dart(1)) })).ok);
+  assert.equal(await board(), "occupied");
   const claim = { action: "claim", page: main.page, context: "turn" };
   const { sessionId } = await (await post(claim)).json();
   const scope = await (await provider({})).json();

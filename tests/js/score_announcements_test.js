@@ -401,9 +401,12 @@ const play = vm.runInContext("playRecordedAnnouncement", context);
     announceDart(20, 3);
     announceDart(0, 1);
     announceDart(12, 2);
+    soundSettings.x01_sound.score_mode = "WAV";
+    announce(0); // Keep the separate zero-point visit call.
   `, context);
   assert.deepEqual(queued, [
-    "audio/packs/club-caller/scores/60.wav", "audio/packs/classic/scores/0.wav", "audio/packs/classic/scores/24.wav",
+    "audio/packs/club-caller/scores/60.wav", "audio/packs/classic/extras/x01/miss.wav", "audio/packs/classic/scores/24.wav",
+    "audio/packs/classic/scores/0.wav",
   ]);
 
   const requestsBeforeHybrid = synthesisRequests.length;

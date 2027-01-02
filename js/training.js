@@ -319,6 +319,7 @@
 
   /** Return to the displayed player without discarding paused throws. */
   function home() {
+    window.dispatchEvent(new Event("training-pause"));
     coach.reset();
     screen = "home";
     document.body.classList.remove("training-live");

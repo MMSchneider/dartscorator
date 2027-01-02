@@ -85,10 +85,15 @@ export function recognition(dir: string, main: { page: string }, test = false, d
   let history: { type: string; at: number; ms: number }[] = [];
   let windowStart = 0,
     count = 0;
-  /** Persist a fence before accepting a game lease. Never restore an uncertain delivery. */
+  /** Persist a fence before a game can see a detected dart or a visit closure. Never restore an uncertain delivery. */
   function fence(value: string) {
     writeFileSync(file("pending.tmp"), value, { mode: 0o600 });
     renameSync(file("pending.tmp"), file("pending"));
+  }
+  /** A service starting before its board can disconnect repeatedly. Only a
+   * potentially delivered dart or unacknowledged closure needs score review. */
+  function interruption() {
+    return existsSync(file("pending")) ? "review" : error;
   }
   /** Invalidate old event scopes even after crash or reconnect. */
   function reset(reason = "") {
@@ -154,7 +159,7 @@ export function recognition(dir: string, main: { page: string }, test = false, d
       const configured = managed() || (test && development);
       if (b.action === "available") return res.json({ available: configured && enabled });
       if (!configured || !id(b.page) || (b.training === true
-        ? !res.locals.local || !b.page.startsWith("train-")
+        ? !b.page.startsWith("train-")
         : b.page !== main.page)) return deny(403);
     }
     if (instance && (!existsSync(file("pair.json")) || pairing().hash !== pairedHash)) {
@@ -170,7 +175,7 @@ export function recognition(dir: string, main: { page: string }, test = false, d
       enabled = false;
       reset("review");
     }
-    if (owner && (!online() || now > lease || (!training && owner !== main.page))) reset("review");
+    if (owner && (!online() || now > lease || (!training && owner !== main.page))) reset(interruption());
     if (b.action === "provider") {
       if (req.headers.origin || !existsSync(file("pair.json"))) return deny(403);
       const p = pairing();
@@ -211,7 +216,7 @@ export function recognition(dir: string, main: { page: string }, test = false, d
         )
           return deny(403);
         if (instance && online() && instance !== b.instance) return deny();
-        reset(owner ? "review" : error);
+        reset(interruption());
         pairedHash = p.hash;
         instance = b.instance;
         name = r.name;
@@ -239,6 +244,9 @@ export function recognition(dir: string, main: { page: string }, test = false, d
             (["dart.withdrawn", "dart.corrected"].includes(e.type) && !caps.includes("corrections"))
           )
             return deny(400);
+          // A claim on its own has no scoring effects. Fence the first hit
+          // before exposing it, retaining the fence even after a withdrawal.
+          if (owner && e.type === "dart.detected" && !visit.slots.length) fence(visit.visitId);
           if (!visit.apply(e)) {
             reset("review");
             return deny();
@@ -246,7 +254,7 @@ export function recognition(dir: string, main: { page: string }, test = false, d
           if (e.type === "board.status") state = e.state;
           if (e.type === "disconnected" || visit.review) {
             state = "offline";
-            reset("review");
+            reset(interruption());
           }
           history.unshift({ type: e.type, at: now, ms: +(performance.now() - start).toFixed(3) });
           history.length = Math.min(40, history.length);
@@ -292,7 +300,14 @@ export function recognition(dir: string, main: { page: string }, test = false, d
       host = scoring || admin || matches(token, read("host"));
     if (!host) return deny(403);
     if (b.action === "status") {
-      if (!admin) return res.json({ enabled, online: online(), simulation, test, review: !!error });
+      if (!admin) return res.json({
+        enabled, online: online(), simulation, test, review: !!error,
+        // Report availability without exposing diagnostics. Claim still starts
+        // a new visit that must receive its own fresh empty snapshot.
+        board: owner ? "busy" : !online() ? "starting"
+          : visit.removing || visit.slots.length || state === "waiting" ? "occupied"
+          : visit.ready ? "empty" : "starting",
+      });
       const key = existsSync(file("public.json")) ? JSON.parse(read("public.json")) : null;
       return res.json({
         test,
@@ -338,7 +353,7 @@ export function recognition(dir: string, main: { page: string }, test = false, d
         simulation = false;
       }
       history = [];
-      reset(owner ? "review" : error);
+      reset(interruption());
       return res.json({ ok: true });
     }
     if (
@@ -354,23 +369,19 @@ export function recognition(dir: string, main: { page: string }, test = false, d
     }
     if (b.action === "claim") {
       if (error && b.review !== true) return deny();
-      delivery = recipient = "";
       if (!enabled || !online() || owner || (simulation && (!test || b.test !== true))) return deny();
+      delivery = recipient = "";
+      if (error) rmSync(file("pending"), { force: true });
       reset();
       training = b.training === true;
       owner = b.page;
       context = b.context;
       lease = now + 5000;
-      fence("claimed");
       return res.json({ sessionId, simulation });
     }
     if (!owner || owner !== b.page || sessionId !== b.sessionId) return deny();
     if (b.action === "pause" || context !== b.context) {
-      // A deliberate release on an empty board has no unresolved visit.
-      const clean = b.action === "pause" && context === b.context && visit.ready &&
-        !visit.slots.length && !visit.removing && !visit.sealed && !error;
-      if (clean) rmSync(file("pending"), { force: true });
-      reset(clean ? "" : "review");
+      reset(interruption());
       return res.json({ paused: true });
     }
     lease = now + (visit.sealed ? 60000 : 5000);

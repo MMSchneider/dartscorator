@@ -510,3 +510,13 @@
   #tr-live:has(#tr-keys[hidden]) .tr-pair-side-task b { font-size:13vw; }
   #tr-live.tr-paired #tr-name { max-width:100%; font-size:1rem; }
 }
+
+/* Solo recognition remains accessible with the screen keypad collapsed. */
+#tr-live.tr-paired :is(#automaticInput, #visitControls) { display:none; }
+#tr-live #automaticInput, #tr-home #trainingAutomatic[aria-pressed="true"] {
+  background:var(--mint); color:#06291f; border-color:transparent;
+}
+#tr-live #automaticInput { margin-bottom:.45rem; }
+#tr-live:not(.tr-paired) #visitControls:not([hidden]) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin-bottom:.45rem;
+}
